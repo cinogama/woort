@@ -1,0 +1,1375 @@
+#pragma once
+
+/*
+ * IRv2: the typed, SSA-form IR above the low-level IR of woort.h.
+ *
+ * The low-level IR (woort_IR_*) is register-allocated and close to the final
+ * bytecode. It has no notion of the operand stack: every call argument is
+ * pushed by its own checked instruction, and the pushing conventions (reverse
+ * order for arguments, forward order for container elements) are the caller's
+ * job. IRv2 sits on top of it:
+ *
+ *  - Values are typed and assigned exactly once (SSA). Instruction selection
+ *    (ADDI / ADDR / ADDS, LDIDVEC / LDIDVECX, STIDDICTII ..., CHKDIVI,
+ *    compare-and-branch fusion) follows from the operand types.
+ *  - A function is a list of basic blocks. Every block ends with exactly one
+ *    terminator and may take parameters; a branch carries the arguments of the
+ *    block it jumps to. There is no fallthrough and no mutable register.
+ *  - Mutable locals are woort_IRv2Variable cells. finish() promotes them to
+ *    SSA, creating block parameters only where a value is actually merged.
+ *  - Constants, functions and static storage are referenced by value or by
+ *    handle. The compiler owns the pools and fills them in.
+ *  - Calls and constructors take argument lists. Where the arguments are
+ *    placed on the VM stack is decided by the lowering, not by the caller.
+ *
+ * woort_IRv2_finish() verifies the IR, lowers every function onto the
+ * low-level IR, runs the low-level finish() and returns a CodeEnv whose
+ * constant pool is complete.
+ *
+ * Conventions:
+ *  - An instruction is appended to the block passed as its first argument.
+ *  - An instruction that produces a value returns it; the result is NULL only
+ *    on out-of-memory. An instruction without a result returns bool.
+ *  - An array parameter marked OPTIONAL may be NULL exactly when the count
+ *    that follows it is zero.
+ *  - Misuse is a programming error and is reported by assert() in debug
+ *    builds. Release builds do not check.
+ *  - A compiler is used from one thread.
+ */
+
+#include "woort.h"
+
+/*
+ * woort.h closes by redefining WOORT_API into the form that implementation
+ * sources use to export their own functions, so WOORT_API cannot be used for
+ * further public declarations. WOORT_IRv2_API has the meaning WOORT_API
+ * carries inside woort.h.
+ */
+#ifdef WOORT_STATIC_LIB
+#   define WOORT_IRv2_API
+#else
+#   ifdef WOORT_IMPL
+#       define WOORT_IRv2_API WOORT_EXPORT
+#   else
+#       define WOORT_IRv2_API WOORT_IMPORT
+#   endif
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ========== IRv2 Types ========== */
+
+/**
+ * @brief Representation of a value in a VM stack slot.
+ *
+ * IRv2 types describe how a value is stored, which is what instruction
+ * selection needs. INT, HANDLE, BOOL and NIL form the integer family: all four
+ * occupy the same 64-bit integer slot. Converting between INT, HANDLE and NIL
+ * emits no code; converting to BOOL compares with zero.
+ */
+typedef enum woort_IRv2Type
+{
+    WOORT_IRv2_TYPE_VOID,     /**< @brief No value. Only valid as a function return type. */
+    WOORT_IRv2_TYPE_INT,      /**< @brief 64-bit signed integer. */
+    WOORT_IRv2_TYPE_HANDLE,   /**< @brief 64-bit handle stored in an integer slot. */
+    WOORT_IRv2_TYPE_BOOL,     /**< @brief Boolean stored as 0 or 1 in an integer slot. */
+    WOORT_IRv2_TYPE_NIL,      /**< @brief Nil: the zero word. */
+    WOORT_IRv2_TYPE_REAL,     /**< @brief Double-precision floating point. */
+    WOORT_IRv2_TYPE_STRING,   /**< @brief UTF-8 string. */
+    WOORT_IRv2_TYPE_DYN,      /**< @brief Boxed dynamic value. */
+    WOORT_IRv2_TYPE_VEC,      /**< @brief Vector; elements are dynamic values. */
+    WOORT_IRv2_TYPE_MAP,      /**< @brief Map; keys and values are dynamic values. */
+    WOORT_IRv2_TYPE_STRUCT,   /**< @brief Struct, tuple or union; fields are stored as given. */
+    WOORT_IRv2_TYPE_CLOSURE,  /**< @brief Callable closure. */
+    WOORT_IRv2_TYPE_GCHANDLE, /**< @brief GC-managed handle to an external resource. */
+    WOORT_IRv2_TYPE_PVALUE,   /**< @brief Pointer to a heap cell holding one value. */
+
+} woort_IRv2Type;
+
+/** @brief Comparison performed by woort_IRv2_cmp(). */
+typedef enum woort_IRv2Predicate
+{
+    WOORT_IRv2_PRED_LT, /**< @brief a < b */
+    WOORT_IRv2_PRED_LE, /**< @brief a <= b */
+    WOORT_IRv2_PRED_GT, /**< @brief a > b */
+    WOORT_IRv2_PRED_GE, /**< @brief a >= b */
+    WOORT_IRv2_PRED_EQ, /**< @brief a == b */
+    WOORT_IRv2_PRED_NE, /**< @brief a != b */
+
+} woort_IRv2Predicate;
+
+/** @brief Opaque handle to an IRv2 compiler. Owns everything built with it. */
+typedef struct woort_IRv2Compiler woort_IRv2Compiler;
+
+/** @brief Opaque handle to a function being built. */
+typedef struct woort_IRv2Function woort_IRv2Function;
+
+/** @brief Opaque handle to a basic block of a function. */
+typedef struct woort_IRv2Block woort_IRv2Block;
+
+/** @brief Opaque handle to an SSA value. */
+typedef struct woort_IRv2Value woort_IRv2Value;
+
+/** @brief Opaque handle to a mutable local variable. */
+typedef struct woort_IRv2Variable woort_IRv2Variable;
+
+/** @brief Opaque handle to a static storage slot. */
+typedef struct woort_IRv2Global woort_IRv2Global;
+
+/** @brief Opaque handle to a native function used as a call target. */
+typedef struct woort_IRv2Native woort_IRv2Native;
+
+/* ========== Compiler ========== */
+
+/**
+ * @brief Create an IRv2 compiler.
+ * @return The new compiler, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Compiler* woort_IRv2_compiler(void);
+
+/**
+ * @brief Close a compiler and release everything it owns.
+ *
+ * Every handle obtained from @p c (functions, blocks, values, ...) becomes
+ * invalid. A CodeEnv produced by woort_IRv2_finish() is not affected.
+ *
+ * @param c  The compiler. Must not be NULL.
+ */
+WOORT_IRv2_API void woort_IRv2_close(
+    woort_IRv2Compiler* c);
+
+/**
+ * @brief Choose how variables reach the final code.
+ *
+ * When disabled (the default), finish() promotes variables to SSA: each write
+ * starts a new value and block parameters are created only where a variable
+ * is read after a merge. This produces the fewest instructions, but a
+ * variable then lives in several frame slots over its lifetime, so the
+ * debugger cannot show it reliably.
+ *
+ * When enabled, every variable occupies one frame slot for its whole
+ * lifetime, exactly like a low-level virtual register. Reads and writes
+ * become direct register accesses and no block parameters are created for
+ * variables. The debug information can then map each variable name to its
+ * slot.
+ *
+ * @param c        The compiler. Must not be NULL.
+ * @param enabled  True to give each variable a single frame slot.
+ */
+WOORT_IRv2_API void woort_IRv2_set_debug_variables(
+    woort_IRv2Compiler* c,
+    bool enabled);
+
+/**
+ * @brief Mark the entry function of the compiler.
+ *
+ * The entry function is published as the extern constant named
+ * WOORT_DEFAULT_ENTRY, which is what woort_bootup() invokes.
+ *
+ * @param c  The compiler. Must not be NULL.
+ * @param f  The entry function. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ * @note Call it at most once per compiler, before woort_IRv2_finish().
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set_entry(
+    woort_IRv2Compiler* c,
+    woort_IRv2Function* f);
+
+/**
+ * @brief Compile everything and produce a CodeEnv.
+ *
+ * For every function the IR is verified, lowered onto the low-level IR of
+ * woort.h, and compiled by woort_IRCompiler_finish(). The constant pool of the
+ * result is then filled in: every constant, script function, closure and
+ * extern symbol referenced through this compiler. Slots allocated with
+ * woort_IRv2_add_constant() are left untouched for the caller to fill.
+ *
+ * Once this function returns, @p c is read-only: nothing more can be built
+ * with it.
+ *
+ * @param c              The compiler. Must not be NULL.
+ * @param[out] out_cenv  Pointer that receives the CodeEnv. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_finish(
+    woort_IRv2Compiler* c,
+    woort_CodeEnv** out_cenv);
+
+/* ========== Constants ========== */
+
+/** @name Constants
+ * @brief Constant values, interned per compiler: equal values share one entry.
+ *
+ * A constant is an immutable value that may be used anywhere in any function.
+ * The constant pool entry is created by finish().
+ *
+ * The returned pointers stay valid until woort_IRv2_close().
+ * @{
+ */
+
+/**
+ * @brief Get the INT constant @p value.
+ *
+ * @param c      The compiler. Must not be NULL.
+ * @param value  The value of the constant.
+ * @return The constant, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_int(
+    woort_IRv2Compiler* c,
+    woort_Int value);
+
+/**
+ * @brief Get the HANDLE constant @p value.
+ *
+ * @param c      The compiler. Must not be NULL.
+ * @param value  The value of the constant.
+ * @return The constant, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_handle(
+    woort_IRv2Compiler* c,
+    woort_Handle value);
+
+/**
+ * @brief Get the REAL constant @p value.
+ *
+ * @param c      The compiler. Must not be NULL.
+ * @param value  The value of the constant.
+ * @return The constant, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_real(
+    woort_IRv2Compiler* c,
+    woort_Real value);
+
+/**
+ * @brief Get the BOOL constant @p value.
+ *
+ * @param c      The compiler. Must not be NULL.
+ * @param value  The value of the constant.
+ * @return The constant, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_bool(
+    woort_IRv2Compiler* c,
+    bool value);
+
+/**
+ * @brief Get the NIL constant.
+ *
+ * @param c  The compiler. Must not be NULL.
+ * @return The constant, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_nil(
+    woort_IRv2Compiler* c);
+
+/**
+ * @brief Get the STRING constant holding @p byte_length bytes copied from @p utf8.
+ *
+ * The string needs not be null-terminated; the data is copied.
+ *
+ * @param c            The compiler. Must not be NULL.
+ * @param utf8         The UTF-8 bytes. May be NULL if @p byte_length is 0.
+ * @param byte_length  Number of bytes.
+ * @return The constant, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_string(
+    woort_IRv2Compiler* c,
+    /* OPTIONAL */ const void* utf8,
+    size_t byte_length);
+
+/**
+ * @brief Get the DYN constant that is @p value boxed.
+ *
+ * Boxing a NIL constant yields the boxed nil. Strings and other GC references
+ * have no box of their own: to use such a constant as a DYN value, pass it to
+ * woort_IRv2_cast() with type DYN, which emits no code.
+ *
+ * @param c      The compiler. Must not be NULL.
+ * @param value  An INT, HANDLE, REAL, BOOL or NIL constant. Must not be NULL.
+ * @return The constant of type DYN, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
+    woort_IRv2Compiler* c,
+    const woort_IRv2Value* value);
+
+/**
+ * @brief Get the STRUCT constant whose fields are @p fields, in order.
+ *
+ * @param c            The compiler. Must not be NULL.
+ * @param fields       The field constants, field 0 first. May be NULL if
+ *                     @p field_count is 0.
+ * @param field_count  Number of fields.
+ * @return The constant of type STRUCT, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_struct(
+    woort_IRv2Compiler* c,
+    /* OPTIONAL */ const woort_IRv2Value* const* fields,
+    uint32_t field_count);
+
+/**
+ * @brief Get the CLOSURE constant of a function that captures nothing.
+ *
+ * @param c         The compiler. Must not be NULL.
+ * @param function  A function of @p c with no captures. Must not be NULL.
+ * @return The constant of type CLOSURE, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure(
+    woort_IRv2Compiler* c,
+    const woort_IRv2Function* function);
+
+/**
+ * @brief Reserve a constant pool slot that IRv2 does not manage.
+ *
+ * The slot is written by the caller after woort_IRv2_finish(), with
+ * the woort_CodeEnv_set_const_* functions. woort_IRv2_const_raw() and
+ * woort_IRv2_native() bind such a slot into the IR.
+ *
+ * @param c  The compiler. Must not be NULL.
+ * @return The index of the new slot.
+ */
+WOORT_NODISCARD WOORT_IRv2_API woort_IRConstantIndex woort_IRv2_add_constant(
+    woort_IRv2Compiler* c);
+
+/**
+ * @brief Refer to the value of a caller-managed constant pool slot.
+ *
+ * @param c      The compiler. Must not be NULL.
+ * @param index  A slot allocated with woort_IRv2_add_constant() on @p c.
+ * @param type   The type of the value the caller will store there. Must not be VOID.
+ * @return The value, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_raw(
+    woort_IRv2Compiler* c,
+    woort_IRConstantIndex index,
+    woort_IRv2Type type);
+
+/**
+ * @brief Declare a caller-managed constant pool slot as a native function.
+ *
+ * The caller stores the function in the slot after
+ * woort_IRv2_finish(), with woort_CodeEnv_set_const_extern_function().
+ *
+ * @param c            The compiler. Must not be NULL.
+ * @param index        A slot allocated with woort_IRv2_add_constant() on @p c.
+ * @param return_type  The type of the value the native function leaves in its
+ *                     return slot, or VOID if it leaves none.
+ * @return The handle, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
+    woort_IRv2Compiler* c,
+    woort_IRConstantIndex index,
+    woort_IRv2Type return_type);
+
+/**@}*/
+
+/* ========== Static Storage ========== */
+
+/**
+ * @brief Allocate a static storage slot.
+ *
+ * Slots are allocated in the order of creation. The slot starts out nil.
+ *
+ * @param c     The compiler. Must not be NULL.
+ * @param type  The type of the value kept in the slot. Must not be VOID.
+ * @param name  Variable name for debug information. May be NULL.
+ * @return The slot handle, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Global* woort_IRv2_global(
+    woort_IRv2Compiler* c,
+    woort_IRv2Type type,
+    /* OPTIONAL */ const char* name);
+
+/**
+ * @brief Get the index of a static storage slot.
+ *
+ * The index is what woort_CodeEnv_set_static_value() and
+ * woort_CodeEnv_get_static_value() take, for example to carry slot values
+ * from one CodeEnv to the next.
+ *
+ * @param g  The slot. Must not be NULL.
+ * @return The index of the slot in the CodeEnv produced by finish().
+ */
+WOORT_NODISCARD WOORT_IRv2_API woort_IRStaticIndex woort_IRv2_global_index(
+    const woort_IRv2Global* g);
+
+/**
+ * @brief Read a static storage slot.
+ *
+ * @param b  The block the read is appended to. Must not be NULL.
+ * @param g  The slot. Must not be NULL.
+ * @return The value read, of the slot's type, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load(
+    woort_IRv2Block* b,
+    const woort_IRv2Global* g);
+
+/**
+ * @brief Write a static storage slot.
+ *
+ * @param b      The block the write is appended to. Must not be NULL.
+ * @param g      The slot. Must not be NULL.
+ * @param value  The value to store. Its type must equal the slot's type. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_store(
+    woort_IRv2Block* b,
+    const woort_IRv2Global* g,
+    const woort_IRv2Value* value);
+
+/* ========== Functions ========== */
+
+/**
+ * @brief Add a function.
+ *
+ * The function starts with a single empty block, its entry block. It owns no
+ * code until instructions are appended to its blocks.
+ *
+ * @param c                     The compiler. Must not be NULL.
+ * @param name                  Function name for debug information. May be NULL.
+ * @param param_types           The type of each parameter. May be NULL if
+ *                              @p param_count is 0.
+ * @param param_count           Number of parameters.
+ * @param variadic              True if the function accepts further arguments
+ *                              beyond its parameters.
+ * @param captured_types        The type of each captured value. May be NULL if
+ *                              @p captured_count is 0.
+ * @param captured_count        Number of captured values. At most 1023.
+ * @param return_type           The type of the value the function returns, or
+ *                              VOID if it returns nothing.
+ * @param[out] out_entry_block  Pointer that receives the entry block. Must not be NULL.
+ * @return The function, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
+    woort_IRv2Compiler* c,
+    /* OPTIONAL */ const char* name,
+    /* OPTIONAL */ const woort_IRv2Type* param_types,
+    uint32_t param_count,
+    bool variadic,
+    /* OPTIONAL */ const woort_IRv2Type* captured_types,
+    uint32_t captured_count,
+    woort_IRv2Type return_type,
+    woort_IRv2Block** out_entry_block);
+
+/**
+ * @brief Get a parameter of the function being built.
+ *
+ * The result is available in every block of the function.
+ *
+ * @param f      The function. Must not be NULL.
+ * @param index  Zero-based parameter index.
+ * @return The value of the parameter.
+ */
+WOORT_NODISCARD WOORT_IRv2_API const woort_IRv2Value* woort_IRv2_param(
+    const woort_IRv2Function* f,
+    uint32_t index);
+
+/**
+ * @brief Get a value captured by the function being built.
+ *
+ * The result is the value that was passed as capture @p index to
+ * woort_IRv2_mkclosure() when the closure was created.
+ *
+ * @param f      The function. Must not be NULL.
+ * @param index  Zero-based capture index.
+ * @return The captured value.
+ */
+WOORT_NODISCARD WOORT_IRv2_API const woort_IRv2Value* woort_IRv2_capture(
+    const woort_IRv2Function* f,
+    uint32_t index);
+
+/**
+ * @brief Publish a function as an extern constant.
+ *
+ * After finish() the CodeEnv exposes a closure of @p f under the name @p
+ * symbol, where other code can load it with woort_load_extern_const() or call
+ * it through a constant of its own. The name is copied.
+ *
+ * @param f       The function. Must not be NULL.
+ * @param symbol  The extern name. Must not be NULL and must be unique within
+ *                the compiler.
+ * @return true on success, false on out-of-memory.
+ * @note Call it at most once per function, before woort_IRv2_finish().
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_function_export(
+    woort_IRv2Function* f,
+    const char* symbol);
+
+/* ========== Variables ========== */
+
+/**
+ * @brief Declare a mutable local variable.
+ *
+ * A variable is a cell that holds one value of its type. Creating it emits no
+ * code.
+ *
+ * @param f     The function the variable belongs to. Must not be NULL.
+ * @param type  The type of the values stored in it. Must not be VOID.
+ * @param name  Variable name for debug information. May be NULL.
+ * @return The variable, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Variable* woort_IRv2_variable(
+    woort_IRv2Function* f,
+    woort_IRv2Type type,
+    /* OPTIONAL */ const char* name);
+
+/**
+ * @brief Read a variable.
+ *
+ * The result is the value of the last woort_IRv2_store_var() earlier in @p b,
+ * or the value that reaches @p b from its predecessors when there is none.
+ *
+ * @param b  The block the read belongs to. Must not be NULL.
+ * @param v  The variable. Must belong to the function of @p b. Must not be NULL.
+ * @return The current value of the variable, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_load_var(
+    woort_IRv2Block* b,
+    const woort_IRv2Variable* v);
+
+/**
+ * @brief Write a variable.
+ *
+ * @param b      The block the write is appended to. Must not be NULL.
+ * @param v      The variable. Must belong to the function of @p b. Must not be NULL.
+ * @param value  The value to store. Its type must equal the variable's type. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_store_var(
+    woort_IRv2Block* b,
+    const woort_IRv2Variable* v,
+    const woort_IRv2Value* value);
+
+/* ========== Blocks and Control Flow ========== */
+
+/*
+ * A block is a straight-line list of instructions ending in exactly one
+ * terminator (woort_IRv2_br(), woort_IRv2_cond_br() or woort_IRv2_ret()).
+ * Nothing can be appended to a terminated block, and a block that is not
+ * terminated must be unreachable when finish() runs.
+ *
+ * A value may be used by an instruction only when its definition dominates
+ * that instruction: every path from the entry block to the instruction passes
+ * through the definition. Constants, parameters and captures are defined at
+ * function entry; a block parameter at the start of its block.
+ */
+
+/**
+ * @brief Add a basic block to a function.
+ *
+ * Blocks are laid out in the order they are created, unless @p insert_before
+ * places the new block ahead of another one. The parameter list is fixed at
+ * creation: every branch to the block must pass one argument per parameter.
+ *
+ * @param f              The function. Must not be NULL.
+ * @param param_types    The type of each block parameter. May be NULL if
+ *                       @p param_count is 0.
+ * @param param_count    Number of block parameters.
+ * @param insert_before  An existing block of @p f that the new block should
+ *                       precede. May be NULL to append at the end.
+ * @return The new block, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Block* woort_IRv2_block(
+    woort_IRv2Function* f,
+    /* OPTIONAL */ const woort_IRv2Type* param_types,
+    uint32_t param_count,
+    /* OPTIONAL */ woort_IRv2Block* insert_before);
+
+/**
+ * @brief Get a parameter of a block.
+ *
+ * @param b      The block. Must not be NULL.
+ * @param index  Zero-based parameter index.
+ * @return The value of the parameter.
+ */
+WOORT_NODISCARD WOORT_IRv2_API const woort_IRv2Value* woort_IRv2_block_param(
+    const woort_IRv2Block* b,
+    uint32_t index);
+
+/**
+ * @brief Terminate a block with an unconditional branch.
+ *
+ * @param b          The block to terminate. Must not be NULL.
+ * @param target     The block to jump to. It must not be an entry block. Must not be NULL.
+ * @param args       The arguments of @p target, one per parameter. Each one
+ *                   must be available at the end of @p b and have the type of
+ *                   the matching parameter. May be NULL if @p arg_count is 0.
+ * @param arg_count  Number of arguments. Must equal the parameter count of @p target.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_br(
+    woort_IRv2Block* b,
+    woort_IRv2Block* target,
+    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    uint32_t arg_count);
+
+/**
+ * @brief Terminate a block with a conditional branch.
+ *
+ * Control goes to @p if_true when @p cond is true and to @p if_false otherwise.
+ * Both targets receive their own arguments, with the same rules as
+ * woort_IRv2_br().
+ *
+ * @param b               The block to terminate. Must not be NULL.
+ * @param cond            The condition: an INT, HANDLE or BOOL value. True when not zero. Must not be NULL.
+ * @param if_true         The target taken when @p cond is true. Must not be an entry block. Must not be NULL.
+ * @param true_args       The arguments of @p if_true. May be NULL if @p true_arg_count is 0.
+ * @param true_arg_count  Number of arguments. Must equal the parameter count of @p if_true.
+ * @param if_false        The target taken when @p cond is false. Must not be an entry block. Must not be NULL.
+ * @param false_args      The arguments of @p if_false. May be NULL if @p false_arg_count is 0.
+ * @param false_arg_count Number of arguments. Must equal the parameter count of @p if_false.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_cond_br(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* cond,
+    woort_IRv2Block* if_true,
+    /* OPTIONAL */ const woort_IRv2Value* const* true_args,
+    uint32_t true_arg_count,
+    woort_IRv2Block* if_false,
+    /* OPTIONAL */ const woort_IRv2Value* const* false_args,
+    uint32_t false_arg_count);
+
+/**
+ * @brief Terminate a block with a return.
+ *
+ * @param b      The block to terminate. Must not be NULL.
+ * @param value  The value to return. Its type must equal the return type of
+ *               the function; it is NULL exactly when that return type is VOID.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_ret(
+    woort_IRv2Block* b,
+    /* OPTIONAL */ const woort_IRv2Value* value);
+
+/* ========== Memory ========== */
+
+/** @name Memory
+ * @brief Heap cells reached through a PVALUE.
+ *
+ * A cell is created by woort_IRv2_mkpvalue() and holds one value.
+ * @{
+ */
+
+/**
+ * @brief Allocate a cell holding @p value.
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param value  The initial content of the cell. Any type but VOID. Must not be NULL.
+ * @return The PVALUE pointing to the cell, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkpvalue(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* value);
+
+/**
+ * @brief Read the cell a PVALUE points to.
+ * @param b     The block the instruction is appended to. Must not be NULL.
+ * @param ptr   The PVALUE. Must not be NULL.
+ * @param type  The type of the value kept in the cell. Must not be VOID.
+ * @return The value read, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_loadpvalue(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* ptr,
+    woort_IRv2Type type);
+
+/**
+ * @brief Overwrite the cell a PVALUE points to.
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param ptr    The PVALUE. Must not be NULL.
+ * @param value  The new content. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_storepvalue(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* ptr,
+    const woort_IRv2Value* value);
+
+/**@}*/
+
+/* ========== Arithmetic ========== */
+
+/** @name Arithmetic
+ * @brief Numeric operators.
+ *
+ * Both operands must have the same type, and the result has that type.
+ *
+ * | function | INT | HANDLE | REAL | STRING |
+ * |----------|-----|--------|------|--------|
+ * | add      | yes | yes    | yes  | yes (concatenation) |
+ * | sub      | yes | yes    | yes  |   |
+ * | mul      | yes |        | yes  |   |
+ * | div      | yes |        | yes  |   |
+ * | mod      | yes |        | yes  |   |
+ * | neg      | yes |        | yes  |   |
+ *
+ * Integer division and remainder are preceded by a check, unless the divisor
+ * is a constant other than 0 and -1. The check panics (integer division
+ * failure) on a zero divisor and on INT64_MIN divided by -1. Division of REAL
+ * values is not checked.
+ *
+ * The operands are passed as @p lhs and @p rhs; woort_IRv2_neg() takes
+ * @p value.
+ * @{
+ */
+
+/** @brief Add: result = lhs + rhs. */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_add(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* lhs,
+    const woort_IRv2Value* rhs);
+
+/** @brief Subtract: result = lhs - rhs. */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_sub(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* lhs,
+    const woort_IRv2Value* rhs);
+
+/** @brief Multiply: result = lhs * rhs. */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mul(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* lhs,
+    const woort_IRv2Value* rhs);
+
+/** @brief Divide: result = lhs / rhs. */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_div(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* lhs,
+    const woort_IRv2Value* rhs);
+
+/** @brief Remainder: result = lhs mod rhs. */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mod(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* lhs,
+    const woort_IRv2Value* rhs);
+
+/** @brief Negate: result = -value. */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_neg(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* value);
+
+/**@}*/
+
+/* ========== Comparison and Logic ========== */
+
+/** @name Comparison and Logic
+ * @brief The result of every function in this group is a BOOL.
+ * @{
+ */
+
+/**
+ * @brief Compare two values.
+ *
+ * @p lhs and @p rhs must have the same type. INT and HANDLE compare as signed
+ * 64-bit integers, REAL as doubles and STRING by their contents; all six
+ * predicates apply to them. A value of any other type supports EQ and NE only:
+ * two such values are equal when their stack slots are identical, so strings,
+ * dynamic values and GC references compare by identity.
+ *
+ * @param b          The block the instruction is appended to. Must not be NULL.
+ * @param predicate  The comparison.
+ * @param lhs        The left operand. Must not be NULL.
+ * @param rhs        The right operand. Must not be NULL.
+ * @return The BOOL result, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
+    woort_IRv2Block* b,
+    woort_IRv2Predicate predicate,
+    const woort_IRv2Value* lhs,
+    const woort_IRv2Value* rhs);
+
+/**
+ * @brief Logical conjunction: result = lhs && rhs.
+ *
+ * Both operands are BOOL values that have already been computed; the
+ * operation does not short-circuit.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_and(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* lhs,
+    const woort_IRv2Value* rhs);
+
+/** @brief Logical disjunction: result = lhs || rhs. Operands are BOOL values that have already been computed. */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* lhs,
+    const woort_IRv2Value* rhs);
+
+/** @brief Logical negation: result = !value. The operand is a BOOL value. */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* value);
+
+/**@}*/
+
+/* ========== Conversion and Dynamic Typing ========== */
+
+/**
+ * @brief Convert a value to another type.
+ *
+ * Converting to the value's own type is free: the result is the same value
+ * under the same type. The other conversions are:
+ *
+ * | from \ to | INT | HANDLE | BOOL | REAL | STRING | DYN |
+ * |-----------|-----|--------|------|------|--------|-----|
+ * | INT       |     | no code | NEI   | ITOR | ITOS | BOXDYN |
+ * | HANDLE    | no code |     | NEI   | ITOR | ITOS | BOXDYN |
+ * | BOOL      | no code | no code |     | ITOR | CASTSFROM | BOXDYN |
+ * | NIL       | no code | no code | NEI   | not allowed | CASTSFROM | no code |
+ * | REAL      | RTOI | RTOI | NER   |      | RTOS | BOXDYN |
+ * | STRING    | CASTSTO | CASTSTO | CASTSTO | CASTSTO |     | no code |
+ * | VEC, MAP, STRUCT, GCHANDLE, CLOSURE | not allowed | not allowed | not allowed | not allowed | CASTSFROM | no code |
+ * | DYN       | CASTDYN | CASTDYN | CASTDYN | CASTDYN | CASTDYN |     |
+ *
+ * A cell names the VM instruction (see doc/opcodes.md) the conversion lowers
+ * to; NEI and NER compare with zero. "no code" means the result is the same
+ * value under the target type: only the integer family and REAL take an
+ * encoding when boxed, NIL already is the boxed nil and a GC reference is its
+ * own box.
+ *
+ * RTOI truncates. CASTSTO with BOOL yields true exactly for the string
+ * "true".
+ *
+ * From DYN to NIL, VEC, MAP, STRUCT, GCHANDLE or CLOSURE the dynamic value is
+ * unboxed by the CASTDYN instruction, which panics (bad cast) unless its
+ * content has exactly that type.
+ *
+ * A value of type PVALUE can only be converted to PVALUE.
+ *
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param value  The value to convert. Must not be NULL.
+ * @param type   The target type. Must not be VOID.
+ * @return The converted value, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* value,
+    woort_IRv2Type type);
+
+/**
+ * @brief Extract the content of a DYN value, requiring a given type.
+ *
+ * Unlike woort_IRv2_cast(), this never converts: it panics (bad type) unless
+ * the dynamic value holds a value of exactly @p type.
+ *
+ * @param b     The block the instruction is appended to. Must not be NULL.
+ * @param value  The dynamic value. Must be of type DYN. Must not be NULL.
+ * @param type  The type the content must have. Must not be VOID or DYN.
+ * @return The content, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* value,
+    woort_IRv2Type type);
+
+/**
+ * @brief Test the content type of a DYN value.
+ *
+ * @param b     The block the instruction is appended to. Must not be NULL.
+ * @param value  The dynamic value. Must be of type DYN. Must not be NULL.
+ * @param type  The type to test for. Must not be VOID or DYN.
+ * @return A BOOL that is true when the dynamic value holds a value of exactly
+ *         @p type, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_check(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* value,
+    woort_IRv2Type type);
+
+/**
+ * @brief Assert the content type of a DYN value.
+ *
+ * Execution panics (bad type) when the dynamic value does not hold a value of
+ * exactly @p type.
+ *
+ * @param b     The block the instruction is appended to. Must not be NULL.
+ * @param value  The dynamic value. Must be of type DYN. Must not be NULL.
+ * @param type  The type the content must have. Must not be VOID or DYN.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_assert_type(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* value,
+    woort_IRv2Type type);
+
+/* ========== Indexing ========== */
+
+/**
+ * @brief Read an element, a value under a key, a field or a code point.
+ *
+ * What is read depends on the type of @p container:
+ *
+ * | container | index | result |
+ * |-----------|-------|--------|
+ * | VEC       | INT value | The element. Unboxed when @p type is INT, HANDLE, REAL or BOOL; otherwise the element's DYN box. |
+ * | MAP       | A key of any type but VOID and PVALUE | The value stored under the key, with the same rule as VEC. |
+ * | STRUCT    | A constant INT | The field, as stored. Field indexes go up to 255. |
+ * | STRING    | INT value | The code point at that position. @p type must be INT. |
+ *
+ * An index outside the vector or string, or a key missing from the map,
+ * panics (index out of range). A field index is not checked.
+ *
+ * @param b          The block the instruction is appended to. Must not be NULL.
+ * @param type       The type of the value read. Must not be VOID.
+ * @param container  The container: a VEC, MAP, STRUCT or STRING value. Must not be NULL.
+ * @param index      The index or key. Must not be NULL.
+ * @return The value read, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_get(
+    woort_IRv2Block* b,
+    woort_IRv2Type type,
+    const woort_IRv2Value* container,
+    const woort_IRv2Value* index);
+
+/**
+ * @brief Overwrite an element, a value under a key or a field.
+ *
+ * | container | index | stored value |
+ * |-----------|-------|---------------|
+ * | VEC       | INT value | @p value: INT, HANDLE, REAL and BOOL are boxed, other types are stored as their box. |
+ * | MAP       | A key of any type but VOID and PVALUE | Same rule as VEC. The key must exist. |
+ * | STRUCT    | A constant INT | @p value, as given. Field indexes go up to 1023. |
+ *
+ * An index outside the vector, or a key missing from the map, panics (index
+ * out of range). A field index is not checked. A PVALUE cannot be stored in a
+ * vector or map. To store under a key that may be missing, use
+ * woort_IRv2_set_or_insert().
+ *
+ * @param b          The block the instruction is appended to. Must not be NULL.
+ * @param container  The container: a VEC, MAP or STRUCT value. Must not be NULL.
+ * @param index      The index or key. Must not be NULL.
+ * @param value      The value to store. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* container,
+    const woort_IRv2Value* index,
+    const woort_IRv2Value* value);
+
+/**
+ * @brief Store a value under a map key, adding the pair when the key is missing.
+ *
+ * @p value is stored like the values of a vector: INT, HANDLE, REAL and BOOL
+ * are boxed, other types are stored as their box. A PVALUE cannot be stored.
+ *
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param map    The map. Must be of type MAP. Must not be NULL.
+ * @param key    The key. Any type but VOID and PVALUE. Must not be NULL.
+ * @param value  The value to store. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set_or_insert(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* map,
+    const woort_IRv2Value* key,
+    const woort_IRv2Value* value);
+
+/* ========== Containers ========== */
+
+/** @name Containers
+ * @brief Build a container from a list of values.
+ *
+ * Element lists may contain spread values (see Spreads).
+ * @{
+ */
+
+/**
+ * @brief Create a vector.
+ *
+ * Element @p i of the vector is @p elements[i]. INT, HANDLE, REAL and BOOL
+ * values are boxed; NIL values and GC references are stored as their box. A
+ * PVALUE cannot be stored.
+ *
+ * @param b        The block the instruction is appended to. Must not be NULL.
+ * @param elements The elements, element 0 first. May be NULL if @p count is 0.
+ * @param count    Number of elements.
+ * @return The new vector of type VEC, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkvec(
+    woort_IRv2Block* b,
+    /* OPTIONAL */ const woort_IRv2Value* const* elements,
+    uint32_t count);
+
+/**
+ * @brief Create a map.
+ *
+ * @p pairs holds @p pair_count key-value pairs one after the other: k0, v0,
+ * k1, v1, ... Keys and values are stored like the elements of a vector. When
+ * a key appears more than once, the last pair wins.
+ *
+ * @param b           The block the instruction is appended to. Must not be NULL.
+ * @param pairs       The keys and values. May be NULL if @p pair_count is 0.
+ * @param pair_count  Number of key-value pairs.
+ * @return The new map of type MAP, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkmap(
+    woort_IRv2Block* b,
+    /* OPTIONAL */ const woort_IRv2Value* const* pairs,
+    uint32_t pair_count);
+
+/**
+ * @brief Create a struct.
+ *
+ * Field @p i of the struct is @p fields[i], stored as given.
+ *
+ * @param b        The block the instruction is appended to. Must not be NULL.
+ * @param fields   The field values, field 0 first. May be NULL if @p count is 0.
+ * @param count    Number of fields.
+ * @return The new struct of type STRUCT, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkstruct(
+    woort_IRv2Block* b,
+    /* OPTIONAL */ const woort_IRv2Value* const* fields,
+    uint32_t count);
+
+/**
+ * @brief Create a tagged union value.
+ *
+ * The result is a struct with two fields: field 0 holds @p tag as an INT and
+ * field 1 holds @p payload. woort_IRv2_get() reads them back.
+ *
+ * @param b        The block the instruction is appended to. Must not be NULL.
+ * @param payload  The value carried by this variant. Use a NIL value for a
+ *                 variant without one. Must not be NULL.
+ * @param tag      The number identifying the variant.
+ * @return The new value of type STRUCT, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkunion(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* payload,
+    uint32_t tag);
+
+/**@}*/
+
+/* ========== Calls and Closures ========== */
+
+/**
+ * @brief Call a function of this compiler.
+ *
+ * @p args[i] is the argument for parameter @p i. Each argument must have the
+ * type of its parameter and be available at the call. @p arg_count must equal
+ * the parameter count of @p callee, or exceed it when @p callee is variadic,
+ * in which case every extra argument must be of type DYN.
+ *
+ * The result has the return type of @p callee. When that type is VOID the
+ * result cannot be used.
+ *
+ * Placing the arguments on the VM stack is handled by the lowering; see
+ * doc/irv2.md.
+ *
+ * @param b          The block the call is appended to. Must not be NULL.
+ * @param callee     The function to call. Must not be NULL.
+ * @param args       The arguments. May be NULL if @p arg_count is 0.
+ * @param arg_count  Number of arguments.
+ * @return The return value, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call(
+    woort_IRv2Block* b,
+    const woort_IRv2Function* callee,
+    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    uint32_t arg_count);
+
+/**
+ * @brief Call a closure.
+ *
+ * The callee is a CLOSURE value, for example the result of
+ * woort_IRv2_mkclosure(), woort_IRv2_const_closure() or woort_IRv2_const_raw().
+ * Its signature is not known here, so @p result_type is given by the caller
+ * and the arguments are not checked.
+ *
+ * @param b            The block the call is appended to. Must not be NULL.
+ * @param callee       The closure to call. Must be of type CLOSURE. Must not be NULL.
+ * @param result_type  The type of the return value, or VOID.
+ * @param args         The arguments. May be NULL if @p arg_count is 0.
+ * @param arg_count    Number of arguments.
+ * @return The return value, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_value(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* callee,
+    woort_IRv2Type result_type,
+    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    uint32_t arg_count);
+
+/**
+ * @brief Call a native function.
+ *
+ * The arguments are not checked: a native function has no signature in IRv2.
+ * The result has the return type declared by woort_IRv2_native().
+ *
+ * @param b          The block the call is appended to. Must not be NULL.
+ * @param callee     The native function. Must not be NULL.
+ * @param args       The arguments. May be NULL if @p arg_count is 0.
+ * @param arg_count  Number of arguments.
+ * @return The return value, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_native(
+    woort_IRv2Block* b,
+    const woort_IRv2Native* callee,
+    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    uint32_t arg_count);
+
+/**
+ * @brief Create a closure of @p function.
+ *
+ * @p captures[i] becomes the value that woort_IRv2_capture() with index @p i
+ * yields inside @p function. Captures are copied into the closure by value.
+ *
+ * @param b              The block the instruction is appended to. Must not be NULL.
+ * @param function       The function to close over. Must not be NULL.
+ * @param captures       The captured values, capture 0 first. May be NULL if
+ *                       @p capture_count is 0.
+ * @param capture_count  Number of captured values. Must equal the captured
+ *                       value count of @p function.
+ * @return The new closure of type CLOSURE, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkclosure(
+    woort_IRv2Block* b,
+    const woort_IRv2Function* function,
+    /* OPTIONAL */ const woort_IRv2Value* const* captures,
+    uint32_t capture_count);
+
+/**
+ * @brief Collect the extra arguments of the current function into a vector.
+ *
+ * Only valid in a variadic function. The result holds the arguments beyond
+ * the declared parameters, in order, each as a DYN value.
+ *
+ * @param b  The block the instruction is appended to. Must not be NULL.
+ * @return The vector of extra arguments, of type VEC, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packargs(
+    woort_IRv2Block* b);
+
+/* ========== Spreads ========== */
+
+/** @name Spreads
+ * @brief Values that stand for several arguments or elements.
+ *
+ * A spread is created in a block but is not a value of its own: it may only
+ * appear in the argument or element list of woort_IRv2_call(),
+ * woort_IRv2_call_value(), woort_IRv2_call_native(), woort_IRv2_mkvec(),
+ * woort_IRv2_mkmap(), woort_IRv2_mkstruct() and woort_IRv2_mkclosure(), where
+ * it is replaced by the values it stands for. Using one anywhere else is an
+ * error.
+ * @{
+ */
+
+/**
+ * @brief The first @p count elements of a vector, as separate values.
+ *
+ * @param b       The block the spread belongs to. Must not be NULL.
+ * @param vector  The vector to take the elements from. Must be of type VEC. Must not be NULL.
+ * @param count   Number of elements. At most 255.
+ * @param boxed   False to pass each element unboxed, true to pass each
+ *                element as its DYN box.
+ * @return The spread, or NULL on out-of-memory.
+ * @note A vector shorter than @p count panics (index out of range) when the
+ *       spread is used.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* vector,
+    uint32_t count,
+    bool boxed);
+
+/**
+ * @brief All the elements of a vector, as separate values.
+ *
+ * The number of elements is known only at run time. The first @p fixed_count
+ * elements are passed unboxed, the remaining ones as their DYN box. A
+ * run-time spread must be the last element of an argument list and the only
+ * one in it; it cannot be used in an element list.
+ *
+ * @param b            The block the spread belongs to. Must not be NULL.
+ * @param vector       The vector to take the elements from. Must be of type VEC. Must not be NULL.
+ * @param fixed_count  Number of leading elements to pass unboxed. At most 255.
+ * @return The spread, or NULL on out-of-memory.
+ * @note A vector shorter than @p fixed_count panics (index out of range).
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_rest(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* vector,
+    uint32_t fixed_count);
+
+/**
+ * @brief The fields of a struct, as separate values.
+ *
+ * Field @p i is passed as a value of type @p field_types[i].
+ *
+ * @param b            The block the spread belongs to. Must not be NULL.
+ * @param structure    The struct to take the fields from. Must be of type STRUCT. Must not be NULL.
+ * @param field_types  The type of each field, field 0 first. May be NULL if
+ *                     @p field_count is 0.
+ * @param field_count  Number of fields. At most 255.
+ * @return The spread, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_struct(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* structure,
+    /* OPTIONAL */ const woort_IRv2Type* field_types,
+    uint32_t field_count);
+
+/**
+ * @brief The number of elements of a run-time spread.
+ *
+ * @param b       The block the value is used in. Must not be NULL.
+ * @param spread  A spread created by woort_IRv2_spread_rest(). Must not be NULL.
+ * @return The number of elements, as an INT value, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_count(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* spread);
+
+/**@}*/
+
+/* ========== Atomics and Once ========== */
+
+/** @name Atomics and Once
+ * @brief Operations on INT static storage slots that several threads share.
+ * @{
+ */
+
+/**
+ * @brief Read a slot with acquire semantics.
+ * @param b  The block the instruction is appended to. Must not be NULL.
+ * @param g  An INT slot. Must not be NULL.
+ * @return The value read, of type INT, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_aload(
+    woort_IRv2Block* b,
+    const woort_IRv2Global* g);
+
+/**
+ * @brief Write a slot with release semantics.
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param g      An INT slot. Must not be NULL.
+ * @param value  An INT value. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_astore(
+    woort_IRv2Block* b,
+    const woort_IRv2Global* g,
+    const woort_IRv2Value* value);
+
+/**
+ * @brief Compare a slot with @p expected and swap in @p desired when they are equal.
+ * @param b         The block the instruction is appended to. Must not be NULL.
+ * @param g         An INT slot. Must not be NULL.
+ * @param expected  An INT value. Must not be NULL.
+ * @param desired   An INT value. Must not be NULL.
+ * @return The value the slot had before the operation, so @p expected itself
+ *         when the swap happened, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cas(
+    woort_IRv2Block* b,
+    const woort_IRv2Global* g,
+    const woort_IRv2Value* expected,
+    const woort_IRv2Value* desired);
+
+/**
+ * @brief Thread-safe once-only initialization guard.
+ *
+ * @p flag is an INT slot used as a tri-state: 0 stands for uninitialized, 1
+ * for being initialized by another thread and 2 for initialized.
+ *
+ * - flag == 2: control jumps to @p target.
+ * - flag == 0: the flag is atomically changed to 1 and control continues with
+ *   the next instruction of @p b, which is expected to perform the
+ *   initialization and end with storing 2 into @p flag.
+ * - flag == 1, or the change failed because another thread won: the thread
+ *   waits until the flag becomes 2, then control jumps to @p target.
+ *
+ * The instructions that follow in @p b therefore only run on the thread that
+ * claimed the initialization.
+ *
+ * @param b       The block the instruction is appended to. It must not be terminated yet. Must not be NULL.
+ * @param flag    An INT slot. Must not be NULL.
+ * @param target  The block reached once initialization is complete. It takes no parameters. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_once(
+    woort_IRv2Block* b,
+    const woort_IRv2Global* flag,
+    woort_IRv2Block* target);
+
+/**@}*/
+
+/* ========== Traps ========== */
+
+/**
+ * @brief Abort the program with a message.
+ *
+ * @param b        The block the instruction is appended to. Must not be NULL.
+ * @param message  The message, of type STRING. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_panic(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* message);
+
+/**
+ * @brief Emit a debug trap (breakpoint).
+ *
+ * With a debugger attached, execution stops here. Without one, the
+ * instruction does nothing.
+ *
+ * @param b  The block the instruction is appended to. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_debugtrap(
+    woort_IRv2Block* b);
+
+/**
+ * @brief Emit an instruction that does nothing.
+ * @param b  The block the instruction is appended to. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_nop(
+    woort_IRv2Block* b);
+
+/* ========== Introspection and Debug Information ========== */
+
+/**
+ * @brief Get the type of a value.
+ * @param value  The value. Must not be NULL.
+ * @return Its type.
+ */
+WOORT_NODISCARD WOORT_IRv2_API woort_IRv2Type woort_IRv2_type_of(
+    const woort_IRv2Value* value);
+
+/**
+ * @brief Push a source location onto the function's source location stack.
+ *
+ * Instructions appended afterwards to any block of the function are
+ * associated with the top of that stack.
+ *
+ * @param f             The function. Must not be NULL.
+ * @param filepath      Path of the source file. May be NULL.
+ * @param begin_line    Start line number (0-based).
+ * @param begin_column  Start column number (0-based).
+ * @param end_line      End line number (0-based).
+ * @param end_column    End column number (0-based).
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_push_srcloc(
+    woort_IRv2Function* f,
+    /* OPTIONAL */ const char* filepath,
+    uint32_t begin_line,
+    uint32_t begin_column,
+    uint32_t end_line,
+    uint32_t end_column);
+
+/**
+ * @brief Pop the top of the function's source location stack.
+ *
+ * The stack must not be empty, otherwise an assert is triggered.
+ *
+ * @param f  The function. Must not be NULL.
+ */
+WOORT_IRv2_API void woort_IRv2_pop_srcloc(
+    woort_IRv2Function* f);
+
+#ifdef __cplusplus
+}
+#endif

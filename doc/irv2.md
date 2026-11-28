@@ -1,0 +1,660 @@
+# IRv2（带类型的 SSA 中间表示）
+
+> **状态**：本文描述 IRv2 的接口与设计。接口声明在 [`include/woort_irv2.h`](../include/woort_irv2.h)；把 IRv2 变换成字节码的 lowering 尚未实现，「调用与容器的 lowering」「指令选择」「变量与出 SSA」三节是它要遵守的规则，「性能」一节的指令数是设计目标而不是测量结果。
+
+## 概述
+
+[`ir.md`](./ir.md) 介绍的 IR（下称 LIR）经过寄存器分配后与字节码基本对齐。它不建模操作数栈：每个实参靠一条带栈检查的 `PUSHCHK` 压栈，实参逆序、容器元素正序等约定由调用方维护，`argc`、`count` 与实际压入的数量是否一致也没有人检查。
+
+IRv2 是 LIR 之上的一层更高层的 IR：
+
+* **带类型。** 每个值在创建时声明它在 VM 栈槽中的表示类型。指令按操作数的类型选择字节码指令，并断言类型匹配；整数除法的检查、比较与分支的融合、装箱都由 IRv2 完成。
+* **SSA 形式。** 一个值只定义一次。函数是基本块的列表，每个块以一条终结指令结束并且可以带参数，分支为它跳向的块传递实参。
+* **符号引用。** 常量按值引用，函数和静态存储槽按句柄引用。常量池由编译器管理，在 `finish` 时填好。
+* **调用与构造接收实参列表。** 实参放在 VM 栈的什么位置由 lowering 决定，调用方不再接触栈。
+
+三个目标贯穿整个接口：
+
+| 目标 | 含义 |
+|------|------|
+| 含义准确 | 每个接口只有一种含义，不依赖没有写出来的协议（压栈顺序、下标的种类、`argc` 与压栈数量一致等） |
+| 安全 | 误用在 Debug 构建下由 `assert` 报告；生成的代码不会写到尚未预留的栈槽上 |
+| 高性能 | 构建 IR 的开销与指令数成线性；生成的指令数以不多于 LIR 为目标，调用和构造不逐个压栈 |
+
+IRv2 不替代 LIR。`woort_IRv2_finish()` 把每个函数变换到 LIR，再交给 `woort_IRCompiler_finish()` 完成寄存器分配和字节码发射。VM、字节码和 LIR 的公开接口都不变。
+
+## 概念
+
+| 概念 | 句柄 | 说明 |
+|------|------|------|
+| 编译器 | `woort_IRv2Compiler` | 拥有用它构建的一切：函数、常量、静态存储槽 |
+| 函数 | `woort_IRv2Function` | 基本块的列表；声明参数、捕获和返回类型 |
+| 基本块 | `woort_IRv2Block` | 一段直线代码，以一条终结指令结束，可以带参数 |
+| 值 | `woort_IRv2Value` | 一个 SSA 值：指令的结果、常量、函数参数、捕获值或块参数 |
+| 变量 | `woort_IRv2Variable` | 可变的局部变量，`finish` 时提升为 SSA |
+| 静态存储槽 | `woort_IRv2Global` | CodeEnv 静态存储区里的一个槽 |
+| 原生函数 | `woort_IRv2Native` | 调用方自己填入常量池的 native 函数 |
+
+```text
+woort_IRv2_compiler()
+        │
+        │  woort_IRv2_const_int() 等          常量（按值去重）
+        │  woort_IRv2_global()                静态存储槽
+        ▼
+woort_IRv2_function(c, ..., &entry)          每个函数
+        │
+        │  woort_IRv2_param() / capture()     函数入口可用的值
+        │  woort_IRv2_variable()              可变局部变量
+        │  woort_IRv2_block()                 基本块
+        │  woort_IRv2_<指令>(b, ...)          往块里追加指令
+        │  woort_IRv2_br() / cond_br() / ret()  结束一个块
+        ▼
+woort_IRv2_set_entry(c, f)                   入口函数
+        ▼
+woort_IRv2_finish(c, &cenv)                  产出常量池已填好的 CodeEnv
+        ▼
+woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影响
+```
+
+### 调用约定
+
+* 指令函数的第一个参数是它要追加到的块。没有「当前块」之类的隐式状态，所以也不会出现忘了一致地切换块的错误。
+* 产生值的指令返回这个值，只有内存不足时才返回 `NULL`。不产生值的指令返回 `bool`。
+* 标了 `OPTIONAL` 的数组参数，在紧跟它的个数为零时可以为 `NULL`。
+* 误用是程序错误，Debug 构建下由 `assert` 报告，Release 构建不检查。
+* 一个编译器只在一个线程里使用。
+* `woort_IRv2_type_of()` 返回一个值的类型，供不跟踪类型的封装代码使用。
+
+## 值与类型
+
+### 类型
+
+`woort_IRv2Type` 描述值在 VM 栈槽里的表示，这正是选择指令所需要的信息。
+
+| 类型 | VM 栈槽表示 | 说明 |
+|------|-------------|------|
+| `VOID` | 无 | 只用作返回类型 |
+| `INT` | 64 位有符号整数 | |
+| `HANDLE` | 整数槽里的 64 位句柄 | 只支持 `add`、`sub` 和比较 |
+| `BOOL` | 整数槽里的 0 或 1 | |
+| `NIL` | 零字 | |
+| `REAL` | `double` | |
+| `STRING` | UTF-8 字符串 | |
+| `DYN` | `woort_DynBox` | |
+| `VEC` | 向量 | 元素是 `DYN` |
+| `MAP` | 映射 | 键和值都是 `DYN` |
+| `STRUCT` | 结构体 | 字段原样存放；tuple 和 union 也是它 |
+| `CLOSURE` | 闭包 | |
+| `GCHANDLE` | GC 句柄 | 只由原生函数产生 |
+| `PVALUE` | 指向一个堆单元的指针 | |
+
+`INT`、`HANDLE`、`BOOL`、`NIL` 构成**整数族**：它们占用同一种 64 位整数槽。`HANDLE`、`INT`、`NIL` 之间互相转换不产生指令，转成 `BOOL` 是一次「不等于 0」的比较。类型检查要求操作数的类型完全相等，整数族之间的改写也要显式经过 `cast`。
+
+装箱只是整数族和 `REAL` 的一种编码：`NIL` 值本身就是装箱后的 nil，GC 引用本身就是它自己的装箱。因此 `STRING`、`VEC`、`MAP`、`STRUCT`、`GCHANDLE`、`CLOSURE`、`NIL` 转成 `DYN` 都不产生指令。
+
+涉及 `DYN` 的指令（`cast`、`unbox`、`check`、`assert_type`）把 IRv2 类型映射成装箱标签：`HANDLE` 对应 `INT`，其余同名。
+
+### 值的种类
+
+| 值从哪里来 | 定义点 | 可以在哪里使用 |
+|------------|--------|----------------|
+| 指令的结果 | 该指令所在的位置 | 定义支配使用的地方 |
+| 常量（`woort_IRv2_const_*`） | 无处不在 | 任何函数的任何块 |
+| 函数参数（`woort_IRv2_param`）、捕获值（`woort_IRv2_capture`） | 函数入口 | 该函数的任何块 |
+| 块参数（`woort_IRv2_block_param`） | 该块的起点 | 该块支配的块 |
+
+**定义点支配使用点**是 SSA 的核心规则：从入口块到使用点的每一条路径都经过定义点。分支为块传递的实参，必须在前驱块的末尾可用。
+
+值定义之后不能再写。要把同一个变量先后存成不同的值，用 `woort_IRv2Variable`，或者用带参数的块手工表达。
+
+### 常量
+
+常量由编译器按值去重，在 `finish` 时写入常量池，可以在任何函数里使用。
+
+| 函数 | 得到的常量 | 常量池的填写方式 |
+|------|------------|------------------|
+| `woort_IRv2_const_int`、`woort_IRv2_const_handle`、`woort_IRv2_const_bool`、`woort_IRv2_const_nil` | 整数族 | `woort_CodeEnv_set_const_int` |
+| `woort_IRv2_const_real` | `REAL` | `woort_CodeEnv_set_const_real` |
+| `woort_IRv2_const_string` | `STRING` | `woort_CodeEnv_set_const_buffer` |
+| `woort_IRv2_const_box` | 标量常量的 `DYN` 装箱 | `woort_CodeEnv_set_const_box_*` |
+| `woort_IRv2_const_struct` | 字段全是常量的 `STRUCT` | `woort_CodeEnv_set_const_struct` |
+| `woort_IRv2_const_closure` | 不捕获的函数的 `CLOSURE` | `woort_CodeEnv_set_const_script_closure` |
+
+`woort_IRv2_add_constant()` 留出一个 IRv2 不管理的常量池槽，调用方在 `finish` 之后自己填写，再用 `woort_IRv2_const_raw()`（作为值使用）或 `woort_IRv2_native()`（作为调用目标）把它引进 IR。外部 native 函数目前走这条路。
+
+### 变量
+
+`woort_IRv2_variable()` 声明一个可变局部变量，`woort_IRv2_store_var()` 写，`woort_IRv2_load_var()` 读。读到的是沿执行路径最近一次写入的值：同一块里更早的写入，否则是从前驱块流进来的值。写入必须支配读取：读一个在某条路径上尚未写入的变量是错误。
+
+变量是给树遍历式前端准备的设施：循环体会修改哪些变量，要到发射完循环体才知道，而带参数的块要求在第一次跳向它之前就把参数定下来。`finish` 把变量提升为 SSA（见[变量与出 SSA](#变量与出-ssa)），只在值真正合流的地方生成块参数。不用变量、直接用块参数手工维护 SSA 也完全可以。
+
+### 静态存储槽
+
+`woort_IRv2_global()` 分配一个带类型的静态存储槽，初始为 nil，`woort_IRv2_load()` 读、`woort_IRv2_store()` 写（写入带写屏障）。槽按创建顺序编号，`woort_IRv2_global_index()` 给出下标，供 `woort_CodeEnv_set_static_value()` 一类接口使用，例如 REPL 把上一轮的静态变量带到下一轮。
+
+`INT` 类型的槽还可以当原子变量用（`woort_IRv2_aload`、`woort_IRv2_astore`、`woort_IRv2_cas`）和一次性初始化标志（`woort_IRv2_once`）。
+
+## 函数与基本块
+
+### 创建函数
+
+```c
+woort_IRv2Block* entry;
+woort_IRv2Function* f = woort_IRv2_function(c, "fib",
+    param_types, param_count,       /* 参数类型 */
+    variadic,                       /* 是否接收多余的实参 */
+    captured_types, captured_count, /* 捕获值的类型 */
+    WOORT_IRv2_TYPE_INT,            /* 返回类型，VOID 表示不返回值 */
+    &entry);
+```
+
+函数创建时只有一个空块 `entry`。`woort_IRv2_param()`、`woort_IRv2_capture()` 给出的值在整个函数里可用。
+
+入口块不能有参数，也不能成为跳转目标。
+
+变参函数的计数槽由 IRv2 管理：调用方只管多传 `DYN` 类型的实参，被调方用 `woort_IRv2_packargs()` 把多余的实参收成一个 `VEC`。
+
+`woort_IRv2_function_export()` 把函数以给定的名字登记成 CodeEnv 的 extern 常量，`finish` 之后其它代码可以用 `woort_load_extern_const()` 按名字取到它的闭包。入口函数由 `woort_IRv2_set_entry()` 以 `WOORT_DEFAULT_ENTRY` 之名登记，不需要再导出。一个函数只导出一次，名字在编译器内唯一。
+
+### 块与终结指令
+
+```c
+woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_before);
+```
+
+块按创建顺序排布，`insert_before` 可以把新块插到某个已有块之前。参数列表在创建时就定下来：之后每条跳向它的分支都要为每个参数传一个实参，个数和类型都要相符。
+
+每个块以恰好一条终结指令结束：
+
+| 指令 | 含义 |
+|------|------|
+| `woort_IRv2_br(b, target, args, n)` | 跳到 `target` |
+| `woort_IRv2_cond_br(b, cond, t, targs, tn, e, eargs, en)` | `cond` 非零跳到 `t`，否则跳到 `e`；两个目标各带自己的实参 |
+| `woort_IRv2_ret(b, value)` | 返回；返回类型为 `VOID` 时 `value` 为 `NULL` |
+
+没有 fallthrough：块不以终结指令结束就没有后继。往已经终结的块里追加指令是错误。
+
+### 可达性
+
+`finish` 只处理从入口块可达的块。前端经常先建好合流块再发现两个分支都返回了，这种不可达的块可以不写终结指令，也不会生成代码。反过来，一个可达的块必须以终结指令结束。
+
+### 源码位置
+
+`woort_IRv2_push_srcloc()` / `woort_IRv2_pop_srcloc()` 维护函数的源码位置栈，之后追加到该函数任意块的指令都关联栈顶的位置，与 LIR 的 [srcloc](./ir.md#源码位置srcloc) 相同。
+
+## 指令
+
+所有指令都追加到第一个参数指定的块。会陷入的指令在各自的表里注明。
+
+### 静态存储与内存
+
+| 指令 | 含义 |
+|------|------|
+| `woort_IRv2_load(b, g)` | 读静态存储槽，得到该槽类型的值 |
+| `woort_IRv2_store(b, g, value)` | 写静态存储槽 |
+| `woort_IRv2_mkpvalue(b, value)` | 分配一个堆单元，内容为 `value`，得到 `PVALUE` |
+| `woort_IRv2_loadpvalue(b, ptr, type)` | 读 `ptr` 指向的单元，`type` 说明其中值的类型 |
+| `woort_IRv2_storepvalue(b, ptr, value)` | 覆盖 `ptr` 指向的单元（带写屏障） |
+
+### 运算
+
+两个操作数的类型必须相同，结果的类型也是它。
+
+| 指令 | `INT` | `HANDLE` | `REAL` | `STRING` | 字节码 |
+|------|-------|----------|--------|----------|--------|
+| `woort_IRv2_add` | ✓ | ✓ | ✓ | ✓（连接） | `ADDI` / `ADDR` / `ADDS` |
+| `woort_IRv2_sub` | ✓ | ✓ | ✓ | | `SUBI` / `SUBR` |
+| `woort_IRv2_mul` | ✓ | | ✓ | | `MULI` / `MULR` |
+| `woort_IRv2_div` | ✓ | | ✓ | | `CHKDIVILR` + `DIVI`，`DIVR` |
+| `woort_IRv2_mod` | ✓ | | ✓ | | `CHKDIVILR` + `MODI`，`MODR` |
+| `woort_IRv2_neg` | ✓ | | ✓ | | `NEGI` / `NEGR` |
+
+整数的 `div`、`mod` 前面有一条检查，除数是 0 和 −1 以外的常量时省略。检查在除数为 0 以及 `INT64_MIN` 除以 −1 时 panic（整数除法失败）。`REAL` 的除法不检查。整数运算不做溢出检查。
+
+### 比较与逻辑
+
+| 指令 | 含义 |
+|------|------|
+| `woort_IRv2_cmp(b, pred, lhs, rhs)` | 比较，结果是 `BOOL` |
+| `woort_IRv2_and`、`woort_IRv2_or`、`woort_IRv2_not` | 逻辑运算，操作数和结果都是 `BOOL` |
+
+`INT` 和 `HANDLE` 按有符号 64 位整数比较，`REAL` 按 `double`，`STRING` 按内容，六个谓词都适用。其它类型只支持 `EQ` 和 `NE`：两个值的栈槽逐位相同才算相等，所以字符串、动态值和 GC 引用按身份比较。
+
+`woort_IRv2_and`、`woort_IRv2_or` 不短路：两个操作数都是已经算出来的值。需要短路时用 `woort_IRv2_cond_br`。
+
+### 转换与动态类型
+
+`woort_IRv2_cast(b, value, type)` 覆盖 VM 能做的全部转换，具体对应关系见头文件里的表。几个要点：
+
+* 转成自己的类型不产生指令。
+* 整数族内部：`HANDLE` 与 `INT` 互转、`NIL` 转成二者都不产生指令；转成 `BOOL` 是「不等于 0」。
+* 从 `DYN` 转到 `NIL`、`VEC`、`MAP`、`STRUCT`、`GCHANDLE`、`CLOSURE` 是拆箱，内容不是恰好那个类型时 panic（bad cast）。
+
+| 指令 | 含义 | 字节码 | 运行时错误 |
+|------|------|--------|------------|
+| `woort_IRv2_cast(b, value, type)` | 转换，允许强制 | 见头文件的表 | bad cast |
+| `woort_IRv2_unbox(b, value, type)` | 取出 `DYN` 的内容，要求恰好是 `type`，不做任何转换 | `UNBOXDYN` | bad type |
+| `woort_IRv2_check(b, value, type)` | `DYN` 的内容是否恰好是 `type`，结果是 `BOOL` | `CHECKDYN` | |
+| `woort_IRv2_assert_type(b, value, type)` | 断言 `DYN` 的内容类型 | `ASSERTDYN` | bad type |
+
+### 索引
+
+| 指令 | 容器 | 下标 | 结果 |
+|------|------|------|------|
+| `woort_IRv2_get(b, type, c, i)` | `VEC` | `INT` 值 | 元素：`type` 是 `INT`、`HANDLE`、`REAL`、`BOOL` 时得到拆箱后的值，否则得到元素的 `DYN` 装箱 |
+| | `MAP` | 除 `VOID`、`PVALUE` 外任意类型的键 | 键对应的值，规则同上 |
+| | `STRUCT` | `INT` 常量 | 字段，原样 |
+| | `STRING` | `INT` 值 | 该位置的码点，`type` 必须是 `INT` |
+
+| 指令 | 容器 | 下标 | 写入的值 |
+|------|------|------|----------|
+| `woort_IRv2_set(b, c, i, v)` | `VEC` | `INT` 值 | 整数族和 `REAL` 被装箱，其它类型按其装箱写入 |
+| | `MAP` | 键 | 同上；**键必须已存在** |
+| | `STRUCT` | `INT` 常量 | 原样写入 |
+| `woort_IRv2_set_or_insert(b, map, key, v)` | `MAP` | 键 | 同上；**键不存在则插入** |
+
+map 的两种写法是两个接口，值本身不区分：`set` 对应 `STIDDICT*`，`set_or_insert` 对应 `STIDMAP*`。`PVALUE` 不能放进向量或 map。
+
+下标越界、键不存在时 panic（index out of range）。结构体字段的下标不检查。
+
+### 容器
+
+| 指令 | 结果 |
+|------|------|
+| `woort_IRv2_mkvec(b, elements, count)` | `VEC`，第 `i` 个元素是 `elements[i]` |
+| `woort_IRv2_mkmap(b, pairs, pair_count)` | `MAP`，`pairs` 依次是 k0、v0、k1、v1……；重复的键以后面的为准 |
+| `woort_IRv2_mkstruct(b, fields, count)` | `STRUCT`，字段原样存放 |
+| `woort_IRv2_mkunion(b, payload, tag)` | 两个字段的 `STRUCT`：字段 0 是 `tag`，字段 1 是 `payload` |
+
+`mkvec` 和 `mkmap` 的值按向量的规则装箱。元素列表里可以放展开值。
+
+### 调用与闭包
+
+| 指令 | 被调方 | 检查 |
+|------|--------|------|
+| `woort_IRv2_call(b, callee, args, n)` | 本编译器里的函数 | 实参的个数和类型 |
+| `woort_IRv2_call_value(b, callee, result_type, args, n)` | 一个 `CLOSURE` 值 | 无（签名未知，返回类型由调用方声明） |
+| `woort_IRv2_call_native(b, callee, args, n)` | `woort_IRv2_native()` 声明的原生函数 | 无 |
+| `woort_IRv2_mkclosure(b, function, captures, n)` | — | 捕获的个数和类型 |
+| `woort_IRv2_packargs(b)` | — | 只能用在变参函数里 |
+
+`call` 的 `args[i]` 是第 `i` 个参数的实参。被调方是变参函数时可以多传，多出的实参必须是 `DYN`。结果的类型是被调方的返回类型；返回类型为 `VOID` 时结果不能被使用。
+
+调用方不接触操作数栈：压栈、取结果、恢复栈指针都在 lowering 里完成。
+
+`mkclosure` 的 `captures[i]` 就是 `function` 里面 `capture(i)` 读到的值，按值复制进闭包。
+
+### 展开
+
+展开值代表若干个实参或元素，只能出现在 `call`、`call_value`、`call_native`、`mkvec`、`mkmap`、`mkstruct`、`mkclosure` 的列表里。
+
+| 指令 | 展开的值 |
+|------|----------|
+| `woort_IRv2_spread(b, vector, count, boxed)` | 向量的前 `count` 个元素；`boxed` 决定传内容还是传 `DYN` 装箱 |
+| `woort_IRv2_spread_rest(b, vector, fixed_count)` | 向量的全部元素，个数到运行时才知道；前 `fixed_count` 个传内容，其余传装箱 |
+| `woort_IRv2_spread_struct(b, structure, field_types, count)` | 结构体的各个字段，类型由 `field_types` 给出 |
+| `woort_IRv2_spread_count(b, spread)` | `spread_rest` 的元素个数，`INT` |
+
+运行期展开（`spread_rest`）必须是参数列表的最后一个元素，并且列表里只能有一个；它不能用在元素列表里，因为容器的元素个数必须是静态的。
+
+`spread` 和 `spread_rest` 展开时向量不够长会 panic（index out of range）。
+
+### 原子操作与一次性初始化
+
+| 指令 | 含义 |
+|------|------|
+| `woort_IRv2_aload(b, g)` | acquire 读 |
+| `woort_IRv2_astore(b, g, value)` | release 写 |
+| `woort_IRv2_cas(b, g, expected, desired)` | 槽的值等于 `expected` 时换成 `desired`；结果是操作之前槽里的值，所以成功时就是 `expected` |
+| `woort_IRv2_once(b, flag, target)` | 一次性初始化，语义与 [`woort_IR_jifinited`](./ir.md#原子操作与一次性初始化) 相同 |
+
+`once` 不是终结指令，但它会转移控制：`flag` 为 2 时跳到 `target`，只有抢到初始化的那个线程才会继续执行 `b` 里后面的指令。
+
+### 陷阱
+
+| 指令 | 含义 |
+|------|------|
+| `woort_IRv2_panic(b, message)` | 带着消息终止程序 |
+| `woort_IRv2_debugtrap(b)` | 断点：有调试器时停在这里，没有时什么都不做 |
+| `woort_IRv2_nop(b)` | 什么都不做 |
+
+## 调用与容器的 lowering：操作数窗口
+
+VM 的调用约定要求实参位于 `sp + 1` 起的位置，`MK*` 也从栈顶读元素。LIR 的做法是逐个 `PUSHCHK`；IRv2 把实参写进一块**在函数入口就预留好的区域**。
+
+### 栈的布局
+
+```text
+高地址
+  SB + 3 ...        参数
+  SB + 2            返回地址 / 返回值
+  SB + 1            调用方式与调用者的 SB 偏移
+  SB + 0 ...        捕获值
+  SB - k ...        函数帧：寄存器（LIR 分配）
+  ...               操作数窗口，W 个槽（槽 0 最靠近 sp）
+sp ──────────────   函数体内 sp 始终停在这里
+低地址              被调函数的帧从这里往下生长
+```
+
+窗口的大小 W 是函数里所有调用和构造中**最大的静态操作数个数**（带运行期展开的不算，见后）。函数入口的 `PUSHRCHK` 把寄存器帧和窗口一并预留，所以窗口是入口检查覆盖的，函数体内不需要再检查。
+
+### 值到窗口槽的对应
+
+消费者从 `sp + 1` 起依次读各个值，也就是窗口槽 0、1、2……。VM 的读取顺序决定了每个值落在哪个槽：
+
+| 消费者 | 值 | 窗口槽 |
+|--------|----|--------|
+| 调用 | 第 `i` 个实参 | `i` |
+| `mkvec`、`mkstruct`、`mkclosure` | 第 `i` 个元素 / 字段 / 捕获 | `count − 1 − i` |
+| `mkmap` | 第 `i` 对的值 | `2i` |
+| | 第 `i` 对的键 | `2i + 1` |
+
+### 静态实参的写法
+
+没有展开的消费者按下表把每个值写进它的窗口槽，然后执行 `CALL*` 加 `RESULTNP`（结果有人用时），或者 `MK*NP`。两种消费指令都不弹栈，`sp` 不动。
+
+| 值的来源 | 写入方式 |
+|----------|----------|
+| 常量 | `LOAD`（放不进 8 位偏移时用 `LOADEX`） |
+| 全局读，且只在这里使用 | `LOAD` |
+| 纯粹、不会陷入的指令的结果，且只在这里使用 | 那条指令直接以窗口槽为目标，不再经过寄存器 |
+| 嵌套调用的结果，且只在这里使用 | 内层调用的 `RESULTNP` 直接以窗口槽为目标 |
+| 其它 | `MOVST` |
+
+「下沉」要满足的条件是：定义与使用在同一个块里，定义之后到使用之前没有别的调用或构造（它们会复用窗口），并且结果没有别的用途。会陷入的指令（除法、拆箱、越界检查的索引读取）不下沉，免得改变副作用的先后。定义在别的块里的值、块参数、多次使用的值，都走 `MOVST`。
+
+内层调用会复用同一批窗口槽，所以外层的其它实参在内层调用返回之后才写；只有直接写进槽的内层结果例外。结果另作他用的嵌套调用先留在寄存器里，轮到外层调用时再 `MOVST`。
+
+### 带展开的消费者
+
+展开值由 `UNPACKVEC` / `UNPACKVECX` / `UNPACKVECALL` 入栈，它们自带栈检查；`spread_struct` 的每个字段是一条 `PUSHIDSTRUCT` 或 `PUSHIDSTBOX{I,R,B}`。此时的规则是：
+
+1. 值列表按**逆序**入栈（列表的最后一项最先入栈，所以第一项在栈顶）。轮到展开值时由上述指令一次压入它的全部值；其余的值用 `PUSHSCHK`。
+2. 执行消费指令。`MK*` 用会弹栈的原指令，它自己就把 `sp` 恢复到窗口底；调用用 `RESULTNP`（结果没人用时什么都不发）取结果。
+3. 调用之后用 `POPR` 弹出静态压入的值，有运行期展开时再用 `POPRS` 弹出它，让 `sp` 回到窗口底。
+
+变参函数的计数实参由 lowering 计算：全是静态实参时是一个常量，带运行期展开时是 `spread_count` 加上前面的静态个数。
+
+### 窗口的上限
+
+入口预留的窗口最多 32 个槽。某个消费者需要更多时，lowering 在它前面用 `PUSHRCHK` 临时补足差额，之后用 `POPR` 收回，避免一个很少执行的大调用让函数的每一帧都多占栈。
+
+## 指令选择
+
+| IRv2 | 选择规则 |
+|------|----------|
+| `add`、`sub`、`mul`、`div`、`mod`、`neg`、`cmp` | 由操作数类型选整数族、`REAL` 或 `STRING` 的指令 |
+| `div`、`mod`（`INT`） | 除数是 0 和 −1 以外的常量时不发 `CHKDIVILR` |
+| `cond_br` 的条件是一个没有其它用途的 `cmp`，且操作数是 `INT` 或 `HANDLE` | 融合成 `JCC_LT` 一类的比较跳转，不再生成布尔值 |
+| `get`、`set`、`set_or_insert` | 由容器类型、下标类型和值类型选出 `LDID*` / `STID*` 的具体变体；结构体用常量下标 |
+| `cast` 到 `DYN`，来源是只在这里使用的结构体字段读取 | 融合成 `LDIDSTBOX{I,R,B}` |
+| `mkvec`、`mkmap` 的整数族和 `REAL` 元素 | `BOXDYN` 直接以窗口槽为目标 |
+| 布局 | `cond_br` 的某个目标正好是下一个块时只发一条条件跳转；`br` 到下一个块时不发指令 |
+
+其余的编码选择（compound 形式、操作数宽度、跳转方向与溢出展开、常量加载的位置）仍由 LIR 完成。
+
+## 变量与出 SSA
+
+### 提升
+
+`finish` 对每个函数做一次：
+
+1. 标记从入口可达的块，其余块丢弃。
+2. 为每个块算出「各个变量在块入口的值」：块里第一次读之前有写，就用那个写；只有一个前驱，就取该变量在前驱块末尾的值；有多个前驱，就给这个块加一个参数，再从各个前驱求值。
+3. 参数是按需生成的：只有变量在某个合流点之后被读到，才会在那里出现参数。循环回边带来的循环依赖，靠「先登记参数、再递归求前驱的值」解决。
+
+读到一个在任何前驱里都没有写过的变量，是错误。
+
+### 出 SSA
+
+每个 SSA 值对应一个 LIR 的虚拟寄存器，之后交给 LIR 的线性扫描分配栈槽，不再活跃的值会共用槽位。
+
+块参数在各条前驱边上取值：
+
+| 边上的值 | 处理 |
+|----------|------|
+| 常量 | 在前驱块里加载到参数的寄存器 |
+| 前驱块里一条指令的结果，且只在这条边上使用 | 那条指令直接以参数的寄存器为目标，不产生搬运 |
+| 其它 | 在前驱块末尾发一条 `MOV` |
+
+前驱块有多个后继、而参数的寄存器在另一条路径上还有用时，搬运不能放在前驱块末尾，否则会破坏那条路径上的值。这种情况拆出一条边：新建一个只含搬运和跳转的块。
+
+SSA 的已知代价落在变量上：变量只在部分分支里被修改、合流之后又被读取时，没有修改的那条边按上表最后一行多一条 `MOV`。单用途的来源值由定义直接写入，不产生搬运。
+
+### 调试模式
+
+`woort_IRv2_set_debug_variables(c, true)` 之后，每个变量在整个生命周期里占用一个帧槽，读写直接访问该槽，不为变量生成块参数，效果与 LIR 的虚拟寄存器相同。代价是放弃对变量的上述优化，换来调试器可以按名字显示变量。
+
+## 安全规则
+
+以下情况都是误用，Debug 构建下 `assert` 触发；Release 构建不检查，结果未定义。
+
+**块与控制流**
+
+* 往已经终结的块里追加指令，或者给一个块发第二条终结指令。
+* 把入口块当作跳转目标。
+* `br` / `cond_br` 的实参个数或类型与目标块的参数不符。
+* `finish` 时有可达的块没有终结指令，或者没有设置入口函数。
+* `once` 的目标块带有参数。
+
+**值**
+
+* 使用定义点不支配使用点的值，包括分支实参在前驱块末尾不可用。
+* 读取没有支配性写入的变量。
+* 使用 `VOID` 类型的值：`VOID` 函数的返回值，或者显式声明为 `VOID` 的 `call_value` 结果。
+* 在实参或元素列表之外使用展开值；参数列表里有不止一个运行期展开，或者它不是最后一项；在元素列表里使用运行期展开。
+* 把一个编译器的值、函数、槽或块用在另一个编译器里。
+
+**类型**
+
+* 两个操作数类型不同的运算或比较；对 `HANDLE` 做 `mul` / `div` / `mod`，对整数族或 `REAL` 以外的类型做算术。
+* 运算、调用实参、`store`、`store_var`、`mkclosure` 的捕获与声明的类型不符（整数族之间也要经过 `cast`）。
+* `cast` 到表中不允许的组合；`unbox`、`check`、`assert_type` 的操作数不是 `DYN`，或者 `type` 是 `VOID`、`DYN`。
+* `get` 的容器类型与下标类型不匹配，或者结构体用了非常量的下标。
+* 把 `PVALUE` 放进向量或 map，或者当作 map 的键。
+
+**函数**
+
+* `call` 的实参个数少于参数个数，或者非变参函数的实参个数多于参数个数；多出的实参不是 `DYN`。
+* `mkclosure` 的捕获个数或类型与模板函数不符；`const_closure` 的函数有捕获。
+* 在非变参函数里使用 `packargs`。
+
+## 性能
+
+### 生成的代码
+
+下面是设计目标，以「除调用指令之外的指令数 / 其中带栈检查的条数」计，实现时用白盒测试逐项核对：
+
+| 代码 | LIR | IRv2 |
+|------|-----|------|
+| `f(x)`，结果丢弃 | `PUSHSCHK`、`POPR`：2 / 1 | `MOVST`：1 / 0 |
+| `f(a, b)`，结果存入变量 | `PUSHSCHK` ×2、`RESULT`：3 / 2 | `MOVST` ×2、`RESULTNP`：3 / 0 |
+| `f(a + b, c)`，结果存入变量 | `ADDI`、`PUSHSCHK` ×2、`RESULT`：4 / 2 | `ADDI` 直接写槽、`MOVST`、`RESULTNP`：3 / 0 |
+| `f(g(x), y)`，结果存入变量 | `PUSHSCHK` ×4、`RESULT` ×2：6 / 4 | `MOVST` ×2、`RESULTNP` ×2：4 / 0 |
+| 循环里每轮调用 `f(i)` | 每轮 `PUSHSCHK`、`POPR`：2 / 1 | 每轮 `MOVST`：1 / 0 |
+| `[a, b]`，`a`、`b` 是整数局部变量 | `BOXDYN` ×2、`PUSHSCHK` ×2、`MKVEC`：5 / 2 | `BOXDYN` ×2 直接写槽、`MKVECNP`：3 / 0 |
+
+要点：
+
+* 函数体里的调用和构造没有栈检查，检查只在入口的那条 `PUSHRCHK` 里。
+* `sp` 在函数体内不变（带展开的序列除外），循环里的调用每轮不需要重新预留。
+* 只用一次的实参表达式直接算进槽位，省掉寄存器和搬运。
+* 代价：每个函数帧多占 W 个槽（通常 1 到 4 个），GC 每轮多扫描这些槽；变量合流时可能有额外的 `MOV`。
+
+### 构建 IR 的开销
+
+* 指令追加到所属块的数组末尾，均摊常数时间；值从函数私有的池里分配。
+* 使用次数在创建指令时累计，定义点是已知的，下沉和出 SSA 的判断都是常数时间。
+* `finish` 对每个函数做常数趟线性扫描，加上 LIR 原有的流程。
+
+## 限制
+
+| 项 | 上限 | 超出时 |
+|----|------|--------|
+| 函数的捕获个数 | 1023 | 不允许 |
+| `mkvec` / `mkmap` / `mkstruct` / `mkclosure` 的值个数 | 255 | 改用会弹栈的 `MK*EXT`，之后重新预留窗口 |
+| `spread`、`spread_rest` 的个数，`spread_struct` 的字段下标 | 255 | 不允许 |
+| 结构体字段下标 | `get` 255，`set` 1023 | 不允许 |
+| 入口预留的窗口 | 32 个槽 | 按消费者临时预留 |
+
+## 示例
+
+以下示例省略了错误处理：返回的值为 `NULL`，或者指令返回的 `bool` 为 `false`，都表示内存不足。
+
+### 调用
+
+```c
+woort_IRv2Compiler* c = woort_IRv2_compiler();
+
+/* func add(a: int, b: int) -> int { return a + b; } */
+woort_IRv2Block* entry;
+const woort_IRv2Type two_ints[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+woort_IRv2Function* add = woort_IRv2_function(c, "add", two_ints, 2, false,
+    NULL, 0, WOORT_IRv2_TYPE_INT, &entry);
+woort_IRv2_ret(entry, woort_IRv2_add(entry, woort_IRv2_param(add, 0), woort_IRv2_param(add, 1)));
+
+/* func main() -> int { return add(1 + 2, add(3, 4)); } */
+woort_IRv2Function* main = woort_IRv2_function(c, "main", NULL, 0, false,
+    NULL, 0, WOORT_IRv2_TYPE_INT, &entry);
+{
+    const woort_IRv2Value* three = woort_IRv2_add(entry,
+        woort_IRv2_const_int(c, 1), woort_IRv2_const_int(c, 2));
+
+    const woort_IRv2Value* inner[2] = { woort_IRv2_const_int(c, 3), woort_IRv2_const_int(c, 4) };
+    const woort_IRv2Value* seven = woort_IRv2_call(entry, add, inner, 2);
+
+    const woort_IRv2Value* outer[2] = { three, seven };
+    woort_IRv2_ret(entry, woort_IRv2_call(entry, add, outer, 2));
+}
+woort_IRv2_set_entry(c, main);
+
+woort_CodeEnv* cenv;
+woort_IRv2_finish(c, &cenv);   /* 常量池已经填好，不需要再 set_const */
+```
+
+### 循环与变量
+
+```c
+/* func sum_to(n: int) -> int {
+       var i = 0; var acc = 0;
+       while (i < n) { acc = acc + i; i = i + 1; }
+       return acc;
+   } */
+const woort_IRv2Type one_int[1] = { WOORT_IRv2_TYPE_INT };
+woort_IRv2Function* f = woort_IRv2_function(c, "sum_to", one_int, 1, false,
+    NULL, 0, WOORT_IRv2_TYPE_INT, &entry);
+const woort_IRv2Value* n = woort_IRv2_param(f, 0);
+const woort_IRv2Value* zero = woort_IRv2_const_int(c, 0);
+const woort_IRv2Value* one  = woort_IRv2_const_int(c, 1);
+
+woort_IRv2Variable* i   = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "i");
+woort_IRv2Variable* acc = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "acc");
+
+woort_IRv2Block* cond = woort_IRv2_block(f, NULL, 0, NULL);
+woort_IRv2Block* body = woort_IRv2_block(f, NULL, 0, NULL);
+woort_IRv2Block* exit = woort_IRv2_block(f, NULL, 0, NULL);
+
+/* i = 0; acc = 0; */
+woort_IRv2_store_var(entry, i, zero);
+woort_IRv2_store_var(entry, acc, zero);
+woort_IRv2_br(entry, cond, NULL, 0);
+
+/* while (i < n) */
+woort_IRv2_cond_br(cond,
+    woort_IRv2_cmp(cond, WOORT_IRv2_PRED_LT, woort_IRv2_load_var(cond, i), n),
+    body, NULL, 0, exit, NULL, 0);
+
+/* acc = acc + i; i = i + 1; */
+woort_IRv2_store_var(body, acc,
+    woort_IRv2_add(body, woort_IRv2_load_var(body, acc), woort_IRv2_load_var(body, i)));
+woort_IRv2_store_var(body, i,
+    woort_IRv2_add(body, woort_IRv2_load_var(body, i), one));
+woort_IRv2_br(body, cond, NULL, 0);
+
+/* return acc; */
+woort_IRv2_ret(exit, woort_IRv2_load_var(exit, acc));
+```
+
+`i` 和 `acc` 在循环里被修改，又在循环头被读取，`finish` 会给 `cond` 加上两个参数。比较与分支融合成一条比较跳转。
+
+### 用块参数表达三元表达式
+
+```c
+/* r = cond ? a : b */
+const woort_IRv2Type int_type = WOORT_IRv2_TYPE_INT;
+woort_IRv2Block* join   = woort_IRv2_block(f, &int_type, 1, NULL);
+woort_IRv2Block* then_b = woort_IRv2_block(f, NULL, 0, NULL);
+woort_IRv2Block* else_b = woort_IRv2_block(f, NULL, 0, NULL);
+
+woort_IRv2_cond_br(entry, cond, then_b, NULL, 0, else_b, NULL, 0);
+{
+    const woort_IRv2Value* args[1] = { a };
+    woort_IRv2_br(then_b, join, args, 1);
+}
+{
+    const woort_IRv2Value* args[1] = { b };
+    woort_IRv2_br(else_b, join, args, 1);
+}
+const woort_IRv2Value* r = woort_IRv2_block_param(join, 0);
+```
+
+### 闭包
+
+```c
+/* func make_adder(k: int) -> function { return (x: int) => x + k; } */
+const woort_IRv2Type one_int[1] = { WOORT_IRv2_TYPE_INT };
+woort_IRv2Block* lambda_entry;
+woort_IRv2Function* lambda = woort_IRv2_function(c, "adder", one_int, 1, false,
+    one_int /* 捕获的类型 */, 1, WOORT_IRv2_TYPE_INT, &lambda_entry);
+woort_IRv2_ret(lambda_entry, woort_IRv2_add(lambda_entry,
+    woort_IRv2_param(lambda, 0), woort_IRv2_capture(lambda, 0)));
+
+woort_IRv2Function* make_adder = woort_IRv2_function(c, "make_adder", one_int, 1, false,
+    NULL, 0, WOORT_IRv2_TYPE_CLOSURE, &entry);
+{
+    const woort_IRv2Value* captures[1] = { woort_IRv2_param(make_adder, 0) };
+    woort_IRv2_ret(entry, woort_IRv2_mkclosure(entry, lambda, captures, 1));
+}
+```
+
+调用一个闭包值：
+
+```c
+const woort_IRv2Value* args[1] = { x };
+woort_IRv2Value* r = woort_IRv2_call_value(b, closure, WOORT_IRv2_TYPE_INT, args, 1);
+```
+
+### 变参与展开
+
+```c
+/* func sum_all(...args) -> int：声明为变参，没有具名参数 */
+woort_IRv2Function* sum_all = woort_IRv2_function(c, "sum_all", NULL, 0, true,
+    NULL, 0, WOORT_IRv2_TYPE_INT, &entry);
+/* 函数体内：多余的实参（都是 DYN）收成一个向量 */
+woort_IRv2Value* extra = woort_IRv2_packargs(entry);
+
+/* 调用方：sum_all(1 as dynamic, 2 as dynamic, v...)，v 的三个元素以装箱形式传入 */
+const woort_IRv2Value* args[3] = {
+    woort_IRv2_const_box(c, woort_IRv2_const_int(c, 1)),
+    woort_IRv2_const_box(c, woort_IRv2_const_int(c, 2)),
+    woort_IRv2_spread(b, v, 3, true),
+};
+woort_IRv2Value* total = woort_IRv2_call(b, sum_all, args, 3);
+```
+
+## 与 LIR 的衔接
+
+IRv2 通过 LIR 的公开接口发射绝大部分指令。lowering 需要而 LIR 目前没有的东西：
+
+| 需要 | 用途 |
+|------|------|
+| 一种"窗口槽"的值来源，偏移在寄存器分配之后才能确定 | 实参和元素直接写进窗口 |
+| 函数帧大小的计算把窗口 W 计入入口的 `PUSHRCHK`，并让窗口位于临时槽 −126/−127/−128 之下 | 入口一次预留 |
+| `MKVECNP` / `MKMAPNP` / `MKSTRUCTNP` / `MKCLOSURENP` 的发射 | 不弹栈的构造（`CONSNP` 指令组目前没有 IR 接口） |
+| 函数体内发射 `PUSHRCHK` | 超过窗口上限的消费者 |
+
+调用不需要新接口：`CALLNWO` / `CALLNFP` / `CALL` 的 `argc` 传 0，LIR 就只发 `RESULTNP`（结果没人用时什么都不发），不弹实参。
+
+### `WOORT_IRv2_API`
+
+`woort.h` 在公开声明结束之后把 `WOORT_API` 重定义成实现源文件导出自己函数时用的形式。因此 `woort_irv2.h` 不使用 `WOORT_API`，而是用 `WOORT_IRv2_API`：它与 `woort.h` 内部的 `WOORT_API` 含义相同（静态库为空，`WOORT_IMPL` 时导出，否则导入）。
