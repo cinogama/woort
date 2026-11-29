@@ -255,6 +255,8 @@ void  woort_GC_mark_droped_env_manually(env);    /* 手动标记 dropped CodeEnv
 void  woort_GC_mark_internal_value_manually(val);/* 手动标记一个 woort_Value */
 ```
 
+`woort_GC_mark_droped_env_manually` 标记的是 CodeEnv 单元，它的自动扫描会把代码缓冲区一并标上。未 `drop` 的 CodeEnv 不需要手动标记：每轮开始时 `woort_CodeEnv_GC_mark_all_envs()` 把它们都当作根。代码缓冲区和 CodeEnv 是两个 GC 单元，全局表里的表项随代码缓冲区被清扫而移除（见 [runtime.md](./runtime.md)）。
+
 ### 4. GC Pin
 
 `woort_GCPin` 是固定大小的值槽数组，本身作为 root：

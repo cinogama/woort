@@ -136,6 +136,12 @@ int main(int argc, char** argv) {
 | `woort_CodeEnv_register_extern_constant(env, name, &cidx)` | 注册具名外部常量 |
 | `woort_CodeEnv_save_binary / restore_binary` | 二进制序列化（见 [subsystems.md](./subsystems.md)） |
 
+### 全局表与回收
+
+`woort_CodeEnv_create` 把 CodeEnv 按代码起始地址登记进全局表；`woort_CodeEnv_find` 取起始地址不超过给定地址、并且范围包含它的那个条目。未 `drop` 的 CodeEnv 每轮回收都作为根被标记；`drop` 之后如果没有手动标记（`woort_GC_mark_droped_env_manually`），它和它的代码缓冲区都会被回收。
+
+代码缓冲区和 CodeEnv 是两个 GC 单元，清扫释放它们的时刻不同，而释放的内存立刻可以分配给别的 CodeEnv。所以表项随代码缓冲区走：代码缓冲区被清扫时就从全局表移除这个 CodeEnv（`_woort_CodeEnv_GC_destroy_code`），不等 CodeEnv 自己的析构。否则在两者之间，死 CodeEnv 的条目可能落在新 CodeEnv 的代码范围里，按地址查找会查到它。
+
 ### 常量池填充约定
 
 常量池索引（`woort_IRConstantIndex`）必须在 `woort_IRCompiler_finish()` **之前**通过 `woort_IRCompiler_add_constant()` 预留；**之后**用 `woort_CodeEnv_set_const_*` 写入实际值，每个槽只写一次。

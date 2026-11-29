@@ -170,6 +170,28 @@ static void _woort_CodeEnv_GC_mark_code(woort_GCUnit* unit)
     woort_mem_mark_unit_head(code->m_code_env);
 }
 
+static void _woort_CodeEnv_GC_destroy_code(woort_GCUnit* unit)
+{
+    woort_CodeEnv_Code* const code = (woort_CodeEnv_Code*)unit;
+    const woort_Bytecode* const code_begin = code->m_codes;
+    assert(code->m_gc_unit.m_proxy == &g_codeenv_global_ctx->m_code_proxy);
+
+    /*
+     * 代码缓冲区与 CodeEnv 是两个 GC 单元，清扫释放它们的时刻不同，而这块内存一被释放
+     * 就可以分配给别的 CodeEnv 当代码缓冲区。全局表按代码起始地址查找，所以表项要在这
+     * 里就移除，不能等 CodeEnv 自己的析构——否则在两者之间，死 CodeEnv 的表项可能落在
+     * 新 CodeEnv 的代码范围里，按地址查找会查到它。此时还没有别的 CodeEnv 能占用这个地
+     * 址，按键移除即可。
+     */
+    woort_rwspinlock_write_lock(
+        &g_codeenv_global_ctx->m_codeenvs_lock);
+    (void)woort_ordermap_remove(
+        g_codeenv_global_ctx->m_codeenvs,
+        &code_begin);
+    woort_rwspinlock_write_unlock(
+        &g_codeenv_global_ctx->m_codeenvs_lock);
+}
+
 static void _woort_CodeEnv_GC_destroy(woort_GCUnit* unit)
 {
     woort_CodeEnv* const code_env = (woort_CodeEnv*)unit;
@@ -277,7 +299,8 @@ WOORT_NODISCARD bool woort_CodeEnv_bootup(void)
 
     g_codeenv_global_ctx->m_code_proxy.m_marker =
         &_woort_CodeEnv_GC_mark_code;
-    g_codeenv_global_ctx->m_code_proxy.m_destructor = NULL;
+    g_codeenv_global_ctx->m_code_proxy.m_destructor =
+        &_woort_CodeEnv_GC_destroy_code;
 
     return true;
 }
@@ -428,7 +451,8 @@ WOORT_NODISCARD bool woort_CodeEnv_create(
             &g_codeenv_global_ctx->m_codeenvs_lock);
     }
 
-    woort_GCUnit_init_delay_alloc(M, codes);
+    /* MF：代码缓冲区被清扫时就从全局表移除这个 CodeEnv（见 _woort_CodeEnv_GC_destroy_code） */
+    woort_GCUnit_init_delay_alloc(MF, codes);
     woort_GCUnit_init_delay_alloc(AF, code_env_instance);
 
     if (!succ)
