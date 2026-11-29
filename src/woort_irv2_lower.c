@@ -406,6 +406,20 @@ WOORT_NODISCARD bool _woort_IRv2_order(_woort_IRv2LowerFunc* L)
                 L->m_rpo[frame->m_block] = (uint32_t)position;
             }
         }
+
+        /*
+         * 不可达的块没有被访问，名次数组的前面留着一串 0，看起来像入口块排了好几次：
+         * 把可达块的逆后序挪到前面，名次从 0 起、入口块在首位；不可达的块没有名次。
+         */
+        L->m_reachable_count = (uint32_t)(count - position);
+        if (position != 0)
+        {
+            const uint32_t* const first = L->m_order + position;
+
+            memmove(L->m_order, first, L->m_reachable_count * sizeof(uint32_t));
+            for (uint32_t rank = 0; rank < L->m_reachable_count; ++rank)
+                L->m_rpo[L->m_order[rank]] = rank;
+        }
     }
 
     free(stack);
@@ -451,7 +465,7 @@ WOORT_NODISCARD bool _woort_IRv2_dominators(_woort_IRv2LowerFunc* L)
     {
         changed = false;
 
-        for (uint32_t rank = 1; rank < count; ++rank)
+        for (uint32_t rank = 1; rank < L->m_reachable_count; ++rank)
         {
             const uint32_t b = L->m_order[rank];
             const _woort_IRv2BlockInfo* const info = &L->m_infos[b];
@@ -766,7 +780,7 @@ static bool _resolve_reads(_woort_IRv2LowerFunc* L)
             }
         }
 
-        for (uint32_t rank = 0; ok && rank < count; ++rank)
+        for (uint32_t rank = 0; ok && rank < L->m_reachable_count; ++rank)
         {
             woort_IRv2Block* const b = _block_at(L, L->m_order[rank]);
             woort_Vector* const list = &lists[b->m_index];

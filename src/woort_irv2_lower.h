@@ -129,9 +129,13 @@ typedef struct _woort_IRv2LowerFunc
     /* OPTIONAL */ const woort_IRv2Value** m_var_in_table;
     /* OPTIONAL */ const woort_IRv2Value** m_var_store_table;
 
-    /* 可达块的逆后序：m_order[名次] 是块的下标，m_rpo[块下标] 是名次 */
+    /*
+     * 可达块的逆后序：m_order[名次] 是块的下标，m_rpo[块下标] 是名次。
+     * 名次从 0 到 m_reachable_count - 1；不可达的块没有名次。
+     */
     /* OPTIONAL */ uint32_t* m_order;
     /* OPTIONAL */ uint32_t* m_rpo;
+    uint32_t m_reachable_count;
 
     /* 支配树：m_idom[块] 是直接支配它的块，入口块指向自己，不可达的块为 -1 */
     /* OPTIONAL */ int32_t* m_idom;
@@ -201,7 +205,10 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRLabel* _woort_IRv2_label(
  */
 WOORT_NODISCARD bool _woort_IRv2_type_needs_boxing(uint8_t type);
 
-/* 可达块的逆后序：m_order[名次] 是块的下标，m_rpo[块下标] 是名次 */
+/*
+ * 可达块的逆后序：m_order[名次] 是块的下标（名次 0 是入口块），m_rpo[块下标] 是名次，
+ * 可达块的个数记在 m_reachable_count 里；不可达的块没有名次。
+ */
 /*
  * 把一条指令（terminator 为 WOORT_IRv2_TERM_NONE 时是普通指令，否则是块的终结指令）
  * 的全部操作数的根追加到 out（元素为 const woort_IRv2Value*）：展开值给被展开的容器，

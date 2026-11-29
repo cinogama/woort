@@ -16,6 +16,7 @@
  *                    压栈路径构造的向量只留在一个寄存器里，跨过几十轮回收后仍可用
  *   9. recursion  —— 深层递归：直接递归、互相递归、每层往窗口槽里建闭包、每层走一次压栈路径，
  *                    期间 VM 的栈不断加长
+ *  10. unreachable —— 不可达的块：带终结指令的与没有终结指令的都不影响入口块里变量读取的解析
  */
 
 #include "test_irv2_common.h"
@@ -1318,6 +1319,83 @@ static void _build_recursion(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 6));
 }
 
+/* ========== 9. 不可达块 ========== */
+
+/*
+ * finish 只处理可达的块，不可达的块可以留在函数里：前端常在建好合流块之后才发现两个分支
+ * 都 return 了。它们没有名次——入口块里的变量读取只能解析一次，不可达块里的读取与写入
+ * 都不算数。
+ *   func pick(c: int) -> int
+ *     entry:  v = 10 + c;  c ? then : else
+ *     then:   return v * 10 + 1        else: return v * 10 + 2
+ *     merge:  v = 99; return v         没人跳到这里，带终结指令
+ *     dead:   v = v                    没人跳到这里，没有终结指令
+ */
+static const long long g_expected_unreachable[2] = { 111, 102 };
+
+static void _build_unreachable(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const pick = _function(c, "pick", g_one_int, 1, WOORT_IRv2_TYPE_INT, &entry);
+    _NOT_NULL(pick);
+
+    if (pick == NULL)
+        return;
+
+    woort_IRv2Variable* const v = _variable(pick, "v");
+    _NOT_NULL(v);
+
+    if (v == NULL)
+        return;
+
+    /* 入口块里既有写也有读：名次错一次，这里的读取就会被解析两次 */
+    _store(entry, v, _add2(entry, _int(c, 10), woort_IRv2_param(pick, 0)));
+    const woort_IRv2Value* const base = _mul2(entry, _load(entry, v), _int(c, 10));
+
+    woort_IRv2Block* const then_block = _block(pick);
+    woort_IRv2Block* const else_block = _block(pick);
+    _NOT_NULL(then_block);
+    _NOT_NULL(else_block);
+
+    if (then_block == NULL || else_block == NULL)
+        return;
+
+    (void)woort_IRv2_ret(then_block, _add2(then_block, base, _int(c, 1)));
+    (void)woort_IRv2_ret(else_block, _add2(else_block, base, _int(c, 2)));
+    (void)woort_IRv2_cond_br(entry, woort_IRv2_param(pick, 0),
+        then_block, NULL, 0, else_block, NULL, 0);
+
+    /* 两个分支都 return 了，合流块没有人跳 */
+    woort_IRv2Block* const merge = _block(pick);
+    _NOT_NULL(merge);
+
+    if (merge != NULL)
+    {
+        _store(merge, v, _int(c, 99));
+        (void)woort_IRv2_ret(merge, _load(merge, v));
+    }
+
+    /* 没有终结指令的不可达块也是允许的 */
+    woort_IRv2Block* const dead = _block(pick);
+    _NOT_NULL(dead);
+
+    if (dead != NULL)
+        _store(dead, v, _load(dead, v));
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const one[1] = { _int(c, 1) };
+    const woort_IRv2Value* const zero[1] = { _int(c, 0) };
+    const woort_IRv2Value* const results[2] = {
+        woort_IRv2_call(e, pick, one, 1),
+        woort_IRv2_call(e, pick, zero, 1),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+}
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -1339,6 +1417,7 @@ int main(int argc, char** argv)
     _run_both("increment", _build_increment, NULL, NULL, g_expected_increment, 5);
     _run_both("gc", _build_gc, &_fill_gc, &_after_gc, g_expected_gc, 2);
     _run_both("recursion", _build_recursion, NULL, NULL, g_expected_recursion, 6);
+    _run_both("unreachable", _build_unreachable, NULL, NULL, g_expected_unreachable, 2);
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 
