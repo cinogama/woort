@@ -39,11 +39,11 @@ static int run_mkstruct_case(uint32_t fields)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     for (uint32_t i = 0; i < fields; ++i)
         woort_CodeEnv_set_const_int(cenv, c_fields[i], (woort_Int)(1000 + i));
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 
@@ -112,10 +112,10 @@ static int run_mkunion_case(uint32_t union_id)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     woort_CodeEnv_set_const_int(cenv, c_payload, 7777);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 
@@ -191,11 +191,11 @@ static int run_mkclosure_case(void)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     woort_CodeEnv_set_const_script_closure(cenv, c_tmpl, inner_addr);
     woort_CodeEnv_set_const_int(cenv, c_upval, 4242);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 

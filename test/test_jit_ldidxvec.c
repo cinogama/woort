@@ -45,12 +45,12 @@ static int run_ldidxvec(uint32_t count, woort_Int idx)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     woort_CodeEnv_set_const_int(cenv, c_idx, idx);
     for (uint32_t i = 0; i < count; ++i)
         woort_CodeEnv_set_const_int(cenv, c_elems[i], g_elems[i]);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 
@@ -135,12 +135,12 @@ static int run_ldidxvecx(uint32_t count, woort_Int idx)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     woort_CodeEnv_set_const_int(cenv, c_idx, idx);
     for (uint32_t i = 0; i < count; ++i)
         woort_CodeEnv_set_const_int(cenv, c_elems[i], g_elems[i]);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 

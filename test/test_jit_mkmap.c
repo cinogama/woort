@@ -43,14 +43,14 @@ static int run_mkmap_case(uint32_t pairs)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     for (uint32_t i = 0; i < pairs; ++i)
     {
         woort_CodeEnv_set_const_box_int(cenv, c_keys[i], (woort_Int)(100 + i * 10));
         woort_CodeEnv_set_const_box_int(cenv, c_vals[i], (woort_Int)(2000 + i * 100));
     }
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 

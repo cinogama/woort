@@ -40,11 +40,11 @@ static int run_jifinited_fallthrough(void)
 
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c42, 42);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 
@@ -109,11 +109,11 @@ static int run_jifinited_multi_invoke(void)
 
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c42, 42);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 
@@ -186,13 +186,13 @@ static int run_cas(void)
 
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c_exp, 10);
     woort_CodeEnv_set_const_int(cenv, c_des, 99);
     woort_CodeEnv_set_const_int(cenv, c_zero, 0);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 

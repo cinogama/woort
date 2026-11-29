@@ -481,9 +481,9 @@ static void _build_variadic(woort_IRv2Compiler* c)
 
 static void _fill_variadic(woort_CodeEnv* cenv)
 {
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     (void)woort_CodeEnv_set_const_extern_function(cenv, g_sum_native_slot, &_sum_native, NULL, NULL);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 }
 
 static const long long g_expected_variadic[8] = { 114, 0, 14, 114, 114, 3, 114, 18 };
@@ -873,9 +873,9 @@ static void _after_gc(woort_CodeEnv* cenv)
 
 static void _fill_gc(woort_CodeEnv* cenv)
 {
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     (void)woort_CodeEnv_set_const_extern_function(cenv, g_touch_slot, &_touch_native, NULL, NULL);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 }
 
 static woort_IRv2Function* _make_box(woort_IRv2Compiler* c)

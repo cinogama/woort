@@ -318,7 +318,7 @@ static void _ctx_finish(_Ctx* ctx, const woort_IRConstantIndex* c_field)
 {
     (void)woort_IRCompiler_finish(ctx->m_irc, &ctx->m_cenv);
 
-    woort_CodeEnv_lock(ctx->m_cenv);
+    bool locked = woort_GC_sync_marking_lock();
     for (int k = 0; k < FIELD_COUNT; ++k)
     {
         if (g_fields[k].m_type == FT_REAL)
@@ -326,7 +326,7 @@ static void _ctx_finish(_Ctx* ctx, const woort_IRConstantIndex* c_field)
         else
             woort_CodeEnv_set_const_int(ctx->m_cenv, c_field[k], g_fields[k].m_int);
     }
-    woort_CodeEnv_unlock(ctx->m_cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 }
 
 /* （可选）JIT，然后建 VM */
@@ -352,9 +352,9 @@ static void _set_entry(const _Ctx* ctx, woort_IRFunction* f, woort_IRConstantInd
 {
     const woort_Bytecode* addr;
     (void)woort_CodeEnv_query_function(ctx->m_cenv, f, &addr);
-    woort_CodeEnv_lock(ctx->m_cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(ctx->m_cenv, c_entry, addr);
-    woort_CodeEnv_unlock(ctx->m_cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 }
 
 /* 调用入口，返回值必须是 count 个元素的向量，对每个元素调用 check(k, 元素) */
@@ -522,9 +522,9 @@ static void run_sp_untouched(int jit)
     }
 
     _ctx_finish(&ctx, c_field);
-    woort_CodeEnv_lock(ctx.m_cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(ctx.m_cenv, c_sentinel, 12345);
-    woort_CodeEnv_unlock(ctx.m_cenv);
+    if (locked) woort_GC_sync_marking_unlock();
     _set_entry(&ctx, f, c_entry);
     _ctx_boot(&ctx, jit);
 
@@ -609,9 +609,9 @@ static void run_far_slots(int jit)
     }
 
     _ctx_finish(&ctx, c_field);
-    woort_CodeEnv_lock(ctx.m_cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(ctx.m_cenv, c_one, 1);
-    woort_CodeEnv_unlock(ctx.m_cenv);
+    if (locked) woort_GC_sync_marking_unlock();
     _set_entry(&ctx, f, c_entry);
     _ctx_boot(&ctx, jit);
 
@@ -748,11 +748,9 @@ static void run_mode3(void)
             (void)_fail(tag, "disassembly of LDIDSTBOXI: \"%s\"", g_dis_text);
 
         /* 把 mode 改成 3 */
-        woort_CodeEnv_lock(ctx.m_cenv);
         *(woort_Bytecode*)target = woort_OpCodeFormal_cons(
             OP6_M2_A8_B8_C8, WOORT_OPCODE_LDIDSTBOX, 3,
             (uint8_t)WOORT_BYTECODE(A8, bc), (uint8_t)WOORT_BYTECODE(B8, bc), (uint8_t)WOORT_BYTECODE(C8, bc));
-        woort_CodeEnv_unlock(ctx.m_cenv);
 
         if (strncmp(_disassemble(target, &next), "UNKNOWN_OPCODE(17)", 18) != 0 || next != target + 1)
             (void)_fail(tag, "disassembly of mode 3: \"%s\"", g_dis_text);

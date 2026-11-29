@@ -430,7 +430,7 @@ int main(int argc, char** argv)
     (void)woort_CodeEnv_query_function(cenv, f3, &f3_addr);
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     /* CALLNWO 读常量槽的 m_script_function（裸函数地址），须用 script_function 而非闭包 */
     woort_CodeEnv_set_const_script_function(cenv, c_f1, f1_addr);
     woort_CodeEnv_set_const_script_function(cenv, c_f2, f2_addr);
@@ -438,7 +438,7 @@ int main(int argc, char** argv)
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     (void)woort_CodeEnv_set_const_extern_function(
         cenv, c_park, park_until_dumped, NULL, NULL);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /* CodeEnv 在 finish 时已把函数名与源码路径收进自己的字符串池，不再依赖编译器 */
     (void)woort_IRCompiler_close(irc);

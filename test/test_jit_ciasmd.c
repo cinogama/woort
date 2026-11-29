@@ -62,11 +62,11 @@ static int run_compound(OpKind op, woort_Int x, woort_Int y, woort_Int expect)
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     woort_CodeEnv_set_const_int(cenv, c_x, x);
     woort_CodeEnv_set_const_int(cenv, c_y, y);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 

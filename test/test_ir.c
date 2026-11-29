@@ -85,10 +85,10 @@ static void test_constant_return(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c42, 42);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -147,11 +147,11 @@ static void test_integer_arithmetic(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, const_a, 10);
     woort_CodeEnv_set_const_int(cenv, const_b, 3);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -209,11 +209,11 @@ static void test_divmod(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c17, 17);
     woort_CodeEnv_set_const_int(cenv, c5, 5);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -265,10 +265,10 @@ static void test_negate(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c42, 42);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -331,11 +331,11 @@ static void test_branch_helper(woort_Int a, woort_Int b, woort_Int expected)
     (void)woort_IRCompiler_finish(irc, &cenv);
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, ca, a);
     woort_CodeEnv_set_const_int(cenv, cb, b);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     (void)woort_VMRuntime_create(&vm);
@@ -439,12 +439,12 @@ static void test_loop(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, cn, 10);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -546,13 +546,13 @@ static void test_fibonacci(void)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_fib, &fib_addr);
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_script_function(cenv, cfib, fib_addr);
     woort_CodeEnv_set_const_int(cenv, cn, 10);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -619,11 +619,11 @@ static void test_logic_ops(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -705,11 +705,11 @@ static void test_integer_comparisons(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, ca, 5);
     woort_CodeEnv_set_const_int(cenv, cb, 3);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -772,10 +772,10 @@ static void test_fallthrough(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c99, 99);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -828,11 +828,11 @@ static void test_call_native(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c_val, 123);
     TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -916,13 +916,13 @@ static void test_multi_param(void)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_add3, &add3_addr);
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c20, 20);
     woort_CodeEnv_set_const_int(cenv, c30, 30);
     woort_CodeEnv_set_const_script_function(cenv, cfn, add3_addr);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -990,11 +990,11 @@ static void test_jcc_helper(woort_Int x, woort_Int expected)
     (void)woort_IRCompiler_finish(irc, &cenv);
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, cx, x);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     (void)woort_VMRuntime_create(&vm);
@@ -1069,12 +1069,12 @@ static void test_jccz_helper(woort_Int x, woort_Int expected)
     (void)woort_IRCompiler_finish(irc, &cenv);
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, cx, x);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     (void)woort_VMRuntime_create(&vm);
@@ -1156,12 +1156,12 @@ static void test_jcc_variants_helper(woort_Int x, woort_Int lo, woort_Int hi,
     (void)woort_IRCompiler_finish(irc, &cenv);
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, cx, x);
     woort_CodeEnv_set_const_int(cenv, clo, lo);
     woort_CodeEnv_set_const_int(cenv, chi, hi);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     (void)woort_VMRuntime_create(&vm);
@@ -1272,13 +1272,13 @@ static void test_nested_loop(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_int(cenv, c3, 3);
     woort_CodeEnv_set_const_int(cenv, c4, 4);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -1349,13 +1349,13 @@ static void test_compound_ops(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c5, 5);
     woort_CodeEnv_set_const_int(cenv, c3, 3);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -1415,10 +1415,10 @@ static void test_vreg_reuse(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -1485,13 +1485,13 @@ static void test_multi_branch_helper(woort_Int x, woort_Int expected)
     (void)woort_IRCompiler_finish(irc, &cenv);
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, cx, x);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_int(cenv, cm1, -1);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     (void)woort_VMRuntime_create(&vm);
@@ -1545,9 +1545,9 @@ static void test_empty_func(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -1606,10 +1606,10 @@ static void test_static_storage(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -1683,13 +1683,13 @@ static void test_multi_native_call(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c100, 100);
     woort_CodeEnv_set_const_int(cenv, c200, 200);
     woort_CodeEnv_set_const_int(cenv, c300, 300);
     TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -1792,13 +1792,13 @@ static void test_fib_iterative(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, cn, 10);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -1873,12 +1873,12 @@ static void test_backward_jcc(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, cn, 5);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -1976,13 +1976,13 @@ static void test_const_hoist(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_int(cenv, c3, 3);
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /*
      * 验证字节码结构：LOAD 指令应该出现在循环体（JBCK）之前，
@@ -2039,10 +2039,10 @@ static void test_retvc(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c42, 42);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /*
      * v 仅被 RET 使用 → 应标记为 const_direct
@@ -2102,11 +2102,11 @@ static void test_pushcchk(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c_val, 999);
     TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /*
      * v 仅被 PUSHCHK 使用 → 应标记为 const_direct
@@ -2176,11 +2176,11 @@ static void test_const_direct_no_trigger(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /*
      * v 被 PUSHCHK + ADDI(两次) = 3 次使用 → 不触发直连
@@ -2252,10 +2252,10 @@ static void test_const_merge(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c7, 7);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /*
      * 期望: 只有一条 LOAD G[0]，b 和 c 的赋值变为 MOV
@@ -2324,12 +2324,12 @@ static void test_pushcchk_retvc_combo(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c99, 99);
     TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
 
 
@@ -2392,10 +2392,10 @@ static void test_no_direct_on_redef(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c42, 42);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /* 期望：不使用 RETVC，因为 v 不再总是持有常量 */
 
@@ -2466,11 +2466,11 @@ static void test_const_direct_overwrite_arg(void)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_inner, &inner_addr);
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c99, 99);
     woort_CodeEnv_set_const_script_function(cenv, cfn, inner_addr);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
 
 
@@ -2539,12 +2539,12 @@ static void test_no_direct_on_jcc_use(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c100, 100);
     woort_CodeEnv_set_const_int(cenv, c200, 200);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -2609,11 +2609,11 @@ static void test_direct_and_nondirect_same_const(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c7, 7);
     TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -2669,11 +2669,11 @@ static void test_consecutive_load_const(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c20, 20);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -2749,14 +2749,14 @@ static void test_all_const_direct_zero_stack(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c100, 100);
     woort_CodeEnv_set_const_int(cenv, c200, 200);
     woort_CodeEnv_set_const_int(cenv, c300, 300);
     woort_CodeEnv_set_const_int(cenv, c42, 42);
     TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /* 期望: 无 PUSHRCHK, 全部 PUSHCCHK, 最后 RETVC */
 
@@ -2849,13 +2849,13 @@ static void test_const_merge_across_loop(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c5, 5);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -2992,12 +2992,12 @@ static void test_const_merge_rejected_not_live(void)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_inner, &inner_addr);
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_script_function(cenv, c_fn, inner_addr);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -3045,11 +3045,11 @@ static void test_no_merge_different_const(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c20, 20);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
@@ -3089,10 +3089,10 @@ static void test_merge_independence(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c5, 5);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
@@ -3132,11 +3132,11 @@ static void test_merge_survives_call(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c7, 7);
     TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
@@ -3205,17 +3205,17 @@ static void test_no_merge_across_disjoint_branches(void)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_inner, &inner_addr);
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c3, 3);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_script_function(cenv, c_fn, inner_addr);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /* x=0 → then → b=3, 3+3=6 */
-    woort_CodeEnv_lock(cenv);
+    bool locked_2 = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c_arg, 0);
-    woort_CodeEnv_unlock(cenv);
+    if (locked_2) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
@@ -3227,9 +3227,9 @@ static void test_no_merge_across_disjoint_branches(void)
     woort_VMRuntime_destroy(vm);
 
     /* x=1 → else → a=3, 3*3=9 (c0 保持 0 不受影响) */
-    woort_CodeEnv_lock(cenv);
+    bool locked_3 = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c_arg, 1);
-    woort_CodeEnv_unlock(cenv);
+    if (locked_3) woort_GC_sync_marking_unlock();
     TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     (void)woort_push_reserve(2, &sv);
@@ -3282,12 +3282,12 @@ static void test_merge_in_loop_iterations(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c5, 5);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
@@ -3355,13 +3355,13 @@ static void test_pushcchk_nested_calls(void)
     (void)woort_CodeEnv_query_function(cenv, f_add, &add_addr);
     (void)woort_CodeEnv_query_function(cenv, f_add3, &add3_addr);
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c3, 3);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_script_function(cenv, c_add, add_addr);
     woort_CodeEnv_set_const_script_function(cenv, c_add3, add3_addr);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
@@ -3403,10 +3403,10 @@ static void test_merge_liveness_extension(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
@@ -3468,14 +3468,14 @@ static void test_retvc_in_recursion(void)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_rec, &rec_addr);
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c42, 42);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_script_function(cenv, c_fn, rec_addr);
     woort_CodeEnv_set_const_int(cenv, c3, 3);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
@@ -3524,13 +3524,13 @@ static void test_mixed_optimizations(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c20, 20);
     woort_CodeEnv_set_const_int(cenv, c99, 99);
     TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
@@ -3579,10 +3579,10 @@ static void test_astore_aload(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c42, 42);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -3632,9 +3632,9 @@ static void test_aload_default(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -3710,13 +3710,13 @@ static void test_cas_success(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c_exp, 10);
     woort_CodeEnv_set_const_int(cenv, c_des, 99);
     woort_CodeEnv_set_const_int(cenv, c_zero, 0);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -3792,13 +3792,13 @@ static void test_cas_failure(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c_exp, 5);
     woort_CodeEnv_set_const_int(cenv, c_des, 99);
     woort_CodeEnv_set_const_int(cenv, c_zero, 0);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -3872,11 +3872,11 @@ static void test_jifinited_fallthrough(void)
 
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c42, 42);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -3966,12 +3966,12 @@ static void test_jifinited_already_init(void)
     const woort_Bytecode* test_addr;
     (void)woort_CodeEnv_query_function(cenv, f_init, &init_addr);
     (void)woort_CodeEnv_query_function(cenv, f, &test_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c99, 99);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_int(cenv, c100, 100);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, test_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -3988,17 +3988,17 @@ static void test_jifinited_already_init(void)
         (void)woort_push_reserve(2, &sv_init);
         const woort_Bytecode* init_closure_addr;
         (void)woort_CodeEnv_query_function(cenv, f_init, &init_closure_addr);
-        woort_CodeEnv_lock(cenv);
+        bool locked_2 = woort_GC_sync_marking_lock();
         woort_CodeEnv_set_const_script_closure(cenv, c_entry, init_addr);
-        woort_CodeEnv_unlock(cenv);
+        if (locked_2) woort_GC_sync_marking_unlock();
         woort_load_const(sv_init, cenv, c_entry);
         woort_VmCallStatus stat = woort_invoke(sv_init + 1, sv_init);
         TEST_ASSERT(stat == WOORT_VM_CALL_STATUS_NORMAL);
         woort_pop(2);
         /* 恢复 c_entry 指向 f */
-        woort_CodeEnv_lock(cenv);
+        bool locked_3 = woort_GC_sync_marking_lock();
         woort_CodeEnv_set_const_script_closure(cenv, c_entry, test_addr);
-        woort_CodeEnv_unlock(cenv);
+        if (locked_3) woort_GC_sync_marking_unlock();
     }
 
     /* 然后调用 f, 由于 flag=2 应跳过初始化, 返回 value=100 */
@@ -4070,11 +4070,11 @@ static void test_jifinited_multi_invoke(void)
 
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c77, 77);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -4162,12 +4162,12 @@ static void test_jifinited_with_other_ops(void)
 
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c5, 5);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -4262,12 +4262,12 @@ static void test_jifinited_multi_statics(void)
 
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c20, 20);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -4368,14 +4368,14 @@ static void test_jifinited_in_loop(void)
 
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_int(cenv, c5, 5);
     woort_CodeEnv_set_const_int(cenv, c100, 100);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -4456,11 +4456,11 @@ static void test_jifinited_full_once_only(void)
 
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));

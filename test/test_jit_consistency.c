@@ -105,11 +105,11 @@ static int diff_real_binop(binop_builder build, const char* name, woort_Real a, 
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     woort_CodeEnv_set_const_real(cenv, c_a, a);
     woort_CodeEnv_set_const_real(cenv, c_b, b);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_Int got_interp = 0;
     if (!invoke_and_read_int(cenv, c_main, &got_interp))
@@ -154,11 +154,11 @@ static int diff_int_binop(binop_builder build, const char* name, woort_Int a, wo
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     woort_CodeEnv_set_const_int(cenv, c_a, a);
     woort_CodeEnv_set_const_int(cenv, c_b, b);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_Int got_interp = 0;
     if (!invoke_and_read_int(cenv, c_main, &got_interp))
@@ -213,10 +213,10 @@ static int diff_int_unop(unop_builder build, const char* name, woort_Int a)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     woort_CodeEnv_set_const_int(cenv, c_a, a);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_Int got_interp = 0;
     if (!invoke_and_read_int(cenv, c_main, &got_interp))
@@ -279,11 +279,11 @@ static int diff_compound_divmod(int is_mod, const char* name, woort_Int x, woort
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     woort_CodeEnv_set_const_int(cenv, c_x, x);
     woort_CodeEnv_set_const_int(cenv, c_y, y);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_Int got_interp = 0;
     if (!invoke_and_read_int(cenv, c_main, &got_interp))

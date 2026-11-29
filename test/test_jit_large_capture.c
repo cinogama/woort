@@ -146,7 +146,7 @@ static int run_case(
         return 1;
     }
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     for (uint32_t k = 0; k < captured_count; ++k)
         woort_CodeEnv_set_const_int(cenv, c_vals[k], (woort_Int)(k + 1));
     for (uint32_t i = 0; i < probe_count; ++i)
@@ -157,7 +157,7 @@ static int run_case(
         (void)woort_CodeEnv_query_function(cenv, probes[i].m_outer, &addr);
         woort_CodeEnv_set_const_script_closure(cenv, probes[i].m_entry, addr);
     }
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 

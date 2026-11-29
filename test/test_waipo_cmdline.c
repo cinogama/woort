@@ -430,14 +430,14 @@ int main(int argc, char** argv)
     (void)woort_CodeEnv_query_function(cenv, f2, &f2_addr);
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c_a, 30);
     woort_CodeEnv_set_const_int(cenv, c_b, 12);
     /* CALLNWO 读常量槽的 m_script_function（裸函数地址），须用 script_function 而非闭包 */
     woort_CodeEnv_set_const_script_function(cenv, c_f3, f3_addr);
     woort_CodeEnv_set_const_script_function(cenv, c_f2, f2_addr);
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_WAIPO_Debugger* dbg = NULL;
     CHECK(woort_WAIPO_Debugger_attach(&cmdline_cb, &dbg)

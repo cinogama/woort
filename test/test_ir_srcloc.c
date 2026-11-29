@@ -91,9 +91,9 @@ static void test_ir_srcloc_basic(void)
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
 
     /* 设置常量值 */
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c1, 1);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /* 查询：字节码偏移 -> 源码位置 */
     woort_SourceLocation found_loc;
@@ -148,9 +148,9 @@ static void test_ir_no_srcloc(void)
     woort_CodeEnv* cenv;
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c42, 42);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /* 查询应返回 false */
     woort_SourceLocation loc;
@@ -215,9 +215,9 @@ static void test_ir_srcloc_nested_push_pop(void)
     woort_CodeEnv* cenv;
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c0, 0);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /* 验证 line 10 和 line 20 都能查到 */
     uint32_t off10, off20;
@@ -281,9 +281,9 @@ static void test_ir_srcloc_multi_function(void)
     woort_CodeEnv* cenv;
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c1, 1);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /* 查询 file_a.woo line 5 */
     uint32_t off_a;

@@ -36,11 +36,11 @@ static int run_mkvec_case(uint32_t count)
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
 
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     for (uint32_t i = 0; i < count; ++i)
         woort_CodeEnv_set_const_int(cenv, c_elems[i], (woort_Int)(1000 + i));
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
 

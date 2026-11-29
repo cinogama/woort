@@ -524,7 +524,7 @@ int main(int argc, char** argv)
     g_f2_entry = f2_addr;
     g_c_closure = c_c;
 
-    woort_CodeEnv_lock(g_cenv);
+    bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(g_cenv, c_a, 30);
     woort_CodeEnv_set_const_int(g_cenv, c_b, 12);
     /* CALLNWO 读常量槽的 m_script_function（裸函数地址），须用 script_function 而非闭包 */
@@ -534,7 +534,7 @@ int main(int argc, char** argv)
     (void)woort_CodeEnv_set_const_extern_function(g_cenv, c_direct, native_call_closure, NULL, NULL);
     (void)woort_CodeEnv_set_const_extern_function(g_cenv, c_nested, native_call_native, NULL, NULL);
     (void)woort_CodeEnv_set_const_extern_closure(g_cenv, c_inner, native_call_closure_const, NULL, NULL);
-    woort_CodeEnv_unlock(g_cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /* ===== 0. 无调试器：结果正确，三条 native 路径各走一次 ===== */
     {

@@ -1217,9 +1217,9 @@ static void _build_sink(woort_IRv2Compiler* c)
 
 static void _fill_sink(woort_CodeEnv* cenv)
 {
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
     (void)woort_CodeEnv_set_const_extern_function(cenv, g_sink_native_slot, &_sink_native, NULL, NULL);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 }
 
 static const long long g_expected_sink[16] = {

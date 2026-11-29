@@ -421,9 +421,7 @@ static void _after_memory(woort_CodeEnv* cenv)
     for (woort_IRStaticIndex k = 0; k < 4; ++k)
     {
         woort_Value value;
-        woort_CodeEnv_lock(cenv);
         woort_CodeEnv_get_static_value(cenv, k, &value);
-        woort_CodeEnv_unlock(cenv);
 
         char what[32];
         (void)snprintf(what, sizeof(what), "static %u", (unsigned)k);
@@ -813,7 +811,7 @@ static void _build_frontend(woort_IRv2Compiler* c)
 /* 运行之前：填常量槽，给两个全局槽初值 */
 static void _fill_frontend(woort_CodeEnv* cenv)
 {
-    woort_CodeEnv_lock(cenv);
+    bool locked = woort_GC_sync_marking_lock();
 
     woort_CodeEnv_set_const_int(cenv, g_raw_int_slot, 100);
     woort_CodeEnv_set_const_real(cenv, g_raw_real_slot, 2.5);
@@ -831,7 +829,7 @@ static void _fill_frontend(woort_CodeEnv* cenv)
     value.m_integer = 20;
     woort_CodeEnv_set_static_value(cenv, woort_IRv2_global_index(g_frontend_int_global), &value);
 
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 }
 
 /* 运行之后：VOID 原生函数与原生闭包的调用次数，全局槽的终值 */
@@ -841,12 +839,10 @@ static void _after_frontend(woort_CodeEnv* cenv)
     _check_int("native closure: calls", g_closure_hits, 1);
 
     woort_Value value;
-    woort_CodeEnv_lock(cenv);
     woort_CodeEnv_get_static_value(cenv, woort_IRv2_global_index(g_frontend_real_global), &value);
     const woort_Real real = value.m_real;
     woort_CodeEnv_get_static_value(cenv, woort_IRv2_global_index(g_frontend_int_global), &value);
     const woort_Int integer = value.m_integer;
-    woort_CodeEnv_unlock(cenv);
 
     if (real != 4.0)
         _fail("static r: %g, expected 4", (double)real);
