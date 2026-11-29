@@ -497,6 +497,22 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_function_export(
     woort_IRv2Function* f,
     const char* symbol);
 
+/**
+ * @brief Get the bytecode address of a lowered function.
+ *
+ * The address a constant of another CodeEnv needs to call @p f: pass it to
+ * woort_CodeEnv_set_const_script_function() or
+ * woort_CodeEnv_set_const_script_closure() there, as a REPL does for the
+ * functions of an earlier evaluation.
+ *
+ * @param f  The function. Must not be NULL.
+ * @return The address of the function's first instruction in the CodeEnv.
+ * @note Call it after a successful woort_IRv2_finish() and before
+ *       woort_IRv2_close().
+ */
+WOORT_NODISCARD WOORT_IRv2_API const woort_Bytecode* woort_IRv2_function_address(
+    const woort_IRv2Function* f);
+
 /* ========== Variables ========== */
 
 /**

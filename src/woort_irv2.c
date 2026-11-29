@@ -975,6 +975,17 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_function_export(
     return true;
 }
 
+WOORT_NODISCARD WOORT_IRv2_API const woort_Bytecode* woort_IRv2_function_address(
+    const woort_IRv2Function* f)
+{
+    assert(f != NULL);
+    assert(f->m_compiler->m_cenv != NULL);
+
+    const woort_Bytecode* address = NULL;
+    (void)woort_CodeEnv_query_function(f->m_compiler->m_cenv, f->m_lir, &address);
+    return address;
+}
+
 /* ========================================================================
  * 基本块与终结指令
  * ======================================================================== */

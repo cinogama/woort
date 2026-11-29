@@ -1255,6 +1255,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_finish(
         return false;
     }
 
+    c->m_cenv = cenv;
     *out_cenv = cenv;
     return true;
 }

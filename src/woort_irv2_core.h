@@ -420,6 +420,9 @@ struct woort_IRv2Compiler
 
     /* finish 期间：lowering 的目标 */
     /* OPTIONAL */ woort_IRCompiler* m_lir;
+
+    /* finish 的产物；之后 m_lir 里各函数的地址都要经它查询 */
+    /* OPTIONAL */ woort_CodeEnv* m_cenv;
 };
 
 /* ========================================================================

@@ -156,6 +156,8 @@ woort_IRv2Function* f = woort_IRv2_function(c, "fib",
 
 `woort_IRv2_function_export()` 把函数以给定的名字登记成 CodeEnv 的 extern 常量，`finish` 之后其它代码可以用 `woort_load_extern_const()` 按名字取到它的闭包。入口函数由 `woort_IRv2_set_entry()` 以 `WOORT_DEFAULT_ENTRY` 之名登记，不需要再导出。一个函数只导出一次，名字在编译器内唯一。
 
+`finish` 成功之后、`close` 之前，`woort_IRv2_function_address()` 给出函数在 CodeEnv 里的字节码地址：别的 CodeEnv 要调用这个函数时，把它交给 `woort_CodeEnv_set_const_script_function()` 或 `woort_CodeEnv_set_const_script_closure()`，REPL 就是这样引用前一次求值的函数的。
+
 ### 块与终结指令
 
 ```c

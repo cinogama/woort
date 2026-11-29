@@ -658,7 +658,9 @@ static const long long g_expected_large[5] = { 300, 1, 256, 1299, 300 };
 /*
  * 自管的常量槽（add_constant + const_raw，finish 之后由 C 这边填）与各种返回类型的原生函数
  * （native + call_native）；global_index 给出的下标与 woort_CodeEnv_set_static_value /
- * get_static_value 配合，可以在运行之前从 C 这边给全局槽赋初值、运行之后再读回来。
+ * get_static_value 配合，可以在运行之前从 C 这边给全局槽赋初值、运行之后再读回来；
+ * function_address 给出的地址填进另一个 CodeEnv 的常量槽之后，那边就可以调用这个 CodeEnv 里的函数
+ * （下面的 address 用例）。
  *
  *   raw int 100、raw real 2.5、raw dyn（装箱的 300）、raw closure（原生闭包：实参的 2 倍）
  *   real(7) -> real 3.5、vec() -> [1, 2, 3]、dyn(5) -> 装箱的 10、void(4)、void(5)（VOID 原生函数）
@@ -850,6 +852,145 @@ static void _after_frontend(woort_CodeEnv* cenv)
 }
 
 static const long long g_expected_frontend[9] = { 101, 2, 300, 10, 3, 3, 10, 4, 60 };
+
+/* ========== 4f. 跨 CodeEnv 的调用：woort_IRv2_function_address ========== */
+
+/*
+ * REPL 的用法：前一个 CodeEnv 里的函数，在后一个 CodeEnv 里经自管的常量槽调用。
+ *   A：double(x: int) -> int { return x * 2; }，入口返回 0
+ *   B：自管的常量槽里放 A 中 double 的闭包，入口经 call_value 调用它：double(21) = 42
+ */
+static woort_IRConstantIndex g_address_slot;
+
+static woort_IRv2Function* _build_library(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const main = _function(c, "main", NULL, 0, WOORT_IRv2_TYPE_INT, &entry);
+    if (main == NULL)
+        return NULL;
+    (void)woort_IRv2_set_entry(c, main);
+
+    woort_IRv2Block* body = NULL;
+    woort_IRv2Function* const f = _function(c, "double", g_one_int, 1, WOORT_IRv2_TYPE_INT, &body);
+    if (f == NULL)
+        return NULL;
+
+    (void)woort_IRv2_ret(body, woort_IRv2_mul(body, woort_IRv2_param(f, 0), _int(c, 2)));
+    (void)woort_IRv2_ret(entry, _int(c, 0));
+    return f;
+}
+
+static void _build_caller(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    g_address_slot = woort_IRv2_add_constant(c);
+    const woort_IRv2Value* const closure =
+        woort_IRv2_const_raw(c, g_address_slot, WOORT_IRv2_TYPE_CLOSURE);
+    _NOT_NULL(closure);
+
+    const woort_IRv2Value* const argument = _int(c, 21);
+    const woort_IRv2Value* const results[1] = {
+        closure != NULL ? woort_IRv2_call_value(e, closure, WOORT_IRv2_TYPE_INT, &argument, 1) : NULL,
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 1));
+}
+
+static void _run_address(int jit)
+{
+    const int failures_before = g_failures;
+    int jit_linked = 0;
+
+    char run_tag[64];
+    (void)snprintf(run_tag, sizeof(run_tag), "address(%s)", jit ? "jit" : "interpreter");
+    g_run_tag = run_tag;
+
+    woort_IRv2Compiler* const library = woort_IRv2_compiler();
+    woort_IRv2Compiler* const caller = woort_IRv2_compiler();
+    woort_CodeEnv* library_cenv = NULL;
+    woort_CodeEnv* caller_cenv = NULL;
+    woort_VMRuntime* vm = NULL;
+
+    if (library == NULL || caller == NULL)
+    {
+        _fail("compiler: out of memory");
+        goto done;
+    }
+
+    {
+        woort_IRv2Function* const f = _build_library(library);
+        if (f == NULL || !woort_IRv2_finish(library, &library_cenv))
+        {
+            _fail("library: finish failed");
+            goto done;
+        }
+
+        /* 地址要在 finish 之后取 */
+        const woort_Bytecode* const address = woort_IRv2_function_address(f);
+        if (address == NULL)
+        {
+            _fail("function_address: NULL");
+            goto done;
+        }
+
+        _build_caller(caller);
+        if (!woort_IRv2_finish(caller, &caller_cenv))
+        {
+            _fail("caller: finish failed");
+            goto done;
+        }
+
+        /* B 的常量槽：A 里 double 的闭包。写常量池要在 GC 作用域里 */
+        const bool locked = woort_GC_sync_marking_lock();
+        (void)woort_CodeEnv_set_const_script_closure(caller_cenv, g_address_slot, address);
+        if (locked)
+            woort_GC_sync_marking_unlock();
+    }
+
+    (void)woort_VMRuntime_create(&vm);
+    (void)woort_VMRuntime_swap(vm);
+
+    {
+        woort_StackValue sv;
+        (void)woort_push_reserve(2, &sv); /* [0] 返回值 [1] 元素 */
+
+        if (woort_bootup(sv, caller_cenv, jit != 0) != WOORT_VM_CALL_STATUS_NORMAL)
+            _fail("bootup status");
+        else
+        {
+            jit_linked = jit && caller_cenv->m_jit_linked;
+
+            if (woort_vec_len(sv) != 1)
+                _fail("vector length %u, expected 1", (unsigned)woort_vec_len(sv));
+            else if (!woort_vec_get(sv + 1, sv, 0))
+                _fail("woort_vec_get(0) failed");
+            else if (woort_unbox_type(sv + 1) != WOORT_BOX_VALUE_TYPE_INT)
+                _fail("element 0 is not a boxed int (type %d)", (int)woort_unbox_type(sv + 1));
+            else
+                _check_int("double(21)", (long long)woort_unbox_int(sv + 1), 42);
+        }
+
+        woort_pop(2);
+        (void)woort_VMRuntime_swap(NULL);
+    }
+
+done:
+    if (caller_cenv != NULL)
+        woort_CodeEnv_drop(caller_cenv);
+    if (library_cenv != NULL)
+        woort_CodeEnv_drop(library_cenv);
+    if (vm != NULL)
+        woort_VMRuntime_destroy(vm);
+    if (caller != NULL)
+        woort_IRv2_close(caller);
+    if (library != NULL)
+        woort_IRv2_close(library);
+
+    _report("address", failures_before, jit_linked);
+}
 
 /* ========== 5. 运行时错误 ========== */
 
@@ -1049,6 +1190,8 @@ int main(int argc, char** argv)
     _run_both("srcloc", _build_srcloc, NULL, &_check_srcloc, g_expected_srcloc, 2);
     _run_both("large", _build_large, NULL, NULL, g_expected_large, 5);
     _run_both("frontend", _build_frontend, &_fill_frontend, &_after_frontend, g_expected_frontend, 9);
+    for (int jit = 0; jit < 2; ++jit)
+        _run_address(jit);
 
     _expect_panic("panic(div by zero)", _build_panic_div_zero, WOORT_PANIC_INTEGER_DIV_FAIL);
     _expect_panic("panic(INT64_MIN / -1)", _build_panic_div_overflow, WOORT_PANIC_INTEGER_DIV_FAIL);
