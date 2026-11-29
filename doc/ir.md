@@ -88,6 +88,8 @@ const woort_IRValue* c = woort_IRFunction_fetch_const(f, ci);
 | `ARGUMENT` | `get_argument` | `SB+3+idx`（固定） | 只读 |
 | `CONST` | `fetch_const` | 绑定 `G[idx]` | 不可变 |
 
+另有第四种来源 `SLOT`（`woort_IRFunction_new_slot`，私有头文件里），只给 [IRv2](./irv2.md) 的 lowering 使用：它是**操作数窗口**里的一个槽，下标是窗口里的读序（0 最靠近 `sp`），偏移到栈槽分配时随帧大小一起确定。函数的 `m_operand_window`（私有）大于 0 时，入口的 `PUSHRCHK` 把窗口和寄存器一并预留，放得进的调用与构造把实参直接写进这些槽，不需要逐个压栈。
+
 ### 指令发射
 
 所有 `woort_IR_*` 发射函数将一条 `woort_IROp` 追加到函数的线性指令列表，返回 `bool`，`false` 表示 OOM。命名约定：**指令族用大写**（`woort_IR_ADDI`、`woort_IR_CALLNWO`），**控制流用小写**（`woort_IR_jmp`、`woort_IR_jcc_*`、`woort_IR_bind`）。
@@ -197,6 +199,13 @@ woort_IR_MKUNION(f, dst, id, src);
 /* 创建闭包：先压入捕获值，再调用。
  * cidx_target 指向常量池中的脚本函数字节码入口。*/
 woort_IR_MKCLOSURE(f, dst, cidx_target, capture_count);
+
+/* 不弹栈的版本（CONSNP 指令组）：值同样从栈顶读，但执行后 sp 不变。
+ * 调用方要自己保证这些槽已经预留好——IRv2 的 lowering 把它们写进入口预留的操作数窗口。 */
+woort_IR_MKVECNP(f, dst, count);
+woort_IR_MKMAPNP(f, dst, count);
+woort_IR_MKSTRUCTNP(f, dst, count);
+woort_IR_MKCLOSURENP(f, dst, count, cidx_target);
 ```
 
 ### 索引读写
@@ -271,7 +280,7 @@ woort_IR_jifinited(f, cond_idx, target);
 ### 陷阱与 Panic
 
 ```c
-woort_IR_debugtrap(f);          /* 发射 DEBUGTRAP，进入调试器 */
+woort_IR_debugtrap(f);          /* 发射 DEBUGTRAP：有调试器时停在这里，没有时什么都不做 */
 woort_IR_panic(f, msg);         /* 带字符串消息 panic，触发 ABORT */
 ```
 
@@ -421,7 +430,7 @@ woort_IRCompiler_add_function(&irc, /*param_count=*/1, /*captured_count=*/0, &f)
 2. **Label → Block 切分**：根据 Label 绑定点和跳转指令自动切分基本块，构建 CFG。
 3. **活跃性分析**：标准的迭代数据流分析（USE/DEF → LIVE_IN/LIVE_OUT）。`CONST` 源的 vreg 不参与 bitset 活跃性。
 4. **常量直连标记**：检查 `CONST` vreg 是否仅被一条支持直连的指令（`PUSHCHK`/`RET`/`CALL`）使用，标记为 `m_is_const_direct`（发射 `PUSHCCHK`/`RETVC`/`CALLC`）。
-5. **栈槽分配**：线性扫描算法，活跃区间不重叠的普通 vreg 共享栈槽。`CONST` vreg 跳过。
+5. **栈槽分配**：线性扫描算法，活跃区间不重叠的普通 vreg 共享栈槽。`CONST` vreg 跳过。函数带有操作数窗口时（IRv2），帧的大小把窗口计算在内，窗口的槽紧挨着入口 `PUSHRCHK` 之后的 `sp`。
 6. **Dominator 分析 + 循环检测**：Cooper-Harvey-Kennedy 算法构建支配树，检测自然循环。
 7. **常量加载放置**：为非 const_direct 的 `CONST` vreg 分配独立栈槽，将 `LOAD` 放置到使用点的公共支配者处；循环内的常量加载提升到循环外。
 8. **字节码发射**：逐指令翻译 IR → 字节码，自动选择 compound 指令和最优编码宽度。`CONST` vreg 自动产生 `PUSHCCHK`/`RETVC`/`LOAD`。
@@ -433,7 +442,7 @@ woort_IRCompiler_add_function(&irc, /*param_count=*/1, /*captured_count=*/0, &f)
 * 同一 `const_index` 多次调用 `fetch_const` 返回相同指针（天然去重）。
 * 常量值的加载时机由框架自动决定：单次用于 `PUSHCHK`/`RET`/`CALL` 时直接特化指令；多次使用时在最优位置放置 `LOAD`。
 * `CALLNWO/CALLNFP/CALLNJIT/CALL` 的 `argc` 表示调用前已压入栈的实参数量：`argc` 为 1 到 255 时生成 `RESULT`（取返回值并弹出实参），为 0 时生成 `RESULTNP`（只取返回值），超过 255 时生成 `RESULTNP` 加一条 `POPR`。
-* 如果调用的 `dst` 为 `NULL`，则不生成 `RESULT`，直接 `POPR`。
+* 如果调用的 `dst` 为 `NULL`，则不生成 `RESULT`，直接 `POPR`；`argc` 也是 0 时什么都不发。
 * 所有指令发射函数返回 `bool`，`false` 表示 OOM。
 * `finish()` 后，每个函数的 `m_code_offset` / `m_code_length` 可用，用于定位它在 `CodeEnv->m_code_begin` 中的位置。
 * 常量池的实际值要在 `finish()` 之后、在 `woort_CodeEnv_lock()/unlock()` 之间通过 `woort_CodeEnv_set_const_*` 填充。

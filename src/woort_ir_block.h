@@ -91,3 +91,9 @@ typedef struct woort_IRBlock
 
 void _woort_IRBlock_init(woort_IRBlock* block);
 void _woort_IRBlock_deinit(woort_IRBlock* block);
+
+/*
+ * 把常量池里的常量直接加载进 dst（一条 LOAD，不经过常量自己的寄存器）。
+ * 供 IRv2 lowering 把常量写进操作数窗口的槽或块参数的寄存器。
+ */
+WOORT_NODISCARD bool _woort_IR_LOADCONST(woort_IRFunction* f, woort_IRValue* dst, woort_IRConstantIndex const_idx);

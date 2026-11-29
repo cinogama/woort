@@ -3857,9 +3857,11 @@ _label_continue_execution:
                 c = woort_CodeEnv_raw_trap(rt_env, rt_ip);
                 goto _label_vm_dispatch_reentry_for_debug_trap;
             }
-            /* 没有调试器，但是陷入了 TRAP 指令，通知 CodeEnv 清空 Trap */
-            (void)woort_CodeEnv_clear_trap(rt_env, (woort_Bytecode*)rt_ip);
-            continue;
+            /* 没有调试器，但是陷入了 TRAP 指令，通知 CodeEnv 清空 Trap：
+             * 断点的占位已经换回原指令，重新取指执行它；IR 直接发射的 TRAP 没有原指令可换，跳过它 */
+            if (woort_CodeEnv_clear_trap(rt_env, (woort_Bytecode*)rt_ip))
+                continue;
+            break;
         }
         /* PANICS */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_TRAP, 1):

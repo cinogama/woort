@@ -1,0 +1,1632 @@
+/*
+ * IRv2 白盒测试：lowering 的产物。
+ *
+ *   1. sp       —— 模拟每个函数的字节码：入口 PUSHRCHK 之后 sp 在函数体里不再升高（不会越过帧去写
+ *                  调用者的栈），每条跳转的目标处深度与发跳转时一致，RET 处回到入口预留之后的深度；
+ *                  运行期压入（UNPACKVECALL）与弹回（POPRS）配对
+ *   2. counts   —— doc/irv2.md「生成的代码」那张表：几段小程序的指令逐条对照，
+ *                  函数体里没有带栈检查的压栈，入口只有一条 PUSHRCHK；
+ *                  调用与构造的值落在读序槽上，窗口是预留区里最深的一段
+ *   3. limits   —— 放不进窗口的消费者走压栈路径（超过 32 个值的、带运行期展开的）：每个值一条带栈检查的
+ *                  压栈，消费指令自己弹栈，入口窗口仍是 32；130 个参数的函数、130 个捕获的闭包
+ *                  （窗口落到 -129 之下）里再做调用
+ *   4. fusion   —— 比较与条件跳转融合、真目标是下一个块时只发一条跳转、br 到下一个块不发指令
+ *   5. debug    —— 调试模式下的变量
+ *
+ * 除 counts / fusion 的小程序只解码不运行之外，其余程序都在解释器与 JIT 下运行并核对结果。
+ * 解码要在 JIT 改写字节码之前做，所以每个用例编译两遍：一遍解码，一遍运行。
+ */
+
+#include "test_irv2_common.h"
+
+#include "woort_disassembly.h"
+#include "woort_ir_function.h"
+#include "woort_irv2_core.h"
+#include "woort_opcode.h"
+#include "woort_opcode_formal.h"
+
+#include <inttypes.h>
+
+#define MAX_INSTRUCTIONS 8192
+#define MAX_FUNCTIONS 16
+#define N40 40u
+#define N130 130u
+
+/* ========== 解码一个函数 ========== */
+
+typedef struct _Ins
+{
+    const woort_Bytecode* m_code;   /* 指令的首字 */
+    uint32_t m_offset;              /* 首字在代码区里的字偏移 */
+    char m_text[128];               /* 反汇编文本 */
+
+} _Ins;
+
+typedef struct _Fn
+{
+    const woort_IRv2Function* m_function;
+    _Ins* m_ins;
+    size_t m_count;
+
+} _Fn;
+
+typedef struct _Module
+{
+    woort_IRv2Compiler* m_compiler;
+    woort_CodeEnv* m_cenv;
+    _Fn m_functions[MAX_FUNCTIONS];
+    size_t m_count;
+
+} _Module;
+
+static char g_text[128];
+static size_t g_text_length;
+
+static int _text_callback(const char* fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = vsnprintf(g_text + g_text_length, sizeof(g_text) - g_text_length, fmt, ap);
+    va_end(ap);
+
+    if (n > 0)
+    {
+        g_text_length += (size_t)n;
+        if (g_text_length >= sizeof(g_text))
+            g_text_length = sizeof(g_text) - 1;
+    }
+
+    return n;
+}
+
+/* 把函数的字节码解码成指令列表（首字、偏移、反汇编文本） */
+static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, _Fn* fn)
+{
+    const woort_Bytecode* p = cenv->m_code_begin + f->m_lir->m_code_offset;
+    const woort_Bytecode* const end = p + f->m_lir->m_code_length;
+
+    fn->m_function = f;
+    fn->m_count = 0;
+
+    while (p < end && fn->m_count < MAX_INSTRUCTIONS)
+    {
+        g_text_length = 0;
+        g_text[0] = '\0';
+
+        const woort_Bytecode* const next = woort_disassembly(p, &_text_callback);
+
+        _Ins* const ins = &fn->m_ins[fn->m_count++];
+        ins->m_code = p;
+        ins->m_offset = (uint32_t)(p - cenv->m_code_begin);
+        memcpy(ins->m_text, g_text, g_text_length + 1);
+
+        p = next;
+    }
+}
+
+static uint32_t _op(const _Ins* ins)
+{
+    return WOORT_BYTECODE(OP6, ins->m_code[0]);
+}
+
+static uint32_t _mode(const _Ins* ins)
+{
+    return WOORT_BYTECODE(M2, ins->m_code[0]);
+}
+
+/* 助记符：反汇编文本的第一个词，拷进 out */
+static const char* _mnemonic(const _Ins* ins, char* out, size_t size)
+{
+    const char* const text = ins->m_text;
+    size_t length = 0;
+
+    while (text[length] != '\0' && text[length] != ' ' && text[length] != '\t' && text[length] != '\n')
+        ++length;
+
+    if (length >= size)
+        length = size - 1;
+
+    memcpy(out, text, length);
+    out[length] = '\0';
+    return out;
+}
+
+static bool _is_mnemonic(const _Ins* ins, const char* mnemonic)
+{
+    const size_t length = strlen(mnemonic);
+    const char* const text = ins->m_text;
+
+    return strncmp(text, mnemonic, length) == 0 &&
+        (text[length] == ' ' || text[length] == '\t' || text[length] == '\0');
+}
+
+static size_t _count_op(const _Fn* fn, uint32_t opcode)
+{
+    size_t count = 0;
+
+    for (size_t i = 0; i < fn->m_count; ++i)
+        count += _op(&fn->m_ins[i]) == opcode;
+
+    return count;
+}
+
+static size_t _count_mode(const _Fn* fn, uint32_t opcode, uint32_t mode)
+{
+    size_t count = 0;
+
+    for (size_t i = 0; i < fn->m_count; ++i)
+        count += _op(&fn->m_ins[i]) == opcode && _mode(&fn->m_ins[i]) == mode;
+
+    return count;
+}
+
+static size_t _count_mnemonic(const _Fn* fn, const char* mnemonic)
+{
+    size_t count = 0;
+
+    for (size_t i = 0; i < fn->m_count; ++i)
+        count += _is_mnemonic(&fn->m_ins[i], mnemonic);
+
+    return count;
+}
+
+/* 反汇编文本里第 which 个「[SB n]」的 n（which 从 0 数） */
+static bool _sb_offset(const _Ins* ins, uint32_t which, int32_t* out)
+{
+    const char* p = ins->m_text;
+
+    for (uint32_t found = 0;; ++found)
+    {
+        p = strstr(p, "[SB ");
+        if (p == NULL)
+            return false;
+
+        p += 4;
+        if (found == which)
+        {
+            *out = (int32_t)strtol(p, NULL, 10);
+            return true;
+        }
+    }
+}
+
+/* 反汇编文本里最后一个「[SB n]」的 n */
+static bool _last_sb_offset(const _Ins* ins, int32_t* out)
+{
+    int32_t value = 0;
+    bool found = false;
+
+    for (uint32_t which = 0;; ++which)
+    {
+        int32_t next = 0;
+        if (!_sb_offset(ins, which, &next))
+            break;
+
+        value = next;
+        found = true;
+    }
+
+    *out = value;
+    return found;
+}
+
+/*
+ * 写槽指令的目的地：MOV / LOAD 的目的地是文本里第一个 [SB n]，
+ * 算术与装箱的是最后一个（CADDI 这种复合形式只有一处，两种取法相同）。
+ */
+static bool _dst_offset(const _Ins* ins, int32_t* out)
+{
+    const uint32_t opcode = _op(ins);
+
+    return opcode == WOORT_OPCODE_MOV || opcode == WOORT_OPCODE_LOAD || opcode == WOORT_OPCODE_LDSTEX
+        ? _sb_offset(ins, 0, out)
+        : _last_sb_offset(ins, out);
+}
+
+static const char* _name(const _Fn* fn)
+{
+    return fn->m_function->m_name != NULL ? fn->m_function->m_name : "?";
+}
+
+/* 设置环境变量 IRV2_DUMP（函数名，或 all）后，把解码出来的同名函数逐条打印出来 */
+static void _dump(const _Fn* fn)
+{
+    const char* const which = getenv("IRV2_DUMP");
+    if (which == NULL)
+        return;
+
+    const char* const name = _name(fn);
+    if (strcmp(which, "all") != 0 && strcmp(which, name) != 0)
+        return;
+
+    (void)printf("--- %s: %u instructions\n", name, (unsigned)fn->m_count);
+    for (size_t i = 0; i < fn->m_count; ++i)
+        (void)printf("%5u  %s", fn->m_ins[i].m_offset, fn->m_ins[i].m_text);
+}
+
+/* ========== 模块：编译、解码、释放 ========== */
+
+/* 建程序并 finish，把每个函数解码出来；不解码的函数（超过 MAX_FUNCTIONS 个）记一次失败 */
+static void _compile(_Build build, _Module* m)
+{
+    memset(m, 0, sizeof(*m));
+
+    m->m_compiler = woort_IRv2_compiler();
+    if (m->m_compiler == NULL)
+    {
+        _fail("compiler: out of memory");
+        return;
+    }
+
+    build(m->m_compiler);
+
+    if (!woort_IRv2_finish(m->m_compiler, &m->m_cenv))
+    {
+        _fail("finish failed");
+        return;
+    }
+
+    for (size_t i = 0; i < m->m_compiler->m_functions.m_size; ++i)
+    {
+        const woort_IRv2Function* const f =
+            *(const woort_IRv2Function* const*)woort_vector_at(&m->m_compiler->m_functions, i);
+
+        if (m->m_count == MAX_FUNCTIONS)
+        {
+            _fail("too many functions for the decoder");
+            break;
+        }
+
+        _Fn* const fn = &m->m_functions[m->m_count++];
+        fn->m_ins = (_Ins*)malloc(MAX_INSTRUCTIONS * sizeof(_Ins));
+        if (fn->m_ins == NULL)
+        {
+            _fail("decoder: out of memory");
+            break;
+        }
+
+        _decode(m->m_cenv, f, fn);
+        _dump(fn);
+
+        if (f->m_lir->m_code_length != 0 && fn->m_count == MAX_INSTRUCTIONS)
+            _fail("function %s has more than %d instructions", f->m_name != NULL ? f->m_name : "?",
+                MAX_INSTRUCTIONS);
+    }
+}
+
+static void _dispose(_Module* m)
+{
+    for (size_t i = 0; i < m->m_count; ++i)
+        free(m->m_functions[i].m_ins);
+
+    if (m->m_cenv != NULL)
+        woort_CodeEnv_drop(m->m_cenv);
+    if (m->m_compiler != NULL)
+        woort_IRv2_close(m->m_compiler);
+}
+
+static const _Fn* _decoded(const _Module* m, const char* name)
+{
+    for (size_t i = 0; i < m->m_count; ++i)
+    {
+        const char* const other = m->m_functions[i].m_function->m_name;
+        if (other != NULL && strcmp(other, name) == 0)
+            return &m->m_functions[i];
+    }
+
+    return NULL;
+}
+
+/* ========== 1. sp 模拟 ========== */
+
+/*
+ * 模拟一个函数的 sp。depth 是相对函数入口的深度（负数往栈底走）。
+ * 入口 PUSHRCHK 之后的深度记为 base：每条跳转的目标处深度都要与发跳转时一致；函数体里 sp 不高于 base
+ * （不会越过帧去写调用者的栈）；RET 处回到 base（入口的预留由 RET 自己收回）。
+ * 运行期展开压入的一段元素个数未知，只记期间不动深度，到配对的 POPRS 弹回；这期间不允许跳转。
+ */
+/* 指令在代码区里的偏移 offset 是第几条指令；不是任何一条的起点时返回 SIZE_MAX */
+static size_t _index_at(const _Fn* fn, uint32_t offset)
+{
+    size_t low = 0;
+    size_t high = fn->m_count;
+
+    while (low < high)
+    {
+        const size_t middle = low + (high - low) / 2;
+        if (fn->m_ins[middle].m_offset < offset)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+
+    return low < fn->m_count && fn->m_ins[low].m_offset == offset ? low : SIZE_MAX;
+}
+
+static void _simulate_sp(const _Fn* fn)
+{
+    char tag[64];
+    (void)snprintf(tag, sizeof(tag), "sp(%s)", _name(fn));
+
+    int32_t depth = 0;
+    int32_t base = 0;
+    int32_t unpacked_depth = 0; /* 运行期展开压入之前的深度 */
+    bool dynamic = false;       /* 运行期展开的元素还压在栈上 */
+    bool have_base = false;
+
+    /* 每条指令处的深度，给跳向前面（已经走过）的跳转核对 */
+    int32_t* const depth_at = (int32_t*)malloc((fn->m_count + 1) * sizeof(int32_t));
+    if (depth_at == NULL)
+    {
+        _fail("%s: out of memory", tag);
+        return;
+    }
+
+    uint32_t target_offset[256]; /* 跳向后面的跳转：目标处应有的深度 */
+    int32_t target_depth[256];
+    size_t targets = 0;
+
+    for (size_t i = 0; i < fn->m_count; ++i)
+    {
+        const _Ins* const ins = &fn->m_ins[i];
+        const uint32_t op = _op(ins);
+        const uint32_t mode = _mode(ins);
+        const woort_Bytecode code = ins->m_code[0];
+
+        depth_at[i] = depth;
+
+        for (size_t k = 0; k < targets; ++k)
+        {
+            if (target_offset[k] != ins->m_offset)
+                continue;
+
+            if (target_depth[k] != depth || dynamic)
+                _fail("%s: offset %u reached at depth %d%s, the jump there expects %d",
+                    tag, ins->m_offset, depth, dynamic ? " (run-time pushes pending)" : "",
+                    target_depth[k]);
+        }
+
+        if (have_base && depth > base)
+            _fail("%s: depth %d above the entry depth %d at offset %u", tag, depth, base, ins->m_offset);
+
+        int64_t jump = -1;
+
+        switch (op)
+        {
+        case WOORT_OPCODE_PUSHCHK:
+            depth -= mode == 0 ? (int32_t)WOORT_BYTECODE(ABC24, code) : 1;
+            break;
+
+        case WOORT_OPCODE_POP:
+            depth += mode == 0 ? (int32_t)WOORT_BYTECODE(ABC24, code) : 1;
+            break;
+
+        case WOORT_OPCODE_CALL:
+            /* RESULT 弹出 n 个实参；RESULTNP 不动 */
+            depth += mode == 2 ? (int32_t)WOORT_BYTECODE(A8, code) : 0;
+            break;
+
+        case WOORT_OPCODE_RET:
+            if (mode == 3)
+            {
+                /* POPRS：弹回运行期压入的那一段 */
+                if (!dynamic)
+                    _fail("%s: POPRS at offset %u with nothing pushed at run time", tag, ins->m_offset);
+
+                depth = unpacked_depth;
+                dynamic = false;
+            }
+            else if (depth != base || dynamic)
+            {
+                _fail("%s: RET at offset %u with depth %d%s, expected %d", tag, ins->m_offset, depth,
+                    dynamic ? " (run-time pushes pending)" : "", base);
+            }
+            break;
+
+        case WOORT_OPCODE_UNPACK:
+            if (mode < 2)
+            {
+                depth -= (int32_t)WOORT_BYTECODE(A8, code);
+            }
+            else
+            {
+                if (dynamic)
+                    _fail("%s: UNPACKVECALL at offset %u inside another run-time spread", tag, ins->m_offset);
+
+                unpacked_depth = depth;
+                dynamic = true;
+            }
+            break;
+
+        case WOORT_OPCODE_CONS:
+            depth += mode == 3 ? 0 : (int32_t)WOORT_BYTECODE(A8, code) * (mode == 1 ? 2 : 1);
+            break;
+
+        case WOORT_OPCODE_CONSEX:
+            depth += mode == 3 ? 0 : (int32_t)ins->m_code[1] * (mode == 1 ? 2 : 1);
+            break;
+
+        case WOORT_OPCODE_MKCLOSURE:
+            depth += (int32_t)WOORT_BYTECODE(MA10, code);
+            break;
+
+        case WOORT_OPCODE_JFWD:
+        case WOORT_OPCODE_JBCK:
+        case WOORT_OPCODE_JIFINITED:
+            jump = (int64_t)WOORT_BYTECODE(MABC26, code);
+            break;
+
+        /* 相对跳转的位移从跳转指令自己的首字算起 */
+        case WOORT_OPCODE_JFWDCND:
+            jump = (int64_t)ins->m_offset + (int64_t)WOORT_BYTECODE(BC16, code);
+            break;
+
+        case WOORT_OPCODE_JBCKCND:
+            jump = (int64_t)ins->m_offset - (int64_t)WOORT_BYTECODE(BC16, code);
+            break;
+
+        case WOORT_OPCODE_JFDCMP:
+            jump = (int64_t)ins->m_offset + (int64_t)WOORT_BYTECODE(C8, code);
+            break;
+
+        case WOORT_OPCODE_JBCKCMP:
+            jump = (int64_t)ins->m_offset - (int64_t)WOORT_BYTECODE(C8, code);
+            break;
+
+        default:
+            /* 其余指令不动 sp（CALLN* 自己压的两字在返回时由被调方弹回） */
+            break;
+        }
+
+        if (dynamic && depth != unpacked_depth)
+        {
+            /* 展开的元素个数未知：压栈路径上的深度变化不跟踪，只要求配对的 POPRS 收回 */
+            depth = unpacked_depth;
+        }
+
+        if (!have_base)
+        {
+            /* 入口预留（如果有）之后的深度是函数体里的基准 */
+            base = depth;
+            have_base = true;
+        }
+
+        if (jump >= 0)
+        {
+            if (dynamic)
+                _fail("%s: jump at offset %u with run-time pushes pending", tag, ins->m_offset);
+
+            const size_t target = _index_at(fn, (uint32_t)jump);
+            if (target == SIZE_MAX)
+            {
+                _fail("%s: jump at offset %u targets %u, which is not an instruction of this function",
+                    tag, ins->m_offset, (uint32_t)jump);
+            }
+            else if (target <= i)
+            {
+                /* 跳向前面（或自己）：来的时候经过它，那里的深度必须与现在相同 */
+                if (depth_at[target] != depth)
+                    _fail("%s: jump at offset %u (depth %d) goes back to offset %u, reached at depth %d",
+                        tag, ins->m_offset, depth, (uint32_t)jump, depth_at[target]);
+            }
+            else
+            {
+                /* 跳向后面：走到那里时再核对 */
+                if (targets == 256)
+                {
+                    _fail("%s: too many jumps", tag);
+                    break;
+                }
+
+                target_offset[targets] = (uint32_t)jump;
+                target_depth[targets] = depth;
+                ++targets;
+            }
+        }
+    }
+
+    free(depth_at);
+}
+
+/* 模块里的每个函数都过一遍 sp 模拟 */
+static void _simulate_all(const _Module* m)
+{
+    for (size_t i = 0; i < m->m_count; ++i)
+        _simulate_sp(&m->m_functions[i]);
+}
+
+/*
+ * 预留的形态：入口恰好一条 PUSHRCHK（reserves 为 0 的函数连它也没有，比如只有 RET 的空函数），
+ * 函数体里另外的 PUSHRCHK（给大消费者临时补差额的）条数是 extra，每条都有 POPR 收回；
+ * 带栈检查的单个压栈一共 pushes 条（只有运行期展开的压栈路径才有）。
+ */
+static void _check_reserves(const _Fn* fn, size_t reserves, size_t extra, size_t pushes)
+{
+    const size_t found = _count_mode(fn, WOORT_OPCODE_PUSHCHK, 0);
+    const size_t pops = _count_mode(fn, WOORT_OPCODE_POP, 0);
+
+    if (found != reserves || pops != extra)
+        _fail("reserve(%s): %u PUSHRCHK / %u POPR, expected %u / %u", _name(fn),
+            (unsigned)found, (unsigned)pops, (unsigned)reserves, (unsigned)extra);
+
+    if (reserves != 0 && (fn->m_count == 0 || _op(&fn->m_ins[0]) != WOORT_OPCODE_PUSHCHK ||
+        _mode(&fn->m_ins[0]) != 0))
+    {
+        _fail("reserve(%s): the entry reserve is not the first instruction", _name(fn));
+    }
+
+    const size_t checked = _count_mode(fn, WOORT_OPCODE_PUSHCHK, 1) +
+        _count_mode(fn, WOORT_OPCODE_PUSHCHK, 2) + _count_mode(fn, WOORT_OPCODE_PUSHCHK, 3);
+
+    if (checked != pushes)
+        _fail("reserve(%s): %u stack-checked pushes, expected %u", _name(fn), (unsigned)checked,
+            (unsigned)pushes);
+}
+
+/* 指令序列与 expected 逐条相同（助记符） */
+static void _expect_sequence(const _Fn* fn, const char* const* expected, size_t count)
+{
+    bool same = fn->m_count == count;
+
+    for (size_t i = 0; same && i < count; ++i)
+    {
+        char word[32];
+        same = strcmp(_mnemonic(&fn->m_ins[i], word, sizeof(word)), expected[i]) == 0;
+    }
+
+    if (!same)
+    {
+        char got[512];
+        size_t length = 0;
+
+        got[0] = '\0';
+        for (size_t i = 0; i < fn->m_count && length < sizeof(got); ++i)
+        {
+            char word[32];
+            length += (size_t)snprintf(got + length, sizeof(got) - length, "%s%s",
+                i != 0 ? " " : "", _mnemonic(&fn->m_ins[i], word, sizeof(word)));
+        }
+
+        char want[256];
+        size_t wanted = 0;
+
+        want[0] = '\0';
+        for (size_t i = 0; i < count && wanted < sizeof(want); ++i)
+            wanted += (size_t)snprintf(want + wanted, sizeof(want) - wanted, "%s%s",
+                i != 0 ? " " : "", expected[i]);
+
+        _fail("sequence(%s): got \"%s\", expected \"%s\"", _name(fn), got, want);
+    }
+}
+
+/* ========== 2. 指令数 ========== */
+
+/* func f(a: int) {}；main(x: int) { f(x); } —— 结果丢弃的调用 */
+static void _build_discard(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "f", g_one_int, 1, WOORT_IRv2_TYPE_VOID, &entry);
+    if (f != NULL)
+        (void)woort_IRv2_ret(entry, NULL);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _function(c, "main", g_one_int, 1, WOORT_IRv2_TYPE_VOID, &e);
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_set_entry(c, main);
+    (void)_call1(e, f, woort_IRv2_param(main, 0));
+    (void)woort_IRv2_ret(e, NULL);
+}
+
+/* func f(a: int, b: int) -> int { return a + b; }；main(a, b) = f(a, b) */
+static void _build_two(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const f = _binary(c, "f", &_add2);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _function(c, "main", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_set_entry(c, main);
+    (void)woort_IRv2_ret(e, _call2(e, f, woort_IRv2_param(main, 0), woort_IRv2_param(main, 1)));
+}
+
+/* main(a, b, c) = f(a + b, c) */
+static void _build_arith(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[3] = {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT
+    };
+
+    woort_IRv2Function* const f = _binary(c, "f", &_add2);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _function(c, "main", params, 3, WOORT_IRv2_TYPE_INT, &e);
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_set_entry(c, main);
+    (void)woort_IRv2_ret(e, _call2(e, f,
+        _add2(e, woort_IRv2_param(main, 0), woort_IRv2_param(main, 1)), woort_IRv2_param(main, 2)));
+}
+
+/* func g(x: int) -> int { return x + 1; }；main(x, y) = f(g(x), y) */
+static void _build_nested(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const f = _binary(c, "f", &_add2);
+
+    woort_IRv2Block* g_entry = NULL;
+    woort_IRv2Function* const g = _function(c, "g", g_one_int, 1, WOORT_IRv2_TYPE_INT, &g_entry);
+    if (g != NULL)
+        (void)woort_IRv2_ret(g_entry, _add2(g_entry, woort_IRv2_param(g, 0), _int(c, 1)));
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _function(c, "main", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_set_entry(c, main);
+
+    const woort_IRv2Value* const inner = _call1(e, g, woort_IRv2_param(main, 0));
+    (void)woort_IRv2_ret(e, _call2(e, f, inner, woort_IRv2_param(main, 1)));
+}
+
+/* main(a: int, b: int) = [a, b] */
+static void _build_vector(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _function(c, "main", g_two_ints, 2, WOORT_IRv2_TYPE_VEC, &e);
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_set_entry(c, main);
+
+    const woort_IRv2Value* const items[2] = { woort_IRv2_param(main, 0), woort_IRv2_param(main, 1) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, items, 2));
+}
+
+/*
+ * func f(i: int) {}；main() { i = 0; while (i < 10) { f(i); ++i; } return i; }
+ * result 为 VEC 时返回 [i]（给要运行的用例）。
+ */
+static void _build_loop_ex(woort_IRv2Compiler* c, woort_IRv2Type result)
+{
+    woort_IRv2Block* f_entry = NULL;
+    woort_IRv2Function* const f = _function(c, "f", g_one_int, 1, WOORT_IRv2_TYPE_VOID, &f_entry);
+    if (f != NULL)
+        (void)woort_IRv2_ret(f_entry, NULL);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _function(c, "main", NULL, 0, result, &e);
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_set_entry(c, main);
+
+    woort_IRv2Variable* const i = _variable(main, "i");
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const ten = _int(c, 10);
+
+    _store(e, i, zero);
+
+    woort_IRv2Block* const loop = _block(main);
+    woort_IRv2Block* const body = _block(main);
+    woort_IRv2Block* const exit_block = _block(main);
+
+    (void)woort_IRv2_br(e, loop, NULL, 0);
+    (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, i), ten), body, NULL, 0, exit_block, NULL, 0);
+
+    (void)_call1(body, f, _load(body, i));
+    _store(body, i, _add2(body, _load(body, i), one));
+    (void)woort_IRv2_br(body, loop, NULL, 0);
+
+    const woort_IRv2Value* const last = _load(exit_block, i);
+    if (result == WOORT_IRv2_TYPE_VEC)
+    {
+        const woort_IRv2Value* const results[1] = { last };
+        (void)woort_IRv2_ret(exit_block, woort_IRv2_mkvec(exit_block, results, 1));
+    }
+    else
+    {
+        (void)woort_IRv2_ret(exit_block, last);
+    }
+}
+
+static void _build_loop(woort_IRv2Compiler* c)
+{
+    _build_loop_ex(c, WOORT_IRv2_TYPE_INT);
+}
+
+static void _build_loop_vec(woort_IRv2Compiler* c)
+{
+    _build_loop_ex(c, WOORT_IRv2_TYPE_VEC);
+}
+
+static const char* const g_seq_discard[] = { "PUSHRCHK", "MOV", "CALLNWO", "RET" };
+static const char* const g_seq_two[] = { "PUSHRCHK", "MOV", "MOV", "CALLNWO", "RESULT", "RETVS" };
+static const char* const g_seq_arith[] = { "PUSHRCHK", "MOV", "ADDI", "CALLNWO", "RESULT", "RETVS" };
+static const char* const g_seq_nested[] =
+    { "PUSHRCHK", "MOV", "MOV", "CALLNWO", "RESULT", "CALLNWO", "RESULT", "RETVS" };
+static const char* const g_seq_vector[] = { "PUSHRCHK", "BOXDYN", "BOXDYN", "MKVECNP", "RETVS" };
+
+/*
+ * 写进窗口的槽（按发射顺序，先写读序靠后的）：读序 0 是 -(reserve - 1)，读序每靠后一格浅一格。
+ * 没有寄存器时窗口从 [SB +0] 起，有一个寄存器时从 [SB -1] 起。
+ * f(g(x), y)：x 写进读序 0 的槽给 g 用；g 的结果只有一个用途，RESULT 直接把它写回同一个槽
+ * （现在是外层调用的读序 0），所以这个槽写了两次。
+ */
+static const int32_t g_written_discard[] = { 0, INT32_MIN };
+static const int32_t g_written_call[] = { -1, -2, INT32_MIN };
+static const int32_t g_written_nested[] = { -1, -2, -2, INT32_MIN };
+
+/* 表里的五行：指令序列逐条对照，外加窗口槽的位置 */
+static void _check_counts(void)
+{
+    static const struct
+    {
+        const char* m_name;
+        _Build m_build;
+        const char* const* m_sequence;
+        size_t m_count;
+        uint32_t m_window;                  /* 最大的静态操作数个数 */
+        uint32_t m_reserve;                 /* 入口 PUSHRCHK 的槽数：寄存器 + 窗口 */
+        const int32_t* m_written;           /* 写进窗口的槽，按发射顺序；以 INT32_MIN 结尾 */
+    } rows[] = {
+        { "discard", &_build_discard, g_seq_discard, 4, 1, 1, g_written_discard },
+        { "two", &_build_two, g_seq_two, 6, 2, 3, g_written_call },
+        { "arith", &_build_arith, g_seq_arith, 6, 2, 3, g_written_call },
+        { "nested", &_build_nested, g_seq_nested, 8, 2, 3, g_written_nested },
+        { "vector", &_build_vector, g_seq_vector, 5, 2, 3, g_written_call },
+    };
+
+    for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); ++r)
+    {
+        char tag[64];
+        (void)snprintf(tag, sizeof(tag), "counts(%s)", rows[r].m_name);
+        g_run_tag = tag;
+
+        const int failures_before = g_failures;
+        _Module module;
+        _compile(rows[r].m_build, &module);
+
+        const _Fn* const main = _decoded(&module, "main");
+        if (main == NULL)
+        {
+            _fail("main not decoded");
+        }
+        else
+        {
+            /* 函数体里一条带栈检查的指令都没有：入口的 PUSHRCHK 除外 */
+            _check_reserves(main, 1, 0, 0);
+            _expect_sequence(main, rows[r].m_sequence, rows[r].m_count);
+            _simulate_all(&module);
+
+            const uint32_t reserve = (uint32_t)WOORT_BYTECODE(ABC24, main->m_ins[0].m_code[0]);
+            if (reserve != rows[r].m_reserve)
+                _fail("reserve %u, expected %u (registers + window %u)", reserve, rows[r].m_reserve,
+                    rows[r].m_window);
+
+            /* 窗口在指令里的范围：寄存器之下，从 -(reserve - window) 到 -(reserve - 1) */
+            const int32_t window_top = -(int32_t)(reserve - rows[r].m_window);
+
+            size_t writes = 0;
+            for (size_t i = 1; i < main->m_count; ++i)
+            {
+                const _Ins* const ins = &main->m_ins[i];
+                const uint32_t opcode = _op(ins);
+
+                /* 写进窗口的指令：MOV / ADDI / BOXDYN，以及把调用结果直接写进窗口槽的 RESULT */
+                int32_t offset = 0;
+                const bool write = opcode == WOORT_OPCODE_MOV || opcode == WOORT_OPCODE_OPIASMD ||
+                    opcode == WOORT_OPCODE_DYN ||
+                    (opcode == WOORT_OPCODE_CALL && _dst_offset(ins, &offset) && offset <= window_top);
+
+                if (!write)
+                    continue;
+
+                if (!_dst_offset(ins, &offset))
+                    _fail("no destination slot in \"%s\"", ins->m_text);
+                else if (rows[r].m_written[writes] == INT32_MIN)
+                    _fail("window write to [SB %d] at \"%s\": more than expected", offset, ins->m_text);
+                else if (offset != rows[r].m_written[writes])
+                    _fail("window write %u goes to [SB %d], expected [SB %d]",
+                        (unsigned)writes, offset, rows[r].m_written[writes]);
+
+                ++writes;
+            }
+
+            if (rows[r].m_written[writes] != INT32_MIN)
+                _fail("only %u window writes, expected more", (unsigned)writes);
+
+            /* 最后写的是读序 0：预留区里最深的一个槽，sp 停在它下面一格 */
+            if (writes != 0 && rows[r].m_written[writes - 1] != -(int32_t)(rows[r].m_reserve - 1))
+                _fail("read slot 0 is [SB %d], expected [SB %d]",
+                    rows[r].m_written[writes - 1], -(int)(rows[r].m_reserve - 1));
+        }
+
+        _report(tag, failures_before, 0);
+        _dispose(&module);
+    }
+}
+
+/* ========== 3. 上限与深帧：被调函数 ========== */
+
+/* func mix(a: int, b: real, c: bool) -> int { return a + int(b) + int(c); } */
+static woort_IRv2Function* _make_mix(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[3] = {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_REAL, WOORT_IRv2_TYPE_BOOL
+    };
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "mix", params, 3, WOORT_IRv2_TYPE_INT, &entry);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const sum = _add2(entry,
+        _add2(entry, woort_IRv2_param(f, 0), _to_int(entry, woort_IRv2_param(f, 1))),
+        _to_int(entry, woort_IRv2_param(f, 2)));
+    (void)woort_IRv2_ret(entry, sum);
+    return f;
+}
+
+/* func sum(n 个 INT 参数) -> int：全部相加 */
+static woort_IRv2Function* _make_sum(woort_IRv2Compiler* c, const char* name, uint32_t count)
+{
+    woort_IRv2Type* const types = (woort_IRv2Type*)malloc(count * sizeof(woort_IRv2Type));
+    if (types == NULL)
+    {
+        _fail("%s: out of memory", name);
+        return NULL;
+    }
+
+    for (uint32_t k = 0; k < count; ++k)
+        types[k] = WOORT_IRv2_TYPE_INT;
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f =
+        woort_IRv2_function(c, name, types, count, false, NULL, 0, WOORT_IRv2_TYPE_INT, &entry);
+    free(types);
+
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* acc = woort_IRv2_param(f, 0);
+    for (uint32_t k = 1; k < count; ++k)
+        acc = _add2(entry, acc, woort_IRv2_param(f, k));
+
+    (void)woort_IRv2_ret(entry, acc);
+    return f;
+}
+
+/* func caps_sum(p: int; 捕获 130 个 INT) -> int：p 加上全部捕获，每一步都经一次调用 */
+static woort_IRv2Function* _make_caps_sum(woort_IRv2Compiler* c, const woort_IRv2Function* add2)
+{
+    static const woort_IRv2Type params[1] = { WOORT_IRv2_TYPE_INT };
+
+    woort_IRv2Type* const types = (woort_IRv2Type*)malloc(N130 * sizeof(woort_IRv2Type));
+    if (types == NULL)
+    {
+        _fail("caps_sum: out of memory");
+        return NULL;
+    }
+
+    for (uint32_t k = 0; k < N130; ++k)
+        types[k] = WOORT_IRv2_TYPE_INT;
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f =
+        woort_IRv2_function(c, "caps_sum", params, 1, false, types, N130, WOORT_IRv2_TYPE_INT, &entry);
+    free(types);
+
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* acc = woort_IRv2_param(f, 0);
+    for (uint32_t k = 0; k < N130; ++k)
+        acc = _call2(entry, add2, acc, woort_IRv2_capture(f, k));
+
+    (void)woort_IRv2_ret(entry, acc);
+    return f;
+}
+
+/* ========== 4. 融合用的小函数 ========== */
+
+/*
+ * func max(a: int, b: int) -> int { if (a < b) { return b; } return a; }
+ * 块按创建顺序：entry、then、merge(v)。
+ */
+static woort_IRv2Function* _make_max(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "max", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &entry);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const a = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const b = woort_IRv2_param(f, 1);
+
+    woort_IRv2Block* const then_block = _block(f);
+    woort_IRv2Block* const merge = _int_block(f);
+    if (then_block == NULL || merge == NULL)
+        return f;
+
+    const woort_IRv2Value* const a_arg[1] = { a };
+    const woort_IRv2Value* const b_arg[1] = { b };
+    (void)woort_IRv2_cond_br(entry, _less(entry, a, b), then_block, NULL, 0, merge, a_arg, 1);
+    (void)woort_IRv2_br(then_block, merge, b_arg, 1);
+    (void)woort_IRv2_ret(merge, woort_IRv2_block_param(merge, 0));
+    return f;
+}
+
+/*
+ * func countdown(n: int) -> int { return n + (n - 1) + ... + 1; }
+ * entry → loop(v, sum)；loop：v > 0 时 body 带着 (v - 1, sum + v) 回到 loop，否则 exit(sum)。
+ */
+static woort_IRv2Function* _make_countdown(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type loop_types[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "countdown", g_one_int, 1, WOORT_IRv2_TYPE_INT, &entry);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const one = _int(c, 1);
+
+    woort_IRv2Block* const loop = woort_IRv2_block(f, loop_types, 2, NULL);
+    _NOT_NULL(loop);
+    woort_IRv2Block* const body = _block(f);
+    woort_IRv2Block* const exit_block = _int_block(f);
+    if (loop == NULL || body == NULL || exit_block == NULL)
+        return f;
+
+    const woort_IRv2Value* const start[2] = { n, zero };
+    (void)woort_IRv2_br(entry, loop, start, 2);
+
+    const woort_IRv2Value* const v = woort_IRv2_block_param(loop, 0);
+    const woort_IRv2Value* const sum = woort_IRv2_block_param(loop, 1);
+
+    const woort_IRv2Value* const result[1] = { sum };
+    (void)woort_IRv2_cond_br(loop, _less(loop, zero, v), body, NULL, 0, exit_block, result, 1);
+
+    const woort_IRv2Value* const next[2] = { _sub2(body, v, one), _add2(body, sum, v) };
+    (void)woort_IRv2_br(body, loop, next, 2);
+
+    (void)woort_IRv2_ret(exit_block, woort_IRv2_block_param(exit_block, 0));
+    return f;
+}
+
+/* ========== 3（续）. 大程序 ========== */
+
+/* 原生函数：第 0 个参数是其后实参的个数（变参约定的计数槽），其后是装箱的整数 */
+static woort_api _sink_native(void)
+{
+    const woort_Int count = woort_int(0);
+    woort_Int total = 0;
+
+    for (woort_StackValue k = 1; k <= count; ++k)
+        total += woort_unbox_int(k);
+
+    return woort_ret_int(total);
+}
+
+static woort_IRConstantIndex g_sink_native_slot;
+
+/*
+ * main 里按顺序放着 lowering 的各种情形。块按创建顺序：
+ *   e → w → w_body → w_exit → c1 → f → f_body → f_even → f_merge → f_exit → c2 → pick → c3 → after
+ *
+ *   e         嵌套调用、向量 / map / struct、把 struct 的字段展开成实参；带变量的循环（w）
+ *   c1        菱形：两个分支里再分岔，f_even 的 cond_br 两个目标都是 f_merge
+ *   c2        自循环（带着 v + 1 跳回自己）
+ *   c3        超过窗口的消费者：40 个装箱常量的向量、130 个捕获的闭包、40 个与 130 个实参的调用；
+ *             运行期展开的原生调用；max；once
+ *   after     读 once 初始化出来的槽，返回全部结果
+ */
+static void _build_sink(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const mix = _make_mix(c);
+    woort_IRv2Function* const add2 = _binary(c, "add2", &_add2);
+    woort_IRv2Function* const max = _make_max(c);
+    woort_IRv2Function* const countdown = _make_countdown(c);
+    woort_IRv2Function* const sum40 = _make_sum(c, "sum40", N40);
+    woort_IRv2Function* const sum130 = _make_sum(c, "sum130", N130);
+    woort_IRv2Function* caps_sum = NULL;
+    if (add2 != NULL)
+        caps_sum = _make_caps_sum(c, add2);
+
+    if (mix == NULL || add2 == NULL || max == NULL || countdown == NULL || sum40 == NULL ||
+        sum130 == NULL || caps_sum == NULL)
+    {
+        _fail("sink: a function could not be built");
+        return;
+    }
+
+    woort_IRv2Global* const counter = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "counter");
+    woort_IRv2Global* const inited = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "inited");
+    woort_IRv2Global* const flag = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "flag");
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (counter == NULL || inited == NULL || flag == NULL || e == NULL)
+    {
+        _fail("sink: out of memory");
+        return;
+    }
+
+    woort_IRv2Block* const w = _block(main);
+    woort_IRv2Block* const w_body = _block(main);
+    woort_IRv2Block* const w_exit = _block(main);
+    woort_IRv2Block* const c1 = _block(main);
+    woort_IRv2Block* const f = _block(main);
+    woort_IRv2Block* const f_body = _block(main);
+    woort_IRv2Block* const f_even = _block(main);
+    woort_IRv2Block* const f_merge = _int_block(main);
+    woort_IRv2Block* const f_exit = _int_block(main);
+    woort_IRv2Block* const c2 = _int_block(main);
+    woort_IRv2Block* const pick = _int_block(main);
+    woort_IRv2Block* const c3 = _block(main);
+    woort_IRv2Block* const after = _block(main);
+
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const two = _int(c, 2);
+    const woort_IRv2Value* const three = _int(c, 3);
+    const woort_IRv2Value* const four = _int(c, 4);
+    const woort_IRv2Value* const five = _int(c, 5);
+    const woort_IRv2Value* const seven = _int(c, 7);
+    const woort_IRv2Value* const ten = _int(c, 10);
+    const woort_IRv2Value* const eleven = _int(c, 11);
+    const woort_IRv2Value* const twenty = _int(c, 20);
+    const woort_IRv2Value* const thirty = _int(c, 30);
+
+    (void)woort_IRv2_store(e, counter, five);
+
+    /* 嵌套调用：mix(1 + 2, 2.5, true) */
+    const woort_IRv2Value* const mix_args[3] = { _add2(e, one, two), _real(c, 2.5), _bool(c, true) };
+    const woort_IRv2Value* const r_nested = woort_IRv2_call(e, mix, mix_args, 3);             /* 6 */
+
+    /* 向量与 map */
+    const woort_IRv2Value* const v_items[3] = { one, two, three };
+    woort_IRv2Value* const v = woort_IRv2_mkvec(e, v_items, 3);
+    const woort_IRv2Value* const r_vec = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, v, two);       /* 3 */
+
+    const woort_IRv2Value* const map_items[4] = { one, ten, two, twenty };
+    woort_IRv2Value* const m = woort_IRv2_mkmap(e, map_items, 4);
+    const woort_IRv2Value* const r_map = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, two);       /* 20 */
+
+    /* struct 的字段展开成 mix 的三个实参 */
+    static const woort_IRv2Type field_types[3] = {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_REAL, WOORT_IRv2_TYPE_BOOL
+    };
+    const woort_IRv2Value* const fields[3] = { seven, _real(c, 2.5), _bool(c, true) };
+    woort_IRv2Value* const s = woort_IRv2_mkstruct(e, fields, 3);
+    const woort_IRv2Value* const unpacked[1] = { woort_IRv2_spread_struct(e, s, field_types, 3) };
+    const woort_IRv2Value* const r_fields = woort_IRv2_call(e, mix, unpacked, 1);             /* 10 */
+
+    /* 带变量的循环：i 从 0 到 4，acc 累加 countdown(i) */
+    woort_IRv2Variable* const i = _variable(main, "i");
+    woort_IRv2Variable* const acc = _variable(main, "acc");
+    _store(e, i, zero);
+    _store(e, acc, zero);
+    (void)woort_IRv2_br(e, w, NULL, 0);
+
+    (void)woort_IRv2_cond_br(w, _less(w, _load(w, i), five), w_body, NULL, 0, w_exit, NULL, 0);
+
+    _store(w_body, acc, _add2(w_body, _load(w_body, acc), _call1(w_body, countdown, _load(w_body, i))));
+    _store(w_body, i, _add2(w_body, _load(w_body, i), one));
+    (void)woort_IRv2_br(w_body, w, NULL, 0);
+
+    /* 循环里最后的两个值：留到 after 再读（变量在 after 没有支配性写入，所以在这里读出来） */
+    const woort_IRv2Value* const r_acc = _load(w_exit, acc);                                 /* 20 */
+    const woort_IRv2Value* const r_i = _load(w_exit, i);                                     /* 5 */
+    (void)woort_IRv2_br(w_exit, c1, NULL, 0);
+
+    /* 菱形：实际走的路径是 c1 → f → f_even → f_merge(20) → f_exit(21) */
+    const woort_IRv2Value* const zero_arg[1] = { zero };
+    const woort_IRv2Value* const ten_arg[1] = { ten };
+    const woort_IRv2Value* const twenty_arg[1] = { twenty };
+    const woort_IRv2Value* const thirty_arg[1] = { thirty };
+
+    (void)woort_IRv2_cond_br(c1, _less(c1, two, three), f, NULL, 0, f_exit, zero_arg, 1);
+    (void)woort_IRv2_cond_br(f, _less(f, two, one), f_body, NULL, 0, f_even, NULL, 0);
+    (void)woort_IRv2_br(f_body, f_merge, ten_arg, 1);
+    (void)woort_IRv2_cond_br(f_even, _less(f_even, four, five), f_merge, twenty_arg, 1, f_merge, thirty_arg, 1);
+
+    const woort_IRv2Value* const plus_one[1] = { _add2(f_merge, woort_IRv2_block_param(f_merge, 0), one) };
+    (void)woort_IRv2_br(f_merge, f_exit, plus_one, 1);
+
+    /* 自循环：v < 3 时带着 v + 1 回到 c2，否则把 v 交给 pick */
+    const woort_IRv2Value* const v0 = woort_IRv2_block_param(c2, 0);
+    const woort_IRv2Value* const next_arg[1] = { _add2(c2, v0, one) };
+    const woort_IRv2Value* const same_arg[1] = { v0 };
+
+    (void)woort_IRv2_br(f_exit, c2, zero_arg, 1);
+    (void)woort_IRv2_cond_br(c2, _less(c2, v0, three), c2, next_arg, 1, pick, same_arg, 1);
+
+    const woort_IRv2Value* const r_diamond = woort_IRv2_block_param(f_exit, 0);               /* 21 */
+    const woort_IRv2Value* const r_self = woort_IRv2_block_param(pick, 0);                    /* 3 */
+    (void)woort_IRv2_br(pick, c3, NULL, 0);
+
+    /* 40 个装箱的常量元素：超出窗口的 8 个槽临时预留 */
+    const woort_IRv2Value* big_items[N40];
+    for (uint32_t k = 0; k < N40; ++k)
+        big_items[k] = woort_IRv2_const_box(c, _int(c, (woort_Int)k + 1));
+
+    woort_IRv2Value* const big = woort_IRv2_mkvec(c3, big_items, N40);
+    const woort_IRv2Value* const r_big =
+        woort_IRv2_get(c3, WOORT_IRv2_TYPE_INT, big, _int(c, (woort_Int)N40 - 1));           /* 40 */
+
+    /* 运行期展开：元素个数、计数槽都到运行时才知道 */
+    g_sink_native_slot = woort_IRv2_add_constant(c);
+    woort_IRv2Native* const native = woort_IRv2_native(c, g_sink_native_slot, WOORT_IRv2_TYPE_INT);
+    _NOT_NULL(native);
+
+    const woort_IRv2Value* const rest_args[1] = { woort_IRv2_spread_rest(c3, v, 0) };
+    const woort_IRv2Value* const r_rest = woort_IRv2_call_native(c3, native, rest_args, 1);   /* 6 */
+
+    /* 130 个捕获的闭包：超出窗口的 98 个槽临时预留 */
+    const woort_IRv2Value* captures[N130];
+    for (uint32_t k = 0; k < N130; ++k)
+        captures[k] = _int(c, (woort_Int)k);
+
+    woort_IRv2Value* const closure = woort_IRv2_mkclosure(c3, caps_sum, captures, N130);
+    const woort_IRv2Value* const hundred[1] = { _int(c, 100) };
+    const woort_IRv2Value* const r_caps =
+        woort_IRv2_call_value(c3, closure, WOORT_IRv2_TYPE_INT, hundred, 1);                  /* 8485 */
+
+    /* 40 个常量实参 */
+    const woort_IRv2Value* args40[N40];
+    for (uint32_t k = 0; k < N40; ++k)
+        args40[k] = _int(c, (woort_Int)k + 1);
+
+    const woort_IRv2Value* const r_sum40 = woort_IRv2_call(c3, sum40, args40, N40);           /* 820 */
+
+    /* 130 个算出来的实参：每个都读一次全局槽再加常量 */
+    const woort_IRv2Value* args130[N130];
+    for (uint32_t k = 0; k < N130; ++k)
+        args130[k] = _add2(c3, woort_IRv2_load(c3, counter), _int(c, (woort_Int)k));
+
+    const woort_IRv2Value* const r_sum130 = woort_IRv2_call(c3, sum130, args130, N130);       /* 9035 */
+
+    const woort_IRv2Value* const low[2] = { three, ten };
+    const woort_IRv2Value* const r_max1 = woort_IRv2_call(c3, max, low, 2);                  /* 10 */
+    const woort_IRv2Value* const high[2] = { twenty, eleven };
+    const woort_IRv2Value* const r_max2 = woort_IRv2_call(c3, max, high, 2);                 /* 20 */
+
+    /* once：抢到初始化的线程接着执行，把 inited 置成 7、flag 置成 2，再去 after */
+    (void)woort_IRv2_once(c3, flag, after);
+    (void)woort_IRv2_store(c3, inited, seven);
+    (void)woort_IRv2_astore(c3, flag, two);
+    (void)woort_IRv2_br(c3, after, NULL, 0);
+
+    const woort_IRv2Value* const results[16] = {
+        r_nested, r_vec, r_map, r_fields, r_acc, r_i, r_diamond, r_self,
+        r_big, r_rest, r_caps, r_sum40, r_sum130, r_max1, r_max2, woort_IRv2_load(after, inited),
+    };
+    (void)woort_IRv2_ret(after, woort_IRv2_mkvec(after, results, 16));
+}
+
+/* ===== 第二段（续）：大程序的检查 ===== */
+
+static void _fill_sink(woort_CodeEnv* cenv)
+{
+    woort_CodeEnv_lock(cenv);
+    (void)woort_CodeEnv_set_const_extern_function(cenv, g_sink_native_slot, &_sink_native, NULL, NULL);
+    woort_CodeEnv_unlock(cenv);
+}
+
+static const long long g_expected_sink[16] = {
+    6, 3, 20, 10, 20, 5, 21, 3, 40, 6, 8485, 820, 9035, 10, 20, 7
+};
+
+/* 第 index 条指令前面紧挨着的带栈检查的压栈的条数 */
+static size_t _pushes_before(const _Fn* fn, size_t index)
+{
+    size_t count = 0;
+
+    while (index-- > 0 &&
+        _op(&fn->m_ins[index]) == WOORT_OPCODE_PUSHCHK && _mode(&fn->m_ins[index]) != 0)
+    {
+        ++count;
+    }
+
+    return count;
+}
+
+/* 助记符是 mnemonic、文本里含 text 的第一条指令；找不到返回 SIZE_MAX */
+static size_t _find_text(const _Fn* fn, const char* mnemonic, const char* text)
+{
+    for (size_t i = 0; i < fn->m_count; ++i)
+    {
+        if (_is_mnemonic(&fn->m_ins[i], mnemonic) && strstr(fn->m_ins[i].m_text, text) != NULL)
+            return i;
+    }
+
+    return SIZE_MAX;
+}
+
+/* 走压栈路径的消费者：紧挨在它前面的正好是 pushes 条带栈检查的压栈 */
+static void _check_push_consumer(const _Fn* fn, size_t consumer, size_t pushes)
+{
+    if (consumer == SIZE_MAX)
+    {
+        _fail("limits(%s): the consumer was not found", _name(fn));
+        return;
+    }
+
+    const size_t found = _pushes_before(fn, consumer);
+    if (found != pushes)
+        _fail("limits(%s): instruction %u is preceded by %u stack-checked pushes, expected %u",
+            _name(fn), fn->m_ins[consumer].m_offset, (unsigned)found, (unsigned)pushes);
+}
+
+/*
+ * 放不进窗口的消费者（值超过 32 个，或者带运行期展开）走压栈路径：入口的窗口仍是 32 格，
+ * 函数体里没有别的 PUSHRCHK、没有 POPR，每个值一条带栈检查的压栈，消费指令自己弹栈，
+ * sp 回到窗口底。被调的深函数（130 个参数、130 个捕获，窗口落到 -129 之下）照样只有入口一条 PUSHRCHK。
+ */
+static void _check_limits(void)
+{
+    g_run_tag = "limits";
+    const int failures_before = g_failures;
+
+    _Module module;
+    _compile(&_build_sink, &module);
+
+    const _Fn* const main = _decoded(&module, "main");
+    const _Fn* const caps_sum = _decoded(&module, "caps_sum");
+    const _Fn* const sum130 = _decoded(&module, "sum130");
+    if (main == NULL || caps_sum == NULL || sum130 == NULL)
+    {
+        _fail("a function of the sink program was not decoded");
+    }
+    else
+    {
+        /* 入口一条 PUSHRCHK，没有 POPR；压栈路径上一共压了 40 + 130 + 1 + 40 + 130 次 */
+        _check_reserves(main, 1, 0, 2 * (size_t)(N40 + N130) + 1);
+        _check_reserves(caps_sum, 1, 0, 0);
+        _check_reserves(sum130, 1, 0, 0);
+
+        const uint32_t reserve = WOORT_BYTECODE(ABC24, main->m_ins[0].m_code[0]);
+        if (reserve < 32)
+            _fail("limits(main): the entry reserve is %u slots, less than the window alone", reserve);
+
+        _check_push_consumer(main, _find_text(main, "MKVEC", "40 ->"), N40);
+        _check_push_consumer(main, _find_text(main, "MKCLOSURE", "130 ->"), N130);
+
+        /* 40 个与 130 个实参的调用：实参个数写在紧随其后的 RESULT 里 */
+        static const char* const pops[2] = { "POP 40", "POP 130" };
+        static const size_t args[2] = { N40, N130 };
+
+        for (size_t k = 0; k < 2; ++k)
+        {
+            const size_t result = _find_text(main, "RESULT", pops[k]);
+            if (result == SIZE_MAX)
+                _fail("limits(main): no RESULT \"%s\"", pops[k]);
+            else
+                _check_push_consumer(main, result - 1, args[k]);
+        }
+
+        /* 运行期展开：UNPACKVECALL 压入元素，其后只压了计数 */
+        const size_t native = _find_text(main, "CALLNFP", "");
+        _check_push_consumer(main, native, 1);
+        if (native != SIZE_MAX && native >= 2 && !_is_mnemonic(&main->m_ins[native - 2], "UNPACKVECALL"))
+            _fail("limits(main): the pushed count of the run-time spread does not follow UNPACKVECALL");
+
+        /* 130 个捕获的函数体里做 130 次调用 */
+        const size_t calls = _count_op(caps_sum, WOORT_OPCODE_CALLNWO);
+        if (calls != N130)
+            _fail("limits(caps_sum): %u CALLNWO, expected %u", (unsigned)calls, N130);
+
+        _simulate_all(&module);
+    }
+
+    _report("limits", failures_before, 0);
+    _dispose(&module);
+
+    _run_both("sink", &_build_sink, &_fill_sink, NULL, g_expected_sink, 16);
+}
+
+/* ===== 第二段（续）：融合与调试模式 ===== */
+
+/* ========== 5. 融合 ========== */
+
+/* main() = [max(3, 9), max(20, 11)] */
+static void _build_fusion(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const max = _make_max(c);
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (max == NULL || e == NULL)
+        return;
+
+    const woort_IRv2Value* const low[2] = { _int(c, 3), _int(c, 9) };
+    const woort_IRv2Value* const high[2] = { _int(c, 20), _int(c, 11) };
+    const woort_IRv2Value* const results[2] = {
+        woort_IRv2_call(e, max, low, 2),
+        woort_IRv2_call(e, max, high, 2),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+}
+
+static const long long g_expected_fusion[2] = { 9, 20 };
+static const long long g_expected_loop[1] = { 10 };
+
+/* fn 里某种主指令恰好 expected 条 */
+static void _expect_op(const _Fn* fn, const char* what, uint32_t opcode, size_t expected)
+{
+    const size_t found = _count_op(fn, opcode);
+    if (found != expected)
+        _fail("fusion(%s): %u %s, expected %u", _name(fn), (unsigned)found, what, (unsigned)expected);
+}
+
+/* fn 里助记符为 mnemonic 的指令恰好 expected 条 */
+static void _expect_mnemonic(const _Fn* fn, const char* mnemonic, size_t expected)
+{
+    const size_t found = _count_mnemonic(fn, mnemonic);
+    if (found != expected)
+        _fail("fusion(%s): %u %s, expected %u", _name(fn), (unsigned)found, mnemonic, (unsigned)expected);
+}
+
+/* 没有落单的比较，也没有不带比较的条件跳转：比较都融进了 JFDCMP / JBCKCMP */
+static void _expect_fused_compare(const _Fn* fn)
+{
+    _expect_mnemonic(fn, "LTI", 0);
+    _expect_op(fn, "JFWDCND", WOORT_OPCODE_JFWDCND, 0);
+    _expect_op(fn, "JBCKCND", WOORT_OPCODE_JBCKCND, 0);
+}
+
+static void _check_fusion(void)
+{
+    g_run_tag = "fusion";
+    const int failures_before = g_failures;
+
+    _Module module;
+    _compile(&_build_fusion, &module);
+
+    const _Fn* const max = _decoded(&module, "max");
+    if (max == NULL)
+        _fail("max not decoded");
+    else
+    {
+        /*
+         * max：then 是 entry 的下一个块，真边直接落下；merge 是 then 的下一个块，then 去 merge 也不用跳；
+         * 只有假边（entry 去 merge）是一条向前的比较跳转。两条边各搬一次 merge 的参数。
+         */
+        _expect_op(max, "JFDCMP", WOORT_OPCODE_JFDCMP, 1);
+        _expect_op(max, "JBCKCMP", WOORT_OPCODE_JBCKCMP, 0);
+        _expect_op(max, "JFWD", WOORT_OPCODE_JFWD, 0);
+        _expect_op(max, "JBCK", WOORT_OPCODE_JBCK, 0);
+        _expect_op(max, "MOV", WOORT_OPCODE_MOV, 2);
+        _expect_fused_compare(max);
+        _simulate_all(&module);
+    }
+
+    _report("fusion(max)", failures_before, 0);
+    _dispose(&module);
+
+    const int loop_failures = g_failures;
+
+    _Module loop;
+    _compile(&_build_loop_vec, &loop);
+
+    const _Fn* const main = _decoded(&loop, "main");
+    if (main == NULL)
+    {
+        _fail("main not decoded");
+    }
+    else
+    {
+        /*
+         * 循环：loop 是入口的下一个块，入口去 loop 不发跳转；体是 loop 的下一个块，真边直接落下，
+         * 假边是一条向前的比较跳转；回边一条向后的跳转。i + 1 就地算进 loop 参数的寄存器
+         * （一条 CADDI），所以唯一的 MOV 是调用实参进窗口。
+         */
+        _expect_op(main, "CALLNWO", WOORT_OPCODE_CALLNWO, 1);
+        _expect_mnemonic(main, "CADDI", 1);
+        _expect_op(main, "JFWD", WOORT_OPCODE_JFWD, 0);
+        _expect_op(main, "JBCK", WOORT_OPCODE_JBCK, 1);
+        _expect_op(main, "JFDCMP", WOORT_OPCODE_JFDCMP, 1);
+        _expect_op(main, "JBCKCMP", WOORT_OPCODE_JBCKCMP, 0);
+        _expect_op(main, "MOV", WOORT_OPCODE_MOV, 1);
+        _expect_fused_compare(main);
+        _simulate_all(&loop);
+    }
+
+    _report("fusion(loop)", loop_failures, 0);
+    _dispose(&loop);
+
+    _run_both("fusion", &_build_fusion, NULL, NULL, g_expected_fusion, 2);
+    _run_both("fusion(loop)", &_build_loop_vec, NULL, NULL, g_expected_loop, 1);
+}
+
+/* ========== 6. 调试模式 ========== */
+
+/* main() { acc = 0; i = 0; while (i < 10) { acc += i; ++i; } return [acc, i]; } */
+static void _build_debug_loop(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _function(c, "main", NULL, 0, WOORT_IRv2_TYPE_VEC, &e);
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_set_entry(c, main);
+
+    woort_IRv2Variable* const i = _variable(main, "i");
+    woort_IRv2Variable* const acc = _variable(main, "acc");
+
+    _store(e, i, _int(c, 0));
+    _store(e, acc, _int(c, 0));
+
+    woort_IRv2Block* const loop = _block(main);
+    woort_IRv2Block* const body = _block(main);
+    woort_IRv2Block* const exit_block = _block(main);
+
+    (void)woort_IRv2_br(e, loop, NULL, 0);
+    (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, i), _int(c, 10)),
+        body, NULL, 0, exit_block, NULL, 0);
+
+    _store(body, acc, _add2(body, _load(body, acc), _load(body, i)));
+    _store(body, i, _add2(body, _load(body, i), _int(c, 1)));
+    (void)woort_IRv2_br(body, loop, NULL, 0);
+
+    const woort_IRv2Value* const results[2] = { _load(exit_block, acc), _load(exit_block, i) };
+    (void)woort_IRv2_ret(exit_block, woort_IRv2_mkvec(exit_block, results, 2));
+}
+
+static void _build_debug(woort_IRv2Compiler* c)
+{
+    woort_IRv2_set_debug_variables(c, true);
+    _build_debug_loop(c);
+}
+
+static const long long g_expected_debug[2] = { 45, 10 };
+
+/*
+ * fn 里「一条加法读了槽 home，紧接着一条 MOV 把加法的结果写回 home」的次数：
+ * 调试模式下写变量的形态——值算在临时槽里，再搬进变量独占的槽。
+ */
+static size_t _count_write_backs(const _Fn* fn, int32_t home)
+{
+    size_t count = 0;
+
+    for (size_t i = 0; i + 1 < fn->m_count; ++i)
+    {
+        int32_t a = 0;
+        int32_t b = 0;
+        int32_t result = 0;
+        int32_t move_dst = 0;
+        int32_t move_src = 0;
+
+        if (_op(&fn->m_ins[i]) != WOORT_OPCODE_OPIASMD ||
+            !_sb_offset(&fn->m_ins[i], 0, &a) || !_sb_offset(&fn->m_ins[i], 1, &b) ||
+            !_sb_offset(&fn->m_ins[i], 2, &result) || (a != home && b != home))
+        {
+            continue;
+        }
+
+        const _Ins* const next = &fn->m_ins[i + 1];
+        count += _op(next) == WOORT_OPCODE_MOV && _sb_offset(next, 0, &move_dst) &&
+            _sb_offset(next, 1, &move_src) && move_dst == home && move_src == result;
+    }
+
+    return count;
+}
+
+/*
+ * 调试模式：变量登记进调试信息，各占一个槽；循环体里读它从这个槽读，写回也写回这个槽
+ * （这个程序里每个变量在循环体里写一次）。SSA 模式下不登记，变量提升成块参数。
+ */
+static void _check_debug(void)
+{
+    g_run_tag = "debug";
+    const int failures_before = g_failures;
+
+    _Module debug;
+    _compile(&_build_debug, &debug);
+
+    const _Fn* const main = _decoded(&debug, "main");
+    if (main == NULL)
+    {
+        _fail("main not decoded");
+    }
+    else
+    {
+        _check_reserves(main, 1, 0, 0);
+        _simulate_all(&debug);
+
+        static const char* const names[2] = { "i", "acc" };
+        const woort_Vector* const records = &main->m_function->m_lir->m_local_var_records;
+
+        if (records->m_size != 2)
+            _fail("debug(main): %u variables recorded for the debugger, expected 2",
+                (unsigned)records->m_size);
+
+        for (size_t k = 0; k < 2; ++k)
+        {
+            size_t matches = 0;
+            for (size_t j = 0; j < records->m_size; ++j)
+            {
+                const woort_LocalVarRecord* const record =
+                    (const woort_LocalVarRecord*)woort_vector_at(records, j);
+                if (strcmp(record->m_name, names[k]) != 0)
+                    continue;
+
+                ++matches;
+                const int32_t home = record->m_ir_value->m_assigned_stack_offset;
+                const size_t write_backs = _count_write_backs(main, home);
+                if (write_backs != 1)
+                    _fail("debug(main): \"%s\" lives in [SB %d], where it is read and written back "
+                        "%u times in the loop body, expected 1", names[k], home, (unsigned)write_backs);
+            }
+
+            if (matches != 1)
+                _fail("debug(main): variable \"%s\" is recorded %u times, expected once",
+                    names[k], (unsigned)matches);
+        }
+    }
+
+    _dispose(&debug);
+
+    _Module ssa;
+    _compile(&_build_debug_loop, &ssa);
+
+    const _Fn* const plain = _decoded(&ssa, "main");
+    if (plain == NULL)
+    {
+        _fail("main not decoded");
+    }
+    else
+    {
+        _check_reserves(plain, 1, 0, 0);
+        _simulate_all(&ssa);
+
+        if (plain->m_function->m_lir->m_local_var_records.m_size != 0)
+            _fail("debug(main, ssa): %u variables recorded for the debugger, expected 0",
+                (unsigned)plain->m_function->m_lir->m_local_var_records.m_size);
+    }
+
+    _dispose(&ssa);
+
+    _report("debug", failures_before, 0);
+    _run_both("debug", &_build_debug, NULL, NULL, g_expected_debug, 2);
+}
+
+/* ========== Main ========== */
+
+int main(int argc, char** argv)
+{
+    (void)argc;
+    (void)argv;
+
+    woort_init(0, NULL);
+    setvbuf(stdout, NULL, _IONBF, 0);
+
+    (void)printf("\n=== IRv2 lowering: sp, instruction counts, window layout, limits, fusion, debug ===\n\n");
+
+    _check_counts();
+    _check_limits();
+    _check_fusion();
+    _check_debug();
+
+    (void)printf("\n  %d failure(s).\n\n", g_failures);
+
+    woort_shutdown(NULL, NULL);
+
+    if (g_failures == 0)
+    {
+        (void)printf("test_irv2_lower: ALL PASS\n");
+        return 0;
+    }
+
+    (void)printf("test_irv2_lower: %d FAILURES\n", g_failures);
+    return 1;
+}

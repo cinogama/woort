@@ -47,6 +47,12 @@ struct woort_IRFunction
     /* finish 阶段生成的基本块 */
     woort_Vector /* woort_IRBlock */ m_blocks;
 
+    /*
+     * 操作数窗口：帧之下随入口 PUSHRCHK 一并预留的槽位数（IRv2 lowering 在
+     * finish 之前设置，LIR 自身的发射保持为 0）。SOURCE_SLOT 的值落在这些槽里。
+     */
+    uint32_t m_operand_window;
+
     /* 函数名称（编译期设置，finish 阶段转移到 CodeEnv 的字符串池） */
     /* OPTIONAL */ const char* m_name;
 
@@ -100,3 +106,13 @@ WOORT_NODISCARD int32_t _woort_captured_relocate_tail_base(uint32_t captured_cou
  */
 WOORT_NODISCARD uint32_t _woort_IRFunction_current_srcloc_index(
     woort_IRFunction* f);
+
+/*
+ * 创建操作数窗口第 slot_index 个槽的值（SOURCE_SLOT）。slot_index 是槽的读序：
+ * 0 最靠近 sp，取值 0 .. m_operand_window - 1。放不进窗口的消费者由 IRv2 lowering
+ * 改走压栈路径，不用这些槽（见 doc/irv2.md 的「窗口的上限」）。
+ * 同一函数内多次调用返回各自的 woort_IRValue，下标相同的偏移也相同。返回 NULL 表示 OOM。
+ */
+WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* woort_IRFunction_new_slot(
+    woort_IRFunction* f,
+    uint32_t slot_index);

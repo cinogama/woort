@@ -32,3 +32,12 @@ void woort_IRValue_init_const(woort_IRValue* v, uint32_t id, woort_IRConstantInd
     v->m_assigned_stack_offset = WOORT_IRVALUE_STACK_NOT_ASSIGN;
     v->m_is_const_direct = false;
 }
+
+void woort_IRValue_init_slot(woort_IRValue* v, uint32_t id, uint32_t slot_index)
+{
+    v->m_source = WOORT_IRVALUE_SOURCE_SLOT;
+    v->m_id = id;
+    v->m_slot_index = slot_index;
+    v->m_assigned_stack_offset = WOORT_IRVALUE_STACK_NOT_ASSIGN;
+    v->m_is_const_direct = false;
+}

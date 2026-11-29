@@ -156,7 +156,8 @@ static int _compare_intervals_by_start(const void* a, const void* b)
 
 /*
  * vreg 是否需要参与线性扫描栈槽分配。
- * 排除：参数（含捕获，预分配偏移）、const_direct 常量（发射层直连，
+ * 排除：参数（含捕获，预分配偏移）、操作数窗口的槽（偏移随帧大小确定，
+ * 见 _woort_compute_frame）、const_direct 常量（发射层直连，
  * 不占栈槽）、无放置块的常量、以及无任何活跃区间的 vreg。
  * 非 const_direct 的 CONST vreg 参与统一线性扫描。
  */
@@ -167,7 +168,8 @@ static bool _should_allocate_interval(
 {
     assert(v != NULL);
 
-    if (v->m_source == WOORT_IRVALUE_SOURCE_ARGUMENT)
+    if (v->m_source == WOORT_IRVALUE_SOURCE_ARGUMENT ||
+        v->m_source == WOORT_IRVALUE_SOURCE_SLOT)
         return false;
     if (v->m_source == WOORT_IRVALUE_SOURCE_CONST)
     {
@@ -204,6 +206,7 @@ void woort_IRFunction_init(
     woort_vector_init(&f->m_instructions, sizeof(woort_IROp));
     woort_vector_init(&f->m_blocks, sizeof(woort_IRBlock));
 
+    f->m_operand_window = 0;
     f->m_name = NULL;
     f->m_code_offset = 0;
     f->m_code_length = 0;
@@ -304,6 +307,19 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* woort_IRFunction_new_vreg(
         return NULL;
 
     woort_IRValue_init_vreg(v, f->m_next_vreg_id);
+    f->m_next_vreg_id++;
+    return v;
+}
+
+WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* woort_IRFunction_new_slot(
+    woort_IRFunction* f,
+    uint32_t slot_index)
+{
+    woort_IRValue* v;
+    if (!woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
+        return NULL;
+
+    woort_IRValue_init_slot(v, f->m_next_vreg_id, slot_index);
     f->m_next_vreg_id++;
     return v;
 }
@@ -1122,6 +1138,109 @@ static bool _phase3b_const_optimization(woort_IRFunction* f)
     return true;
 }
 
+/* ========================================================================
+ * 函数帧：入口 PUSHRCHK 的预留量与操作数窗口各槽的偏移
+ * ======================================================================== */
+
+/*
+ * NOTE: No need to reserve for captured, them will be expand in call.
+ *
+ * 栈槽的逻辑偏移为 -slot-captured_count，发射层会把 <= -126 的逻辑偏移
+ * 再偏移 -3 以避开临时槽 -126/-127/-128（见 _get_fact_offset）；逻辑偏移
+ * -126/-127/-128 没有任何槽对应。当捕获区与局部槽合计越过该边界
+ * （captured_count + max_slots > 125）时，必须额外预留 3 个槽，否则最深的
+ * 栈槽会写到帧（rt_sp）之外。out_stack_space 已包含该余量，发射层直接使用。
+ *
+ * 操作数窗口（IRv2 lowering 使用，m_operand_window > 0）是接在局部槽之后、
+ * 被同一条 PUSHRCHK 预留的 W 个槽：入口的 sp 停在预留区之下，CALL / MK* 从
+ * sp[1] 起读到的就是这些槽，读序第 j 个槽是窗口里倒数第 j 个（逻辑槽号
+ * frame + W - 1 - j）。sp 必须恰好落在窗口之下，所以窗口存在时各种额外的
+ * 预留量不能再加在窗口下面，而是作为填充槽加在窗口上面：
+ *
+ *   - 局部槽与窗口都在 -125 以内、并且没有超出 S8 的参数时不需要填充，
+ *     预留量就是 max_slots + W；
+ *   - 否则窗口从逻辑深度 129 起（或紧接在已经越过边界的局部槽之后），
+ *     临时槽 -126..-128 与捕获重定位的尾接区都在它上面；此时与没有窗口
+ *     时一样，预留量再加 3。
+ */
+static void _woort_compute_frame(
+    woort_IRFunction* f,
+    size_t max_slots,
+    size_t* out_stack_space)
+{
+    const uint32_t captured_count = f->m_captured_count;
+    const uint32_t window = f->m_operand_window;
+
+    /* 局部槽数：窗口存在时含窗口上面的填充槽 */
+    size_t frame = max_slots;
+    size_t reserve;
+
+    if (window == 0)
+    {
+        reserve = max_slots;
+
+        if (max_slots > 0 && (captured_count + max_slots > 125))
+            reserve += 3;
+
+        /*
+         * 捕获区越过临时槽窗口（captured_count >= 127）：函数序言要把
+         * 窗口内的捕获值搬运到窗口下方的尾接区域，其最深 fact 槽为
+         * tail_base - (relocate_count - 1)，对任何 captured_count >= 127
+         * 都恰为 -(captured_count+2)。统一预留 3 个槽即可覆盖。
+         */
+        if (captured_count >= 127 && reserve < 3)
+            reserve = 3;
+
+        /*
+         * 参数偏移为 3+idx。当某参数超出 S8 编码（param_count >= 126）时，
+         * a8 类指令（JCC 条件、CAS、STOREPVALUE 等）会把它搬运到固定
+         * 临时槽 -126..-128 —— 帧的可写底部为 -(captured_count+n)，
+         * 必须预留到 -128 以下，否则临时槽在帧外（栈溢出检查被绕过）。
+         */
+        if (f->m_param_count >= 126)
+        {
+            const size_t temp_floor_need = 128 -
+                (f->m_captured_count < 128 ? f->m_captured_count : 128);
+            if (reserve < temp_floor_need)
+                reserve = temp_floor_need;
+        }
+    }
+    else
+    {
+        const bool fits_inline =
+            captured_count + max_slots + window <= 125 && f->m_param_count < 126;
+
+        if (fits_inline)
+        {
+            reserve = max_slots + window;
+        }
+        else
+        {
+            frame = (captured_count + max_slots >= 126)
+                ? max_slots
+                : 129 - captured_count;
+            reserve = frame + window + 3;
+        }
+    }
+
+    *out_stack_space = reserve;
+
+    /*
+     * 操作数窗口的槽：偏移随帧大小确定，逻辑深度 >= 126 的由发射层再平移。
+     * 下标是窗口内的读序（0 最靠近 sp），见 woort_IRFunction_new_slot()。
+     */
+    for (woort_IRValue* v = (woort_IRValue*)woort_linklist_iter(&f->m_ir_values);
+         v != NULL;
+         v = (woort_IRValue*)woort_linklist_next(v))
+    {
+        if (v->m_source != WOORT_IRVALUE_SOURCE_SLOT)
+            continue;
+
+        v->m_assigned_stack_offset = -(int32_t)(
+            (int32_t)(captured_count + frame + window - 1) - (int32_t)v->m_slot_index);
+    }
+}
+
 /* ===================================================================
  * Phase 3: 栈槽分配（线性扫描）
  * =================================================================== */
@@ -1140,6 +1259,10 @@ static bool _phase3_stack_allocation(
     {
         /* NOTE: No need to reserve for captured, them will be expand in call. */
         *out_stack_space = 0 /*f->m_captured_count*/;
+
+        /* 没有 vreg 可分配，但操作数窗口仍要预留 */
+        if (f->m_operand_window != 0)
+            _woort_compute_frame(f, 0, out_stack_space);
         return true;
     }
 
@@ -1394,46 +1517,7 @@ static bool _phase3_stack_allocation(
     free(intervals);
     free(vreg_by_id);
 
-    /*
-     * NOTE: No need to reserve for captured, them will be expand in call.
-     *
-     * 栈槽的逻辑偏移为 -slot-captured_count，发射层会把 <= -126 的逻辑偏移
-     * 再偏移 -3 以避开临时槽 -126/-127/-128（见 _get_fact_offset）。当捕获区
-     * 与局部槽合计越过该边界（captured_count + max_slots > 125）时，必须
-     * 额外预留 3 个槽，否则最深的栈槽会写到帧（rt_sp）之外。
-     * out_stack_space 已包含该余量，发射层直接使用。
-     */
-    {
-        size_t reserve = max_slots;
-
-        if (max_slots > 0 && (f->m_captured_count + max_slots > 125))
-            reserve += 3;
-
-        /*
-         * 捕获区越过临时槽窗口（captured_count >= 127）：函数序言要把
-         * 窗口内的捕获值搬运到窗口下方的尾接区域，其最深 fact 槽为
-         * tail_base - (relocate_count - 1)，对任何 captured_count >= 127
-         * 都恰为 -(captured_count+2)。统一预留 3 个槽即可覆盖。
-         */
-        if (f->m_captured_count >= 127 && reserve < 3)
-            reserve = 3;
-
-        /*
-         * 参数偏移为 3+idx。当某参数超出 S8 编码（param_count >= 126）时，
-         * a8 类指令（JCC 条件、CAS、STOREPVALUE 等）会把它搬运到固定
-         * 临时槽 -126..-128 —— 帧的可写底部为 -(captured_count+n)，
-         * 必须预留到 -128 以下，否则临时槽在帧外（栈溢出检查被绕过）。
-         */
-        if (f->m_param_count >= 126)
-        {
-            const size_t temp_floor_need = 128 -
-                (f->m_captured_count < 128 ? f->m_captured_count : 128);
-            if (reserve < temp_floor_need)
-                reserve = temp_floor_need;
-        }
-
-        *out_stack_space = reserve;
-    }
+    _woort_compute_frame(f, max_slots, out_stack_space);
     return true;
 }
 

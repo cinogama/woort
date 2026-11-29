@@ -26,6 +26,12 @@ typedef enum woort_IRValue_Source
     /* 常量值（绑定到 G[const_idx]，由 load_const 创建） */
     WOORT_IRVALUE_SOURCE_CONST,
 
+    /*
+     * 操作数窗口的槽（IRv2 lowering 使用）：帧之下第 m_slot_index 个槽。
+     * 不参与栈槽分配，偏移在 _phase3_stack_allocation 末尾随帧大小一起确定。
+     */
+    WOORT_IRVALUE_SOURCE_SLOT,
+
 } woort_IRValue_Source;
 
 #define WOORT_IRVALUE_STACK_NOT_ASSIGN INT32_MAX
@@ -44,6 +50,9 @@ struct woort_IRValue
     {
         /* WOORT_IRVALUE_SOURCE_CONST 专用 */
         woort_IRConstantIndex m_const_idx;
+
+        /* WOORT_IRVALUE_SOURCE_SLOT 专用 */
+        uint32_t m_slot_index;
     };
 
     /* finish 阶段填充的栈偏移 */
@@ -63,3 +72,4 @@ void woort_IRValue_init_vreg(woort_IRValue* v, uint32_t id);
 void woort_IRValue_init_argument(woort_IRValue* v, uint32_t id, uint32_t argument_idx);
 void woort_IRValue_init_captured(woort_IRValue* v, uint32_t id, uint32_t captured_idx);
 void woort_IRValue_init_const(woort_IRValue* v, uint32_t id, woort_IRConstantIndex const_idx);
+void woort_IRValue_init_slot(woort_IRValue* v, uint32_t id, uint32_t slot_index);

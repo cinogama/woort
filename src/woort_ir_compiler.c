@@ -535,6 +535,14 @@ static bool _emit_op(
         return _emit_const_load(blk, w, storage);
     }
 
+    /* ============ LOADCONST（直接加载常量，IRv2 lowering 使用） ============ */
+    case WOORT_IROP_KIND_LOADCONST:
+    {
+        (void)c;
+        assert(op->m_dst != NULL);
+        return _emit_const_load(blk, op->m_dst->m_assigned_stack_offset, op->m_calln_target);
+    }
+
     /* ============ STORE (静态存储) ============ */
     case WOORT_IROP_KIND_STORE:
     {
@@ -843,6 +851,43 @@ _handle_call_result:
             if (!_emit_bc_ex32(blk, woort_OpCode_MKSTRUCTEXT(w16), op->m_count))
                 return false;
         }
+        return _apply_store(blk, op->m_dst, w16);
+    }
+
+    /* ============ MK*NP：不弹栈的构造，元素在操作数窗口的槽里（IRv2 lowering 使用） ============ */
+    case WOORT_IROP_KIND_MKVECNP:
+    case WOORT_IROP_KIND_MKMAPNP:
+    case WOORT_IROP_KIND_MKSTRUCTNP:
+    {
+        (void)c;
+        assert(op->m_dst != NULL);
+        assert(op->m_count <= WOORT_UINT8_MAX_VAL);
+
+        const int16_t w16 = _get_store_s16(op->m_dst, -128);
+        const woort_Bytecode bc =
+            op->m_op == WOORT_IROP_KIND_MKVECNP
+                ? woort_OpCode_MKVECNP((uint8_t)op->m_count, w16)
+            : op->m_op == WOORT_IROP_KIND_MKMAPNP
+                ? woort_OpCode_MKMAPNP((uint8_t)op->m_count, w16)
+                : woort_OpCode_MKSTRUCTNP((uint8_t)op->m_count, w16);
+
+        if (!_emit_bc(blk, bc))
+            return false;
+        return _apply_store(blk, op->m_dst, w16);
+    }
+
+    case WOORT_IROP_KIND_MKCLOSURENP:
+    {
+        (void)c;
+        assert(op->m_dst != NULL);
+        assert(op->m_argument_count <= WOORT_UINT8_MAX_VAL);
+
+        const int16_t w16 = _get_store_s16(op->m_dst, -128);
+        if (!_emit_bc_ex32(
+                blk,
+                woort_OpCode_MKCLOSURENP((uint8_t)op->m_argument_count, w16),
+                op->m_calln_target))
+            return false;
         return _apply_store(blk, op->m_dst, w16);
     }
 

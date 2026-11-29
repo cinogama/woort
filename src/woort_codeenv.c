@@ -207,6 +207,9 @@ static void _woort_CodeEnv_GC_destroy(woort_GCUnit* unit)
     if (code_env->m_mutex != NULL)
         woort_mutex_destroy(code_env->m_mutex);
 
+    if (code_env->m_trap_mutex != NULL)
+        woort_mutex_destroy(code_env->m_trap_mutex);
+
     woort_CodeEnv_PDB_deinit(&code_env->m_pdb);
 
     woort_vector_deinit(&code_env->m_function_boundaries);
@@ -331,6 +334,7 @@ WOORT_NODISCARD bool woort_CodeEnv_create(
 
     code_env_instance->m_hold = true;
     code_env_instance->m_mutex = NULL;
+    code_env_instance->m_trap_mutex = NULL;
 
     code_env_instance->m_code_begin = codes->m_codes;
     code_env_instance->m_code_end =
@@ -400,6 +404,9 @@ WOORT_NODISCARD bool woort_CodeEnv_create(
 
     if (succ)
         succ = woort_mutex_create(&code_env_instance->m_mutex);
+
+    if (succ)
+        succ = woort_mutex_create(&code_env_instance->m_trap_mutex);
 
     if (succ)
     {
@@ -559,6 +566,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_trap(
 
     bool r = false;
     woort_CodeEnv_lock(env);
+    woort_mutex_lock(env->m_trap_mutex);
     {
         /* 插入前 *code 仍为原始指令，hashmap 会按值拷贝保存 */
         if (WOORT_HASHMAP_RESULT_OK == woort_hashmap_insert(&env->m_trap_records, &code, code))
@@ -567,6 +575,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_trap(
             r = true;
         }
     }
+    woort_mutex_unlock(env->m_trap_mutex);
     woort_CodeEnv_unlock(env);
     return r;
 }
@@ -588,6 +597,7 @@ WOORT_NODISCARD bool woort_CodeEnv_clear_trap(
 
     bool r = false;
     woort_CodeEnv_lock(env);
+    woort_mutex_lock(env->m_trap_mutex);
     {
         woort_Bytecode* value_addr;
         if (woort_hashmap_find(&env->m_trap_records, &code, (void**)&value_addr))
@@ -598,6 +608,7 @@ WOORT_NODISCARD bool woort_CodeEnv_clear_trap(
             r = true;
         }
     }
+    woort_mutex_unlock(env->m_trap_mutex);
     woort_CodeEnv_unlock(env);
     return r;
 }
@@ -610,6 +621,7 @@ WOORT_NODISCARD bool woort_CodeEnv_clear_trap(
  * 返回 *code。适用于反汇编或检查可能存在断点的字节码。
  *
  * 无锁快速路径：若 *code 不是 DEBUGTRAP，直接返回，无需加锁。
+ * 只拿断点记录自己的锁：JIT 编译与去 JIT 化在持有 CodeEnv 锁的时候经解码走到这里。
  */
 WOORT_NODISCARD woort_Bytecode woort_CodeEnv_raw_trap(
     woort_CodeEnv* env,
@@ -622,7 +634,7 @@ WOORT_NODISCARD woort_Bytecode woort_CodeEnv_raw_trap(
         return *code;
 
     woort_Bytecode r = woort_OpCode_DEBUGTRAP();
-    woort_CodeEnv_lock(env);
+    woort_mutex_lock(env->m_trap_mutex);
     {
         /*
          * 若在无锁检查与加锁之间，另一个线程刚好清除了该 trap，
@@ -640,7 +652,7 @@ WOORT_NODISCARD woort_Bytecode woort_CodeEnv_raw_trap(
             }
         }
     }
-    woort_CodeEnv_unlock(env);
+    woort_mutex_unlock(env->m_trap_mutex);
     return r;
 }
 

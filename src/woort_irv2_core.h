@@ -1,0 +1,514 @@
+#pragma once
+
+/*
+ * woort_irv2_core.h
+ *
+ * IRv2 的内部表示：编译器、函数、基本块、值与指令。
+ * 公共接口见 include/woort_irv2.h。构建这些结构的 API 在 woort_irv2.c；
+ * finish()（校验、变量提升、操作数窗口规划、lowering 到 LIR）在 woort_irv2_lower.c。
+ */
+
+#include "woort.h"
+
+#include "woort_irv2.h"
+
+#include "woort_ir_srcloc.h"
+#include "woort_linklist.h"
+#include "woort_vector.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* ========== 常量 ========== */
+
+/*
+ * 常量的种类，同时决定 finish 时填写常量池的接口：
+ * 整数族 → set_const_int，REAL → set_const_real，STRING → set_const_buffer，
+ * 装箱的标量 → set_const_box_*，STRUCT → set_const_struct，
+ * 函数与闭包 → set_const_script_function / set_const_script_closure。
+ */
+typedef enum woort_IRv2ConstKind
+{
+    WOORT_IRV2_CONST_INT,
+    WOORT_IRV2_CONST_HANDLE,
+    WOORT_IRV2_CONST_BOOL,
+    WOORT_IRV2_CONST_NIL,       /* 零字：装箱后的 nil 与裸 nil 相同 */
+    WOORT_IRV2_CONST_REAL,
+    WOORT_IRV2_CONST_STRING,
+    WOORT_IRV2_CONST_BOX_INT,
+    WOORT_IRV2_CONST_BOX_REAL,
+    WOORT_IRV2_CONST_BOX_BOOL,
+    WOORT_IRV2_CONST_BOX_NIL,   /* 零字，值的类型是 DYN：woort_IRv2_const_box(nil) */
+    WOORT_IRV2_CONST_STRUCT,    /* 成员是常量表里的下标 */
+    WOORT_IRV2_CONST_FUNCTION,  /* 脚本函数的入口地址：近调用的目标 */
+    WOORT_IRV2_CONST_CLOSURE,   /* 脚本函数的闭包：作为值、模板与导出使用 */
+    WOORT_IRV2_CONST_RAW,       /* 调用方自己填写，IRv2 不去动 */
+
+} woort_IRv2ConstKind;
+
+typedef struct woort_IRv2Constant
+{
+    uint8_t m_kind;         /* woort_IRv2ConstKind */
+    uint8_t m_type;         /* 值的 IRv2 类型 */
+    uint32_t m_pool_index;  /* 常量池下标，即常量表里的下标 */
+
+    /* 去重用的哈希：种类加上值的全部字节 */
+    uint64_t m_hash;
+    union
+    {
+        woort_Int m_int;    /* INT / HANDLE / BOOL / NIL / BOX_INT / BOX_BOOL */
+        woort_Real m_real;  /* REAL / BOX_REAL */
+        struct
+        {
+            /* OPTIONAL if m_length == 0 */ void* m_data;
+            size_t m_length;
+        } m_string;
+        struct
+        {
+            uint32_t m_count;
+            /* OPTIONAL if m_count == 0 */ uint32_t* m_members;
+        } m_struct;
+        const woort_IRv2Function* m_function;
+    };
+
+    /* 交给调用方的值；常量由编译器独占，在所有函数里通用 */
+    const woort_IRv2Value* m_value;
+
+} woort_IRv2Constant;
+
+/* ========== 值 ========== */
+
+typedef enum woort_IRv2ValueKind
+{
+    WOORT_IRv2_VALUE_CONST,         /* 常量，m_function 为 NULL */
+    WOORT_IRv2_VALUE_PARAM,         /* 函数参数 */
+    WOORT_IRv2_VALUE_CAPTURE,       /* 捕获值 */
+    WOORT_IRv2_VALUE_BLOCK_PARAM,   /* 块参数：声明的，或变量提升时生成的 */
+    WOORT_IRv2_VALUE_RESULT,        /* 指令的结果 */
+    WOORT_IRv2_VALUE_ALIAS,         /* 不产生指令的 cast：同一个值换一个类型 */
+    WOORT_IRv2_VALUE_VAR_REF,       /* 变量读取：提升（或调试模式）时解析成别名 */
+    WOORT_IRv2_VALUE_SPREAD,        /* woort_IRv2_spread */
+    WOORT_IRv2_VALUE_SPREAD_REST,   /* woort_IRv2_spread_rest */
+    WOORT_IRv2_VALUE_SPREAD_STRUCT, /* woort_IRv2_spread_struct */
+
+} woort_IRv2ValueKind;
+
+/* woort_IRv2Value::m_flags */
+#define WOORT_IRV2_VALUE_SPREAD_BOXED 0x01 /* SPREAD：元素以 DYN 装箱传入 */
+#define WOORT_IRV2_VALUE_HAS_LIR      0x02 /* lowering：m_lir 已经确定 */
+#define WOORT_IRV2_VALUE_SUNK         0x04 /* lowering：结果直接写进窗口槽，没有自己的寄存器 */
+
+struct woort_IRv2Value
+{
+    uint8_t m_kind;      /* woort_IRv2ValueKind */
+    uint8_t m_type;      /* woort_IRv2Type */
+    uint8_t m_flags;
+
+    /* 被用作操作数的次数。别名只计在根上：跟随 m_alias 到头的那一个 */
+    uint32_t m_use_count;
+
+    /* 其中作为 cond_br 条件的次数：比较与分支融合的依据 */
+    uint32_t m_cond_use_count;
+
+    /*
+     * CONST：常量表里的下标；
+     * PARAM / CAPTURE / BLOCK_PARAM：所在位置；
+     * SPREAD / SPREAD_REST / SPREAD_STRUCT：展开出的值的个数
+     */
+    uint32_t m_index;
+
+    /* 所属函数；常量为 NULL */
+    woort_IRv2Function* m_function;
+
+    /* RESULT：定义它的指令；BLOCK_PARAM：参数所在的块 */
+    woort_IRv2Block* m_def_block;
+    uint32_t m_def_op;
+
+    /* ALIAS / VAR_REF：指向的根；其余为 NULL */
+    const woort_IRv2Value* m_alias;
+
+    /* VAR_REF：读的变量；SPREAD_REST：它的元素个数（由消费它的指令定义）；SPREAD_STRUCT：字段类型数组 */
+    const void* m_extra;
+
+    /* SPREAD*：被展开的向量或结构体 */
+    const woort_IRv2Value* m_a;
+
+    /* lowering：对应的 LIR 值（寄存器、参数、捕获、常量，或直写的目标） */
+    woort_IRValue* m_lir;
+
+    /* lowering：块开始发射时，本块用到的值都盖上当时的 m_stamp */
+    uint32_t m_mark;
+
+};
+
+/* ========== 指令 ========== */
+
+typedef enum woort_IRv2OpKind
+{
+    /* 变量。读变量不是指令：woort_IRv2_load_var() 只给出一个 VAR_REF 值 */
+    WOORT_IRV2_OP_STORE_VAR,
+
+    /* 静态存储与内存 */
+    WOORT_IRV2_OP_LOAD,
+    WOORT_IRV2_OP_STORE,
+    WOORT_IRV2_OP_MKPVALUE,
+    WOORT_IRV2_OP_LOADPVALUE,
+    WOORT_IRV2_OP_STOREPVALUE,
+
+    /* 运算 */
+    WOORT_IRV2_OP_ADD,
+    WOORT_IRV2_OP_SUB,
+    WOORT_IRV2_OP_MUL,
+    WOORT_IRV2_OP_DIV,
+    WOORT_IRV2_OP_MOD,
+    WOORT_IRV2_OP_NEG,
+
+    /* 比较与逻辑 */
+    WOORT_IRV2_OP_CMP,
+    WOORT_IRV2_OP_AND,
+    WOORT_IRV2_OP_OR,
+    WOORT_IRV2_OP_NOT,
+
+    /* 转换与动态类型 */
+    WOORT_IRV2_OP_CAST,
+    WOORT_IRV2_OP_UNBOX,
+    WOORT_IRV2_OP_CHECK,
+    WOORT_IRV2_OP_ASSERT_TYPE,
+
+    /* 索引 */
+    WOORT_IRV2_OP_GET,
+    WOORT_IRV2_OP_SET,
+    WOORT_IRV2_OP_SET_OR_INSERT,
+
+    /* 容器 */
+    WOORT_IRV2_OP_MKVEC,
+    WOORT_IRV2_OP_MKMAP,
+    WOORT_IRV2_OP_MKSTRUCT,
+    WOORT_IRV2_OP_MKUNION,
+
+    /* 调用与闭包 */
+    WOORT_IRV2_OP_CALL,
+    WOORT_IRV2_OP_CALL_VALUE,
+    WOORT_IRV2_OP_CALL_NATIVE,
+    WOORT_IRV2_OP_MKCLOSURE,
+    WOORT_IRV2_OP_PACKARGS,
+
+    /* 原子操作 */
+    WOORT_IRV2_OP_ALOAD,
+    WOORT_IRV2_OP_ASTORE,
+    WOORT_IRV2_OP_CAS,
+
+    /* 一次性初始化 */
+    WOORT_IRV2_OP_ONCE,
+
+    /* 陷阱 */
+    WOORT_IRV2_OP_PANIC,
+    WOORT_IRV2_OP_DEBUGTRAP,
+    WOORT_IRV2_OP_NOP,
+
+} woort_IRv2OpKind;
+
+/*
+ * 指令。按种类使用操作数：
+ *
+ *   STORE_VAR    m_a = 值，m_extra = 变量
+ *   LOAD         m_result，m_aux = 槽；STORE  m_aux = 槽，m_a = 值
+ *   MKPVALUE     m_result，m_a；LOADPVALUE  m_result，m_a = 指针，m_type = 值的类型
+ *   STOREPVALUE  m_a = 指针，m_b = 值
+ *   ADD..MOD     m_result，m_a，m_b；NEG  m_result，m_a
+ *   CMP          m_result，m_a，m_b，m_predicate；AND / OR  m_result，m_a，m_b；NOT  m_result，m_a
+ *   CAST         m_result，m_a，m_type = 目标类型
+ *   UNBOX        m_result，m_a，m_type；CHECK  同；ASSERT_TYPE  m_a，m_type
+ *   GET          m_result，m_a = 容器，m_b = 下标；SET / SET_OR_INSERT  m_a = 容器，m_b = 下标，m_c = 值
+ *   MKVEC / MKMAP / MKSTRUCT / MKCLOSURE / CALL*   m_result，m_args[0..m_argc)，见下
+ *   MKUNION      m_result，m_a = 负载，m_immediate = 标签
+ *   PACKARGS     m_result
+ *   ALOAD        m_result，m_aux = 槽；ASTORE  m_aux = 槽，m_a = 值
+ *   CAS          m_result，m_aux = 槽，m_a = expected，m_b = desired
+ *   ONCE         m_aux = 标志槽，m_target = 目标块
+ *   PANIC        m_a = 消息；DEBUGTRAP / NOP  无
+ *
+ * 调用与构造从 m_args 读取值的列表；MKCLOSURE 的 m_aux 是模板函数，
+ * CALL 的 m_aux 是被调函数，CALL_NATIVE 的 m_aux 是 woort_IRv2Native。
+ */
+typedef struct woort_IRv2Op
+{
+    uint8_t m_kind;        /* woort_IRv2OpKind */
+    uint8_t m_type;        /* 需要一个类型参数的指令：woort_IRv2Type */
+    uint8_t m_predicate;   /* CMP：woort_IRv2Predicate */
+
+    /* 源码位置在所属函数 m_source_locations 里的下标，无源码信息时为 WOORT_SRCLOC_INVALID_INDEX */
+    uint32_t m_srcloc;
+
+    /* 调用与构造：本指令之前最近一条调用 / 构造，以及最近一条可能写内存或陷入的指令在块内的下标，没有则 UINT32_MAX */
+    uint32_t m_prev_consumer;
+    uint32_t m_prev_effect;
+
+    /* 展开出的值的总个数；含运行期展开（个数到运行时才知道）时为 UINT32_MAX */
+    uint32_t m_static_count;
+
+    woort_IRv2Value* m_result;
+    const woort_IRv2Value* m_a;
+    const woort_IRv2Value* m_b;
+    const woort_IRv2Value* m_c;
+
+    /* OPTIONAL */ const void* m_aux;
+
+    uint32_t m_immediate;
+
+    /* OPTIONAL if m_argc == 0 */ const woort_IRv2Value* const* m_args;
+    uint32_t m_argc;
+
+    /* OPTIONAL if m_argc2 == 0 */ const woort_IRv2Value* const* m_args2;
+    uint32_t m_argc2;
+
+    /* OPTIONAL */ woort_IRv2Block* m_target;      /* ONCE */
+    /* OPTIONAL */ woort_IRv2Block* m_if_true;     /* COND_BR */
+    /* OPTIONAL */ woort_IRv2Block* m_if_false;    /* COND_BR */
+
+} woort_IRv2Op;
+
+/* 块的终结指令 */
+typedef enum woort_IRv2Terminator
+{
+    WOORT_IRv2_TERM_NONE,
+    WOORT_IRv2_TERM_BR,
+    WOORT_IRv2_TERM_COND_BR,
+    WOORT_IRv2_TERM_RET,
+
+} woort_IRv2Terminator;
+
+/* ========== 块 ========== */
+
+struct woort_IRv2Block
+{
+    woort_IRv2Function* m_function;
+
+    /* 在函数块列表里的下标 */
+    uint32_t m_index;
+
+    /* 参数：声明的在前，变量提升时追加的在后 */
+    woort_Vector /* woort_IRv2Value* */ m_params;
+
+    woort_Vector /* woort_IRv2Op */ m_ops;
+
+    /*
+     * 终结指令（不是 m_ops 里的指令）：
+     *   BR        m_target，m_args[0..m_argc)
+     *   COND_BR   m_a = 条件，m_if_true 与 m_args / m_argc，m_if_false 与 m_args2 / m_argc2
+     *   RET       m_a = 返回值（返回类型为 VOID 时为 NULL）
+     */
+    uint8_t m_terminator;   /* woort_IRv2Terminator */
+    woort_IRv2Op m_term;
+
+    /* 最近一条调用 / 构造、最近一条可能写内存的指令在 m_ops 里的下标，没有则 UINT32_MAX */
+    uint32_t m_last_consumer;
+    uint32_t m_last_effect;
+
+    /* lowering */
+    /* OPTIONAL */ woort_IRLabel* m_lir_label;
+};
+
+/* ========== 变量 / 静态存储槽 / 原生函数 ========== */
+
+struct woort_IRv2Variable
+{
+    woort_IRv2Function* m_function;
+    uint8_t m_type;   /* woort_IRv2Type */
+    uint32_t m_index; /* 在函数变量表里的下标 */
+
+    /* OPTIONAL */ const char* m_name;
+
+    /* lowering：调试模式下变量独占的寄存器 */
+    /* OPTIONAL */ woort_IRValue* m_home;
+};
+
+struct woort_IRv2Global
+{
+    woort_IRv2Compiler* m_compiler;
+    uint8_t m_type;   /* woort_IRv2Type */
+    uint32_t m_index; /* 静态存储区的下标，即创建顺序 */
+
+    /* OPTIONAL */ const char* m_name;
+};
+
+struct woort_IRv2Native
+{
+    woort_IRv2Compiler* m_compiler;
+    uint8_t m_return_type; /* woort_IRv2Type */
+    uint32_t m_pool_index; /* 调用方自己填写的常量池槽 */
+};
+
+/* ========== 函数 ========== */
+
+struct woort_IRv2Function
+{
+    woort_IRv2Compiler* m_compiler;
+
+    /* OPTIONAL */ const char* m_name;
+
+    uint8_t m_variadic;
+    uint8_t m_return_type;   /* woort_IRv2Type */
+    uint8_t m_exported;
+    uint8_t m_used_as_template;   /* 被 mkclosure 当作模板：finish 时要给它分配闭包常量 */
+    uint32_t m_param_count;
+    uint32_t m_captured_count;
+
+    /* 参数与捕获值的类型数组（长度分别是 m_param_count、m_captured_count） */
+    /* OPTIONAL */ woort_IRv2Type* m_param_types;
+    /* OPTIONAL */ woort_IRv2Type* m_captured_types;
+
+    /* OPTIONAL */ const char* m_export_name;
+
+    /* 块，按排布顺序；第一个是入口块 */
+    woort_Vector /* woort_IRv2Block* */ m_blocks;
+
+    /* 值、块、变量的池；LinkList 保证地址稳定 */
+    woort_LinkList /* woort_IRv2Value */ m_values;
+    woort_LinkList /* woort_IRv2Block */ m_block_pool;
+    woort_LinkList /* woort_IRv2Variable */ m_variable_pool;
+    uint32_t m_variable_count;
+
+    /* 源码位置 */
+    woort_SourceLocationStack m_srcloc_stack;
+    woort_Vector /* woort_SourceLocation */ m_source_locations;
+
+    /* lowering */
+    /* OPTIONAL */ woort_IRFunction* m_lir;
+    /* OPTIONAL */ woort_IRv2Value** m_param_values;
+    /* OPTIONAL */ woort_IRv2Value** m_capture_values;
+
+    /*
+     * 函数的两种常量，下标都是常量表里的：
+     * - 近调用的目标（函数入口地址），lowering 需要时才创建；
+     * - 闭包（作为值、模板、导出），woort_IRv2_const_closure() 只建值，
+     *   常量池槽到 finish 时才分配，保证数据常量排在函数常量之前。
+     */
+    uint32_t m_raw_const;      /* UINT32_MAX：没有 */
+    uint32_t m_closure_const;  /* UINT32_MAX：没有 */
+    /* OPTIONAL */ const woort_IRv2Value* m_closure_value;
+};
+
+/* ========== 编译器 ========== */
+
+struct woort_IRv2Compiler
+{
+    uint8_t m_debug_variables;
+    uint8_t m_finished;
+
+    /* OPTIONAL */ woort_IRv2Function* m_entry;
+
+    woort_Vector /* woort_IRv2Function* */ m_functions;
+    woort_Vector /* woort_IRv2Global* */ m_globals;
+
+    /* 常量表，下标即常量池下标 */
+    woort_Vector /* woort_IRv2Constant */ m_constants;
+
+    /* 常量表里参与去重的条数 */
+    uint32_t m_interned_count;
+
+    /* 去重表之外单独分配的对象：woort_IRv2_const_raw() 的值、woort_IRv2_native() */
+    woort_Vector /* woort_IRv2Value* */ m_extra_values;
+    woort_Vector /* woort_IRv2Native* */ m_natives;
+
+    /* 常量去重：开放寻址，存常量表下标 + 1，0 为空；容量是 2 的幂 */
+    woort_Vector /* uint32_t */ m_const_slots;
+
+    /* 名字与源码路径的字符串池 */
+    woort_StringPool m_strings;
+
+    /* finish 期间：lowering 的目标 */
+    /* OPTIONAL */ woort_IRCompiler* m_lir;
+};
+
+/* ========================================================================
+ * 构建侧的内部接口（woort_irv2.c）
+ * ======================================================================== */
+
+/* 跟随别名链到根 */
+WOORT_NODISCARD const woort_IRv2Value* _woort_IRv2_root(
+    const woort_IRv2Value* v);
+
+/* 常量表里下标为 index 的常量 */
+WOORT_NODISCARD const woort_IRv2Constant* _woort_IRv2_constant_at(
+    const woort_IRv2Compiler* c,
+    uint32_t index);
+
+/*
+ * 得到 function 的近调用目标常量（常量池里放函数入口地址），没有则新建。
+ * 返回 UINT32_MAX 表示 OOM。
+ */
+WOORT_NODISCARD uint32_t _woort_IRv2_function_raw_const(
+    woort_IRv2Compiler* c,
+    const woort_IRv2Function* function);
+
+/* 把 str 复制进编译器的字符串池，返回稳定指针；str 为 NULL 或 OOM 时返回 NULL */
+WOORT_NODISCARD /* OPTIONAL */ const char* _woort_IRv2_intern_string(
+    woort_IRv2Compiler* c,
+    /* OPTIONAL */ const char* str);
+
+/*
+ * 在 f 里创建一个值。def_block / def_op / m_index 等由调用方按种类填写。
+ * 返回 NULL 表示 OOM。
+ */
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_value(
+    woort_IRv2Function* f,
+    uint8_t kind,
+    uint8_t type);
+
+/* 创建一个不产生指令的 cast：同一个根值换一个类型 */
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_alias(
+    woort_IRv2Function* f,
+    const woort_IRv2Value* root,
+    uint8_t type);
+
+/*
+ * 把一个操作数的使用记在它的根上。value 属于另一个函数、类型为 VOID、
+ * 或在实参 / 元素列表之外使用展开值，都是误用。
+ */
+void _woort_IRv2_use(
+    const woort_IRv2Function* f,
+    const woort_IRv2Value* value);
+
+/*
+ * 往块里追加一条指令并清零，填好种类、源码位置，以及它之前的调用与内存写位置。
+ * 块已经终结时 assert。返回 NULL 表示 OOM。
+ */
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit(
+    woort_IRv2Block* b,
+    uint8_t kind);
+
+/*
+ * 追加一条带结果的指令：结果值先于指令分配。调用方随后填写操作数。
+ * 返回 NULL 表示 OOM。
+ */
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit_result(
+    woort_IRv2Block* b,
+    uint8_t kind,
+    uint8_t result_type);
+
+/* 创建一个块但不放进函数的块列表；返回 NULL 表示 OOM */
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Block* _woort_IRv2_new_block(
+    woort_IRv2Function* f,
+    /* OPTIONAL */ const woort_IRv2Type* param_types,
+    uint32_t param_count);
+
+/* 把值列表复制一份留给指令自己持有；count 为 0 时 *out_copy 为 NULL */
+WOORT_NODISCARD bool _woort_IRv2_copy_args(
+    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    uint32_t count,
+    /* OPTIONAL */ const woort_IRv2Value* const** out_copy);
+
+/* 当前栈顶源码位置在 f->m_source_locations 里的下标（去重），栈为空时为 WOORT_SRCLOC_INVALID_INDEX */
+WOORT_NODISCARD uint32_t _woort_IRv2_current_srcloc(
+    woort_IRv2Function* f);
+
+/* 指令是否是消费指令：从操作数窗口读值的调用与构造 */
+WOORT_NODISCARD bool _woort_IRv2_is_consumer(uint8_t kind);
+
+/*
+ * 指令是否可能写内存或者陷入。下沉的定义不能跨过这样的指令：
+ * 调用的先后不能变，陷入之前已经发生的副作用也不能变。
+ */
+WOORT_NODISCARD bool _woort_IRv2_is_barrier(uint8_t kind);

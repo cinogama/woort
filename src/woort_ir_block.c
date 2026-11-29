@@ -305,6 +305,16 @@ WOORT_NODISCARD bool woort_IR_POPRS(
     _EMIT_END();
 }
 
+WOORT_NODISCARD bool _woort_IR_LOADCONST(
+    woort_IRFunction* f, woort_IRValue* dst, woort_IRConstantIndex const_idx)
+{
+    _EMIT_BEGIN(f, WOORT_IROP_KIND_LOADCONST);
+    op_->m_dst = dst;
+    op_->m_calln_target = const_idx;
+    op_->m_argument_count = 0;
+    _EMIT_END();
+}
+
 /* ========== 类型转换 ========== */
 
 _DEFINE_UNARY_OP(woort_IR_ITOR, WOORT_IROP_KIND_ITOR)
@@ -350,6 +360,23 @@ WOORT_NODISCARD bool woort_IR_MKCLOSURE(
 _DEFINE_MKCONT(woort_IR_MKVEC,    WOORT_IROP_KIND_MKVEC)
 _DEFINE_MKCONT(woort_IR_MKMAP,    WOORT_IROP_KIND_MKMAP)
 _DEFINE_MKCONT(woort_IR_MKSTRUCT, WOORT_IROP_KIND_MKSTRUCT)
+
+/* 不弹栈的构造：值已在操作数窗口的槽里，sp 不动（IRv2 lowering 使用） */
+_DEFINE_MKCONT(woort_IR_MKVECNP,    WOORT_IROP_KIND_MKVECNP)
+_DEFINE_MKCONT(woort_IR_MKMAPNP,    WOORT_IROP_KIND_MKMAPNP)
+_DEFINE_MKCONT(woort_IR_MKSTRUCTNP, WOORT_IROP_KIND_MKSTRUCTNP)
+
+WOORT_NODISCARD bool woort_IR_MKCLOSURENP(
+    woort_IRFunction* f, woort_IRValue* dst,
+    uint32_t elem_count, woort_IRConstantIndex func_idx)
+{
+    /* 字段含义同 woort_IR_MKCLOSURE */
+    _EMIT_BEGIN(f, WOORT_IROP_KIND_MKCLOSURENP);
+    op_->m_dst = dst;
+    op_->m_calln_target = func_idx;
+    op_->m_argument_count = elem_count;
+    _EMIT_END();
+}
 
 /* MKUNION: dst = new Union(union_id, src) */
 WOORT_NODISCARD bool woort_IR_MKUNION(

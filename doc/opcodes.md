@@ -701,7 +701,7 @@ woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /*
 
 | 变体 | Mode | 操作数 | 说明 |
 |------|------|--------|------|
-| `DEBUGTRAP` | 0 | — | 调试陷阱/断点，进入调试器（若已 attach） |
+| `DEBUGTRAP` | 0 | — | 调试陷阱/断点：有调试器时进入调试器；没有时，`set_trap` 留下的占位先换回原指令再执行它，IR 直接发射的 `DEBUGTRAP` 跳过 |
 | `PANICS` | 1 | R_ONLY S16 | 带栈上的字符串消息 panic，触发 `ABORT` |
 | `PANICC` | 2 | R_ONLY C24 | 带常量区字符串消息 panic，触发 `ABORT` |
 | `<保留>` | 3 | — | — |

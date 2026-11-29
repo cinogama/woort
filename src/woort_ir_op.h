@@ -23,6 +23,7 @@ typedef enum woort_IROp_Kind
     /* ============ 数据移动 ============ */
     WOORT_IROP_KIND_MOV,            /* dst = src */
     WOORT_IROP_KIND_LOAD,           /* dst = G[static_idx] */
+    WOORT_IROP_KIND_LOADCONST,      /* dst = G[const_idx]（直接加载常量，不经过常量的寄存器；IRv2 lowering 使用） */
     WOORT_IROP_KIND_STORE,          /* G[static_idx] = src */
     WOORT_IROP_KIND_LOADPVALUE,     /* dst = *ptr (load through pvalue) */
     WOORT_IROP_KIND_STOREPVALUE,    /* *ptr = src (store through pvalue, write barrier) */
@@ -53,6 +54,12 @@ typedef enum woort_IROp_Kind
     WOORT_IROP_KIND_MKMAP,
     WOORT_IROP_KIND_MKSTRUCT,
     WOORT_IROP_KIND_MKUNION,
+
+    /* 不弹栈的构造：读取 MK* 相同的栈顶元素，sp 不变（IRv2 lowering 使用） */
+    WOORT_IROP_KIND_MKVECNP,
+    WOORT_IROP_KIND_MKMAPNP,
+    WOORT_IROP_KIND_MKSTRUCTNP,
+    WOORT_IROP_KIND_MKCLOSURENP,
 
     /* ============ 动态类型 ============ */
     WOORT_IROP_KIND_BOXDYN,

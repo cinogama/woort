@@ -1,0 +1,819 @@
+/*
+ * IRv2 黑盒测试（二）：值一侧的指令，只用公开接口建程序，在解释器与 JIT 下运行并核对结果。
+ *
+ *   1. containers —— 向量、map、结构体、union：构造、get / set / set_or_insert、常量容器、嵌套
+ *   2. spreads    —— 展开：向量与结构体展开进调用与容器、装箱与不装箱、混在静态值里
+ *   3. casts      —— 转换表：整数族、REAL、STRING、DYN 的装箱 / 拆箱 / 检查
+ *   4. memory     —— 全局槽、pvalue、原子操作、once
+ *   5. misc       —— 逻辑运算、HANDLE、取负、除法与取余、字符串的连接与比较、NIL、union、
+ *                    nop / debugtrap、type_of
+ *   6. srcloc     —— push_srcloc / pop_srcloc 与源码映射
+ *   7. large      —— 超过 255 个值的向量、结构体、map、闭包：会弹栈的 MK* 与重新预留的窗口
+ *   8. panics     —— 各种运行时错误的原因码（只在解释器下）
+ */
+
+#include "test_irv2_common.h"
+
+/* ========== 1. 容器 ========== */
+
+static void _build_containers(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Type dyn = WOORT_IRv2_TYPE_DYN;
+
+    /* v = [1, 2.5, true, nil, "hi"]，元素按类型装箱 */
+    const woort_IRv2Value* const v_items[5] = {
+        _int(c, 1), _real(c, 2.5), _bool(c, true), _nil(c), _string(c, "hi"),
+    };
+    woort_IRv2Value* const v = woort_IRv2_mkvec(e, v_items, 5);
+
+    (void)woort_IRv2_set(e, v, _int(c, 0), _int(c, 41));
+    (void)woort_IRv2_set(e, v, _int(c, 2), _bool(c, false));
+
+    woort_IRv2Value* const a0 = _add2(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, v, _int(c, 0)), _int(c, 1));  /* 42 */
+    woort_IRv2Value* const a1 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_REAL, v, _int(c, 1)));           /* 2 */
+    woort_IRv2Value* const a2 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_BOOL, v, _int(c, 2)));           /* 0 */
+
+    /* 取 DYN：nil 的装箱就是它自己，check 认得出；字符串拆出来还能当字符串用 */
+    const woort_IRv2Value* const nil_box = woort_IRv2_get(e, dyn, v, _int(c, 3));
+    woort_IRv2Value* const a3 = _to_int(e, woort_IRv2_check(e, nil_box, WOORT_IRv2_TYPE_NIL));                /* 1 */
+
+    const woort_IRv2Value* const text =
+        woort_IRv2_unbox(e, woort_IRv2_get(e, dyn, v, _int(c, 4)), WOORT_IRv2_TYPE_STRING);
+    woort_IRv2Value* const a4 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, text, _string(c, "hi")));    /* 1 */
+    woort_IRv2Value* const a5 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, text, _int(c, 0));                    /* 'h' */
+    woort_IRv2Value* const a6 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, text, _int(c, 1));                    /* 'i' */
+
+    /* m = {1: 10, "k": 20, 2.5: 30} */
+    const woort_IRv2Value* const m_items[6] = {
+        _int(c, 1), _int(c, 10), _string(c, "k"), _int(c, 20), _real(c, 2.5), _int(c, 30),
+    };
+    woort_IRv2Value* const m = woort_IRv2_mkmap(e, m_items, 6);
+
+    woort_IRv2Value* const b0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _int(c, 1));                       /* 10 */
+    woort_IRv2Value* const b1 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _string(c, "k"));                 /* 20 */
+    woort_IRv2Value* const b2 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _real(c, 2.5));                   /* 30 */
+
+    /* set 要求键已经存在；set_or_insert 不存在时插入 */
+    (void)woort_IRv2_set(e, m, _int(c, 1), _int(c, 11));
+    woort_IRv2Value* const b3 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _int(c, 1));                       /* 11 */
+    (void)woort_IRv2_set_or_insert(e, m, _int(c, 2), _int(c, 22));
+    woort_IRv2Value* const b4 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _int(c, 2));                       /* 22 */
+    (void)woort_IRv2_set_or_insert(e, m, _int(c, 1), _int(c, 12));
+    woort_IRv2Value* const b5 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _int(c, 1));                       /* 12 */
+
+    /* 键与值是 DYN：同一个值既当键又当值 */
+    const woort_IRv2Value* const dkey = woort_IRv2_cast(e, _int(c, 5), dyn);
+    (void)woort_IRv2_set_or_insert(e, m, dkey, _int(c, 50));
+    woort_IRv2Value* const b6 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, dkey);                             /* 50 */
+    (void)woort_IRv2_set(e, m, _int(c, 1), woort_IRv2_cast(e, _int(c, 60), dyn));
+    woort_IRv2Value* const b7 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _int(c, 1));                       /* 60 */
+    (void)woort_IRv2_set_or_insert(e, m, _bool(c, true), _int(c, 70));
+    woort_IRv2Value* const b8 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _bool(c, true));                   /* 70 */
+
+    /* s = (5, 6.5, true, v)：字段按给的样子存 */
+    const woort_IRv2Value* const s_items[4] = { _int(c, 5), _real(c, 6.5), _bool(c, true), v };
+    woort_IRv2Value* const s = woort_IRv2_mkstruct(e, s_items, 4);
+
+    woort_IRv2Value* const c0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, s, _int(c, 0));                       /* 5 */
+    (void)woort_IRv2_set(e, s, _int(c, 0), _int(c, 7));
+    woort_IRv2Value* const c1 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, s, _int(c, 0));                       /* 7 */
+    woort_IRv2Value* const c2 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_REAL, s, _int(c, 1)));          /* 6 */
+    woort_IRv2Value* const c3 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_BOOL, s, _int(c, 2)));          /* 1 */
+    const woort_IRv2Value* const inner = woort_IRv2_get(e, WOORT_IRv2_TYPE_VEC, s, _int(c, 3));
+    woort_IRv2Value* const c4 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, inner, _int(c, 0));                   /* 41 */
+
+    /* union：两个字段，标签与负载；标签放不进 8 位时走扩展形式 */
+    woort_IRv2Value* const u = woort_IRv2_mkunion(e, _int(c, 9), 3);
+    woort_IRv2Value* const u0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, u, _int(c, 0));                       /* 3 */
+    woort_IRv2Value* const u1 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, u, _int(c, 1));                       /* 9 */
+
+    woort_IRv2Value* const u2 = woort_IRv2_mkunion(e, _string(c, "x"), 300);
+    woort_IRv2Value* const u2tag = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, u2, _int(c, 0));                   /* 300 */
+    const woort_IRv2Value* const u2payload = woort_IRv2_get(e, WOORT_IRv2_TYPE_STRING, u2, _int(c, 1));
+    woort_IRv2Value* const u2same = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, u2payload, _string(c, "x")));
+
+    /* 嵌套的容器 */
+    const woort_IRv2Value* const nested_items[2] = { v, m };
+    woort_IRv2Value* const nested = woort_IRv2_mkvec(e, nested_items, 2);
+    const woort_IRv2Value* const nested_v = woort_IRv2_get(e, WOORT_IRv2_TYPE_VEC, nested, _int(c, 0));
+    woort_IRv2Value* const n0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, nested_v, _int(c, 0));                /* 41 */
+
+    /* 常量：结构体、装箱的标量、字符串 */
+    const woort_IRv2Value* const pair[2] = { _int(c, 1), _int(c, 2) };
+    const woort_IRv2Value* const constant_struct = woort_IRv2_const_struct(c, pair, 2);
+    _NOT_NULL(constant_struct);
+    woort_IRv2Value* const k0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, constant_struct, _int(c, 1));          /* 2 */
+
+    const woort_IRv2Value* const boxed_items[2] = {
+        woort_IRv2_const_box(c, _int(c, 7)), woort_IRv2_const_box(c, _bool(c, true)),
+    };
+    woort_IRv2Value* const boxed = woort_IRv2_mkvec(e, boxed_items, 2);
+    woort_IRv2Value* const k1 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, boxed, _int(c, 0));                    /* 7 */
+    woort_IRv2Value* const k2 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_BOOL, boxed, _int(c, 1)));       /* 1 */
+
+    const woort_IRv2Value* const literal = _string(c, "abc");
+    woort_IRv2Value* const k3 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, literal, _int(c, 2));                  /* 'c' */
+
+    const woort_IRv2Value* const results[30] = {
+        a0, a1, a2, a3, a4, a5, a6,
+        b0, b1, b2, b3, b4, b5, b6, b7, b8,
+        c0, c1, c2, c3, c4,
+        u0, u1, u2tag, u2same,
+        n0, k0, k1, k2, k3,
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 30));
+}
+
+static const long long g_expected_containers[30] = {
+    42, 2, 0, 1, 1, 104, 105,
+    10, 20, 30, 11, 22, 12, 50, 60, 70,
+    5, 7, 6, 1, 41,
+    3, 9, 300, 1,
+    41, 2, 7, 1, 99,
+};
+
+/* ========== 2. 展开 ========== */
+
+/* func mix(a: int, b: real, c: bool) -> int */
+static woort_IRv2Function* _make_mix(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[3] = {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_REAL, WOORT_IRv2_TYPE_BOOL
+    };
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = woort_IRv2_function(c, "mix", params, 3, false,
+        NULL, 0, WOORT_IRv2_TYPE_INT, &entry);
+    _NOT_NULL(f);
+
+    if (f != NULL)
+    {
+        const woort_IRv2Value* const a = woort_IRv2_param(f, 0);
+        const woort_IRv2Value* const b = woort_IRv2_param(f, 1);
+        const woort_IRv2Value* const d = woort_IRv2_param(f, 2);
+        (void)woort_IRv2_ret(entry,
+            _add2(entry, _add2(entry, a, _to_int(entry, b)), _to_int(entry, d)));
+    }
+
+    return f;
+}
+
+static void _build_spreads(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const mix = _make_mix(c);
+    woort_IRv2Function* const add = _binary(c, "add", &_add2);
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    static const woort_IRv2Type three[3] = {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_REAL, WOORT_IRv2_TYPE_BOOL
+    };
+    static const woort_IRv2Type two[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+
+    const woort_IRv2Value* const v_items[3] = { _int(c, 1), _real(c, 2.75), _bool(c, true) };
+    woort_IRv2Value* const v = woort_IRv2_mkvec(e, v_items, 3);
+    const woort_IRv2Value* const s_items[3] = { _int(c, 5), _real(c, 6.5), _bool(c, false) };
+    woort_IRv2Value* const s = woort_IRv2_mkstruct(e, s_items, 3);
+
+    /* 向量展开进调用：元素拆开，按位置对上参数 */
+    const woort_IRv2Value* const unpacked[1] = { woort_IRv2_spread(e, v, 3, false) };
+    woort_IRv2Value* const r1 = woort_IRv2_call(e, mix, unpacked, 1);                                    /* 1 + 2 + 1 */
+
+    /* 结构体展开进调用：字段按声明的类型原样传 */
+    const woort_IRv2Value* const fields[1] = { woort_IRv2_spread_struct(e, s, three, 3) };
+    woort_IRv2Value* const r2 = woort_IRv2_call(e, mix, fields, 1);                                      /* 5 + 6 + 0 */
+
+    /* 装箱的展开进向量，后面还跟着静态值 */
+    const woort_IRv2Value* const w_items[2] = { woort_IRv2_spread(e, v, 3, true), _int(c, 7) };
+    woort_IRv2Value* const w = woort_IRv2_mkvec(e, w_items, 2);
+    woort_IRv2Value* const w3 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, w, _int(c, 3));                    /* 7 */
+    woort_IRv2Value* const w1 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_REAL, w, _int(c, 1)));       /* 2 */
+    woort_IRv2Value* const w2 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_BOOL, w, _int(c, 2)));       /* 1 */
+
+    /* 结构体展开进向量：裸的整数族与 REAL 字段读出来就装箱 */
+    const woort_IRv2Value* const boxed_items[1] = { woort_IRv2_spread_struct(e, s, three, 3) };
+    woort_IRv2Value* const boxed = woort_IRv2_mkvec(e, boxed_items, 1);
+    woort_IRv2Value* const x0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, boxed, _int(c, 0));                 /* 5 */
+    woort_IRv2Value* const x1 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_REAL, boxed, _int(c, 1)));    /* 6 */
+    woort_IRv2Value* const x2 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_BOOL, boxed, _int(c, 2)));    /* 0 */
+
+    /* 展开混在静态值之间 */
+    const woort_IRv2Value* const pair_items[2] = { _int(c, 10), _int(c, 11) };
+    woort_IRv2Value* const pair = woort_IRv2_mkstruct(e, pair_items, 2);
+    const woort_IRv2Value* const pair_fields[1] = { woort_IRv2_spread_struct(e, pair, two, 2) };
+    woort_IRv2Value* const r3 = woort_IRv2_call(e, add, pair_fields, 1);                                 /* 21 */
+
+    const woort_IRv2Value* const tail_items[2] = { _real(c, 7.5), _bool(c, true) };
+    woort_IRv2Value* const tail = woort_IRv2_mkvec(e, tail_items, 2);
+    const woort_IRv2Value* const mixed[2] = { _int(c, 100), woort_IRv2_spread(e, tail, 2, false) };
+    woort_IRv2Value* const r4 = woort_IRv2_call(e, mix, mixed, 2);                                       /* 100 + 7 + 1 */
+
+    /* 装箱的展开当 map 的键值对 */
+    const woort_IRv2Value* const kv_items[2] = { _int(c, 1), _int(c, 10) };
+    woort_IRv2Value* const kv = woort_IRv2_mkvec(e, kv_items, 2);
+    const woort_IRv2Value* const pairs[1] = { woort_IRv2_spread(e, kv, 2, true) };
+    woort_IRv2Value* const m = woort_IRv2_mkmap(e, pairs, 1);
+    woort_IRv2Value* const m0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _int(c, 1));                    /* 10 */
+
+    /* 一个向量由多个展开拼成：列表只有 3 项，展开成 25 个值 */
+    const woort_IRv2Value* ten_items[10];
+    for (uint32_t k = 0; k < 10; ++k)
+        ten_items[k] = _int(c, (woort_Int)k + 1);
+    woort_IRv2Value* const ten = woort_IRv2_mkvec(e, ten_items, 10);
+
+    const woort_IRv2Value* const joined[3] = {
+        woort_IRv2_spread(e, ten, 10, true),
+        woort_IRv2_spread(e, ten, 10, true),
+        woort_IRv2_spread(e, ten, 5, true),
+    };
+    woort_IRv2Value* const joined_vector = woort_IRv2_mkvec(e, joined, 3);
+    woort_IRv2Value* const j0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, joined_vector, _int(c, 0));    /* 1 */
+    woort_IRv2Value* const j10 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, joined_vector, _int(c, 10));  /* 1 */
+    woort_IRv2Value* const j24 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, joined_vector, _int(c, 24));  /* 5 */
+
+    const woort_IRv2Value* const results[14] = { r1, r2, w3, w1, w2, x0, x1, x2, r3, r4, m0, j0, j10, j24 };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 14));
+}
+
+static const long long g_expected_spreads[14] = { 4, 11, 7, 2, 1, 5, 6, 0, 21, 108, 10, 1, 1, 5 };
+
+/* ========== 3. 转换 ========== */
+
+static void _build_casts(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Type t_int = WOORT_IRv2_TYPE_INT;
+    const woort_IRv2Type t_bool = WOORT_IRv2_TYPE_BOOL;
+    const woort_IRv2Type t_real = WOORT_IRv2_TYPE_REAL;
+    const woort_IRv2Type t_string = WOORT_IRv2_TYPE_STRING;
+    const woort_IRv2Type t_dyn = WOORT_IRv2_TYPE_DYN;
+
+#define _CAST(value, type) woort_IRv2_cast(e, (value), (type))
+#define _EQ_TEXT(value, literal)                                                                   \
+    _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, (value), _string(c, (literal))))
+
+    /* INT -> REAL -> INT；REAL -> BOOL（-0.0 是假）；整数族 -> BOOL；NIL -> BOOL */
+    woort_IRv2Value* const k0 = _to_int(e, _CAST(_int(c, 7), t_real));                                  /* 7 */
+    woort_IRv2Value* const k1 = _to_int(e, _CAST(_real(c, 2.75), t_bool));                              /* 1 */
+    woort_IRv2Value* const k2 = _to_int(e, _CAST(_real(c, -0.0), t_bool));                              /* 0 */
+    woort_IRv2Value* const k3 = _to_int(e, _CAST(_real(c, 0.0), t_bool));                               /* 0 */
+    woort_IRv2Value* const k4 = _to_int(e, _CAST(_int(c, 0), t_bool));                                  /* 0 */
+    woort_IRv2Value* const k5 = _to_int(e, _CAST(_int(c, 5), t_bool));                                  /* 1 */
+    woort_IRv2Value* const k6 = _to_int(e, _CAST(_nil(c), t_bool));                                     /* 0 */
+
+    /* 整数族内部不产生指令 */
+    woort_IRv2Value* const k7 = _to_int(e, _CAST(_CAST(_int(c, 7), WOORT_IRv2_TYPE_HANDLE), t_int));    /* 7 */
+    woort_IRv2Value* const k8 = _CAST(_nil(c), t_int);                                                  /* 0 */
+    woort_IRv2Value* const k9 = _CAST(_bool(c, true), t_int);                                           /* 1 */
+
+    /* STRING -> 各类型 */
+    woort_IRv2Value* const k10 = _CAST(_string(c, "123"), t_int);                                       /* 123 */
+    woort_IRv2Value* const k11 = _to_int(e, _CAST(_string(c, "12.5"), t_real));                          /* 12 */
+    woort_IRv2Value* const k12 = _to_int(e, _CAST(_string(c, "true"), t_bool));                          /* 1 */
+    woort_IRv2Value* const k13 = _to_int(e, _CAST(_string(c, "false"), t_bool));                         /* 0 */
+    woort_IRv2Value* const k14 = _to_int(e, _CAST(_string(c, "x"), t_bool));                            /* 0 */
+
+    /* 各类型 -> STRING：只看内容是否对、首字符是什么 */
+    const woort_IRv2Value* const text = _CAST(_int(c, 65), t_string);
+    woort_IRv2Value* const k15 = _EQ_TEXT(text, "65");                                                  /* 1 */
+    woort_IRv2Value* const k16 = woort_IRv2_get(e, t_int, text, _int(c, 0));                            /* '6' */
+    woort_IRv2Value* const k17 = _EQ_TEXT(_CAST(_int(c, 1), t_string), "1");                            /* 1 */
+    woort_IRv2Value* const k18 = woort_IRv2_get(e, t_int, _CAST(_bool(c, true), t_string), _int(c, 0)); /* 't' */
+    woort_IRv2Value* const k19 = woort_IRv2_get(e, t_int, _CAST(_bool(c, false), t_string), _int(c, 0));/* 'f' */
+
+#undef _CAST
+#undef _EQ_TEXT
+
+    /* DYN：装箱、拆箱、检查、断言 */
+    const woort_IRv2Value* const boxed_int = woort_IRv2_cast(e, _int(c, 42), t_dyn);
+    woort_IRv2Value* const k20 = woort_IRv2_unbox(e, boxed_int, t_int);                                 /* 42 */
+    woort_IRv2Value* const k21 = woort_IRv2_cast(e, boxed_int, t_int);                                  /* 42 */
+    woort_IRv2Value* const k22 = _to_int(e, woort_IRv2_check(e, boxed_int, t_int));                     /* 1 */
+    woort_IRv2Value* const k23 = _to_int(e, woort_IRv2_check(e, boxed_int, t_real));                    /* 0 */
+    (void)woort_IRv2_assert_type(e, boxed_int, t_int);
+
+    const woort_IRv2Value* const boxed_real = woort_IRv2_cast(e, _real(c, 2.5), t_dyn);
+    woort_IRv2Value* const k24 = _to_int(e, woort_IRv2_cast(e, boxed_real, t_real));                    /* 2 */
+    woort_IRv2Value* const k25 = _to_int(e, woort_IRv2_check(e, boxed_real, t_real));                   /* 1 */
+    woort_IRv2Value* const k26 = _to_int(e, woort_IRv2_cast(e, boxed_real, t_bool));                    /* 1 */
+    (void)woort_IRv2_assert_type(e, boxed_real, t_real);
+
+    /* GC 引用转 DYN 是自由的转换，转回来要拆箱 */
+    const woort_IRv2Value* const boxed_text = woort_IRv2_cast(e, _string(c, "ab"), t_dyn);
+    woort_IRv2Value* const k27 = _to_int(e, woort_IRv2_check(e, boxed_text, t_string));                 /* 1 */
+    const woort_IRv2Value* const back_text = woort_IRv2_cast(e, boxed_text, t_string);
+    woort_IRv2Value* const k28 = woort_IRv2_get(e, t_int, back_text, _int(c, 1));                       /* 'b' */
+    (void)woort_IRv2_assert_type(e, boxed_text, t_string);
+
+    const woort_IRv2Value* const one[1] = { _int(c, 3) };
+    woort_IRv2Value* const vector = woort_IRv2_mkvec(e, one, 1);
+    const woort_IRv2Value* const boxed_vector = woort_IRv2_cast(e, vector, t_dyn);
+    woort_IRv2Value* const k29 = _to_int(e, woort_IRv2_check(e, boxed_vector, WOORT_IRv2_TYPE_VEC));     /* 1 */
+    const woort_IRv2Value* const back_vector = woort_IRv2_cast(e, boxed_vector, WOORT_IRv2_TYPE_VEC);
+    woort_IRv2Value* const k30 = woort_IRv2_get(e, t_int, back_vector, _int(c, 0));                     /* 3 */
+    (void)woort_IRv2_assert_type(e, boxed_vector, WOORT_IRv2_TYPE_VEC);
+
+    /* NIL 转 DYN 是零字；装箱的常量 */
+    woort_IRv2Value* const k31 = _to_int(e,
+        woort_IRv2_check(e, woort_IRv2_cast(e, _nil(c), t_dyn), WOORT_IRv2_TYPE_NIL));                      /* 1 */
+
+    const woort_IRv2Value* const boxed_true = woort_IRv2_const_box(c, _bool(c, true));
+    _NOT_NULL(boxed_true);
+    woort_IRv2Value* const k32 = _to_int(e, woort_IRv2_check(e, boxed_true, t_bool));                   /* 1 */
+    woort_IRv2Value* const k33 = _to_int(e, woort_IRv2_cast(e, boxed_true, t_bool));                    /* 1 */
+
+    const woort_IRv2Value* const results[34] = {
+        k0, k1, k2, k3, k4, k5, k6, k7, k8, k9,
+        k10, k11, k12, k13, k14, k15, k16, k17, k18, k19,
+        k20, k21, k22, k23, k24, k25, k26, k27, k28, k29,
+        k30, k31, k32, k33,
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 34));
+}
+
+static const long long g_expected_casts[34] = {
+    7, 1, 0, 0, 0, 1, 0, 7, 0, 1,
+    123, 12, 1, 0, 0, 1, 54, 1, 116, 102,
+    42, 42, 1, 0, 2, 1, 1, 1, 98, 1,
+    3, 1, 1, 1,
+};
+
+/* ========== 4. 全局槽、pvalue、原子操作、once ========== */
+
+static void _build_memory(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Type t_int = WOORT_IRv2_TYPE_INT;
+
+    woort_IRv2Global* const g = woort_IRv2_global(c, t_int, "g");
+    woort_IRv2Global* const h = woort_IRv2_global(c, t_int, "h");
+    woort_IRv2Global* const flag = woort_IRv2_global(c, t_int, "flag");
+    woort_IRv2Global* const inited = woort_IRv2_global(c, t_int, "inited");
+    _NOT_NULL(inited);
+
+    /* 全局槽 */
+    (void)woort_IRv2_store(e, g, _int(c, 5));
+    woort_IRv2Value* const x1 = _add2(e, woort_IRv2_load(e, g), _int(c, 1));                            /* 6 */
+
+    /* pvalue：一个装值的格子 */
+    woort_IRv2Value* const cell = woort_IRv2_mkpvalue(e, _int(c, 1));
+    (void)woort_IRv2_storepvalue(e, cell, _int(c, 5));
+    woort_IRv2Value* const y1 = woort_IRv2_loadpvalue(e, cell, t_int);                                   /* 5 */
+    (void)woort_IRv2_storepvalue(e, cell, x1);
+    woort_IRv2Value* const y2 = woort_IRv2_loadpvalue(e, cell, t_int);                                   /* 6 */
+
+    /* 原子操作 */
+    (void)woort_IRv2_astore(e, h, _int(c, 10));
+    woort_IRv2Value* const z1 = woort_IRv2_aload(e, h);                                                  /* 10 */
+    woort_IRv2Value* const z2 = woort_IRv2_cas(e, h, _int(c, 10), _int(c, 20));                          /* 10 */
+    woort_IRv2Value* const z3 = woort_IRv2_aload(e, h);                                                  /* 20 */
+    woort_IRv2Value* const z4 = woort_IRv2_cas(e, h, _int(c, 10), _int(c, 30));                          /* 20 */
+    woort_IRv2Value* const z5 = woort_IRv2_aload(e, h);                                                  /* 20 */
+
+    /* once：抢到初始化的线程接着执行，把 inited 置成 7、flag 置成 2，再去 after */
+    woort_IRv2Block* const after = _block(main);
+    (void)woort_IRv2_once(e, flag, after);
+
+    (void)woort_IRv2_store(e, inited, _int(c, 7));
+    (void)woort_IRv2_astore(e, flag, _int(c, 2));
+    (void)woort_IRv2_br(e, after, NULL, 0);
+
+    const woort_IRv2Value* const results[9] = {
+        x1, y1, y2, z1, z2, z3, z4, z5, woort_IRv2_load(after, inited),
+    };
+    (void)woort_IRv2_ret(after, woort_IRv2_mkvec(after, results, 9));
+}
+
+static const long long g_expected_memory[9] = { 6, 5, 6, 10, 10, 20, 20, 20, 7 };
+
+/* ========== 4b. 其余指令 ========== */
+
+/* type_of 的结果 */
+static void _check_type(const char* what, woort_IRv2Type got, woort_IRv2Type expected)
+{
+    if (got != expected)
+        _fail("type_of(%s): %u, expected %u", what, (unsigned)got, (unsigned)expected);
+}
+
+/*
+ * 逻辑运算、HANDLE、取负、除法与取余、字符串的连接与比较、NIL 常量、union、nop / debugtrap、type_of。
+ * 结果都是 INT。
+ */
+static void _build_misc(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Type t_int = WOORT_IRv2_TYPE_INT;
+    const woort_IRv2Type t_dyn = WOORT_IRv2_TYPE_DYN;
+    const woort_IRv2Value* results[24];
+
+    /* 逻辑运算 */
+    results[0] = woort_IRv2_cast(e, woort_IRv2_and(e, _bool(c, true), _bool(c, false)), t_int);  /* 0 */
+    results[1] = woort_IRv2_cast(e, woort_IRv2_or(e, _bool(c, true), _bool(c, false)), t_int);   /* 1 */
+    results[2] = woort_IRv2_cast(e, woort_IRv2_not(e, _bool(c, false)), t_int);                  /* 1 */
+
+    /* HANDLE：加、减、比较 */
+    const woort_IRv2Value* const handle = woort_IRv2_const_handle(c, 7);
+    const woort_IRv2Value* const five = woort_IRv2_const_handle(c, 5);
+    results[3] = woort_IRv2_cast(e, woort_IRv2_add(e, handle, handle), t_int);                   /* 14 */
+    results[4] = woort_IRv2_cast(e, woort_IRv2_sub(e, handle, five), t_int);                     /* 2 */
+    results[5] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_GE, handle, five), t_int); /* 1 */
+    results[6] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_LT, handle, five), t_int); /* 0 */
+
+    /* 取负 */
+    results[7] = woort_IRv2_neg(e, _int(c, 5));                                                 /* -5 */
+    results[8] = woort_IRv2_cast(e, woort_IRv2_neg(e, _real(c, 2.5)), t_int);                    /* -2 */
+
+    /* 除法与取余：向零截断 */
+    results[9] = woort_IRv2_div(e, _int(c, 7), _int(c, 2));                                      /* 3 */
+    results[10] = woort_IRv2_mod(e, _int(c, 7), _int(c, 2));                                     /* 1 */
+    results[11] = woort_IRv2_div(e, _int(c, -7), _int(c, 2));                                    /* -3 */
+    results[12] = woort_IRv2_mod(e, _int(c, -7), _int(c, 2));                                    /* -1 */
+    results[13] = woort_IRv2_cast(e, woort_IRv2_div(e, _real(c, 7), _real(c, 2)), t_int);        /* 3 */
+    results[14] = woort_IRv2_cast(e, woort_IRv2_mod(e, _real(c, 7), _real(c, 2)), t_int);        /* 1 */
+
+    /* 字符串：连接、按内容比较 */
+    const woort_IRv2Value* const ab = _string(c, "ab");
+    const woort_IRv2Value* const text = woort_IRv2_add(e, ab, _string(c, "cd"));
+    results[15] = woort_IRv2_get(e, t_int, text, _int(c, 2));                                    /* 'c' = 99 */
+    results[16] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, ab, _string(c, "ab")), t_int);
+    results[17] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_NE, ab, text), t_int);    /* 1 */
+    results[18] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_LT, ab, text), t_int);    /* 1 */
+
+    /* NIL 常量：当整数是 0，装箱后能检查出类型 */
+    const woort_IRv2Value* const nil = woort_IRv2_const_nil(c);
+    results[19] = woort_IRv2_cast(e, nil, t_int);                                                /* 0 */
+    results[20] = woort_IRv2_cast(e,
+        woort_IRv2_check(e, woort_IRv2_cast(e, nil, t_dyn), WOORT_IRv2_TYPE_NIL), t_int);        /* 1 */
+
+    /* union：字段 0 是标签，字段 1 是载荷 */
+    woort_IRv2Value* const u = woort_IRv2_mkunion(e, _real(c, 1.5), 300);
+    results[21] = woort_IRv2_get(e, t_int, u, _int(c, 0));                                       /* 300 */
+    results[22] = woort_IRv2_cast(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_REAL, u, _int(c, 1)), t_int);
+    results[23] = _add2(e, _int(c, 1), _int(c, 2));                                              /* 3 */
+
+    /* 什么都不做的两条指令 */
+    (void)woort_IRv2_nop(e);
+    (void)woort_IRv2_debugtrap(e);
+
+    /* type_of */
+    _check_type("const_int", woort_IRv2_type_of(_int(c, 1)), WOORT_IRv2_TYPE_INT);
+    _check_type("const_handle", woort_IRv2_type_of(handle), WOORT_IRv2_TYPE_HANDLE);
+    _check_type("const_real", woort_IRv2_type_of(_real(c, 1)), WOORT_IRv2_TYPE_REAL);
+    _check_type("const_nil", woort_IRv2_type_of(nil), WOORT_IRv2_TYPE_NIL);
+    _check_type("const_string", woort_IRv2_type_of(ab), WOORT_IRv2_TYPE_STRING);
+    _check_type("cmp", woort_IRv2_type_of(woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, ab, ab)),
+        WOORT_IRv2_TYPE_BOOL);
+    _check_type("mkvec", woort_IRv2_type_of(woort_IRv2_mkvec(e, NULL, 0)), WOORT_IRv2_TYPE_VEC);
+    _check_type("mkunion", woort_IRv2_type_of(u), WOORT_IRv2_TYPE_STRUCT);
+    _check_type("mkpvalue", woort_IRv2_type_of(woort_IRv2_mkpvalue(e, nil)), WOORT_IRv2_TYPE_PVALUE);
+
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 24));
+}
+
+static const long long g_expected_misc[24] = {
+    0, 1, 1, 14, 2, 1, 0, -5, -2, 3, 1, -3, -1, 3, 1, 99, 1, 1, 1, 0, 1, 300, 1, 3
+};
+
+/* ========== 4c. 源码位置 ========== */
+
+/* x 在第 7 行，y 在（嵌套一层的）第 20 行，pop 之后回到第 7 行 */
+static void _build_srcloc(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* results[2];
+
+    (void)woort_IRv2_push_srcloc(main, "irv2.wo", 7, 0, 7, 9);
+    const woort_IRv2Value* const x = _add2(e, _int(c, 1), _int(c, 2));                           /* 3 */
+
+    (void)woort_IRv2_push_srcloc(main, "irv2.wo", 20, 0, 20, 9);
+    const woort_IRv2Value* const y = woort_IRv2_mul(e, x, _int(c, 3));                           /* 9 */
+    woort_IRv2_pop_srcloc(main);
+
+    results[0] = _sub2(e, y, x);                                                                 /* 6 */
+    woort_IRv2_pop_srcloc(main);
+
+    /* x、y 都用了两次，三条指令都留在原地、各带自己的位置 */
+    results[1] = _add2(e, x, y);                                                                 /* 12 */
+
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+}
+
+static const long long g_expected_srcloc[2] = { 6, 12 };
+
+/* 入口跑完之后查源码映射：两行都找得到，位置对得上，别的文件找不到 */
+static void _check_srcloc(woort_CodeEnv* cenv)
+{
+    uint32_t at7 = 0;
+    uint32_t at20 = 0;
+    uint32_t nowhere = 0;
+
+    if (!woort_CodeEnv_find_offset_by_srcloc(cenv, "irv2.wo", 7, &at7))
+        _fail("srcloc: no code recorded for line 7");
+
+    if (!woort_CodeEnv_find_offset_by_srcloc(cenv, "irv2.wo", 20, &at20))
+        _fail("srcloc: no code recorded for line 20");
+
+    if (woort_CodeEnv_find_offset_by_srcloc(cenv, "nowhere.wo", 7, &nowhere))
+        _fail("srcloc: code recorded for a file that was never pushed");
+
+    woort_SourceLocation location;
+    memset(&location, 0, sizeof(location));
+    if (!woort_CodeEnv_find_srcloc_by_offset(cenv, at20, &location))
+        _fail("srcloc: no location at the code of line 20");
+    else if (location.m_begin_line != 20)
+        _fail("srcloc: the code of line 20 is recorded on line %u", location.m_begin_line);
+    else if (location.m_filepath == NULL || strcmp(location.m_filepath, "irv2.wo") != 0)
+        _fail("srcloc: the code of line 20 is recorded in \"%s\"",
+            location.m_filepath != NULL ? location.m_filepath : "(none)");
+}
+
+/* ========== 4d. 超过 255 个值的构造 ========== */
+
+#define N300 300u
+
+/* func many_caps(p: int; 捕获 300 个 INT) -> int { return 最后一个捕获; } */
+static woort_IRv2Function* _make_many_caps(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[1] = { WOORT_IRv2_TYPE_INT };
+
+    woort_IRv2Type* const types = (woort_IRv2Type*)malloc(N300 * sizeof(woort_IRv2Type));
+    if (types == NULL)
+    {
+        _fail("many_caps: out of memory");
+        return NULL;
+    }
+
+    for (uint32_t k = 0; k < N300; ++k)
+        types[k] = WOORT_IRv2_TYPE_INT;
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f =
+        woort_IRv2_function(c, "many_caps", params, 1, false, types, N300, WOORT_IRv2_TYPE_INT, &entry);
+    free(types);
+
+    if (f != NULL)
+        (void)woort_IRv2_ret(entry, woort_IRv2_capture(f, N300 - 1));
+    return f;
+}
+
+/*
+ * 向量、结构体、map、闭包各带 300 个值：不弹栈的构造指令计数只有 8 位，
+ * 这里改用会弹栈的原指令，之后重新预留窗口。
+ */
+static void _build_large(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const many = _make_many_caps(c);
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL || many == NULL)
+        return;
+
+    const woort_IRv2Value* items[N300];
+    const woort_IRv2Value* fields[N300];
+    const woort_IRv2Value* pairs[2 * N300];
+    const woort_IRv2Value* captures[N300];
+
+    for (uint32_t k = 0; k < N300; ++k)
+    {
+        items[k] = woort_IRv2_const_box(c, _int(c, (woort_Int)k + 1));
+        fields[k] = _int(c, (woort_Int)k + 1);
+        pairs[2 * k] = woort_IRv2_const_box(c, _int(c, (woort_Int)k));
+        pairs[2 * k + 1] = woort_IRv2_const_box(c, _int(c, (woort_Int)k + 1000));
+        captures[k] = _int(c, (woort_Int)k + 1);
+    }
+
+    woort_IRv2Value* const v = woort_IRv2_mkvec(e, items, N300);
+    woort_IRv2Value* const s = woort_IRv2_mkstruct(e, fields, N300);
+    woort_IRv2Value* const m = woort_IRv2_mkmap(e, pairs, 2 * N300);
+    woort_IRv2Value* const closure = woort_IRv2_mkclosure(e, many, captures, N300);
+
+    const woort_IRv2Value* const no_args[1] = { _int(c, 0) };
+    const woort_IRv2Value* const results[5] = {
+        woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, v, _int(c, (woort_Int)N300 - 1)),                /* 300 */
+        woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, v, _int(c, 0)),                                  /* 1 */
+        woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, s, _int(c, 255)),                                /* 256 */
+        woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _int(c, (woort_Int)N300 - 1)),                /* 1299 */
+        woort_IRv2_call_value(e, closure, WOORT_IRv2_TYPE_INT, no_args, 1),                     /* 300 */
+    };
+
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 5));
+}
+
+static const long long g_expected_large[5] = { 300, 1, 256, 1299, 300 };
+
+/* ========== 5. 运行时错误 ========== */
+
+/* 入口里发 div(1, x)，x 是没有写过的全局槽（0）：除数不是常量，要先检查 */
+static void _build_panic_div_zero(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+
+    woort_IRv2Global* const zero = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, NULL);
+    _NOT_NULL(zero);
+
+    if (e != NULL && zero != NULL)
+    {
+        const woort_IRv2Value* const result[1] =
+            { woort_IRv2_div(e, _int(c, 1), woort_IRv2_load(e, zero)) };
+        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+    }
+}
+
+/* INT64_MIN / -1：除数是 -1，检查的是被除数 */
+static void _build_panic_div_overflow(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const result[1] = { woort_IRv2_div(e, _int(c, INT64_MIN), _int(c, -1)) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
+/* 越界：向量下标 */
+static void _build_panic_range(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const items[2] = { _int(c, 1), _int(c, 2) };
+    woort_IRv2Value* const v = woort_IRv2_mkvec(e, items, 2);
+    const woort_IRv2Value* const result[1] = { woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, v, _int(c, 5)) };
+
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
+/* set 写进一个不存在的键 */
+static void _build_panic_missing_key(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    woort_IRv2Value* const m = woort_IRv2_mkmap(e, NULL, 0);
+    (void)woort_IRv2_set(e, m, _int(c, 1), _int(c, 2));
+
+    const woort_IRv2Value* const result[1] = { m };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
+/* 拆箱类型不对 */
+static void _build_panic_bad_unbox(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const boxed = woort_IRv2_cast(e, _int(c, 1), WOORT_IRv2_TYPE_DYN);
+    const woort_IRv2Value* const result[1] = { woort_IRv2_unbox(e, boxed, WOORT_IRv2_TYPE_REAL) };
+
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
+/* assert_type 失败 */
+static void _build_panic_bad_assert(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const boxed = woort_IRv2_cast(e, _int(c, 1), WOORT_IRv2_TYPE_DYN);
+    (void)woort_IRv2_assert_type(e, boxed, WOORT_IRv2_TYPE_REAL);
+
+    const woort_IRv2Value* const result[1] = { boxed };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
+/* 展开比向量长 */
+static void _build_panic_short_spread(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const add = _binary(c, "add", &_add2);
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const items[1] = { _int(c, 1) };
+    woort_IRv2Value* const v = woort_IRv2_mkvec(e, items, 1);
+
+    const woort_IRv2Value* const args[1] = { woort_IRv2_spread(e, v, 2, false) };
+    const woort_IRv2Value* const result[1] = { woort_IRv2_call(e, add, args, 1) };
+
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
+static woort_IRConstantIndex g_rest_native_slot;
+
+/* 运行期展开的向量比 fixed_count 短：UNPACKVECALL 在调用之前就 panic，原生函数不会被调到 */
+static void _build_panic_short_rest(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    g_rest_native_slot = woort_IRv2_add_constant(c);
+    woort_IRv2Native* const native = woort_IRv2_native(c, g_rest_native_slot, WOORT_IRv2_TYPE_INT);
+    _NOT_NULL(native);
+    if (native == NULL)
+        return;
+
+    const woort_IRv2Value* const items[1] = { _int(c, 1) };
+    woort_IRv2Value* const v = woort_IRv2_mkvec(e, items, 1);
+
+    const woort_IRv2Value* const args[1] = { woort_IRv2_spread_rest(e, v, 2) };
+    const woort_IRv2Value* const result[1] = { woort_IRv2_call_native(e, native, args, 1) };
+
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
+/* 显式的 panic */
+static void _build_panic_message(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    (void)woort_IRv2_panic(e, _string(c, "boom"));
+
+    const woort_IRv2Value* const result[1] = { _int(c, 1) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
+/* ========== Main ========== */
+
+int main(int argc, char** argv)
+{
+    (void)argc;
+    (void)argv;
+
+    woort_init(0, NULL);
+    setvbuf(stdout, NULL, _IONBF, 0);
+
+    (void)printf("\n=== IRv2 (high-level typed SSA IR): values ===\n\n");
+
+    _run_both("containers", _build_containers, NULL, NULL, g_expected_containers, 30);
+    _run_both("spreads", _build_spreads, NULL, NULL, g_expected_spreads, 14);
+    _run_both("casts", _build_casts, NULL, NULL, g_expected_casts, 34);
+    _run_both("memory", _build_memory, NULL, NULL, g_expected_memory, 9);
+    _run_both("misc", _build_misc, NULL, NULL, g_expected_misc, 24);
+    _run_both("srcloc", _build_srcloc, NULL, &_check_srcloc, g_expected_srcloc, 2);
+    _run_both("large", _build_large, NULL, NULL, g_expected_large, 5);
+
+    _expect_panic("panic(div by zero)", _build_panic_div_zero, WOORT_PANIC_INTEGER_DIV_FAIL);
+    _expect_panic("panic(INT64_MIN / -1)", _build_panic_div_overflow, WOORT_PANIC_INTEGER_DIV_FAIL);
+    _expect_panic("panic(index out of range)", _build_panic_range, WOORT_PANIC_INDEX_OUT_OF_RANGE);
+    _expect_panic("panic(missing key)", _build_panic_missing_key, WOORT_PANIC_INDEX_OUT_OF_RANGE);
+    _expect_panic("panic(bad unbox)", _build_panic_bad_unbox, WOORT_PANIC_BAD_TYPE);
+    _expect_panic("panic(bad assert_type)", _build_panic_bad_assert, WOORT_PANIC_BAD_TYPE);
+    _expect_panic("panic(short spread)", _build_panic_short_spread, WOORT_PANIC_INDEX_OUT_OF_RANGE);
+    _expect_panic("panic(short rest)", _build_panic_short_rest, WOORT_PANIC_INDEX_OUT_OF_RANGE);
+    _expect_panic("panic(message)", _build_panic_message, WOORT_PANIC_ABORTED);
+
+    (void)printf("\n  %d failure(s).\n\n", g_failures);
+
+    woort_shutdown(NULL, NULL);
+
+    if (g_failures == 0)
+    {
+        (void)printf("test_irv2_values: ALL PASS\n");
+        return 0;
+    }
+
+    (void)printf("test_irv2_values: %d FAILURES\n", g_failures);
+    return 1;
+}

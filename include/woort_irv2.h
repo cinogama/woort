@@ -121,6 +121,9 @@ typedef struct woort_IRv2Global woort_IRv2Global;
 /** @brief Opaque handle to a native function used as a call target. */
 typedef struct woort_IRv2Native woort_IRv2Native;
 
+/** @brief What woort_IRv2_add_constant() returns on out-of-memory. */
+#define WOORT_IRV2_INVALID_INDEX UINT32_MAX
+
 /* ========== Compiler ========== */
 
 /**
@@ -325,7 +328,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * woort_IRv2_native() bind such a slot into the IR.
  *
  * @param c  The compiler. Must not be NULL.
- * @return The index of the new slot.
+ * @return The index of the new slot, or WOORT_IRV2_INVALID_INDEX on out-of-memory.
  */
 WOORT_NODISCARD WOORT_IRv2_API woort_IRConstantIndex woort_IRv2_add_constant(
     woort_IRv2Compiler* c);
@@ -993,19 +996,20 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkvec(
 /**
  * @brief Create a map.
  *
- * @p pairs holds @p pair_count key-value pairs one after the other: k0, v0,
- * k1, v1, ... Keys and values are stored like the elements of a vector. When
- * a key appears more than once, the last pair wins.
+ * @p items holds the keys and values one after the other: k0, v0, k1, v1, ...
+ * Keys and values are stored like the elements of a vector. After expanding
+ * the spread values among them, the number of items must be even. When a key
+ * appears more than once, the last pair wins.
  *
- * @param b           The block the instruction is appended to. Must not be NULL.
- * @param pairs       The keys and values. May be NULL if @p pair_count is 0.
- * @param pair_count  Number of key-value pairs.
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param items  The keys and values. May be NULL if @p count is 0.
+ * @param count  Number of items in @p items.
  * @return The new map of type MAP, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkmap(
     woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* const* pairs,
-    uint32_t pair_count);
+    /* OPTIONAL */ const woort_IRv2Value* const* items,
+    uint32_t count);
 
 /**
  * @brief Create a struct.

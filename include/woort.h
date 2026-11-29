@@ -1113,8 +1113,10 @@ WOORT_NODISCARD WOORT_API bool woort_CodeEnv_clear_trap(
  * If the instruction at @p code has been replaced by a DEBUGTRAP opcode
  * (i.e. a breakpoint is active), this function looks up and returns the
  * original instruction from the internal trap record.  If no trap is set,
- * the bytecode is returned as-is.  Thread-safe: acquires the CodeEnv mutex
- * internally when a trap lookup is needed.
+ * the bytecode is returned as-is.  Thread-safe: a trap lookup takes the
+ * environment's lock for its breakpoint records, which is not the mutex of
+ * woort_CodeEnv_lock(), so this may be called while holding that mutex
+ * (the JIT does so while compiling).
  *
  * This is primarily useful for disassembly or inspection of bytecode that
  * may have active breakpoint traps.
@@ -1614,6 +1616,60 @@ WOORT_NODISCARD WOORT_API bool woort_IR_MKSTRUCT(
     woort_IRFunction* f,
     woort_IRValue* dst,
     uint32_t elem_count);
+
+/**
+ * @brief Create a vector from the elements at the top of the stack, without popping them.
+ *
+ * The elements stay on the stack and sp is unchanged, unlike woort_IR_MKVEC().
+ * @param f          The IR function being compiled.
+ * @param dst        Destination register for the new vector.
+ * @param elem_count Number of elements at the top of the stack. At most 255.
+ */
+WOORT_NODISCARD WOORT_API bool woort_IR_MKVECNP(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    uint32_t elem_count);
+
+/**
+ * @brief Create a map from the key-value pairs at the top of the stack, without popping them.
+ *
+ * The values stay on the stack and sp is unchanged, unlike woort_IR_MKMAP().
+ * @param f            The IR function being compiled.
+ * @param dst          Destination register for the new map.
+ * @param kvpair_count Number of key-value pairs at the top of the stack. At most 255.
+ */
+WOORT_NODISCARD WOORT_API bool woort_IR_MKMAPNP(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    uint32_t kvpair_count);
+
+/**
+ * @brief Create a struct from the fields at the top of the stack, without popping them.
+ *
+ * The fields stay on the stack and sp is unchanged, unlike woort_IR_MKSTRUCT().
+ * @param f          The IR function being compiled.
+ * @param dst        Destination register for the new struct.
+ * @param elem_count Number of field values at the top of the stack. At most 255.
+ */
+WOORT_NODISCARD WOORT_API bool woort_IR_MKSTRUCTNP(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    uint32_t elem_count);
+
+/**
+ * @brief Create a closure from the captures at the top of the stack, without popping them.
+ *
+ * The captured values stay on the stack and sp is unchanged, unlike woort_IR_MKCLOSURE().
+ * @param f          The IR function being compiled.
+ * @param dst        Destination register for the new closure.
+ * @param elem_count Number of captured upvalues on the stack. At most 255.
+ * @param func_idx   Constant pool index of the enclosed function.
+ */
+WOORT_NODISCARD WOORT_API bool woort_IR_MKCLOSURENP(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    uint32_t elem_count,
+    woort_IRConstantIndex func_idx);
 
 /**
  * @brief Create a tagged union: dst = new Union(union_id, src).

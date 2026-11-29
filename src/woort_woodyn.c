@@ -1,5 +1,7 @@
 #include "woort.h"
 
+#include "woort_irv2.h"
+
 #include "woort_dylib.h"
 
 /* Copy from woodyn. */
@@ -107,6 +109,10 @@
     WOODYN_WRAP(woort_IR_MKVEC)                                             \
     WOODYN_WRAP(woort_IR_MKMAP)                                             \
     WOODYN_WRAP(woort_IR_MKSTRUCT)                                          \
+    WOODYN_WRAP(woort_IR_MKVECNP)                                           \
+    WOODYN_WRAP(woort_IR_MKMAPNP)                                           \
+    WOODYN_WRAP(woort_IR_MKSTRUCTNP)                                        \
+    WOODYN_WRAP(woort_IR_MKCLOSURENP)                                       \
     WOODYN_WRAP(woort_IR_MKUNION)                                           \
     WOODYN_WRAP(woort_IR_BOXDYN)                                            \
     WOODYN_WRAP(woort_IR_UNBOXDYN)                                          \
@@ -233,6 +239,82 @@
     WOODYN_WRAP(woort_IR_panic)                                             \
     WOODYN_WRAP(woort_IR_ret)                                               \
     WOODYN_WRAP(woort_IR_ret_void)                                          \
+    WOODYN_WRAP(woort_IRv2_finish)                                          \
+    WOODYN_WRAP(woort_IRv2_cmp)                                             \
+    WOODYN_WRAP(woort_IRv2_compiler)                                        \
+    WOODYN_WRAP(woort_IRv2_close)                                           \
+    WOODYN_WRAP(woort_IRv2_set_debug_variables)                             \
+    WOODYN_WRAP(woort_IRv2_set_entry)                                       \
+    WOODYN_WRAP(woort_IRv2_add_constant)                                    \
+    WOODYN_WRAP(woort_IRv2_const_int)                                       \
+    WOODYN_WRAP(woort_IRv2_const_handle)                                    \
+    WOODYN_WRAP(woort_IRv2_const_real)                                      \
+    WOODYN_WRAP(woort_IRv2_const_bool)                                      \
+    WOODYN_WRAP(woort_IRv2_const_nil)                                       \
+    WOODYN_WRAP(woort_IRv2_const_string)                                    \
+    WOODYN_WRAP(woort_IRv2_cast)                                            \
+    WOODYN_WRAP(woort_IRv2_const_box)                                       \
+    WOODYN_WRAP(woort_IRv2_const_struct)                                    \
+    WOODYN_WRAP(woort_IRv2_const_closure)                                   \
+    WOODYN_WRAP(woort_IRv2_const_raw)                                       \
+    WOODYN_WRAP(woort_IRv2_native)                                          \
+    WOODYN_WRAP(woort_IRv2_global)                                          \
+    WOODYN_WRAP(woort_IRv2_global_index)                                    \
+    WOODYN_WRAP(woort_IRv2_load)                                            \
+    WOODYN_WRAP(woort_IRv2_store)                                           \
+    WOODYN_WRAP(woort_IRv2_function)                                        \
+    WOODYN_WRAP(woort_IRv2_param)                                           \
+    WOODYN_WRAP(woort_IRv2_mkclosure)                                       \
+    WOODYN_WRAP(woort_IRv2_capture)                                         \
+    WOODYN_WRAP(woort_IRv2_function_export)                                 \
+    WOODYN_WRAP(woort_IRv2_variable)                                        \
+    WOODYN_WRAP(woort_IRv2_store_var)                                       \
+    WOODYN_WRAP(woort_IRv2_load_var)                                        \
+    WOODYN_WRAP(woort_IRv2_br)                                              \
+    WOODYN_WRAP(woort_IRv2_cond_br)                                         \
+    WOODYN_WRAP(woort_IRv2_ret)                                             \
+    WOODYN_WRAP(woort_IRv2_block)                                           \
+    WOODYN_WRAP(woort_IRv2_block_param)                                     \
+    WOODYN_WRAP(woort_IRv2_mkpvalue)                                        \
+    WOODYN_WRAP(woort_IRv2_loadpvalue)                                      \
+    WOODYN_WRAP(woort_IRv2_storepvalue)                                     \
+    WOODYN_WRAP(woort_IRv2_neg)                                             \
+    WOODYN_WRAP(woort_IRv2_add)                                             \
+    WOODYN_WRAP(woort_IRv2_sub)                                             \
+    WOODYN_WRAP(woort_IRv2_mul)                                             \
+    WOODYN_WRAP(woort_IRv2_div)                                             \
+    WOODYN_WRAP(woort_IRv2_mod)                                             \
+    WOODYN_WRAP(woort_IRv2_and)                                             \
+    WOODYN_WRAP(woort_IRv2_or)                                              \
+    WOODYN_WRAP(woort_IRv2_not)                                             \
+    WOODYN_WRAP(woort_IRv2_unbox)                                           \
+    WOODYN_WRAP(woort_IRv2_check)                                           \
+    WOODYN_WRAP(woort_IRv2_assert_type)                                     \
+    WOODYN_WRAP(woort_IRv2_get)                                             \
+    WOODYN_WRAP(woort_IRv2_set_or_insert)                                   \
+    WOODYN_WRAP(woort_IRv2_set)                                             \
+    WOODYN_WRAP(woort_IRv2_mkvec)                                           \
+    WOODYN_WRAP(woort_IRv2_mkmap)                                           \
+    WOODYN_WRAP(woort_IRv2_mkstruct)                                        \
+    WOODYN_WRAP(woort_IRv2_mkunion)                                         \
+    WOODYN_WRAP(woort_IRv2_call)                                            \
+    WOODYN_WRAP(woort_IRv2_call_value)                                      \
+    WOODYN_WRAP(woort_IRv2_call_native)                                     \
+    WOODYN_WRAP(woort_IRv2_packargs)                                        \
+    WOODYN_WRAP(woort_IRv2_spread)                                          \
+    WOODYN_WRAP(woort_IRv2_spread_rest)                                     \
+    WOODYN_WRAP(woort_IRv2_spread_struct)                                   \
+    WOODYN_WRAP(woort_IRv2_spread_count)                                    \
+    WOODYN_WRAP(woort_IRv2_aload)                                           \
+    WOODYN_WRAP(woort_IRv2_astore)                                          \
+    WOODYN_WRAP(woort_IRv2_cas)                                             \
+    WOODYN_WRAP(woort_IRv2_once)                                            \
+    WOODYN_WRAP(woort_IRv2_panic)                                           \
+    WOODYN_WRAP(woort_IRv2_debugtrap)                                       \
+    WOODYN_WRAP(woort_IRv2_nop)                                             \
+    WOODYN_WRAP(woort_IRv2_type_of)                                         \
+    WOODYN_WRAP(woort_IRv2_push_srcloc)                                     \
+    WOODYN_WRAP(woort_IRv2_pop_srcloc)                                      \
     WOODYN_WRAP(woort_CodeEnv_set_const_int)                                \
     WOODYN_WRAP(woort_CodeEnv_set_const_real)                               \
     WOODYN_WRAP(woort_CodeEnv_set_const_buffer)                             \

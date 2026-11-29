@@ -244,11 +244,11 @@ bool woort_CodeEnv_clear_trap(woort_CodeEnv* env, woort_Bytecode* code);      /*
 woort_Bytecode woort_CodeEnv_raw_trap(woort_CodeEnv* env, const woort_Bytecode* code); /* 读原始指令 */
 ```
 
-* `set_trap`：把 `code` 处的字节码替换为 `DEBUGTRAP`，原指令存入 `m_trap_records`（`woort_HashMap`）。线程安全（持 `m_mutex`）。返回 `false` 表示该地址已有陷阱或 OOM。
-* `clear_trap`：恢复原指令并移除记录。
-* `raw_trap`：透明读取「陷阱前」的原始指令（用于反汇编），无陷阱则原样返回。
+* `set_trap`：把 `code` 处的字节码替换为 `DEBUGTRAP`，原指令存入 `m_trap_records`（`woort_HashMap`）。线程安全（先持 `m_mutex`，再持 `m_trap_mutex`）。返回 `false` 表示该地址已有陷阱或 OOM。
+* `clear_trap`：恢复原指令并移除记录，加锁顺序同上。
+* `raw_trap`：透明读取「陷阱前」的原始指令（用于反汇编，也用于 JIT 编译、去 JIT 化时解码指令），无陷阱则原样返回；只持 `m_trap_mutex`。
 
-陷阱记录存储在 `woort_CodeEnv::m_trap_records`（`src/woort_codeenv.h`），由 `m_mutex` 保护。
+陷阱记录存储在 `woort_CodeEnv::m_trap_records`（`src/woort_codeenv.h`），由 `m_trap_mutex` 保护。它独立于 `m_mutex`：JIT 编译与去 JIT 化在持有 `m_mutex` 的时候解码指令，解码到 `DEBUGTRAP` 要读陷阱记录，这条读的路径上不能再拿 `m_mutex`。
 
 ### 单步与下一条指令
 
@@ -266,7 +266,7 @@ woort_Bytecode woort_CodeEnv_raw_trap(woort_CodeEnv* env, const woort_Bytecode* 
 
 ### 编译期调试陷阱
 
-IR 层可用 `woort_IR_debugtrap(f)` 发射 `DEBUGTRAP` 指令（见 [ir.md](./ir.md)）。
+IR 层可用 `woort_IR_debugtrap(f)` 发射 `DEBUGTRAP` 指令（见 [ir.md](./ir.md)）。它不是断点的占位，`m_trap_records` 里没有对应的原指令：没有调试器时直接跳过，有调试器时同样停下来。
 
 ### 分层结构
 

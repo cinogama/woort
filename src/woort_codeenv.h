@@ -182,6 +182,13 @@ struct woort_CodeEnv {
     woort_HashMap /* woort_Bytecode*, woort_Bytecode */
         m_trap_records;
 
+    /*
+     * 断点记录（m_trap_records 与对应的那个代码字）自己的锁。读断点记录的路径
+     * （JIT 编译、去 JIT 化时解码指令）运行在持有 m_mutex 的时候，所以它不能再去拿 m_mutex；
+     * 写断点时两把锁都拿，顺序是先 m_mutex 后 m_trap_mutex。
+     */
+    woort_Mutex* m_trap_mutex;
+
     /* === 外部常量注册表 === */
     /*
      * 名称字符串 -> woort_IRConstantIndex 的映射表。
