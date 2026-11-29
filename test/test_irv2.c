@@ -12,9 +12,16 @@
  *   6. increment  —— 循环变量在块参数的寄存器上就地更新：更新之前算出、之后才发射的值
  *                    （下沉的实参表达式、融进 cast 的字段读取）读到的仍是更新之前的值
  *   7. debug      —— 调试模式下的变量：结果与 SSA 模式相同
+ *   8. gc         —— 回收：原生函数在窗口槽已写、调用还没发出时触发回收；
+ *                    压栈路径构造的向量只留在一个寄存器里，跨过几十轮回收后仍可用
+ *   9. recursion  —— 深层递归：直接递归、互相递归、每层往窗口槽里建闭包、每层走一次压栈路径，
+ *                    期间 VM 的栈不断加长
  */
 
 #include "test_irv2_common.h"
+
+#include "woort_mem_gc.h" /* GC 轮数与触发回收：gc 用例 */
+#include "woort_vm.h"     /* 在原生函数里应答 GC 的检查点请求 */
 
 /* ========== 1. 调用 ========== */
 
@@ -784,6 +791,533 @@ static void _build_debug(woort_IRv2Compiler* c)
     _build_loops(c);
 }
 
+/* ========== 7. GC ========== */
+
+/*
+ * 回收只扫描 [sp, 栈底)：函数体内 sp 不动，留在寄存器与窗口槽里的闭包要靠这段扫描存活。
+ *
+ * func box() -> vec，捕获 k：return [k * 2]                        —— 每次调用都分配
+ * func mktouch(k: int) -> closure：touch(k)，return mkclosure(box, [k])
+ * func use(a, b, c, d: closure) -> int：调用四个闭包，取向量的第 0 个元素相加。
+ * native touch(x: int) -> int：x 是 10000 的倍数时回收一轮（等到结束），原样返回 x。
+ *
+ * 入口（i、total、k、late、keep 是变量）：
+ *   i = 0; total = 0;
+ *   while (i < 200000) {
+ *       total += use(mktouch(i), mkclosure(box, [i + 1]),
+ *                    mkclosure(box, [triple(i)]), mkclosure(box, [i - 7]));
+ *       ++i;
+ *   }
+ *   keep = mkvec([mkclosure(box, [total + k]) for k in 0..32]);  —— 33 个元素，走压栈路径
+ *   i = 0;
+ *   while (i < 100000) { total += use(同样四个闭包); ++i; }      —— 制造垃圾，keep 只在一个寄存器里
+ *   k = 0; late = 0;
+ *   while (k < 33) { late += get(0, call_value(get(keep, k))); ++k; }
+ *   return [total, late]
+ *
+ * 两段循环共 30 次触发回收，每次都在 mktouch 里：
+ *   - 第一段里四个闭包都是单用途的，直接写进 use 的窗口槽；窗口槽从读序靠后的写起
+ *     （d、c、b、a），所以回收发生时 b、c、d 已经在窗口槽里、调用还没发出；
+ *   - 第二段里 keep 只存在于 main 的一个寄存器里，它和里面 33 个闭包早已不是新单元，
+ *     之后的回收真会清掉它们——寄存器里的值只能靠栈扫描保住。late 读的就是它们。
+ * use 里每次调用还分配向量，也会自然触发回收。
+ * 每轮四个闭包的和是 12i - 12，N 轮是 6N² - 18N。
+ */
+
+/* 建程序时的 GC 轮数；跑完之后要高出至少 20 轮，否则这些闭包并没有真的跨过回收 */
+static uint64_t g_gc_cycles_before;
+
+static uint64_t _gc_cycles(void)
+{
+    return woort_atomic_load_explicit(&g_woort_mem_gc->m_gc_cycle_count, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+}
+
+/* 原生函数 touch：x 是 10000 的倍数时回收一轮（等到这一轮结束），原样返回 x */
+static woort_api _touch_native(void)
+{
+    const woort_Int x = woort_int(0);
+
+    if (x % 10000 == 0)
+    {
+        /*
+         * 触发后 GC 主线程要等本 VM 到检查点才扫描它的栈：在本线程的检查点上应答，
+         * 直到这一轮结束。同步触发会与本 VM 互相等待，所以不用。
+         */
+        const uint64_t before = _gc_cycles();
+        woort_mem_gc_trigger_gc(g_woort_mem_gc, true);
+
+        uint32_t waited = 0;
+        while (_gc_cycles() == before && waited < 10000000)
+        {
+            woort_VMRuntime_gc_checkpoint(woort_VMRuntime_current());
+            woort_thread_yield();
+            ++waited;
+        }
+
+        if (_gc_cycles() == before)
+            _fail("touch(%lld): GC cycle did not finish", (long long)x);
+    }
+
+    return woort_ret_int(x);
+}
+
+static woort_IRConstantIndex g_touch_slot;
+
+static void _after_gc(woort_CodeEnv* cenv)
+{
+    (void)cenv;
+    const uint64_t cycles = _gc_cycles() - g_gc_cycles_before;
+    if (cycles < 20)
+        _fail("only %llu GC cycles during the program", (unsigned long long)cycles);
+}
+
+static void _fill_gc(woort_CodeEnv* cenv)
+{
+    woort_CodeEnv_lock(cenv);
+    (void)woort_CodeEnv_set_const_extern_function(cenv, g_touch_slot, &_touch_native, NULL, NULL);
+    woort_CodeEnv_unlock(cenv);
+}
+
+static woort_IRv2Function* _make_box(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = woort_IRv2_function(c, "box", NULL, 0, false,
+        g_one_int, 1, WOORT_IRv2_TYPE_VEC, &entry);
+    _NOT_NULL(f);
+
+    if (f != NULL)
+    {
+        const woort_IRv2Value* const element[1] = {
+            _mul2(entry, woort_IRv2_capture(f, 0), _int(c, 2))
+        };
+        (void)woort_IRv2_ret(entry, woort_IRv2_mkvec(entry, element, 1));
+    }
+
+    return f;
+}
+
+/* func use(a, b, c, d: closure) -> int */
+static woort_IRv2Function* _make_use4(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[4] = {
+        WOORT_IRv2_TYPE_CLOSURE, WOORT_IRv2_TYPE_CLOSURE,
+        WOORT_IRv2_TYPE_CLOSURE, WOORT_IRv2_TYPE_CLOSURE
+    };
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "use", params, 4, WOORT_IRv2_TYPE_INT, &entry);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* sum = NULL;
+
+    for (uint32_t k = 0; k < 4; ++k)
+    {
+        /* 闭包的结果只在这里使用：留在寄存器里，直接从中读第 0 个元素 */
+        const woort_IRv2Value* const vector =
+            woort_IRv2_call_value(entry, woort_IRv2_param(f, k), WOORT_IRv2_TYPE_VEC, NULL, 0);
+        const woort_IRv2Value* const element =
+            woort_IRv2_get(entry, WOORT_IRv2_TYPE_INT, vector, zero);
+
+        sum = sum == NULL ? element : _add2(entry, sum, element);
+    }
+
+    (void)woort_IRv2_ret(entry, sum);
+    return f;
+}
+
+/* func mktouch(k: int) -> closure：touch(k)，return mkclosure(box, [k]) */
+static woort_IRv2Function* _make_mktouch(woort_IRv2Compiler* c, const woort_IRv2Function* box,
+    const woort_IRv2Native* touch)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f =
+        _function(c, "mktouch", g_one_int, 1, WOORT_IRv2_TYPE_CLOSURE, &entry);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const k = woort_IRv2_param(f, 0);
+    (void)woort_IRv2_call_native(entry, touch, &k, 1);
+
+    const woort_IRv2Value* const capture[1] = { k };
+    (void)woort_IRv2_ret(entry, woort_IRv2_mkclosure(entry, box, capture, 1));
+    return f;
+}
+
+/*
+ * total = total + use(mktouch(i), mkclosure(box, [i + 1]),
+ *                     mkclosure(box, [triple(i)]), mkclosure(box, [i - 7]))
+ */
+static void _gc_round(
+    woort_IRv2Compiler* c,
+    woort_IRv2Block* b,
+    const woort_IRv2Function* use,
+    const woort_IRv2Function* box,
+    const woort_IRv2Function* triple,
+    const woort_IRv2Function* mktouch,
+    const woort_IRv2Variable* index,
+    const woort_IRv2Variable* total)
+{
+    const woort_IRv2Value* const i = _load(b, index);
+
+    const woort_IRv2Value* const cap1[1] = { _add2(b, i, _int(c, 1)) };
+    const woort_IRv2Value* const cap2[1] = { _call1(b, triple, i) };
+    const woort_IRv2Value* const cap3[1] = { _add2(b, i, _int(c, -7)) };
+
+    const woort_IRv2Value* const closures[4] = {
+        _call1(b, mktouch, i),
+        woort_IRv2_mkclosure(b, box, cap1, 1),
+        woort_IRv2_mkclosure(b, box, cap2, 1),
+        woort_IRv2_mkclosure(b, box, cap3, 1),
+    };
+
+    _store(b, total, _add2(b, _load(b, total), woort_IRv2_call(b, use, closures, 4)));
+}
+
+/* 垃圾循环：i 从 0 数到 limit，每轮 _gc_round；exit 收到循环之后的块 */
+static void _gc_loop(
+    woort_IRv2Compiler* c,
+    woort_IRv2Function* main,
+    woort_IRv2Block* from,
+    woort_IRv2Block** exit,
+    const woort_IRv2Function* use,
+    const woort_IRv2Function* box,
+    const woort_IRv2Function* triple,
+    const woort_IRv2Function* mktouch,
+    const woort_IRv2Variable* index,
+    const woort_IRv2Variable* total,
+    const woort_IRv2Value* limit)
+{
+    woort_IRv2Block* const loop = _block(main);
+    woort_IRv2Block* const body = _block(main);
+
+    *exit = _block(main);
+
+    _store(from, index, _int(c, 0));
+    (void)woort_IRv2_br(from, loop, NULL, 0);
+    (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, index), limit), body, NULL, 0, *exit, NULL, 0);
+
+    _gc_round(c, body, use, box, triple, mktouch, index, total);
+    _store(body, index, _add2(body, _load(body, index), _int(c, 1)));
+    (void)woort_IRv2_br(body, loop, NULL, 0);
+}
+
+static void _build_gc(woort_IRv2Compiler* c)
+{
+    /* func triple(x: int) -> int { return x * 3; } */
+    woort_IRv2Block* triple_entry = NULL;
+    woort_IRv2Function* const triple =
+        _function(c, "triple", g_one_int, 1, WOORT_IRv2_TYPE_INT, &triple_entry);
+    woort_IRv2Function* const box = _make_box(c);
+    woort_IRv2Function* const use = _make_use4(c);
+    if (triple == NULL || box == NULL || use == NULL)
+        return;
+
+    g_gc_cycles_before = _gc_cycles();
+
+    if (triple_entry != NULL)
+        (void)woort_IRv2_ret(triple_entry,
+            _mul2(triple_entry, woort_IRv2_param(triple, 0), _int(c, 3)));
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (e == NULL)
+        return;
+
+    woort_IRv2Variable* const index = _variable(main, "i");
+    woort_IRv2Variable* const total = _variable(main, "total");
+    woort_IRv2Variable* const k = _variable(main, "k");
+    woort_IRv2Variable* const late = _variable(main, "late");
+    woort_IRv2Variable* const keep = woort_IRv2_variable(main, WOORT_IRv2_TYPE_VEC, "keep");
+    _NOT_NULL(keep);
+
+    g_touch_slot = woort_IRv2_add_constant(c);
+    woort_IRv2Native* const touch = woort_IRv2_native(c, g_touch_slot, WOORT_IRv2_TYPE_INT);
+    _NOT_NULL(touch);
+
+    woort_IRv2Function* const mktouch = _make_mktouch(c, box, touch);
+    if (mktouch == NULL)
+        return;
+
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const one = _int(c, 1);
+
+    _store(e, total, zero);
+
+    /* 第一段：回收发生在三个闭包已经写进 use 的窗口槽、调用还没发出的时候 */
+    woort_IRv2Block* exit1 = NULL;
+    _gc_loop(c, main, e, &exit1, use, box, triple, mktouch, index, total, _int(c, 200000));
+
+    /* 第二段：33 个闭包装进一个向量（超过窗口，走压栈路径），之后只由一个寄存器引用着 */
+    const woort_IRv2Value* kept[33];
+    for (uint32_t n = 0; n < 33; ++n)
+    {
+        const woort_IRv2Value* const capture[1] = {
+            _add2(exit1, _load(exit1, total), _int(c, (woort_Int)n))
+        };
+        kept[n] = woort_IRv2_mkclosure(exit1, box, capture, 1);
+    }
+    _store(exit1, keep, woort_IRv2_mkvec(exit1, kept, 33));
+
+    woort_IRv2Block* exit2 = NULL;
+    _gc_loop(c, main, exit1, &exit2, use, box, triple, mktouch, index, total, _int(c, 100000));
+
+    /* 第三段：keep 里的闭包都要还在，捕获的仍是第二段开始时的 total */
+    _store(exit2, k, zero);
+    _store(exit2, late, zero);
+
+    woort_IRv2Block* const loop = _block(main);
+    woort_IRv2Block* const body = _block(main);
+    woort_IRv2Block* const exit = _block(main);
+
+    (void)woort_IRv2_br(exit2, loop, NULL, 0);
+    (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, k), _int(c, 33)), body, NULL, 0, exit, NULL, 0);
+
+    const woort_IRv2Value* const closure =
+        woort_IRv2_get(body, WOORT_IRv2_TYPE_CLOSURE, _load(body, keep), _load(body, k));
+    const woort_IRv2Value* const vector =
+        woort_IRv2_call_value(body, closure, WOORT_IRv2_TYPE_VEC, NULL, 0);
+
+    _store(body, late, _add2(body, _load(body, late),
+        woort_IRv2_get(body, WOORT_IRv2_TYPE_INT, vector, zero)));
+    _store(body, k, _add2(body, _load(body, k), one));
+    (void)woort_IRv2_br(body, loop, NULL, 0);
+
+    const woort_IRv2Value* const results[2] = { _load(exit, total), _load(exit, late) };
+    (void)woort_IRv2_ret(exit, woort_IRv2_mkvec(exit, results, 2));
+}
+
+/* 6 * 200000² - 18 * 200000 = 239996400000；再加 6 * 100000² - 18 * 100000；
+ * late = Σ 2 * (239996400000 + k), k < 33 */
+static const long long g_expected_gc[2] = { 299994600000LL, 15839762401056LL };
+
+/* ========== 8. 深层递归 ========== */
+
+/*
+ * VM 的栈初始只有 32 格，靠倍增加长：每帧都带着窗口与寄存器，加长时整段栈要搬到新内存里。
+ *
+ * func rec(n, a, b) -> int：n == 0 时返回 a * P + b，否则 rec(n - 1, b, (a + b) % P) + n
+ * func is_even(n) / is_odd(n) -> int：互相直接递归，n == 0 时分别返回 1、0
+ * func wide(n) -> int：n == 0 时返回 0，否则 use(mkclosure(box, [n]), mkclosure(box, [n + 1]),
+ *      mkclosure(box, [triple(n)]), mkclosure(box, [n - 7])) + wide(n - 1)      —— 每层都往窗口槽里建闭包
+ * func pushed(n) -> int：n == 0 时返回 0，否则 get(mkvec([n .. n + 39]), n % 40) + pushed(n - 1)
+ *      —— 40 个元素走压栈路径：函数体里带栈检查的压栈与弹出，在越来越深的帧上做
+ *
+ * 入口：return [rec(2000, 1, 1), is_even(3001), is_odd(3000), wide(3000),
+ *                7 + is_even(3000), pushed(500)]       —— 3000 层 wide 大约要用 10 万格栈
+ * 期望值由 _rec_reference / _pushed_reference 按同样的式子算出来。
+ */
+
+/* func rec(n: int, a: int, b: int) -> int */
+static woort_IRv2Function* _make_rec(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[3] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "rec", params, 3, WOORT_IRv2_TYPE_INT, &entry);
+    if (f == NULL)
+        return NULL;
+
+    woort_IRv2Block* const base = _block(f);
+    woort_IRv2Block* const step = _block(f);
+
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const a = woort_IRv2_param(f, 1);
+    const woort_IRv2Value* const b = woort_IRv2_param(f, 2);
+
+    (void)woort_IRv2_cond_br(entry, woort_IRv2_cmp(entry, WOORT_IRv2_PRED_EQ, n, _int(c, 0)),
+        base, NULL, 0, step, NULL, 0);
+
+    (void)woort_IRv2_ret(base, _add2(base,
+        _mul2(base, a, _int(c, 1000003)), b));
+
+    const woort_IRv2Value* const next[3] = {
+        _sub2(step, n, _int(c, 1)),
+        b,
+        woort_IRv2_mod(step, _add2(step, a, b), _int(c, 1000003)),
+    };
+    (void)woort_IRv2_ret(step, _add2(step, woort_IRv2_call(step, f, next, 3), n));
+    return f;
+}
+
+/* func is_even(n: int) -> int { return n == 0 ? 1 : is_odd(n - 1); }，is_odd 反之 */
+static woort_IRv2Function* _make_parity(woort_IRv2Compiler* c, const char* name, bool even,
+    const woort_IRv2Function* other)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, name, g_one_int, 1, WOORT_IRv2_TYPE_INT, &entry);
+    if (f == NULL)
+        return NULL;
+
+    woort_IRv2Block* const base = _block(f);
+    woort_IRv2Block* const step = _block(f);
+
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    (void)woort_IRv2_cond_br(entry, woort_IRv2_cmp(entry, WOORT_IRv2_PRED_EQ, n, _int(c, 0)),
+        base, NULL, 0, step, NULL, 0);
+
+    (void)woort_IRv2_ret(base, _int(c, even ? 1 : 0));
+
+    const woort_IRv2Value* const next[1] = { _sub2(step, n, _int(c, 1)) };
+    (void)woort_IRv2_ret(step, woort_IRv2_call(step, other, next, 1));
+    return f;
+}
+
+/*
+ * func wide(n: int) -> int：n == 0 返回 0，否则 gc 用例那一轮的四个闭包的和加 wide(n - 1)。
+ * use、box、triple 复用 gc 用例的。
+ */
+static woort_IRv2Function* _make_wide(
+    woort_IRv2Compiler* c, const woort_IRv2Function* use, const woort_IRv2Function* box,
+    const woort_IRv2Function* triple)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "wide", g_one_int, 1, WOORT_IRv2_TYPE_INT, &entry);
+    if (f == NULL)
+        return NULL;
+
+    woort_IRv2Block* const base = _block(f);
+    woort_IRv2Block* const step = _block(f);
+
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    (void)woort_IRv2_cond_br(entry, woort_IRv2_cmp(entry, WOORT_IRv2_PRED_EQ, n, _int(c, 0)),
+        base, NULL, 0, step, NULL, 0);
+
+    (void)woort_IRv2_ret(base, _int(c, 0));
+
+    const woort_IRv2Value* const cap0[1] = { n };
+    const woort_IRv2Value* const cap1[1] = { _add2(step, n, _int(c, 1)) };
+    const woort_IRv2Value* const cap2[1] = { _call1(step, triple, n) };
+    const woort_IRv2Value* const cap3[1] = { _add2(step, n, _int(c, -7)) };
+
+    const woort_IRv2Value* const closures[4] = {
+        woort_IRv2_mkclosure(step, box, cap0, 1),
+        woort_IRv2_mkclosure(step, box, cap1, 1),
+        woort_IRv2_mkclosure(step, box, cap2, 1),
+        woort_IRv2_mkclosure(step, box, cap3, 1),
+    };
+
+    const woort_IRv2Value* const next[1] = { _sub2(step, n, _int(c, 1)) };
+    (void)woort_IRv2_ret(step, _add2(step,
+        woort_IRv2_call(step, use, closures, 4), woort_IRv2_call(step, f, next, 1)));
+    return f;
+}
+
+/* func pushed(n: int) -> int：n == 0 返回 0，否则 get(mkvec([n .. n + 39]), n % 40) + pushed(n - 1) */
+static woort_IRv2Function* _make_pushed(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "pushed", g_one_int, 1, WOORT_IRv2_TYPE_INT, &entry);
+    if (f == NULL)
+        return NULL;
+
+    woort_IRv2Block* const base = _block(f);
+    woort_IRv2Block* const step = _block(f);
+
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    (void)woort_IRv2_cond_br(entry, woort_IRv2_cmp(entry, WOORT_IRv2_PRED_EQ, n, _int(c, 0)),
+        base, NULL, 0, step, NULL, 0);
+
+    (void)woort_IRv2_ret(base, _int(c, 0));
+
+    const woort_IRv2Value* elements[40];
+    for (uint32_t k = 0; k < 40; ++k)
+        elements[k] = _add2(step, n, _int(c, (woort_Int)k));
+
+    const woort_IRv2Value* const element =
+        woort_IRv2_get(step, WOORT_IRv2_TYPE_INT, woort_IRv2_mkvec(step, elements, 40),
+            woort_IRv2_mod(step, n, _int(c, 40)));
+
+    const woort_IRv2Value* const next[1] = { _sub2(step, n, _int(c, 1)) };
+    (void)woort_IRv2_ret(step, _add2(step, element, woort_IRv2_call(step, f, next, 1)));
+    return f;
+}
+
+/* rec 的期望值：与 IRv2 里相同的式子 */
+static long long _rec_reference(int n, long long a, long long b)
+{
+    if (n == 0)
+        return a * 1000003 + b;
+
+    return _rec_reference(n - 1, b, (a + b) % 1000003) + n;
+}
+
+/* pushed 的期望值：Σ (i + i % 40)，i = 1 .. n */
+static long long _pushed_reference(int n)
+{
+    long long sum = 0;
+    for (int i = 1; i <= n; ++i)
+        sum += i + i % 40;
+
+    return sum;
+}
+
+/* rec(2000, 1, 1)、0、0、6 * 3000² - 6 * 3000、7 + 1、Σ (i + i % 40)；
+ * 第 0、5 个在 _build_recursion 里按式子算出 */
+static long long g_expected_recursion[6] = { 0, 0, 0, 53982000, 8, 0 };
+
+static void _build_recursion(woort_IRv2Compiler* c)
+{
+    g_expected_recursion[0] = _rec_reference(2000, 1, 1);
+    g_expected_recursion[5] = _pushed_reference(500);
+
+    woort_IRv2Function* const rec = _make_rec(c);
+    woort_IRv2Function* const box = _make_box(c);
+    woort_IRv2Function* const use = _make_use4(c);
+
+    /* func triple(x: int) -> int { return x * 3; } */
+    woort_IRv2Block* triple_entry = NULL;
+    woort_IRv2Function* const triple =
+        _function(c, "triple", g_one_int, 1, WOORT_IRv2_TYPE_INT, &triple_entry);
+    if (triple_entry != NULL)
+        (void)woort_IRv2_ret(triple_entry, _mul2(triple_entry, woort_IRv2_param(triple, 0), _int(c, 3)));
+
+    woort_IRv2Function* const wide = _make_wide(c, use, box, triple);
+    woort_IRv2Function* const pushed = _make_pushed(c);
+    if (rec == NULL || wide == NULL || pushed == NULL)
+        return;
+
+    /* 互相递归：先建 is_even，它的分支里调用还没建的 is_odd 不行，所以先建一个只有入口块的 is_odd */
+    woort_IRv2Block* odd_entry = NULL;
+    woort_IRv2Function* const odd = _function(c, "is_odd", g_one_int, 1, WOORT_IRv2_TYPE_INT, &odd_entry);
+    woort_IRv2Function* const even = _make_parity(c, "is_even", true, odd);
+    if (even == NULL)
+        return;
+
+    woort_IRv2Block* const odd_base = _block(odd);
+    woort_IRv2Block* const odd_step = _block(odd);
+
+    const woort_IRv2Value* const odd_n = woort_IRv2_param(odd, 0);
+    (void)woort_IRv2_cond_br(odd_entry, woort_IRv2_cmp(odd_entry, WOORT_IRv2_PRED_EQ, odd_n, _int(c, 0)),
+        odd_base, NULL, 0, odd_step, NULL, 0);
+
+    (void)woort_IRv2_ret(odd_base, _int(c, 0));
+
+    const woort_IRv2Value* const odd_next[1] = { _sub2(odd_step, odd_n, _int(c, 1)) };
+    (void)woort_IRv2_ret(odd_step, woort_IRv2_call(odd_step, even, odd_next, 1));
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const start[3] = { _int(c, 2000), _int(c, 1), _int(c, 1) };
+    const woort_IRv2Value* const n3001[1] = { _int(c, 3001) };
+    const woort_IRv2Value* const n3000[1] = { _int(c, 3000) };
+    const woort_IRv2Value* const n500[1] = { _int(c, 500) };
+
+    const woort_IRv2Value* const results[6] = {
+        woort_IRv2_call(e, rec, start, 3),
+        woort_IRv2_call(e, even, n3001, 1),
+        woort_IRv2_call(e, odd, n3000, 1),
+        woort_IRv2_call(e, wide, n3000, 1),
+        _add2(e, _int(c, 7), woort_IRv2_call(e, even, n3000, 1)),
+        woort_IRv2_call(e, pushed, n500, 1),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 6));
+}
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -803,6 +1337,8 @@ int main(int argc, char** argv)
     _run_both("variadic", _build_variadic, &_fill_variadic, NULL, g_expected_variadic, 8);
     _run_both("closures", _build_closures, NULL, &_check_exported, g_expected_closures, 8);
     _run_both("increment", _build_increment, NULL, NULL, g_expected_increment, 5);
+    _run_both("gc", _build_gc, &_fill_gc, &_after_gc, g_expected_gc, 2);
+    _run_both("recursion", _build_recursion, NULL, NULL, g_expected_recursion, 6);
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 

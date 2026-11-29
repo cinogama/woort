@@ -40,17 +40,22 @@ static void _trace(const char* fmt, ...)
 }
 
 static const char* g_run_tag = ""; /* 当前是哪个用例、哪一遍运行（解释器 / JIT） */
+static int g_quiet;                /* 非零时失败只计数、不打印（缩小反例时反复试跑用） */
 
 /* 记一次失败：先写明是哪一遍运行，再写具体检查 */
 static void _fail(const char* fmt, ...)
 {
+    ++g_failures;
+
+    if (g_quiet)
+        return;
+
     va_list ap;
     va_start(ap, fmt);
     (void)printf("FAIL %s: ", g_run_tag);
     (void)vprintf(fmt, ap);
     (void)printf("\n");
     va_end(ap);
-    ++g_failures;
 }
 
 /* 核对一个整数结果 */

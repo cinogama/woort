@@ -9,7 +9,9 @@
  *                    nop / debugtrap、type_of
  *   6. srcloc     —— push_srcloc / pop_srcloc 与源码映射
  *   7. large      —— 超过 255 个值的向量、结构体、map、闭包：会弹栈的 MK* 与重新预留的窗口
- *   8. panics     —— 各种运行时错误的原因码（只在解释器下）
+ *   8. frontend   —— 前端直接用到的接口：自管的常量槽（add_constant + const_raw）、各种返回类型的
+ *                    原生函数（native + call_native）、global_index 与 set / get_static_value
+ *   9. panics     —— 各种运行时错误的原因码（只在解释器下）
  */
 
 #include "test_irv2_common.h"
@@ -402,6 +404,33 @@ static void _build_memory(woort_IRv2Compiler* c)
 
 static const long long g_expected_memory[9] = { 6, 5, 6, 10, 10, 20, 20, 20, 7 };
 
+/*
+ * 入口跑完后：静态区恰好 4 格（每个全局一格，与构建配置无关），各槽是入口留下的终值
+ * （g 只被写过 5，h 是 CAS 之后的 20，flag 是 once 之后的 2，inited 是 7）。
+ */
+static void _after_memory(woort_CodeEnv* cenv)
+{
+    const size_t count = woort_CodeEnv_get_static_storage_count(cenv);
+    if (count != 4)
+    {
+        _fail("static storage count %u, expected 4", (unsigned)count);
+        return;
+    }
+
+    const long long expected[4] = { 5, 20, 2, 7 };
+    for (woort_IRStaticIndex k = 0; k < 4; ++k)
+    {
+        woort_Value value;
+        woort_CodeEnv_lock(cenv);
+        woort_CodeEnv_get_static_value(cenv, k, &value);
+        woort_CodeEnv_unlock(cenv);
+
+        char what[32];
+        (void)snprintf(what, sizeof(what), "static %u", (unsigned)k);
+        _check_int(what, (long long)value.m_integer, expected[k]);
+    }
+}
+
 /* ========== 4b. 其余指令 ========== */
 
 /* type_of 的结果 */
@@ -626,6 +655,206 @@ static void _build_large(woort_IRv2Compiler* c)
 
 static const long long g_expected_large[5] = { 300, 1, 256, 1299, 300 };
 
+/* ========== 4e. 前端直接用到的接口 ========== */
+
+/*
+ * 自管的常量槽（add_constant + const_raw，finish 之后由 C 这边填）与各种返回类型的原生函数
+ * （native + call_native）；global_index 给出的下标与 woort_CodeEnv_set_static_value /
+ * get_static_value 配合，可以在运行之前从 C 这边给全局槽赋初值、运行之后再读回来。
+ *
+ *   raw int 100、raw real 2.5、raw dyn（装箱的 300）、raw closure（原生闭包：实参的 2 倍）
+ *   real(7) -> real 3.5、vec() -> [1, 2, 3]、dyn(5) -> 装箱的 10、void(4)、void(5)（VOID 原生函数）
+ *   全局槽 r（real，初值 2.5）：r + 1.5；全局槽 i（int，初值 20）：i * 3
+ */
+static woort_IRConstantIndex g_raw_int_slot;
+static woort_IRConstantIndex g_raw_real_slot;
+static woort_IRConstantIndex g_raw_dyn_slot;
+static woort_IRConstantIndex g_raw_closure_slot;
+static woort_IRConstantIndex g_native_real_slot;
+static woort_IRConstantIndex g_native_vec_slot;
+static woort_IRConstantIndex g_native_dyn_slot;
+static woort_IRConstantIndex g_native_void_slot;
+
+static woort_IRv2Global* g_frontend_real_global;
+static woort_IRv2Global* g_frontend_int_global;
+
+static long long g_void_sum;     /* VOID 原生函数收到的实参之和 */
+static long long g_closure_hits; /* 原生闭包被调用的次数 */
+
+/* 闭包：被调用一次记一次，返回实参的 2 倍 */
+static woort_api _closure_native(void)
+{
+    ++g_closure_hits;
+    return woort_ret_int(woort_int(0) * 2);
+}
+
+/* real(x: int) -> real：x / 2 */
+static woort_api _real_native(void)
+{
+    return woort_ret_real((woort_Real)woort_int(0) / 2);
+}
+
+/* vec() -> vec：[1, 2, 3]，元素是装箱的整数 */
+static woort_api _vec_native(void)
+{
+    woort_set_vec(WOORT_RETURN_SLOT);
+
+    woort_StackValue element;
+    (void)woort_push_reserve(1, &element);
+
+    for (woort_Int k = 1; k <= 3; ++k)
+    {
+        woort_set_box_int(element, k);
+        woort_vec_push(WOORT_RETURN_SLOT, element);
+    }
+
+    woort_pop(1);
+    return woort_ret();
+}
+
+/* dyn(x: int) -> dyn：装箱的 2x */
+static woort_api _dyn_native(void)
+{
+    return woort_ret_box_int(woort_int(0) * 2);
+}
+
+/* void(x: int)：把实参累加到 C 这边的计数器 */
+static woort_api _void_native(void)
+{
+    g_void_sum += (long long)woort_int(0);
+    return woort_ret_void();
+}
+
+static void _build_frontend(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    g_void_sum = 0;
+    g_closure_hits = 0;
+
+    g_raw_int_slot = woort_IRv2_add_constant(c);
+    g_raw_real_slot = woort_IRv2_add_constant(c);
+    g_raw_dyn_slot = woort_IRv2_add_constant(c);
+    g_raw_closure_slot = woort_IRv2_add_constant(c);
+    g_native_real_slot = woort_IRv2_add_constant(c);
+    g_native_vec_slot = woort_IRv2_add_constant(c);
+    g_native_dyn_slot = woort_IRv2_add_constant(c);
+    g_native_void_slot = woort_IRv2_add_constant(c);
+
+    woort_IRv2Native* const real_fn = woort_IRv2_native(c, g_native_real_slot, WOORT_IRv2_TYPE_REAL);
+    woort_IRv2Native* const vec_fn = woort_IRv2_native(c, g_native_vec_slot, WOORT_IRv2_TYPE_VEC);
+    woort_IRv2Native* const dyn_fn = woort_IRv2_native(c, g_native_dyn_slot, WOORT_IRv2_TYPE_DYN);
+    woort_IRv2Native* const void_fn = woort_IRv2_native(c, g_native_void_slot, WOORT_IRv2_TYPE_VOID);
+    _NOT_NULL(real_fn);
+    _NOT_NULL(vec_fn);
+    _NOT_NULL(dyn_fn);
+    _NOT_NULL(void_fn);
+
+    /* 下标是创建顺序 */
+    g_frontend_real_global = woort_IRv2_global(c, WOORT_IRv2_TYPE_REAL, "r");
+    g_frontend_int_global = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "i");
+    _NOT_NULL(g_frontend_real_global);
+    _NOT_NULL(g_frontend_int_global);
+
+    if (g_frontend_real_global != NULL && g_frontend_int_global != NULL)
+    {
+        _check_int("global_index(r)", (long long)woort_IRv2_global_index(g_frontend_real_global), 0);
+        _check_int("global_index(i)", (long long)woort_IRv2_global_index(g_frontend_int_global), 1);
+    }
+
+    const woort_IRv2Value* const four = _int(c, 4);
+    const woort_IRv2Value* const five = _int(c, 5);
+    const woort_IRv2Value* const seven = _int(c, 7);
+
+    const woort_IRv2Value* const closure =
+        woort_IRv2_const_raw(c, g_raw_closure_slot, WOORT_IRv2_TYPE_CLOSURE);
+
+    const woort_IRv2Value* const results[9] = {
+        _add2(e, woort_IRv2_const_raw(c, g_raw_int_slot, WOORT_IRv2_TYPE_INT), _int(c, 1)),               /* 101 */
+        _to_int(e, woort_IRv2_const_raw(c, g_raw_real_slot, WOORT_IRv2_TYPE_REAL)),                      /* 2 */
+        woort_IRv2_unbox(e, woort_IRv2_const_raw(c, g_raw_dyn_slot, WOORT_IRv2_TYPE_DYN),
+            WOORT_IRv2_TYPE_INT),                                                                       /* 300 */
+        closure != NULL
+            ? woort_IRv2_call_value(e, closure, WOORT_IRv2_TYPE_INT, &five, 1) : NULL,                  /* 10 */
+        _to_int(e, woort_IRv2_call_native(e, real_fn, &seven, 1)),                                      /* 3 */
+        woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, woort_IRv2_call_native(e, vec_fn, NULL, 0), _int(c, 2)), /* 3 */
+        woort_IRv2_unbox(e, woort_IRv2_call_native(e, dyn_fn, &five, 1), WOORT_IRv2_TYPE_INT),          /* 10 */
+        NULL, /* 下面由全局槽填上 */
+        NULL,
+    };
+
+    (void)woort_IRv2_call_native(e, void_fn, &four, 1);
+    (void)woort_IRv2_call_native(e, void_fn, &five, 1);
+
+    if (g_frontend_real_global != NULL && g_frontend_int_global != NULL)
+    {
+        (void)woort_IRv2_store(e, g_frontend_real_global,
+            woort_IRv2_add(e, woort_IRv2_load(e, g_frontend_real_global), _real(c, 1.5)));
+        (void)woort_IRv2_store(e, g_frontend_int_global,
+            woort_IRv2_mul(e, woort_IRv2_load(e, g_frontend_int_global), _int(c, 3)));
+
+        /* 两个全局槽在程序里的终值：4.0 与 60 */
+        const woort_IRv2Value* const final[9] = {
+            results[0], results[1], results[2], results[3], results[4], results[5], results[6],
+            _to_int(e, woort_IRv2_load(e, g_frontend_real_global)),
+            woort_IRv2_load(e, g_frontend_int_global),
+        };
+        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, final, 9));
+    }
+    else
+    {
+        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 7));
+    }
+}
+
+/* 运行之前：填常量槽，给两个全局槽初值 */
+static void _fill_frontend(woort_CodeEnv* cenv)
+{
+    woort_CodeEnv_lock(cenv);
+
+    woort_CodeEnv_set_const_int(cenv, g_raw_int_slot, 100);
+    woort_CodeEnv_set_const_real(cenv, g_raw_real_slot, 2.5);
+    woort_CodeEnv_set_const_box_int(cenv, g_raw_dyn_slot, 300);
+    (void)woort_CodeEnv_set_const_extern_closure(cenv, g_raw_closure_slot, &_closure_native, NULL, NULL);
+
+    (void)woort_CodeEnv_set_const_extern_function(cenv, g_native_real_slot, &_real_native, NULL, NULL);
+    (void)woort_CodeEnv_set_const_extern_function(cenv, g_native_vec_slot, &_vec_native, NULL, NULL);
+    (void)woort_CodeEnv_set_const_extern_function(cenv, g_native_dyn_slot, &_dyn_native, NULL, NULL);
+    (void)woort_CodeEnv_set_const_extern_function(cenv, g_native_void_slot, &_void_native, NULL, NULL);
+
+    woort_Value value;
+    value.m_real = 2.5;
+    woort_CodeEnv_set_static_value(cenv, woort_IRv2_global_index(g_frontend_real_global), &value);
+    value.m_integer = 20;
+    woort_CodeEnv_set_static_value(cenv, woort_IRv2_global_index(g_frontend_int_global), &value);
+
+    woort_CodeEnv_unlock(cenv);
+}
+
+/* 运行之后：VOID 原生函数与原生闭包的调用次数，全局槽的终值 */
+static void _after_frontend(woort_CodeEnv* cenv)
+{
+    _check_int("void native: sum of arguments", g_void_sum, 9);
+    _check_int("native closure: calls", g_closure_hits, 1);
+
+    woort_Value value;
+    woort_CodeEnv_lock(cenv);
+    woort_CodeEnv_get_static_value(cenv, woort_IRv2_global_index(g_frontend_real_global), &value);
+    const woort_Real real = value.m_real;
+    woort_CodeEnv_get_static_value(cenv, woort_IRv2_global_index(g_frontend_int_global), &value);
+    const woort_Int integer = value.m_integer;
+    woort_CodeEnv_unlock(cenv);
+
+    if (real != 4.0)
+        _fail("static r: %g, expected 4", (double)real);
+    _check_int("static i", (long long)integer, 60);
+}
+
+static const long long g_expected_frontend[9] = { 101, 2, 300, 10, 3, 3, 10, 4, 60 };
+
 /* ========== 5. 运行时错误 ========== */
 
 /* 入口里发 div(1, x)，x 是没有写过的全局槽（0）：除数不是常量，要先检查 */
@@ -774,6 +1003,36 @@ static void _build_panic_message(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
 }
 
+/* INT64_MIN % -1：取余的除数是 -1，检查的是被除数 */
+static void _build_panic_mod_overflow(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const result[1] = { woort_IRv2_mod(e, _int(c, INT64_MIN), _int(c, -1)) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
+/* 坏的 cast：装着向量的 DYN 当成 STRUCT 拆箱 */
+static void _build_panic_bad_cast(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const items[2] = { _int(c, 1), _int(c, 2) };
+    const woort_IRv2Value* const boxed =
+        woort_IRv2_cast(e, woort_IRv2_mkvec(e, items, 2), WOORT_IRv2_TYPE_DYN);
+    const woort_IRv2Value* const structure = woort_IRv2_cast(e, boxed, WOORT_IRv2_TYPE_STRUCT);
+
+    const woort_IRv2Value* const result[1] =
+        { woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, structure, _int(c, 0)) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -789,13 +1048,16 @@ int main(int argc, char** argv)
     _run_both("containers", _build_containers, NULL, NULL, g_expected_containers, 30);
     _run_both("spreads", _build_spreads, NULL, NULL, g_expected_spreads, 14);
     _run_both("casts", _build_casts, NULL, NULL, g_expected_casts, 34);
-    _run_both("memory", _build_memory, NULL, NULL, g_expected_memory, 9);
+    _run_both("memory", _build_memory, NULL, &_after_memory, g_expected_memory, 9);
     _run_both("misc", _build_misc, NULL, NULL, g_expected_misc, 24);
     _run_both("srcloc", _build_srcloc, NULL, &_check_srcloc, g_expected_srcloc, 2);
     _run_both("large", _build_large, NULL, NULL, g_expected_large, 5);
+    _run_both("frontend", _build_frontend, &_fill_frontend, &_after_frontend, g_expected_frontend, 9);
 
     _expect_panic("panic(div by zero)", _build_panic_div_zero, WOORT_PANIC_INTEGER_DIV_FAIL);
     _expect_panic("panic(INT64_MIN / -1)", _build_panic_div_overflow, WOORT_PANIC_INTEGER_DIV_FAIL);
+    _expect_panic("panic(INT64_MIN % -1)", _build_panic_mod_overflow, WOORT_PANIC_INTEGER_DIV_FAIL);
+    _expect_panic("panic(bad cast)", _build_panic_bad_cast, WOORT_PANIC_BAD_TYPE);
     _expect_panic("panic(index out of range)", _build_panic_range, WOORT_PANIC_INDEX_OUT_OF_RANGE);
     _expect_panic("panic(missing key)", _build_panic_missing_key, WOORT_PANIC_INDEX_OUT_OF_RANGE);
     _expect_panic("panic(bad unbox)", _build_panic_bad_unbox, WOORT_PANIC_BAD_TYPE);

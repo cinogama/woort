@@ -1434,12 +1434,25 @@ static bool _emit_def(
     if (!_set_srcloc(L, op->m_srcloc))
         return false;
 
-    /* 有结果的指令：目的地是指定的，或者是结果自己的寄存器（有人用时） */
-    if (op->m_result != NULL && into == NULL && op->m_result->m_use_count != 0)
+    /*
+     * 有结果的指令：目的地是指定的，或者是结果自己的寄存器（有人用时）。
+     * 结果没人用的调用不需要目的地（不取返回值）；其余结果没人用却还留着的指令——会陷入的除法、
+     * 索引读取、拆箱，删掉会丢掉 panic——算进一个没人读的寄存器。
+     */
+    if (op->m_result != NULL && into == NULL)
     {
-        into = _lir(L, op->m_result);
-        if (into == NULL)
-            return false;
+        if (op->m_result->m_use_count != 0)
+        {
+            into = _lir(L, op->m_result);
+            if (into == NULL)
+                return false;
+        }
+        else if (!_woort_IRv2_is_consumer(op->m_kind))
+        {
+            into = woort_IRFunction_new_vreg(lf);
+            if (into == NULL)
+                return false;
+        }
     }
 
     switch (op->m_kind)
@@ -1865,7 +1878,8 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L)
                 kind == WOORT_IRV2_OP_ALOAD ||
                 _woort_IRv2_is_consumer(kind))
             {
-                sink = op->m_prev_effect <= def;
+                /* 消费者之前没有写内存或陷入的指令时 m_prev_effect 是 UINT32_MAX；内层的调用自己是屏障，下标不大于它即可 */
+                sink = op->m_prev_effect == UINT32_MAX || op->m_prev_effect <= def;
 
                 if (sink && _woort_IRv2_is_consumer(kind))
                 {

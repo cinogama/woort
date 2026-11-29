@@ -712,11 +712,14 @@ static int _resolve_read(
     if (root->m_kind == WOORT_IRv2_VALUE_VAR_REF)
         return 0;
 
+    /* 块入口的值可能自己也是一次读取、已经解析成了别名：使用次数要记到最终的根上，删除时减的才是同一个值 */
+    const woort_IRv2Value* const value = _woort_IRv2_root(root);
+
     read->m_kind = WOORT_IRv2_VALUE_ALIAS;
-    read->m_alias = root;
+    read->m_alias = value;
     read->m_extra = NULL;
 
-    woort_IRv2Value* const target = (woort_IRv2Value*)root;
+    woort_IRv2Value* const target = (woort_IRv2Value*)value;
     target->m_use_count += read->m_use_count;
     target->m_cond_use_count += read->m_cond_use_count;
     read->m_use_count = 0;
@@ -1070,7 +1073,8 @@ static void _alloc_statics(const woort_IRv2Compiler* c)
     for (size_t i = 0; i < c->m_globals.m_size; ++i)
     {
         const woort_IRv2Global* const g = *(const woort_IRv2Global* const*)woort_vector_at(&c->m_globals, i);
-        assert(woort_IRCompiler_add_static(c->m_lir) == g->m_index);
+        const woort_IRStaticIndex index = woort_IRCompiler_add_static(c->m_lir);
+        assert(index == g->m_index);
 
         if (g->m_name != NULL)
             woort_IRCompiler_record_static_var(c->m_lir, g->m_name, g->m_index);
