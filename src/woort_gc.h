@@ -16,6 +16,9 @@ woort_gc.h
 WOORT_NODISCARD bool woort_GC_bootup(size_t reserving_memory_size);
 void woort_GC_shutdown(void);
 
+/* 当前线程是否持着标记同步锁（woort_GC_sync_marking_lock 取到、还没有放） */
+WOORT_NODISCARD bool woort_GC_sync_marking_held(void);
+
 WOORT_NODISCARD bool woort_GC_register_root_vm(
     struct woort_VMRuntime* vmruntime);
 void woort_GC_unregister_root_vm(

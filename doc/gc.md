@@ -284,8 +284,10 @@ void woort_GC_sync_marking_unlock(void);
 
 * **用途**：当一个线程**没有运行中的 VM**，但又必须安全地操作 `woort_Value`（如拷贝值到 GCPin）时使用。
 * **机制**：获取 GC 阶段切换锁的读锁，阻塞 GC 在 mark/sweep 阶段间切换。
-* **返回值语义**：返回 `true` 表示调用方获得了锁（**必须**调用 `unlock`）；返回 `false` 表示当前线程已有 active VM（自带检查点，**不要**调用 `unlock`）。
+* **返回值语义**：返回 `true` 表示调用方获得了锁（**必须**调用 `unlock`）；返回 `false` 表示当前线程已有 active VM，或者已经持有这把锁（自带检查点 / 已在作用域里，**不要**调用 `unlock`）。
 * **限制**：持锁期间禁止 `woort_VMRuntime_swap`（会死锁）。
+* **写屏障也要在作用域里**：写屏障先读「标记中」标志、再把值标灰入队，GC 在一轮回收开始之前、关掉标记之后都会等持锁的线程，所以在作用域里标灰一定赶得上 final mark 的排空；不在作用域里的写屏障（没有 VM 的线程上未经同步的调用）可能迟到，留到下一轮才被 worker 弹出，收集器把它当作错误拦下。常量池与静态存储区的写入口（`woort_CodeEnv_set_const_*`、`woort_CodeEnv_set_static_value`）因此要求调用方处在作用域里，这是调用方的责任；Debug 构建在入口处断言。已废弃的 `woort_CodeEnv_lock()` / `unlock()` 转发到这把锁，老的调用方不用改。
+* **持锁时分配失败**：分配失败会同步触发一轮回收（`_woort_GCUnit_alloc_failed`），而那一轮的开始与结束都要等这把锁；它发现当前线程持锁时会先放锁、回收之后再取回来。
 
 典型用法：
 

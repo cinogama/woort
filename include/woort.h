@@ -764,9 +764,13 @@ WOORT_API void woort_GCPin_set_dup_boxed_internal(
  * must not use woort_VMRuntime_swap() to switch into another VM's scope,
  * as doing so may cause a deadlock.
  *
+ * Writing GC values through a write barrier on a thread without a running
+ * VM (for example the constant pool setters, see "CodeEnv Constant Pool
+ * Setters" below) must happen inside this scope.
+ *
  * @return true if lock acquired (caller must call woort_GC_sync_marking_unlock),
- *         false if the thread already has a running VM (no extra lock needed,
- *         do NOT call woort_GC_sync_marking_unlock).
+ *         false if the thread already has a running VM or already holds the
+ *         lock (no extra lock needed, do NOT call woort_GC_sync_marking_unlock).
  */
 WOORT_NODISCARD WOORT_API bool woort_GC_sync_marking_lock(void);
 
@@ -970,17 +974,32 @@ WOORT_NODISCARD WOORT_API bool woort_CodeEnv_query_function(
     const woort_Bytecode** out_f_addr);
 
 /**
- * @brief Acquire exclusive access to a CodeEnv (thread-safe lock).
- * @param code_env  The code environment to lock. Must not be NULL.
+ * @brief Deprecated. Enters the GC scope of the calling thread.
+ *
+ * No longer a mutex for the CodeEnv. It forwards to
+ * woort_GC_sync_marking_lock(): on a thread without a running VM it takes
+ * the marking sync lock, so that the write barriers of the constant pool
+ * setters may run; on a thread with a running VM it does nothing (the VM
+ * provides the scope). Calls may be nested.
+ *
+ * New code takes the GC scope itself instead:
+ *
+ * @code
+ *   bool locked = woort_GC_sync_marking_lock();
+ *   woort_CodeEnv_set_const_int(cenv, cidx, 42);
+ *   if (locked) woort_GC_sync_marking_unlock();
+ * @endcode
+ *
+ * @param code_env  Ignored.
  */
-WOORT_API void woort_CodeEnv_lock(
+WOORT_DEPRECATED WOORT_API void woort_CodeEnv_lock(
     woort_CodeEnv* code_env);
 
 /**
- * @brief Release exclusive access to a CodeEnv (thread-safe unlock).
- * @param code_env  The code environment to unlock. Must not be NULL.
+ * @brief Deprecated. Leaves the GC scope entered by woort_CodeEnv_lock().
+ * @param code_env  Ignored.
  */
-WOORT_API void woort_CodeEnv_unlock(
+WOORT_DEPRECATED WOORT_API void woort_CodeEnv_unlock(
     woort_CodeEnv* code_env);
 
 /**
@@ -2720,11 +2739,20 @@ WOORT_NODISCARD WOORT_API bool woort_IR_ret_void(woort_IRFunction* f);
 
 /**
  * @name CodeEnv Constant Pool Setters
- * @brief Set the value of a constant pool entry in a locked CodeEnv.
+ * @brief Set the value of a constant pool entry of a new CodeEnv.
  *
- * @note These functions MUST be called between woort_CodeEnv_lock() and
- *       woort_CodeEnv_unlock(). The lock ensures thread-safe access to the
- *       constant pool and proper GC write barrier handling.
+ * @note These functions are for the one-time initialization of a CodeEnv
+ *       right after it was created: each slot is written once. The values
+ *       go through GC write barriers, so the calling thread must be inside
+ *       the GC scope, which the caller is responsible for: either a VM is
+ *       running on it, or it holds the marking sync lock
+ *       (@code bool locked = woort_GC_sync_marking_lock(); @endcode and
+ *       the matching woort_GC_sync_marking_unlock() afterwards). Without
+ *       it a barrier may gray a unit after the current round's final mark,
+ *       which the collector rejects (debug builds assert inside
+ *       woort_mem_gc.c; these functions assert on the scope directly).
+ *       The deprecated woort_CodeEnv_lock() / woort_CodeEnv_unlock() pair
+ *       still provides the scope for existing callers.
  *
  * @note The constant pool index @p cidx must have been allocated via
  *       woort_IRCompiler_add_constant() BEFORE calling woort_IRCompiler_finish().
@@ -2735,9 +2763,9 @@ WOORT_NODISCARD WOORT_API bool woort_IR_ret_void(woort_IRFunction* f);
  * @code
  *   woort_IRCompiler_add_constant(irc);  // allocate before finish
  *   woort_IRCompiler_finish(irc, &cenv);
- *   woort_CodeEnv_lock(cenv);
+ *   bool locked = woort_GC_sync_marking_lock();  // no-op while a VM runs here
  *   woort_CodeEnv_set_const_int(cenv, cidx, 42);  // set value
- *   woort_CodeEnv_unlock(cenv);
+ *   if (locked) woort_GC_sync_marking_unlock();
  * @endcode
  * @{
  */
@@ -2927,7 +2955,10 @@ WOORT_API void woort_CodeEnv_set_const_struct(
  *                  woort_IRCompiler_add_static() before finish()).
  * @param val       The value to store.
  *
- * @note The caller must hold woort_CodeEnv_lock() around this call.
+ * @note The value goes through a GC write barrier, so the calling thread must
+ *       be inside the GC scope: a VM is running on it, or it holds the
+ *       marking sync lock (see woort_GC_sync_marking_lock()). The caller is
+ *       responsible for that; debug builds assert on it.
  */
 WOORT_API void woort_CodeEnv_set_static_value(
     woort_CodeEnv* code_env,

@@ -1121,7 +1121,9 @@ static bool _fill_constants(const woort_IRv2Compiler* c, woort_CodeEnv* cenv)
 
     bool ok = true;
 
-    woort_CodeEnv_lock(cenv);
+    /* 常量经写屏障写进常量池：调用方要处在 GC 作用域里，当前线程没有 VM 时（编译一般发生在
+       宿主线程上）就是持标记同步锁 */
+    const bool marking_scope = woort_GC_sync_marking_lock();
 
     for (size_t i = 0; ok && i < c->m_constants.m_size; ++i)
     {
@@ -1209,7 +1211,9 @@ static bool _fill_constants(const woort_IRv2Compiler* c, woort_CodeEnv* cenv)
         }
     }
 
-    woort_CodeEnv_unlock(cenv);
+    if (marking_scope)
+        woort_GC_sync_marking_unlock();
+
     return ok;
 }
 

@@ -203,6 +203,19 @@ void woort_IRCompiler_close(woort_IRCompiler* c)
 
 /* Runtime API */
 
+/*
+ * 常量池与静态存储区的槽是 GC 会扫描的，写进它们的值要经过写屏障，而写屏障必须运行在 GC 的作用域里：
+ * 当前线程有 VM 在运行，或者持有标记同步锁——GC 在一轮回收开始之前、关掉标记之后都会等持锁的线程。
+ * 否则屏障读到的「标记中」可能已经过时，迟到的标灰会留到下一轮才被弹出。这是调用方的责任
+ * （见 woort.h 的说明），这里只在 Debug 下核对。
+ */
+static void _woort_CodeEnv_assert_gc_scope(void)
+{
+#ifndef NDEBUG
+    assert(_woort_GC_Debug_current_thread_in_scope());
+#endif
+}
+
 void woort_CodeEnv_set_const_int(
     woort_CodeEnv* code_env,
     woort_IRConstantIndex cidx,
@@ -210,6 +223,7 @@ void woort_CodeEnv_set_const_int(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
 
     woort_Value v;
     v.m_integer = val;
@@ -226,6 +240,7 @@ void woort_CodeEnv_set_const_real(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
 
     woort_Value v;
     v.m_real = val;
@@ -243,6 +258,7 @@ void woort_CodeEnv_set_const_buffer(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
     assert(buf != NULL);
 
     const woort_GCString* str =
@@ -265,6 +281,7 @@ void woort_CodeEnv_set_const_script_function(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
 
     woort_Value v;
     v.m_script_function = val;
@@ -283,6 +300,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_const_extern_function(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
 
     woort_Value v;
     v.m_native_function = val;
@@ -299,6 +317,7 @@ void woort_CodeEnv_set_const_script_closure(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
 
     woort_GCClosure* const closure =
         woort_GCClosure_new_script_func_for_env_constant(
@@ -323,6 +342,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_const_extern_closure(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
 
     woort_GCClosure* const closure =
         woort_GCClosure_new_native_func_for_env_constant(
@@ -345,6 +365,7 @@ void woort_CodeEnv_set_const_box_int(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
 
     woort_DynBox boxed = woort_DynBox_box_int_for_env_constant(code_env, val);
     woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
@@ -359,6 +380,7 @@ void woort_CodeEnv_set_const_box_real(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
 
     woort_DynBox boxed = woort_DynBox_box_real_for_env_constant(code_env, val);
     woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
@@ -373,6 +395,7 @@ void woort_CodeEnv_set_const_box_bool(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
 
     woort_DynBox boxed = woort_DynBox_box_bool(val);
     woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
@@ -388,6 +411,7 @@ void woort_CodeEnv_set_const_struct(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < code_env->m_const_records.m_size);
+    _woort_CodeEnv_assert_gc_scope();
     assert(member_count == 0 || members != NULL);
 
     woort_GCStruct* const s = 
@@ -417,6 +441,7 @@ void woort_CodeEnv_set_static_value(
     assert(code_env != NULL);
     const size_t const_count = code_env->m_const_records.m_size;
     assert((size_t)(const_count + sidx) < code_env->m_data_count);
+    _woort_CodeEnv_assert_gc_scope();
 
     woort_GC_mixed_write_barrier_value(
         &code_env->m_data_begin[const_count + sidx], *val);

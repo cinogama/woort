@@ -42,8 +42,8 @@ woort_IRCompiler_add_constant(&irc)                      预留常量槽（每�
 woort_IRCompiler_finish(&irc, &cenv)                     生成 CodeEnv
         │
         ▼
-woort_CodeEnv_lock(cenv) → woort_CodeEnv_set_const_*(...) → woort_CodeEnv_unlock(cenv)
-        填充常量池的实际值
+woort_GC_sync_marking_lock() → woort_CodeEnv_set_const_*(...) → woort_GC_sync_marking_unlock()
+        填充常量池的实际值（调用方要处在 GC 作用域里，见 runtime.md）
 ```
 
 ## 核心 API
@@ -364,13 +364,13 @@ woort_IRCompiler_add_function(&irc, /*param_count=*/0, /*captured_count=*/0, &f_
 woort_CodeEnv* cenv;
 woort_IRCompiler_finish(&irc, &cenv);
 
-/* 填充常量池（必须在 lock/unlock 之间） */
-woort_CodeEnv_lock(cenv);
+/* 填充常量池（写屏障要求调用方处在 GC 作用域里：有 VM 在运行，或持标记同步锁） */
+bool locked = woort_GC_sync_marking_lock();   /* 当前线程有 VM 在运行时返回 false */
 woort_CodeEnv_set_const_int(cenv, c2, 2);
 woort_CodeEnv_set_const_int(cenv, c1, 1);
 woort_CodeEnv_set_const_script_function(cenv, cfib, cenv->m_code_begin + f_fib->m_code_offset);
 woort_CodeEnv_set_const_int(cenv, cn, 10);
-woort_CodeEnv_unlock(cenv);
+if (locked) woort_GC_sync_marking_unlock();
 
 /* 执行（详见 runtime.md） */
 woort_VMRuntime* vm;
@@ -445,4 +445,4 @@ woort_IRCompiler_add_function(&irc, /*param_count=*/1, /*captured_count=*/0, &f)
 * 如果调用的 `dst` 为 `NULL`，则不生成 `RESULT`，直接 `POPR`；`argc` 也是 0 时什么都不发。
 * 所有指令发射函数返回 `bool`，`false` 表示 OOM。
 * `finish()` 后，每个函数的 `m_code_offset` / `m_code_length` 可用，用于定位它在 `CodeEnv->m_code_begin` 中的位置。
-* 常量池的实际值要在 `finish()` 之后、在 `woort_CodeEnv_lock()/unlock()` 之间通过 `woort_CodeEnv_set_const_*` 填充。
+* 常量池的实际值要在 `finish()` 之后通过 `woort_CodeEnv_set_const_*` 填充，每个槽写一次；写屏障要求调用方处在 GC 作用域里（有 VM 在运行，或持有 `woort_GC_sync_marking_lock()`；已废弃的 `woort_CodeEnv_lock()` 转发到它）。

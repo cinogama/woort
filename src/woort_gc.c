@@ -705,6 +705,11 @@ void woort_GC_sync_marking_unlock(void)
     woort_rwspinlock_read_unlock(&g_gc_context.m_gc_stage_switch_lock);
 }
 
+WOORT_NODISCARD bool woort_GC_sync_marking_held(void)
+{
+    return WOORT_t_in_gc_external_marking_sync_guard;
+}
+
 static bool _woort_GC_walk_through_to_send_suspend(
     const void* key,
     void* value,

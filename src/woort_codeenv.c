@@ -99,11 +99,11 @@ static bool _codeenv_unjit_callback(
     (void)user_data;
     woort_CodeEnv* const code_env = *(woort_CodeEnv**)value;
 
-    woort_CodeEnv_lock(code_env);
+    _woort_CodeEnv_lock_state(code_env);
     {
         woort_CodeEnv_dejit(code_env);
     }
-    woort_CodeEnv_unlock(code_env);
+    _woort_CodeEnv_unlock_state(code_env);
 
     return true;
 }
@@ -438,18 +438,62 @@ WOORT_NODISCARD bool woort_CodeEnv_create(
     return true;
 }
 
-void woort_CodeEnv_lock(woort_CodeEnv* code_env)
+void _woort_CodeEnv_lock_state(woort_CodeEnv* code_env)
 {
     assert(code_env != NULL);
     assert(code_env->m_mutex != NULL);
     woort_mutex_lock(code_env->m_mutex);
 }
 
-void woort_CodeEnv_unlock(woort_CodeEnv* code_env)
+void _woort_CodeEnv_unlock_state(woort_CodeEnv* code_env)
 {
     assert(code_env != NULL);
     assert(code_env->m_mutex != NULL);
     woort_mutex_unlock(code_env->m_mutex);
+}
+
+/*
+ * 已废弃的 woort_CodeEnv_lock / unlock 转发到 GC 的标记同步锁（当前线程有 VM 在运行时它什么也不做，
+ * 见 woort.h）。实现在这两个函数里，公开接口和动态导出表都指向它们：导出表按名字取地址时
+ * 不经过带废弃标记的声明。
+ *
+ * 锁可以嵌套：记下本线程经这对接口进入作用域的深度，以及这把锁是不是它取到的——
+ * 取不到的线程（有 VM 在运行，或者已经直接持锁）在 unlock 时也不该放锁。
+ */
+static WOORT_THREAD_LOCAL uint32_t g_codeenv_scope_depth;
+static WOORT_THREAD_LOCAL bool g_codeenv_scope_acquired;
+
+void _woort_CodeEnv_lock_scope(woort_CodeEnv* code_env)
+{
+    (void)code_env;
+
+    if (woort_GC_sync_marking_lock())
+        g_codeenv_scope_acquired = true;
+
+    ++g_codeenv_scope_depth;
+}
+
+void _woort_CodeEnv_unlock_scope(woort_CodeEnv* code_env)
+{
+    (void)code_env;
+
+    assert(g_codeenv_scope_depth != 0);
+
+    if (--g_codeenv_scope_depth == 0 && g_codeenv_scope_acquired)
+    {
+        g_codeenv_scope_acquired = false;
+        woort_GC_sync_marking_unlock();
+    }
+}
+
+void woort_CodeEnv_lock(woort_CodeEnv* code_env)
+{
+    _woort_CodeEnv_lock_scope(code_env);
+}
+
+void woort_CodeEnv_unlock(woort_CodeEnv* code_env)
+{
+    _woort_CodeEnv_unlock_scope(code_env);
 }
 
 void woort_CodeEnv_drop(
@@ -565,7 +609,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_trap(
         return false;
 
     bool r = false;
-    woort_CodeEnv_lock(env);
+    _woort_CodeEnv_lock_state(env);
     woort_mutex_lock(env->m_trap_mutex);
     {
         /* 插入前 *code 仍为原始指令，hashmap 会按值拷贝保存 */
@@ -576,7 +620,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_trap(
         }
     }
     woort_mutex_unlock(env->m_trap_mutex);
-    woort_CodeEnv_unlock(env);
+    _woort_CodeEnv_unlock_state(env);
     return r;
 }
 
@@ -596,7 +640,7 @@ WOORT_NODISCARD bool woort_CodeEnv_clear_trap(
         return false;
 
     bool r = false;
-    woort_CodeEnv_lock(env);
+    _woort_CodeEnv_lock_state(env);
     woort_mutex_lock(env->m_trap_mutex);
     {
         woort_Bytecode* value_addr;
@@ -609,7 +653,7 @@ WOORT_NODISCARD bool woort_CodeEnv_clear_trap(
         }
     }
     woort_mutex_unlock(env->m_trap_mutex);
-    woort_CodeEnv_unlock(env);
+    _woort_CodeEnv_unlock_state(env);
     return r;
 }
 
@@ -1207,9 +1251,9 @@ void woort_CodeEnv_dejit(woort_CodeEnv* cenv)
 
 void woort_CodeEnv_jit(woort_CodeEnv* cenv)
 {
-    woort_CodeEnv_lock(cenv);
+    _woort_CodeEnv_lock_state(cenv);
     {
         woort_JIT_compile_env(cenv);
     }
-    woort_CodeEnv_unlock(cenv);
+    _woort_CodeEnv_unlock_state(cenv);
 }

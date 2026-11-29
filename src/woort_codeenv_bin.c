@@ -691,7 +691,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
     *out_buffer = NULL;
     *out_len = 0;
 
-    woort_CodeEnv_lock(code_env);
+    _woort_CodeEnv_lock_state(code_env);
 
     _BinWriter w;
     _bin_writer_init(&w);
@@ -1124,7 +1124,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
 
     _bin_strpool_deinit(&strpool);
     _bin_writer_deinit(&w);
-    woort_CodeEnv_unlock(code_env);
+    _woort_CodeEnv_unlock_state(code_env);
 
     return ok;
 }
@@ -1336,7 +1336,9 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
     _BinReader r;
     _bin_reader_init_vfile(&r, f, 0); /* m_size 在读入字符串池后设置 */
 
-    woort_CodeEnv_lock(cenv);
+    /* 读回的常量经写屏障写进常量池：和编译时一样，调用方要处在 GC 作用域里 */
+    _woort_CodeEnv_lock_state(cenv);
+    const bool marking_scope = woort_GC_sync_marking_lock();
 
     /* 增量读取字符串池。 */
     {
@@ -1985,7 +1987,9 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
     _rst_strtracker_deinit(&str_tracker);
     free(strpool_buf);
     woort_hashmap_deinit(&lib_map);
-    woort_CodeEnv_unlock(cenv);
+    if (marking_scope)
+        woort_GC_sync_marking_unlock();
+    _woort_CodeEnv_unlock_state(cenv);
 
     *out_code_env = cenv;
     return WOORT_CODEENV_RESTORE_OK;
@@ -1994,7 +1998,9 @@ _restore_fail:
     _rst_strtracker_deinit(&str_tracker);
     free(strpool_buf);
     woort_hashmap_deinit(&lib_map);
-    woort_CodeEnv_unlock(cenv);
+    if (marking_scope)
+        woort_GC_sync_marking_unlock();
+    _woort_CodeEnv_unlock_state(cenv);
     woort_CodeEnv_drop(cenv);
     return result;
 }

@@ -75,12 +75,12 @@ int main(int argc, char** argv) {
     woort_CodeEnv* cenv;
     woort_IRCompiler_finish(&irc, &cenv);
 
-    /* 2. 填充常量池（必须在 lock/unlock 之间） */
-    woort_CodeEnv_lock(cenv);
+    /* 2. 填充常量池（每个槽写一次；写屏障要求调用方处在 GC 作用域里） */
+    bool locked = woort_GC_sync_marking_lock();   /* 当前线程有 VM 在运行时返回 false */
     /* libname/funcname 供二进制序列化按名重解析，可传 NULL 省略 */
     woort_CodeEnv_set_const_extern_function(cenv, c_print, my_print, NULL, NULL);
     woort_CodeEnv_set_const_int(cenv, c_val, 100);
-    woort_CodeEnv_unlock(cenv);
+    if (locked) woort_GC_sync_marking_unlock();
 
     /* 3. 创建 VM 并切换为当前线程的 active VM */
     woort_VMRuntime* vm;
@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
 | `m_extern_constants` | 外部常量名 → 索引 注册表 |
 | `m_extern_libs` | 关联的外部库句柄列表 |
 | `m_const_records` | 常量池元数据（用于二进制序列化） |
-| `m_mutex` | 保护并发访问的互斥锁 |
+| `m_mutex` | CodeEnv 自身状态的互斥锁（JIT、断点、二进制保存 / 加载在内部使用；常量池的写入不再靠它） |
 
 ### 主要函数
 
@@ -127,7 +127,7 @@ int main(int argc, char** argv) {
 |------|------|
 | `woort_CodeEnv_create(bytecodes, count, const_count, static_count, &out)` | 从裸字节数组创建（低层 API） |
 | `woort_CodeEnv_drop(env)` | 释放 CodeEnv 及其全部资源 |
-| `woort_CodeEnv_lock(env)` / `unlock(env)` | 加/解锁（写常量池、装/卸 trap 时必须持锁） |
+| `woort_CodeEnv_lock(env)` / `unlock(env)` | **已废弃**：不再是互斥锁，转发到 `woort_GC_sync_marking_lock()` / `unlock()`（见下） |
 | `woort_CodeEnv_query_function(env, f, &out_addr)` | 查询某 IR 函数的字节码入口地址 |
 | `woort_CodeEnv_find(env_addr, &out)` | 按字节码地址反查所属 CodeEnv |
 | `woort_CodeEnv_set_const_*(env, cidx, val)` | 写常量池（int/real/string/extern_function/...） |
@@ -138,16 +138,20 @@ int main(int argc, char** argv) {
 
 ### 常量池填充约定
 
-常量池索引（`woort_IRConstantIndex`）必须在 `woort_IRCompiler_finish()` **之前**通过 `woort_IRCompiler_add_constant()` 预留；**之后**再在 `woort_CodeEnv_lock()/unlock()` 之间用 `woort_CodeEnv_set_const_*` 写入实际值：
+常量池索引（`woort_IRConstantIndex`）必须在 `woort_IRCompiler_finish()` **之前**通过 `woort_IRCompiler_add_constant()` 预留；**之后**用 `woort_CodeEnv_set_const_*` 写入实际值，每个槽只写一次。
+
+写入经过 GC 写屏障，而写屏障必须运行在 GC 的作用域里，这由调用方保证：当前线程有 VM 在运行，或者持有标记同步锁 `woort_GC_sync_marking_lock()`。没有作用域时，屏障可能在 GC 关掉标记之后才把值标灰，这条灰单元要到下一轮才会被弹出，收集器把它当作错误拦下（Debug 构建断言；setter 自己也在入口处断言调用方处在作用域里）。已废弃的 `woort_CodeEnv_lock()` / `unlock()` 转发到标记同步锁，旧的调用方因此仍然满足要求；新代码直接持锁：
 
 ```c
-woort_CodeEnv_lock(cenv);
+bool locked = woort_GC_sync_marking_lock();   /* 当前线程有 VM 在运行时返回 false */
 woort_CodeEnv_set_const_int(cenv, cidx_int, 42);
 woort_CodeEnv_set_const_real(cenv, cidx_real, 3.14);
 woort_CodeEnv_set_const_buffer(cenv, cidx_str, "hello", 5);   /* 字符串经 buffer 写入 */
 woort_CodeEnv_set_const_extern_function(cenv, cidx_fn, my_native_fn, NULL, NULL);
-woort_CodeEnv_unlock(cenv);
+if (locked) woort_GC_sync_marking_unlock();
 ```
+
+`woort_CodeEnv_set_static_value()` 的写屏障有同样的要求。JIT（`woort_CodeEnv_jit`）、断点（`woort_CodeEnv_set_trap` / `clear_trap`）和二进制的保存 / 加载由运行时在内部持 CodeEnv 自己的互斥锁，调用方不需要再持任何锁。
 
 extern 函数/闭包的 `lib_name`/`func_name` 参数与 `woort_CodeEnv_set_const_record()` 对应：两者都提供时，`save_binary` 直接按登记名序列化（restore 时按名从库重解析），不再反查 dylib 运行时表。不需要序列化信息时传 `NULL`。
 
@@ -454,7 +458,7 @@ void woort_VMRuntime_print_backtrace(woort_VMRuntime* vm, size_t max_depth);  /*
 
 1. **初始化顺序**：先 `woort_init(argc, argv)`，最后 `woort_shutdown(NULL, NULL)`。
 2. **当前 VM**：所有栈操作 API 作用于 `woort_VMRuntime_current()`。线程内切换用 `woort_VMRuntime_swap`。
-3. **常量池写入**：必须在 `woort_CodeEnv_lock()/unlock()` 之间，且索引需在 `finish()` 前预留。
+3. **常量池写入**：调用方要处在 GC 作用域里（有 VM 在运行，或持有 `woort_GC_sync_marking_lock()`），且索引需在 `finish()` 前预留；每个槽只写一次。
 4. **GC 对象**：字符串、向量、映射、结构体、闭包由 GC 管理，无需手动释放。
 5. **原生函数返回值**：必须用 `woort_ret_*` 宏写返回槽并返回 `WOORT_VM_CALL_STATUS_NORMAL`（或 `ret_yield`/`ret_panic`）。
 6. **线程安全**：每个线程同时只能有一个 VM 处于运行状态。跨线程访问 GC 对象需用 `woort_GC_sync_marking_lock`（见 [gc.md](./gc.md)）。
