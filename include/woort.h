@@ -1133,9 +1133,9 @@ WOORT_NODISCARD WOORT_API bool woort_CodeEnv_clear_trap(
  * (i.e. a breakpoint is active), this function looks up and returns the
  * original instruction from the internal trap record.  If no trap is set,
  * the bytecode is returned as-is.  Thread-safe: a trap lookup takes the
- * environment's lock for its breakpoint records, which is not the mutex of
- * woort_CodeEnv_lock(), so this may be called while holding that mutex
- * (the JIT does so while compiling).
+ * environment's own mutex for its breakpoint records, so this may be
+ * called while the JIT compiles (which holds the environment's state
+ * mutex).
  *
  * This is primarily useful for disassembly or inspection of bytecode that
  * may have active breakpoint traps.
@@ -2968,11 +2968,12 @@ WOORT_API void woort_CodeEnv_set_static_value(
 /**
  * @brief Read a typed value from a static storage slot.
  *
- * @param code_env  The locked code environment.
+ * @param code_env  The code environment. Must not be NULL.
  * @param sidx      The static storage index.
  * @return The value stored in the slot.
  *
- * @note The caller must hold woort_CodeEnv_lock() around this call.
+ * @note A plain read of the slot: woort takes no lock here, the caller
+ *       synchronizes with whatever may be writing the slot at the same time.
  */
 WOORT_API void woort_CodeEnv_get_static_value(
     woort_CodeEnv* code_env,

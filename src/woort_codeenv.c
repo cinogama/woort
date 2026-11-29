@@ -478,8 +478,8 @@ void _woort_CodeEnv_unlock_state(woort_CodeEnv* code_env)
 
 /*
  * 已废弃的 woort_CodeEnv_lock / unlock 转发到 GC 的标记同步锁（当前线程有 VM 在运行时它什么也不做，
- * 见 woort.h）。实现在这两个函数里，公开接口和动态导出表都指向它们：导出表按名字取地址时
- * 不经过带废弃标记的声明。
+ * 见 woort.h）。它只给外部的调用方提供写常量所需的作用域；woort 内部需要互斥的地方用的是上面的
+ * _woort_CodeEnv_lock_state，只取 CodeEnv 自己的互斥锁，与 GC 无关。
  *
  * 锁可以嵌套：记下本线程经这对接口进入作用域的深度，以及这把锁是不是它取到的——
  * 取不到的线程（有 VM 在运行，或者已经直接持锁）在 unlock 时也不该放锁。
@@ -487,7 +487,7 @@ void _woort_CodeEnv_unlock_state(woort_CodeEnv* code_env)
 static WOORT_THREAD_LOCAL uint32_t g_codeenv_scope_depth;
 static WOORT_THREAD_LOCAL bool g_codeenv_scope_acquired;
 
-void _woort_CodeEnv_lock_scope(woort_CodeEnv* code_env)
+void woort_CodeEnv_lock(woort_CodeEnv* code_env)
 {
     (void)code_env;
 
@@ -497,7 +497,7 @@ void _woort_CodeEnv_lock_scope(woort_CodeEnv* code_env)
     ++g_codeenv_scope_depth;
 }
 
-void _woort_CodeEnv_unlock_scope(woort_CodeEnv* code_env)
+void woort_CodeEnv_unlock(woort_CodeEnv* code_env)
 {
     (void)code_env;
 
@@ -508,16 +508,6 @@ void _woort_CodeEnv_unlock_scope(woort_CodeEnv* code_env)
         g_codeenv_scope_acquired = false;
         woort_GC_sync_marking_unlock();
     }
-}
-
-void woort_CodeEnv_lock(woort_CodeEnv* code_env)
-{
-    _woort_CodeEnv_lock_scope(code_env);
-}
-
-void woort_CodeEnv_unlock(woort_CodeEnv* code_env)
-{
-    _woort_CodeEnv_unlock_scope(code_env);
 }
 
 void woort_CodeEnv_drop(

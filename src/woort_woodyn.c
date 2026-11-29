@@ -1,6 +1,5 @@
 #include "woort.h"
 
-#include "woort_codeenv.h"
 #include "woort_irv2.h"
 
 #include "woort_dylib.h"
@@ -55,8 +54,8 @@
     WOODYN_WRAP(woort_CodeEnv_restore_failed_desc)                          \
     WOODYN_WRAP(woort_CodeEnv_drop)                                         \
     WOODYN_WRAP(woort_CodeEnv_query_function)                               \
-    WOODYN_WRAP_AS(woort_CodeEnv_lock, _woort_CodeEnv_lock_scope) /* deprecated; keep exported */ \
-    WOODYN_WRAP_AS(woort_CodeEnv_unlock, _woort_CodeEnv_unlock_scope)       \
+    WOODYN_WRAP(woort_CodeEnv_lock)                                         \
+    WOODYN_WRAP(woort_CodeEnv_unlock)                                       \
     WOODYN_WRAP(woort_CodeEnv_find_srcloc_by_offset)                        \
     WOODYN_WRAP(woort_CodeEnv_find_offset_by_srcloc)                        \
     WOODYN_WRAP(woort_CodeEnv_foreach_offset_by_srcloc)                     \
@@ -548,10 +547,21 @@
 static woort_Dylib* _s_libwoort_woodyn = NULL;
 static const woort_ExternLibFunc _s_libwoort_woodyn_funcs[] = {
 #define WOODYN_WRAP(F) {#F, (void*)&F},
-#define WOODYN_WRAP_AS(F, IMPL) {#F, (void*)&IMPL},
+    /* 导出表要点名已废弃的 woort_CodeEnv_lock / unlock，取它们的地址会触发废弃警告 */
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#elif defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
     WOODYN_WOORT_FUNCTION_LIST
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#elif defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 #undef WOODYN_WRAP
-#undef WOODYN_WRAP_AS
     WOORT_EXTERN_LIB_FUNC_END
 };
 

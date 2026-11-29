@@ -268,13 +268,6 @@ void _woort_CodeEnv_lock_state(woort_CodeEnv* code_env);
 void _woort_CodeEnv_unlock_state(woort_CodeEnv* code_env);
 
 /*
- * 已废弃的 woort_CodeEnv_lock / unlock 的实现：转发到 GC 的标记同步锁。
- * 动态导出表（woort_woodyn.c）按这两个函数取地址，导出的名字仍是公开接口的名字。
- */
-void _woort_CodeEnv_lock_scope(woort_CodeEnv* code_env);
-void _woort_CodeEnv_unlock_scope(woort_CodeEnv* code_env);
-
-/*
  * 将编译器收集的源码映射数据转移到 CodeEnv。
  * CodeEnv 会复制所有映射条目和路径字符串，拥有完全的所有权。
  *
