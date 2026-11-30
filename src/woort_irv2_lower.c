@@ -1097,18 +1097,19 @@ static void _alloc_statics(const woort_IRv2Compiler* c)
 
 /*
  * 以闭包的形式出现的函数（作为值、作为 mkclosure 的模板、作为导出符号）各占一个
- * 常量池槽，排在数据常量之后；近调用的目标常量在 lowering 期间按需创建，排在它们之后。
+ * 常量池槽。woort_IRv2_const_closure() 建过值的已经有了；其余的（导出、模板与入口函数）
+ * 在这里补上，排在数据常量之后；近调用的目标常量在 lowering 期间按需创建，排在最后。
  */
 static bool _alloc_closure_constants(woort_IRv2Compiler* c)
 {
     for (size_t i = 0; i < c->m_functions.m_size; ++i)
     {
         woort_IRv2Function* const f = *(woort_IRv2Function* const*)woort_vector_at(&c->m_functions, i);
-        if (f->m_closure_value == NULL && !f->m_exported && !f->m_used_as_template &&
-            f != c->m_entry)
-        {
+        if (f->m_closure_const != UINT32_MAX)
             continue;
-        }
+
+        if (!f->m_exported && !f->m_used_as_template && f != c->m_entry)
+            continue;
 
         woort_IRv2Constant e;
         memset(&e, 0, sizeof(e));
@@ -1121,8 +1122,6 @@ static bool _alloc_closure_constants(woort_IRv2Compiler* c)
             return false;
 
         f->m_closure_const = e.m_pool_index;
-        if (f->m_closure_value != NULL)
-            ((woort_IRv2Value*)f->m_closure_value)->m_index = e.m_pool_index;
     }
 
     return true;
@@ -1180,7 +1179,7 @@ static bool _fill_constants(const woort_IRv2Compiler* c, woort_CodeEnv* cenv)
             break;
 
         case WOORT_IRV2_CONST_STRUCT:
-            /* 成员的下标都在前面，已经填好 */
+            /* 成员是数据常量或闭包常量，下标都在前面，已经填好 */
             woort_CodeEnv_set_const_struct(cenv, index, e->m_struct.m_members, e->m_struct.m_count);
             break;
 

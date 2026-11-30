@@ -131,7 +131,8 @@ static bool _grow_const_slots(woort_IRv2Compiler* c)
 /*
  * 把常量登记进编译器：内容相同的常量共用一个常量池槽。
  * *io_entry 带着种类与值进来；新建时填好 m_pool_index、m_hash、m_value 与 m_type。
- * 常量池按数据常量在先、函数常量在后的顺序分配：函数常量只在 finish 期间创建。
+ * 只有数据常量走这里；闭包常量（woort_IRv2_const_closure）、自管的槽（woort_IRv2_add_constant）
+ * 与近调用的目标常量（lowering 期间按需创建，排在最后）各占各的槽，不查重。
  */
 static const woort_IRv2Value* _intern_constant(
     woort_IRv2Compiler* c,
@@ -627,6 +628,8 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
     {
         const woort_IRv2Value* const root = _woort_IRv2_root(fields[i]);
         assert(root->m_kind == WOORT_IRv2_VALUE_CONST);
+        /* 自管的槽调用方要到 finish 之后才写，而结构常量在 finish 里就要读它的成员 */
+        assert(_woort_IRv2_constant_at(c, root->m_index)->m_kind != WOORT_IRV2_CONST_RAW);
         members[i] = root->m_index;
     }
 
@@ -656,7 +659,18 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
     if (function->m_closure_value != NULL)
         return function->m_closure_value;
 
-    /* 常量池槽到 finish 时才分配：m_index 先留空 */
+    /*
+     * 常量池槽在建值时就分配：结构常量（woort_IRv2_const_struct）记的是成员的下标，
+     * 成员可以是闭包。数据常量与自管的槽之后还会继续入表，所以闭包不一定排在它们之后；
+     * 只有近调用的目标常量一定在最后（lowering 期间才创建）。
+     */
+    woort_IRv2Constant e;
+    memset(&e, 0, sizeof(e));
+    e.m_kind = WOORT_IRV2_CONST_CLOSURE;
+    e.m_type = WOORT_IRv2_TYPE_CLOSURE;
+    e.m_pool_index = (uint32_t)c->m_constants.m_size;
+    e.m_function = function;
+
     woort_IRv2Value* const value =
         (woort_IRv2Value*)calloc(1, sizeof(woort_IRv2Value));
     if (value == NULL)
@@ -664,9 +678,16 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
 
     value->m_kind = WOORT_IRv2_VALUE_CONST;
     value->m_type = WOORT_IRv2_TYPE_CLOSURE;
-    value->m_index = UINT32_MAX;
+    value->m_index = e.m_pool_index;
+
+    if (!woort_vector_push_back(&c->m_constants, 1, &e))
+    {
+        free(value);
+        return NULL;
+    }
 
     ((woort_IRv2Function*)function)->m_closure_value = value;
+    ((woort_IRv2Function*)function)->m_closure_const = e.m_pool_index;
     return value;
 }
 

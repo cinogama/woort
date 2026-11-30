@@ -382,8 +382,9 @@ struct woort_IRv2Function
     /*
      * 函数的两种常量，下标都是常量表里的：
      * - 近调用的目标（函数入口地址），lowering 需要时才创建；
-     * - 闭包（作为值、模板、导出），woort_IRv2_const_closure() 只建值，
-     *   常量池槽到 finish 时才分配，保证数据常量排在函数常量之前。
+     * - 闭包（作为值、模板、导出）：woort_IRv2_const_closure() 建值时就分配常量池槽，
+     *   结构常量要记成员的下标，成员可以是闭包；没有建过值的导出、模板与入口函数
+     *   在 finish 时补上。
      */
     uint32_t m_raw_const;      /* UINT32_MAX：没有 */
     uint32_t m_closure_const;  /* UINT32_MAX：没有 */

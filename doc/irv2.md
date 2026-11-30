@@ -117,8 +117,10 @@ woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影
 | `woort_IRv2_const_real` | `REAL` | `woort_CodeEnv_set_const_real` |
 | `woort_IRv2_const_string` | `STRING` | `woort_CodeEnv_set_const_buffer` |
 | `woort_IRv2_const_box` | 标量常量的 `DYN` 装箱 | `woort_CodeEnv_set_const_box_*` |
-| `woort_IRv2_const_struct` | 字段全是常量的 `STRUCT` | `woort_CodeEnv_set_const_struct` |
+| `woort_IRv2_const_struct` | 字段都是 IRv2 自己填写的常量的 `STRUCT` | `woort_CodeEnv_set_const_struct` |
 | `woort_IRv2_const_closure` | 不捕获的函数的 `CLOSURE` | `woort_CodeEnv_set_const_script_closure` |
+
+`woort_IRv2_const_struct()` 的字段可以是表里的任何常量（包括闭包）或嵌套的结构常量，不能是自管的槽：自管的槽在 `finish` 之后才写，而结构常量在 `finish` 里就要读它的字段。
 
 `woort_IRv2_add_constant()` 留出一个 IRv2 不管理的常量池槽，调用方在 `finish` 之后自己填写，再用 `woort_IRv2_const_raw()`（作为值使用）或 `woort_IRv2_native()`（作为调用目标）把它引进 IR。外部 native 函数目前走这条路。
 

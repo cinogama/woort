@@ -298,6 +298,12 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
 /**
  * @brief Get the STRUCT constant whose fields are @p fields, in order.
  *
+ * A field is a constant that IRv2 fills into the pool itself: one of the
+ * woort_IRv2_const_*() functions, closures included, or a nested STRUCT
+ * constant. A value bound to a slot of woort_IRv2_add_constant() is not a
+ * field: that slot is written after woort_IRv2_finish(), while the struct
+ * is built from its fields during woort_IRv2_finish().
+ *
  * @param c            The compiler. Must not be NULL.
  * @param fields       The field constants, field 0 first. May be NULL if
  *                     @p field_count is 0.
@@ -311,6 +317,9 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
 
 /**
  * @brief Get the CLOSURE constant of a function that captures nothing.
+ *
+ * The constant gets its pool slot here, so that it can be a field of a
+ * woort_IRv2_const_struct() struct.
  *
  * @param c         The compiler. Must not be NULL.
  * @param function  A function of @p c with no captures. Must not be NULL.

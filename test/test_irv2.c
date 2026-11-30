@@ -8,7 +8,7 @@
  *   3. ssa        —— 块参数：菱形（声明的参数与边上的搬运）、三个变量轮换（并行搬运成环）、
  *                    两个目标相同的 cond_br、条件本身是回边上被改写的参数
  *   4. variadic   —— 变参：packargs、计数槽、静态展开、运行期展开（压栈路径）、原生函数
- *   5. closures   —— 闭包：捕获的顺序与类型、const_closure、导出符号（从 C 调用）
+ *   5. closures   —— 闭包：捕获的顺序与类型、const_closure、放着闭包的常量元组、导出符号（从 C 调用）
  *   6. increment  —— 循环变量在块参数的寄存器上就地更新：更新之前算出、之后才发射的值
  *                    （下沉的实参表达式、融进 cast 的字段读取）读到的仍是更新之前的值
  *   7. debug      —— 调试模式下的变量：结果与 SSA 模式相同
@@ -606,6 +606,27 @@ static void _build_closures(woort_IRv2Compiler* c)
     woort_IRv2Value* const r3 = woort_IRv2_call_value(e, plain, WOORT_IRv2_TYPE_INT, six, 1);   /* 18 */
     woort_IRv2Value* const r4 = _call1(e, triple, _int(c, 7));                                  /* 21 */
 
+    /* 常量元组里放着函数：table = (triple, double)，nested = (table, 7) */
+    const woort_IRv2Value* const pair[2] = { plain, woort_IRv2_const_closure(c, double_fn) };
+    const woort_IRv2Value* const table = woort_IRv2_const_struct(c, pair, 2);
+    _NOT_NULL(table);
+
+    const woort_IRv2Value* const outer[2] = { table, _int(c, 7) };
+    const woort_IRv2Value* const nested = woort_IRv2_const_struct(c, outer, 2);
+    _NOT_NULL(nested);
+
+    const woort_IRv2Value* const inner = nested != NULL
+        ? woort_IRv2_get(e, WOORT_IRv2_TYPE_STRUCT, nested, _int(c, 0)) : NULL;
+    woort_IRv2Value* const r9 = inner != NULL
+        ? woort_IRv2_call_value(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_CLOSURE, inner, _int(c, 0)),
+            WOORT_IRv2_TYPE_INT, six, 1)
+        : NULL;                                                                                  /* 18 */
+    const woort_IRv2Value* const twenty_one[1] = { _int(c, 21) };
+    woort_IRv2Value* const r10 = table != NULL
+        ? woort_IRv2_call_value(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_CLOSURE, table, _int(c, 1)),
+            WOORT_IRv2_TYPE_INT, twenty_one, 1)
+        : NULL;                                                                                  /* 42 */
+
     /* REAL / BOOL 捕获 */
     const woort_IRv2Value* const yes[2] = { _real(c, 1.5), _bool(c, true) };
     const woort_IRv2Value* const no[2] = { _real(c, 1.5), _bool(c, false) };
@@ -627,11 +648,11 @@ static void _build_closures(woort_IRv2Compiler* c)
     /* 导出的函数在本编译器里照常可以调用 */
     woort_IRv2Value* const r8 = _call1(e, double_fn, _int(c, 21));                              /* 42 */
 
-    const woort_IRv2Value* const results[8] = { r1, r2, r3, r4, r5, r6, r7, r8 };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 8));
+    const woort_IRv2Value* const results[10] = { r1, r2, r3, r4, r5, r6, r7, r8, r9, r10 };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 10));
 }
 
-static const long long g_expected_closures[8] = { 5127, 5793, 18, 21, 9, 4, 25, 42 };
+static const long long g_expected_closures[10] = { 5127, 5793, 18, 21, 9, 4, 25, 42, 18, 42 };
 
 /* ========== 5b. 循环变量在寄存器上就地更新 ========== */
 
@@ -1591,7 +1612,7 @@ int main(int argc, char** argv)
     _run_both("loops(debug variables)", _build_debug, NULL, NULL, g_expected_loops, 4);
     _run_both("blocks", _build_ssa, NULL, NULL, g_expected_ssa, 7);
     _run_both("variadic", _build_variadic, &_fill_variadic, NULL, g_expected_variadic, 8);
-    _run_both("closures", _build_closures, NULL, &_check_exported, g_expected_closures, 8);
+    _run_both("closures", _build_closures, NULL, &_check_exported, g_expected_closures, 10);
     _run_both("increment", _build_increment, NULL, NULL, g_expected_increment, 5);
     _run_both("gc", _build_gc, &_fill_gc, &_after_gc, g_expected_gc, 2);
     _run_both("recursion", _build_recursion, NULL, NULL, g_expected_recursion, 6);
