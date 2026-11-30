@@ -18,6 +18,7 @@
  *                    期间 VM 的栈不断加长
  *  10. unreachable —— 不可达的块：带终结指令的与没有终结指令的都不影响入口块里变量读取的解析
  *  11. aliases    —— 整数族的别名：BOOL / NIL / HANDLE 的别名当作 INT 返回、作为块参数的实参
+ *  12. condition  —— 不是比较的条件：一次调用的返回值、一次 and 的结果直接作为条件跳转的条件
  */
 
 #include "test_irv2_common.h"
@@ -1489,6 +1490,90 @@ static void _build_aliases(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 4));
 }
 
+/* ========== 11. 不是比较的条件 ========== */
+
+/*
+ * cond_br 的条件多半是一次比较，lowering 把比较融进条件跳转；条件也可以是别的指令的结果，
+ * 比如一次调用的返回值或一次 and，同样只在这里用一次。
+ *   func decide() -> int：if (truthy()) return 7; else return 1;   truthy() 恒为 true
+ *   func both(a: int, b: int) -> int：if (a > 0 && b > 0) return 10; else return 20;
+ */
+static const long long g_expected_condition[3] = { 7, 10, 20 };
+
+static void _build_condition(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* truthy_entry = NULL;
+    woort_IRv2Function* const truthy =
+        _function(c, "truthy", NULL, 0, WOORT_IRv2_TYPE_BOOL, &truthy_entry);
+    _NOT_NULL(truthy);
+
+    if (truthy != NULL)
+        (void)woort_IRv2_ret(truthy_entry, woort_IRv2_const_bool(c, true));
+
+    woort_IRv2Block* decide_entry = NULL;
+    woort_IRv2Function* const decide =
+        _function(c, "decide", NULL, 0, WOORT_IRv2_TYPE_INT, &decide_entry);
+    _NOT_NULL(decide);
+
+    if (decide == NULL)
+        return;
+
+    woort_IRv2Block* const yes = _block(decide);
+    woort_IRv2Block* const no = _block(decide);
+    _NOT_NULL(yes);
+    _NOT_NULL(no);
+
+    if (yes == NULL || no == NULL)
+        return;
+
+    /* The condition is the result of the call, used here and nowhere else. */
+    (void)woort_IRv2_cond_br(decide_entry,
+        woort_IRv2_call(decide_entry, truthy, NULL, 0),
+        yes, NULL, 0, no, NULL, 0);
+    (void)woort_IRv2_ret(yes, _int(c, 7));
+    (void)woort_IRv2_ret(no, _int(c, 1));
+
+    woort_IRv2Block* both_entry = NULL;
+    woort_IRv2Function* const both =
+        _function(c, "both", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &both_entry);
+    _NOT_NULL(both);
+
+    if (both == NULL)
+        return;
+
+    woort_IRv2Block* const both_yes = _block(both);
+    woort_IRv2Block* const both_no = _block(both);
+    _NOT_NULL(both_yes);
+    _NOT_NULL(both_no);
+
+    if (both_yes == NULL || both_no == NULL)
+        return;
+
+    /* a > 0 && b > 0：and 的结果只作为条件用，两个比较各自还另有用途（喂给 and） */
+    const woort_IRv2Value* const zero = _int(c, 0);
+    (void)woort_IRv2_cond_br(both_entry,
+        woort_IRv2_and(both_entry,
+            woort_IRv2_cmp(both_entry, WOORT_IRv2_PRED_GT, woort_IRv2_param(both, 0), zero),
+            woort_IRv2_cmp(both_entry, WOORT_IRv2_PRED_GT, woort_IRv2_param(both, 1), zero)),
+        both_yes, NULL, 0, both_no, NULL, 0);
+    (void)woort_IRv2_ret(both_yes, _int(c, 10));
+    (void)woort_IRv2_ret(both_no, _int(c, 20));
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const positive[2] = { _int(c, 1), _int(c, 1) };
+    const woort_IRv2Value* const mixed[2] = { _int(c, 1), _int(c, 0) };
+    const woort_IRv2Value* const results[3] = {
+        woort_IRv2_call(e, decide, NULL, 0),
+        woort_IRv2_call(e, both, positive, 2),
+        woort_IRv2_call(e, both, mixed, 2),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 3));
+}
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -1512,6 +1597,7 @@ int main(int argc, char** argv)
     _run_both("recursion", _build_recursion, NULL, NULL, g_expected_recursion, 6);
     _run_both("unreachable", _build_unreachable, NULL, NULL, g_expected_unreachable, 2);
     _run_both("aliases", _build_aliases, NULL, NULL, g_expected_aliases, 4);
+    _run_both("condition", _build_condition, NULL, NULL, g_expected_condition, 3);
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 

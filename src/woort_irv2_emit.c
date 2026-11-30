@@ -2138,15 +2138,15 @@ static void _mark_fused_cond(_woort_IRv2LowerFunc* L)
         return;
     }
 
+    /* 条件不一定来自比较：一次调用、一个 and / not 的结果也只在这里用一次 */
     const woort_IRv2Op* const cmp =
         (const woort_IRv2Op*)b->m_ops.m_data + cond->m_def_op;
-    const uint8_t type = cmp->m_a->m_type;
-
-    if (cmp->m_kind != WOORT_IRV2_OP_CMP ||
-        (type != WOORT_IRv2_TYPE_INT && type != WOORT_IRv2_TYPE_HANDLE))
-    {
+    if (cmp->m_kind != WOORT_IRV2_OP_CMP)
         return;
-    }
+
+    const uint8_t type = cmp->m_a->m_type;
+    if (type != WOORT_IRv2_TYPE_INT && type != WOORT_IRv2_TYPE_HANDLE)
+        return;
 
     for (uint32_t j = 0; j < 2; ++j)
     {
