@@ -297,7 +297,7 @@ WOORT_NODISCARD size_t woort_vfs_get_all_paths(
 {
     woort_rwspinlock_read_lock(&g_vfs_lock);
 
-    size_t count = g_vfs_entries.m_size;
+    size_t count = woort_hashmap_size(&g_vfs_entries);
 
     if (out_paths == NULL)
     {

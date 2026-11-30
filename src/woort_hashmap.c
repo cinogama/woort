@@ -170,6 +170,11 @@ WOORT_NODISCARD bool woort_hashmap_is_empty(woort_HashMap* map)
     return map->m_size == 0;
 }
 
+WOORT_NODISCARD size_t woort_hashmap_size(const woort_HashMap* map)
+{
+    return map->m_size;
+}
+
 WOORT_NODISCARD woort_hashmap_Result woort_hashmap_insert(
     woort_HashMap* map,
     const void* key,

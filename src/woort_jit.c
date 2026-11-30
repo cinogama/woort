@@ -263,7 +263,7 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
      * m_jit_function slot at compile time, so the array must already exist
      * and be stable (never moved) for the CodeEnv's lifetime.
      */
-    const size_t jit_func_count = jit_compiled_functions_record.m_size;
+    const size_t jit_func_count = woort_hashmap_size(&jit_compiled_functions_record);
     assert(jit_func_count < (size_t)(1u << 26)); /* must fit MABC26 operand */
 
     cenv->m_jit_functions = (woort_CodeEnv_JITCompiledRecord*)calloc(

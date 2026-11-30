@@ -451,7 +451,7 @@ void woort_GC_shutdown(void)
     for (;;)
     {
         woort_rwspinlock_write_lock(&g_gc_context.m_root_vms_to_mark_mx);
-        const bool already_no_vm_exists = g_gc_context.m_root_vms_to_mark.m_size == 0;
+        const bool already_no_vm_exists = woort_hashmap_is_empty(&g_gc_context.m_root_vms_to_mark);
         {
             if (!already_no_vm_exists)
             {
@@ -464,18 +464,18 @@ void woort_GC_shutdown(void)
                 /* 限速：每秒最多一次警告，且仅在数量变化时输出 */
                 const time_t now = time(NULL);
                 if ((last_warning_time == 0 || now != last_warning_time)
-                    && g_gc_context.m_root_vms_to_mark.m_size != last_warning_vm_count)
+                    && woort_hashmap_size(&g_gc_context.m_root_vms_to_mark) != last_warning_vm_count)
                 {
                     last_warning_time = now;
-                    last_warning_vm_count = g_gc_context.m_root_vms_to_mark.m_size;
+                    last_warning_vm_count = woort_hashmap_size(&g_gc_context.m_root_vms_to_mark);
 
                     woort_log(
                         "WOORT: %zu VM(s) have not been closed during shutdown.\n",
-                        g_gc_context.m_root_vms_to_mark.m_size);
+                        woort_hashmap_size(&g_gc_context.m_root_vms_to_mark));
 
                     _woort_GC_shutdown_dump_traces_context dump_ctx;
                     dump_ctx.m_remaining_quota = WOORT_GC_SHUTDOWN_TRACE_VM_QUOTA;
-                    dump_ctx.m_total_vm_count = g_gc_context.m_root_vms_to_mark.m_size;
+                    dump_ctx.m_total_vm_count = woort_hashmap_size(&g_gc_context.m_root_vms_to_mark);
 
                     (void)woort_hashmap_foreach(
                         &g_gc_context.m_root_vms_to_mark,

@@ -98,3 +98,4 @@ WOORT_NODISCARD bool /* foreach complete */ woort_hashmap_foreach(
     void* user_data);
 
 WOORT_NODISCARD bool woort_hashmap_is_empty(woort_HashMap* map);
+WOORT_NODISCARD size_t woort_hashmap_size(const woort_HashMap* map);

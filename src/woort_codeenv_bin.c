@@ -1004,8 +1004,8 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
     /* 写入 extern 常量映射表。 */
     if (ok)
     {
-        ok = ok && _bin_write_u64(&w, (uint64_t)code_env->m_extern_constants.m_size);
-        if (ok && code_env->m_extern_constants.m_size > 0)
+        ok = ok && _bin_write_u64(&w, (uint64_t)woort_hashmap_size(&code_env->m_extern_constants));
+        if (ok && !woort_hashmap_is_empty(&code_env->m_extern_constants))
         {
             struct _WriteExternConstCtx ctx = { &strpool, &w, &ok };
             (void)woort_hashmap_foreach(&code_env->m_extern_constants,
@@ -1064,8 +1064,8 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
     /* 写入 trap 记录表。 */
     if (ok)
     {
-        ok = ok && _bin_write_u64(&w, (uint64_t)code_env->m_trap_records.m_size);
-        if (ok && code_env->m_trap_records.m_size > 0)
+        ok = ok && _bin_write_u64(&w, (uint64_t)woort_hashmap_size(&code_env->m_trap_records));
+        if (ok && !woort_hashmap_is_empty(&code_env->m_trap_records))
         {
             struct _WriteTrapCtx ctx = { code_env->m_code_begin, &w, &ok };
             (void)woort_hashmap_foreach(&code_env->m_trap_records,

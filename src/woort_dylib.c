@@ -294,9 +294,9 @@ void _woort_dylib_shutdown(void)
 {
     woort_recursive_mutex_lock(g_named_libs_mx);
 
-    if (g_named_libs.m_size > 0)
+    if (!woort_hashmap_is_empty(&g_named_libs))
     {
-        const size_t remaining = g_named_libs.m_size;
+        const size_t remaining = woort_hashmap_size(&g_named_libs);
 
         /* Collect dylib pointers safely via foreach
            (no removal during iteration avoids corrupting the linked list). */
