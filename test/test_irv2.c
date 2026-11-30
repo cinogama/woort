@@ -1631,6 +1631,8 @@ static void _build_condition(woort_IRv2Compiler* c)
  *   spins：  循环旋转的几种形状（_make_spins）：只有一个块的循环体（回边接到它自己上）、循环体在条件的
  *            假边上、带 continue 的循环、一轮也不转的循环。
  *            spins(4) = 30409，spins(-1) = 30009，spins(2) = 30209，spins(7) = 30709。
+ *   two：    多条出边的链首被两条链共用，两个定义都想直接写进同一个寄存器（_make_two）：
+ *            two(7, 334, 1) = 7，two(-2, 334, 1) = -2，two(7, 334, 0) = 3。
  */
 static woort_IRv2Function* _make_keep(woort_IRv2Compiler* c)
 {
@@ -2004,12 +2006,83 @@ static woort_IRv2Function* _make_spins(woort_IRv2Compiler* c)
     return f;
 }
 
+/*
+ * two(n, m, c)：多条出边的链首里，两个定义都想直接写进同一个寄存器。
+ *   x0 = n % 1000003; x2 = m % 1000003;
+ *   if (c) { x2 = x0; }
+ *   else { x0 = 2; while (x0 < 3) { x1 = 0; x2 = x2 % 1000003; ++x0 } x2 = x0; }
+ *   return x2 % 1000003
+ * 合流点的 x2 与循环体的 x2 共用寄存器。入口块是两条链共用的链首：x0 = n % 1000003 沿着真边那条链
+ * 成为合流点的 x2，x2 = m % 1000003 沿着假边那条链成为循环体的 x2，各让一个定义直接写进同一个寄存器，
+ * 后写的盖掉先写的（真边上读到的就是 m）。一个块里一个寄存器只能直接写一次。
+ *   two(7, 334, 1) = 7    two(-2, 334, 1) = -2    two(7, 334, 0) = 3
+ */
+static woort_IRv2Function* _make_two(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type three[3] = {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT
+    };
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "two", three, 3, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const m = woort_IRv2_param(f, 1);
+    const woort_IRv2Value* const flag = woort_IRv2_param(f, 2);
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const two = _int(c, 2);
+    const woort_IRv2Value* const three_c = _int(c, 3);
+    const woort_IRv2Value* const modulus = _int(c, 1000003);
+
+    woort_IRv2Variable* const x0 = _variable(f, "x0");
+    woort_IRv2Variable* const x1 = _variable(f, "x1");
+    woort_IRv2Variable* const x2 = _variable(f, "x2");
+
+    woort_IRv2Block* const then_block = _block(f);
+    woort_IRv2Block* const else_block = _block(f);
+    woort_IRv2Block* const head = _block(f);
+    woort_IRv2Block* const body = _block(f);
+    woort_IRv2Block* const after_loop = _block(f);
+    woort_IRv2Block* const join = _block(f);
+
+    if (x0 == NULL || x1 == NULL || x2 == NULL || then_block == NULL || else_block == NULL ||
+        head == NULL || body == NULL || after_loop == NULL || join == NULL)
+    {
+        return f;
+    }
+
+    _store(e, x0, woort_IRv2_mod(e, n, modulus));
+    _store(e, x2, woort_IRv2_mod(e, m, modulus));
+    (void)woort_IRv2_cond_br(e, flag, then_block, NULL, 0, else_block, NULL, 0);
+
+    _store(then_block, x2, _load(then_block, x0));
+    (void)woort_IRv2_br(then_block, join, NULL, 0);
+
+    _store(else_block, x0, two);
+    (void)woort_IRv2_br(else_block, head, NULL, 0);
+    (void)woort_IRv2_cond_br(head, _less(head, _load(head, x0), three_c), body, NULL, 0, after_loop, NULL, 0);
+    _store(body, x1, zero);
+    _store(body, x2, woort_IRv2_mod(body, _load(body, x2), modulus));
+    _store(body, x0, _add2(body, _load(body, x0), one));
+    (void)woort_IRv2_br(body, head, NULL, 0);
+    _store(after_loop, x2, _load(after_loop, x0));
+    (void)woort_IRv2_br(after_loop, join, NULL, 0);
+
+    (void)woort_IRv2_ret(join, woort_IRv2_mod(join, _load(join, x2), modulus));
+
+    return f;
+}
+
 static void _build_ssa_exit(woort_IRv2Compiler* c)
 {
     woort_IRv2Function* const keep = _make_keep(c);
     woort_IRv2Function* const fk = _make_fk(c);
     woort_IRv2Function* const alias = _make_alias(c);
     woort_IRv2Function* const spins = _make_spins(c);
+    woort_IRv2Function* const twofn = _make_two(c);
 
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const main = _entry(c, &e);
@@ -2070,6 +2143,17 @@ static void _build_ssa_exit(woort_IRv2Compiler* c)
         spins != NULL ? woort_IRv2_call(e, spins, minus_one, 1) : NULL,    /* 30009 */
         spins != NULL ? woort_IRv2_call(e, spins, two_n, 1) : NULL,        /* 30209 */
         spins != NULL ? woort_IRv2_call(e, spins, seven_n, 1) : NULL,      /* 30709 */
+    };
+
+    const woort_IRv2Value* const c334 = _int(c, 334);
+    const woort_IRv2Value* const args_7[3] = { seven, c334, one };
+    const woort_IRv2Value* const args_m2[3] = { _int(c, -2), c334, one };
+    const woort_IRv2Value* const args_0[3] = { seven, c334, zero };
+
+    const woort_IRv2Value* const twos[3] = {
+        twofn != NULL ? woort_IRv2_call(e, twofn, args_7, 3) : NULL,          /* 7 */
+        twofn != NULL ? woort_IRv2_call(e, twofn, args_m2, 3) : NULL,         /* -2 */
+        twofn != NULL ? woort_IRv2_call(e, twofn, args_0, 3) : NULL,          /* 3 */
     };
 
     woort_IRv2Variable* const x = _variable(main, "x");
@@ -2217,25 +2301,27 @@ static void _build_ssa_exit(woort_IRv2Compiler* c)
     const woort_IRv2Value* const nested_a = _load(o2_exit, a);          /* 40 */
     const woort_IRv2Value* const nested_s = _load(o2_exit, s);          /* 111 */
 
-    const woort_IRv2Value* const results[25] = {
+    const woort_IRv2Value* const results[28] = {
         kept[0], kept[1],
         fks[0], fks[1], fks[2], fks[3],
         aliased[0], aliased[1], aliased[2],
         spun[0], spun[1], spun[2], spun[3],
+        twos[0], twos[1], twos[2],
         latch_pi, latch_x, latch_i,
         dia_a, dia_b, dia_s,
         old_i, old_s,
         swap_a, swap_b,
         nested_a, nested_s,
     };
-    (void)woort_IRv2_ret(o2_exit, woort_IRv2_mkvec(o2_exit, results, 25));
+    (void)woort_IRv2_ret(o2_exit, woort_IRv2_mkvec(o2_exit, results, 28));
 }
 
-static const long long g_expected_ssa_exit[25] = {
+static const long long g_expected_ssa_exit[28] = {
     10077, 11084,
     -86, 114, 14, 654,
     503, 3003, 401,
     30409, 30009, 30209, 30709,
+    7, -2, 3,
     -3, -1, 7,
     8, 106, 637,
     4, 70,
@@ -2267,7 +2353,7 @@ int main(int argc, char** argv)
     _run_both("unreachable", _build_unreachable, NULL, NULL, g_expected_unreachable, 2);
     _run_both("aliases", _build_aliases, NULL, NULL, g_expected_aliases, 4);
     _run_both("condition", _build_condition, NULL, NULL, g_expected_condition, 3);
-    _run_both("ssa exit", _build_ssa_exit, NULL, NULL, g_expected_ssa_exit, 25);
+    _run_both("ssa exit", _build_ssa_exit, NULL, NULL, g_expected_ssa_exit, 28);
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 

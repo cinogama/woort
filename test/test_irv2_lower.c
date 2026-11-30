@@ -12,7 +12,8 @@
  *                  （窗口落到 -129 之下）里再做调用
  *   4. fusion   —— 比较与条件跳转融合、真目标是下一个块时只发一条跳转、br 到下一个块不发指令
  *   5. debug    —— 调试模式下的变量
- *   6. ssa exit —— 出 SSA：循环体与三层循环的循环体里没有搬运，新值就地写进循环头参数的寄存器
+ *   6. ssa exit —— 出 SSA：循环体与三层循环的循环体里没有搬运，新值就地写进循环体参数的寄存器；
+ *                  fannkuch 的两种形状：手写的 fk，与 woolang 生成的 fk2（回边隔着两个空块，fk2 还要运行）
  *
  * 除 counts / fusion / ssa exit 的小程序只解码不运行之外，其余程序都在解释器与 JIT 下运行并核对结果。
  * 解码要在 JIT 改写字节码之前做，所以每个用例编译两遍：一遍解码，一遍运行。
@@ -457,13 +458,18 @@ static void _simulate_sp(const _Fn* fn)
             jump = (int64_t)WOORT_BYTECODE(MABC26, code);
             break;
 
-        /* 相对跳转的位移从跳转指令自己的首字算起 */
+        /*
+         * 相对跳转的位移从跳转指令自己的首字算起。条件跳转按一个寄存器是否为零来跳（模式 0、1）时
+         * 位移是 16 位的 BC16；比较两个寄存器（EQ / NEQ，模式 2、3）时操作数占去两位，位移是 8 位的 C8。
+         */
         case WOORT_OPCODE_JFWDCND:
-            jump = (int64_t)ins->m_offset + (int64_t)WOORT_BYTECODE(BC16, code);
+            jump = (int64_t)ins->m_offset +
+                (int64_t)(mode >= 2 ? WOORT_BYTECODE(C8, code) : WOORT_BYTECODE(BC16, code));
             break;
 
         case WOORT_OPCODE_JBCKCND:
-            jump = (int64_t)ins->m_offset - (int64_t)WOORT_BYTECODE(BC16, code);
+            jump = (int64_t)ins->m_offset -
+                (int64_t)(mode >= 2 ? WOORT_BYTECODE(C8, code) : WOORT_BYTECODE(BC16, code));
             break;
 
         case WOORT_OPCODE_JFDCMP:
@@ -1782,6 +1788,388 @@ static void _build_fk(woort_IRv2Compiler* c)
         (void)woort_IRv2_ret(ent, woort_IRv2_mkvec(ent, NULL, 0));
 }
 
+/*
+ * fk2(n, p, q, s, klimit) -> int：test_benchmark.wo 的 fannkuch 由 woolang 生成的 IR，逐块照抄
+ * （三个向量由调用方传入；外层循环转满 klimit 次返回 -1，否则返回 sum * 1000 + maxflips）。
+ * 变量都是函数级的，i、j 被几个循环共用；翻转循环是 for (;;) { …; if (qq == 1) { …; break; } … }，
+ * 内层反转循环是 for (;;) { …; i = i + 1; j = j - 1; if (i >= j) break; }：回边隔着 continue 的合流块
+ * 与尾块两个空块才发出，带着条件的循环体是多条出边的链首。
+ *   fk2(4, ·, 1000) = 4004    fk2(5, ·, 1000) = 11007    fk2(6, ·, 10000) = 49010    fk2(5, ·, 3) = -1    fk2(4, ·, 2) = -1
+ */
+static woort_IRv2Function* _make_fk2(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[5] = {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_VEC, WOORT_IRv2_TYPE_VEC, WOORT_IRv2_TYPE_VEC, WOORT_IRv2_TYPE_INT
+    };
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "fk2", params, 5, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Type integer = WOORT_IRv2_TYPE_INT;
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const p = woort_IRv2_param(f, 1);
+    const woort_IRv2Value* const q = woort_IRv2_param(f, 2);
+    const woort_IRv2Value* const s = woort_IRv2_param(f, 3);
+    const woort_IRv2Value* const klimit = woort_IRv2_param(f, 4);
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const two = _int(c, 2);
+    const woort_IRv2Value* const three = _int(c, 3);
+    const woort_IRv2Value* const four = _int(c, 4);
+
+    /* 块按 woolang 生成的顺序编号；0 是入口 */
+    woort_IRv2Block* b[47];
+    b[0] = e;
+    for (uint32_t k = 1; k < 47; ++k)
+        b[k] = _block(f);
+
+    woort_IRv2Variable* const sign = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "sign");
+    woort_IRv2Variable* const maxflips = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "maxflips");
+    woort_IRv2Variable* const sum = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "sum");
+    woort_IRv2Variable* const i = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "i");
+    woort_IRv2Variable* const j = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "j");
+    woort_IRv2Variable* const q1 = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "q1");
+    woort_IRv2Variable* const flips = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "flips");
+    woort_IRv2Variable* const qq = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "qq");
+    woort_IRv2Variable* const swap = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "swap");
+    woort_IRv2Variable* const sx = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "sx");
+    woort_IRv2Variable* const t = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "t");
+    woort_IRv2Variable* const k = woort_IRv2_variable(f, WOORT_IRv2_TYPE_INT, "k");
+
+    _NOT_NULL(b[46]);
+    if (b[46] == NULL || sign == NULL || maxflips == NULL || sum == NULL || i == NULL || j == NULL ||
+        q1 == NULL || flips == NULL || qq == NULL || swap == NULL || sx == NULL || t == NULL || k == NULL)
+    {
+        return f;
+    }
+
+#define FK2_LD(w) _load(blk, w)
+#define FK2_ST(w, value) _store(blk, w, value)
+#define FK2_GET(vec, index) woort_IRv2_get(blk, integer, vec, index)
+#define FK2_SET(vec, index, value) (void)woort_IRv2_set(blk, vec, index, value)
+#define FK2_BR(target) (void)woort_IRv2_br(blk, b[target], NULL, 0)
+#define FK2_CB(cond, yes, no) (void)woort_IRv2_cond_br(blk, cond, b[yes], NULL, 0, b[no], NULL, 0)
+#define FK2_BLOCK(index) woort_IRv2Block* const blk = b[index]; (void)blk
+
+    /* sign = 1; maxflips = 0; sum = 0; i = 0; j = 0; k = 0; i = 1（三个 create 由调用方传入） */
+    {
+        FK2_BLOCK(0);
+        FK2_ST(sign, one);
+        FK2_ST(maxflips, zero);
+        FK2_ST(sum, zero);
+        FK2_ST(i, zero);
+        FK2_ST(j, zero);
+        FK2_ST(k, zero);
+        FK2_ST(i, one);
+        FK2_BR(3);
+    }
+
+    /* for (i = 1; i <= n; ++i) { p[i] = i; q[i] = i; s[i] = i; } */
+    {
+        FK2_BLOCK(1);
+        FK2_SET(p, FK2_LD(i), FK2_LD(i));
+        FK2_SET(q, FK2_LD(i), FK2_LD(i));
+        FK2_SET(s, FK2_LD(i), FK2_LD(i));
+        FK2_BR(2);
+    }
+    {
+        FK2_BLOCK(2);
+        FK2_ST(i, _add2(blk, FK2_LD(i), one));
+        FK2_BR(3);
+    }
+    {
+        FK2_BLOCK(3);
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_LE, FK2_LD(i), n), 1, 4);
+    }
+    {
+        FK2_BLOCK(4);
+        FK2_BR(5);
+    }
+    {
+        FK2_BLOCK(5);
+        FK2_BR(6);
+    }
+
+    /* for (;;) { q1 = p[1]; if (q1 == 1) goto 27; for (i = 2; i <= n; ++i) q[i] = p[i]; … */
+    {
+        FK2_BLOCK(6);
+        FK2_ST(q1, FK2_GET(p, one));
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_EQ, FK2_LD(q1), one), 27, 7);
+    }
+    {
+        FK2_BLOCK(7);
+        FK2_ST(i, two);
+        FK2_BR(10);
+    }
+    {
+        FK2_BLOCK(8);
+        FK2_SET(q, FK2_LD(i), FK2_GET(p, FK2_LD(i)));
+        FK2_BR(9);
+    }
+    {
+        FK2_BLOCK(9);
+        FK2_ST(i, _add2(blk, FK2_LD(i), one));
+        FK2_BR(10);
+    }
+    {
+        FK2_BLOCK(10);
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_LE, FK2_LD(i), n), 8, 11);
+    }
+    {
+        FK2_BLOCK(11);
+        FK2_BR(12);
+    }
+
+    /* flips = 1; for (;;) { qq = q[q1]; if (qq != 1) goto 17; sum += sign * flips; …; break; … } */
+    {
+        FK2_BLOCK(12);
+        FK2_ST(flips, one);
+        FK2_BR(13);
+    }
+    {
+        FK2_BLOCK(13);
+        FK2_ST(qq, FK2_GET(q, FK2_LD(q1)));
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_NE, FK2_LD(qq), one), 17, 14);
+    }
+    {
+        FK2_BLOCK(14);
+        FK2_ST(sum, _add2(blk, FK2_LD(sum), _mul2(blk, FK2_LD(sign), FK2_LD(flips))));
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_LE, FK2_LD(flips), FK2_LD(maxflips)), 16, 15);
+    }
+    {
+        FK2_BLOCK(15);
+        FK2_ST(maxflips, FK2_LD(flips));
+        FK2_BR(16);
+    }
+    {
+        FK2_BLOCK(16);
+        FK2_BR(26);
+    }
+
+    /* q[q1] = q1; if (q1 < 4) goto 24; i = 2; j = q1 - 1; for (;;) { swap q[i], q[j]; ++i; --j; if (i < j) continue; break; } */
+    {
+        FK2_BLOCK(17);
+        FK2_SET(q, FK2_LD(q1), FK2_LD(q1));
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_LT, FK2_LD(q1), four), 24, 18);
+    }
+    {
+        FK2_BLOCK(18);
+        FK2_ST(i, two);
+        FK2_ST(j, _sub2(blk, FK2_LD(q1), one));
+        FK2_BR(19);
+    }
+    {
+        FK2_BLOCK(19);
+        FK2_ST(swap, FK2_GET(q, FK2_LD(i)));
+        FK2_SET(q, FK2_LD(i), FK2_GET(q, FK2_LD(j)));
+        FK2_SET(q, FK2_LD(j), FK2_LD(swap));
+        FK2_ST(i, _add2(blk, FK2_LD(i), one));
+        FK2_ST(j, _sub2(blk, FK2_LD(j), one));
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_LT, FK2_LD(i), FK2_LD(j)), 21, 20);
+    }
+    {
+        FK2_BLOCK(20);
+        FK2_BR(23);
+    }
+    {
+        FK2_BLOCK(21);
+        FK2_BR(22);
+    }
+    {
+        FK2_BLOCK(22);
+        FK2_BR(19);
+    }
+    {
+        FK2_BLOCK(23);
+        FK2_BR(24);
+    }
+
+    /* q1 = qq; ++flips; 回到翻转循环 */
+    {
+        FK2_BLOCK(24);
+        FK2_ST(q1, FK2_LD(qq));
+        FK2_ST(flips, _add2(blk, FK2_LD(flips), one));
+        FK2_BR(25);
+    }
+    {
+        FK2_BLOCK(25);
+        FK2_BR(13);
+    }
+    {
+        FK2_BLOCK(26);
+        FK2_BR(27);
+    }
+
+    /* if (sign != 1) goto 29; swap p[2], p[1]; sign = -1; goto 44 */
+    {
+        FK2_BLOCK(27);
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_NE, FK2_LD(sign), one), 29, 28);
+    }
+    {
+        FK2_BLOCK(28);
+        FK2_ST(swap, FK2_GET(p, two));
+        FK2_SET(p, two, FK2_GET(p, one));
+        FK2_SET(p, one, FK2_LD(swap));
+        FK2_ST(sign, _int(c, -1));
+        FK2_BR(44);
+    }
+
+    /* swap p[2], p[3]; sign = 1; i = 3; for (;;) { sx = s[i]; if (sx == 1) goto 32; s[i] = sx - 1; break; … } */
+    {
+        FK2_BLOCK(29);
+        FK2_ST(swap, FK2_GET(p, two));
+        FK2_SET(p, two, FK2_GET(p, three));
+        FK2_SET(p, three, FK2_LD(swap));
+        FK2_ST(sign, one);
+        FK2_ST(i, three);
+        FK2_BR(41);
+    }
+    {
+        FK2_BLOCK(30);
+        FK2_ST(sx, FK2_GET(s, FK2_LD(i)));
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_EQ, FK2_LD(sx), one), 32, 31);
+    }
+    {
+        FK2_BLOCK(31);
+        FK2_SET(s, FK2_LD(i), _sub2(blk, FK2_LD(sx), one));
+        FK2_BR(43);
+    }
+
+    /* if (i != n) goto 34; return sum * 1000 + maxflips */
+    {
+        FK2_BLOCK(32);
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_NE, FK2_LD(i), n), 34, 33);
+    }
+    {
+        FK2_BLOCK(33);
+        (void)woort_IRv2_ret(blk, _add2(blk, _mul2(blk, FK2_LD(sum), _int(c, 1000)), FK2_LD(maxflips)));
+    }
+
+    /* s[i] = i; t = p[1]; for (j = 1; j <= i; ++j) p[j] = p[j + 1]; p[i + 1] = t; ++i; if (i <= n) goto 30 */
+    {
+        FK2_BLOCK(34);
+        FK2_SET(s, FK2_LD(i), FK2_LD(i));
+        FK2_ST(t, FK2_GET(p, one));
+        FK2_ST(j, one);
+        FK2_BR(37);
+    }
+    {
+        FK2_BLOCK(35);
+        FK2_SET(p, FK2_LD(j), FK2_GET(p, _add2(blk, FK2_LD(j), one)));
+        FK2_BR(36);
+    }
+    {
+        FK2_BLOCK(36);
+        FK2_ST(j, _add2(blk, FK2_LD(j), one));
+        FK2_BR(37);
+    }
+    {
+        FK2_BLOCK(37);
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_LE, FK2_LD(j), FK2_LD(i)), 35, 38);
+    }
+    {
+        FK2_BLOCK(38);
+        FK2_BR(39);
+    }
+    {
+        FK2_BLOCK(39);
+        FK2_SET(p, _add2(blk, FK2_LD(i), one), FK2_LD(t));
+        FK2_BR(40);
+    }
+    {
+        FK2_BLOCK(40);
+        FK2_ST(i, _add2(blk, FK2_LD(i), one));
+        FK2_BR(41);
+    }
+    {
+        FK2_BLOCK(41);
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_LE, FK2_LD(i), n), 30, 42);
+    }
+    {
+        FK2_BLOCK(42);
+        FK2_BR(43);
+    }
+    {
+        FK2_BLOCK(43);
+        FK2_BR(44);
+    }
+
+    /* ++k; k < klimit ? 6 : 46（woolang 的循环是无限的，用例要有出口）；46：return -1 */
+    {
+        FK2_BLOCK(44);
+        FK2_BR(45);
+    }
+    {
+        FK2_BLOCK(45);
+        FK2_ST(k, _add2(blk, FK2_LD(k), one));
+        FK2_CB(woort_IRv2_cmp(blk, WOORT_IRv2_PRED_LT, FK2_LD(k), klimit), 6, 46);
+    }
+    {
+        FK2_BLOCK(46);
+        (void)woort_IRv2_ret(blk, _int(c, -1));
+    }
+
+#undef FK2_LD
+#undef FK2_ST
+#undef FK2_GET
+#undef FK2_SET
+#undef FK2_BR
+#undef FK2_CB
+#undef FK2_BLOCK
+
+    return f;
+}
+
+/* 入口：fk2(4, ·, 1000)、fk2(5, ·, 1000)、fk2(6, ·, 10000)、fk2(5, ·, 3)、fk2(4, ·, 2) */
+static void _build_fk2(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const fk2 = _make_fk2(c);
+    if (fk2 == NULL)
+        return;
+
+    woort_IRv2Block* e = NULL;
+    if (_entry(c, &e) == NULL)
+        return;
+
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const zeros[7] = { zero, zero, zero, zero, zero, zero, zero };
+
+    /* 三个向量都是 n + 1 个 0（下标 0 不用），函数自己把 1..n 填成 1..n */
+    const woort_IRv2Value* const args4[5] = {
+        _int(c, 4), woort_IRv2_mkvec(e, zeros, 5), woort_IRv2_mkvec(e, zeros, 5), woort_IRv2_mkvec(e, zeros, 5),
+        _int(c, 1000)
+    };
+    const woort_IRv2Value* const args5[5] = {
+        _int(c, 5), woort_IRv2_mkvec(e, zeros, 6), woort_IRv2_mkvec(e, zeros, 6), woort_IRv2_mkvec(e, zeros, 6),
+        _int(c, 1000)
+    };
+    const woort_IRv2Value* const args6[5] = {
+        _int(c, 6), woort_IRv2_mkvec(e, zeros, 7), woort_IRv2_mkvec(e, zeros, 7), woort_IRv2_mkvec(e, zeros, 7),
+        _int(c, 10000)
+    };
+    const woort_IRv2Value* const args5b[5] = {
+        _int(c, 5), woort_IRv2_mkvec(e, zeros, 6), woort_IRv2_mkvec(e, zeros, 6), woort_IRv2_mkvec(e, zeros, 6),
+        _int(c, 3)
+    };
+    const woort_IRv2Value* const args4b[5] = {
+        _int(c, 4), woort_IRv2_mkvec(e, zeros, 5), woort_IRv2_mkvec(e, zeros, 5), woort_IRv2_mkvec(e, zeros, 5),
+        _int(c, 2)
+    };
+
+    const woort_IRv2Value* const results[5] = {
+        woort_IRv2_call(e, fk2, args4, 5),      /* 4004 */
+        woort_IRv2_call(e, fk2, args5, 5),      /* 11007 */
+        woort_IRv2_call(e, fk2, args6, 5),      /* 49010 */
+        woort_IRv2_call(e, fk2, args5b, 5),     /* -1 */
+        woort_IRv2_call(e, fk2, args4b, 5),     /* -1 */
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 5));
+}
+
+static const long long g_expected_fk2[5] = { 4004, 11007, 49010, -1, -1 };
+
 /* fn 里助记符为 mnemonic 的一元指令（操作数与目的地是它仅有的两个 [SB n]）就地写的恰好 expected 条 */
 static void _expect_in_place(const _Fn* fn, const char* mnemonic, size_t expected)
 {
@@ -1846,11 +2234,11 @@ static void _check_ssa_exit(void)
          * 三层循环的循环体里没有搬运：穿过合流点的平凡参数都去掉了，i、j、flips、sum 的新值
          * 直接写进循环体参数的寄存器；复制循环、内层循环与外层循环是旋转过的（条件在循环体末尾，
          * 回边带着比较），翻转循环的循环头里有一段读内存的指令，不旋转；合流点 join 的 sum、maxf
-         * 与外层循环头 h0 的共用寄存器，进出 h0、进出 join 都不用搬。
-         * 剩下 2 条在菱形 done 的两条边上，每个排列走一次：两条边相同的 sum := sum' 提前到分支之前
-         * 发一条，setmax 那条边上的 maxf := flips。
+         * 与外层循环头 h0 的共用寄存器，进出 h0、进出 join 都不用搬；菱形 done 的 sum += sign * flips
+         * 直接写进 join 的 sum 的寄存器，两条边都不用搬。
+         * 剩下 1 条 MOV 在 setmax 那条边上（maxf := flips），每个新的最大值走一次。
          */
-        _expect_mnemonic(g, "MOV", 2);
+        _expect_mnemonic(g, "MOV", 1);
         _expect_mnemonic(g, "CSUBI", 1);
         _expect_mnemonic(g, "LDIDVECX", 5);
         _expect_op(g, "JBCK", WOORT_OPCODE_JBCK, 1);
@@ -1860,6 +2248,34 @@ static void _check_ssa_exit(void)
 
     _report("ssa exit(fk)", fk_failures, 0);
     _dispose(&fk);
+
+    const int fk2_failures = g_failures;
+
+    _Module fk2;
+    _compile(&_build_fk2, &fk2);
+
+    const _Fn* const h = _decoded(&fk2, "fk2");
+    if (h == NULL)
+        _fail("fk2 not decoded");
+    else
+    {
+        /*
+         * 各层循环的循环体里没有搬运，自增自减都是复合指令：内层反转循环每轮 LDIDVEC ×2、STIDVECI ×2、
+         * CADDI、CSUBI、带比较的回边，与手写 LIR 相同；翻转循环体末尾的条件块隔着两个空块发回边，
+         * ++i、--j 的新值照样直接写进循环体参数的寄存器。整个函数 3 条 MOV：新的最大值（maxflips := flips）、
+         * 翻转循环每轮的 q1 := qq（LIR 也有）、每个排列一次的 sum := sum'；两条 ADDI 是下标 j + 1、i + 1。
+         */
+        _expect_mnemonic(h, "MOV", 3);
+        _expect_mnemonic(h, "ADDI", 2);
+        _expect_mnemonic(h, "SUBI", 1);
+        _expect_op(h, "JBCK", WOORT_OPCODE_JBCK, 1);
+        _simulate_all(&fk2);
+    }
+
+    _report("ssa exit(fk2)", fk2_failures, 0);
+    _dispose(&fk2);
+
+    _run_both("ssa exit(fk2)", &_build_fk2, NULL, NULL, g_expected_fk2, 5);
 }
 
 /* ========== Main ========== */

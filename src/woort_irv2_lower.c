@@ -1547,7 +1547,9 @@ static int _count_register_exit_reads(
 }
 
 /*
- * 链：以 b 结尾的一串块，前面的每一块只有一个前驱、一条出边，块块相接，并且都排布在后面那块之前。
+ * 链：以 b 结尾的一串块，块块相接：从 b 往前，每一块只有一个前驱，并且都排布在后面那块之前。
+ * 中间的块只有一条出边；链首可以有多条出边——for (;;) { …; if (c) break; } 的循环体就是这样，
+ * 回边隔着 continue 的合流块与尾块两个空块才发出——它的指令结果沿着这一条路原样流到 b。
  * 链上的块在 b 之前发射，b 的终结指令的边上可以用它们定义的值。
  * chain[0] 是链首，chain[count - 1] 是 b；返回块数。
  */
@@ -1570,10 +1572,14 @@ static uint32_t _chain(
         const _woort_IRv2PredRef* const ref =
             (const _woort_IRv2PredRef*)woort_vector_at(&info->m_preds, 0);
         const woort_IRv2Block* const pred = _block_at(L, ref->m_block);
-        if (_woort_IRv2_info(L, pred)->m_edges.m_size != 1 || pred->m_index >= last->m_index)
+        if (pred->m_index >= last->m_index)
             break;
 
         chain[count++] = pred;
+
+        /* 多条出边的是链首 */
+        if (_woort_IRv2_info(L, pred)->m_edges.m_size != 1)
+            break;
     }
 
     for (uint32_t i = 0; i < count / 2; ++i)
@@ -1696,12 +1702,49 @@ static int _chain_reads(
 }
 
 /*
+ * x 的出边里，不通向 next 的那些上，有没有与 param 共用寄存器的块参数要搬进 src 以外的值。
+ */
+static bool _other_edge_writes(
+    _woort_IRv2LowerFunc* L,
+    const woort_IRv2Block* x,
+    const woort_IRv2Block* next,
+    const woort_IRv2Value* src,
+    const woort_IRv2Value* param)
+{
+    const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, x);
+
+    for (size_t e = 0; e < info->m_edges.m_size; ++e)
+    {
+        const _woort_IRv2Edge* const edge =
+            (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, e);
+        if (edge->m_target == next)
+            continue;
+
+        for (size_t k = 0; k < edge->m_target->m_params.m_size; ++k)
+        {
+            const woort_IRv2Value* const q =
+                *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_target->m_params, k);
+
+            if (q->m_use_count != 0 && q->m_live == param->m_live &&
+                _woort_IRv2_root(_woort_IRv2_edge_arg(edge, (uint32_t)k)) != src)
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/*
  * 规划哪些定义直接写进目标块参数的寄存器。
  *
  * 边上的搬运是「参数 = 实参」。实参是链上一条指令的结果时，若参数的寄存器从那条指令之后
  * 到跳转都不再被读，就让那条指令直接以参数的寄存器为目标，这条搬运就不需要了。
  * 结果可以还有别的用途，只要都在这条链上和链尾的终结边上：那之后它的寄存器被进目标块的边改写。
- * 一个参数在一条链上只直接写一次。都要在发射之前做完：一条链上前面的块先发射。
+ * 一个寄存器在一条链上只直接写一次；多条出边的链首被它的每条出边各算一次，所以一个块里也只直接写一次
+ * （x0 = a; x2 = b; if (c) { x2 = x0 } else { x2 = x2 % m }：x0 与 x2 的新值都直接写进 x2 的寄存器就互相盖掉）。
+ * 都要在发射之前做完：一条链上前面的块先发射。
  */
 static bool _plan_direct(_woort_IRv2LowerFunc* L)
 {
@@ -1709,14 +1752,17 @@ static bool _plan_direct(_woort_IRv2LowerFunc* L)
         return true;
 
     const size_t blocks = L->m_block_count;
+    const size_t words = L->m_param_words;
     const woort_IRv2Block** const chain =
         (const woort_IRv2Block**)malloc(blocks * sizeof(woort_IRv2Block*));
     const woort_IRv2Value** const taken =
         (const woort_IRv2Value**)malloc(L->m_param_count * sizeof(woort_IRv2Value*));
+    /* 各块里已经有定义直接写进去的寄存器（位图，按块） */
+    uint64_t* const taken_in = (uint64_t*)calloc(blocks * words, sizeof(uint64_t));
     woort_Vector operands;
     woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
-    bool ok = chain != NULL && taken != NULL;
+    bool ok = chain != NULL && taken != NULL && taken_in != NULL;
 
     for (uint32_t i = 0; ok && i < blocks; ++i)
     {
@@ -1762,10 +1808,17 @@ static bool _plan_direct(_woort_IRv2LowerFunc* L)
                 if (j == count)
                     continue;
 
-                /* 这个寄存器在链上已经有定义直接写进来了 */
-                bool already = false;
-                for (size_t n = 0; n < taken_count; ++n)
-                    already = already || taken[n]->m_live == param->m_live;
+                /*
+                 * 定义所在的块不是链尾时，它的其它出边上不能有写这个寄存器的搬运（可能提前到分支之前，
+                 * 链上这条路也会执行）：目标块里共用这个寄存器的参数，实参得就是 src 本身。
+                 */
+                if (j + 1 < count && _other_edge_writes(L, chain[j], chain[j + 1], src, param))
+                    continue;
+
+                /* 这个寄存器在链上、在定义所在的块里都已经有定义直接写进来了 */
+                bool already = _BIT_TEST(taken_in + (size_t)src->m_def_block->m_index * words, param->m_live);
+                for (size_t n = 0; n < taken_count && !already; ++n)
+                    already = taken[n]->m_live == param->m_live;
                 if (already)
                     continue;
 
@@ -1786,11 +1839,13 @@ static bool _plan_direct(_woort_IRv2LowerFunc* L)
                 ((woort_IRv2Value*)src)->m_flags |= WOORT_IRV2_VALUE_DIRECT;
                 ((woort_IRv2Value*)src)->m_extra = param;
                 taken[taken_count++] = param;
+                _BIT_SET(taken_in + (size_t)src->m_def_block->m_index * words, param->m_live);
             }
         }
     }
 
     woort_vector_deinit(&operands);
+    free(taken_in);
     free((void*)chain);
     free((void*)taken);
 

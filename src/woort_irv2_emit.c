@@ -2203,13 +2203,12 @@ static bool _same_expectation(
 /*
  * 条件跳转。
  *
- * 一条边上的搬运能放在跳转之前，当且仅当另一条边的目标不被这条边的目标支配：
- * 目标块的参数寄存器只在它支配的块里被读，另一条路只要不经过这个目标，就读不到被改写的值。
+ * 一条边上的搬运放在跳转之前（两条路都会执行）要满足 _hoist_group 的条件，并且另一条边不是回边。
  * 不能提前的边，搬运放进一个只为它单开的块，跳转直接跳进那个块：
  *
  *   - 两边都能提前：搬完再发一条（必要时取反的）条件跳转；
  *   - 只有一边能提前：另一边的搬运落在分支之后；
- *   - 都不能提前（两个目标相同，或者互相支配）：两边各开一个块。
+ *   - 都不能提前：两边各开一个块。
  */
 static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
 {
@@ -2235,10 +2234,14 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
 
     const _woort_IRv2Copy* const copies = (_woort_IRv2Copy*)L->m_copies.m_data;
 
-    /* 提前的搬运两条路都会执行：对另一条边要安全（_hoist_group） */
-    bool hoist_true = true_count != 0 && !_woort_IRv2_dominates(L, if_true, if_false) &&
+    /*
+     * 提前的搬运两条路都会执行：对另一条边要安全（_hoist_group）。另一条边是回边（它的目标支配本块）
+     * 时不提前：那组搬运每轮迭代都要执行一遍，而它只有出循环的那条路要。回边的那组反而要提前，
+     * 出循环那条路上与它相同的搬运就不用再发。
+     */
+    bool hoist_true = true_count != 0 && !_woort_IRv2_dominates(L, if_false, b) &&
         _hoist_group(L, false_edge, 0, true_count);
-    bool hoist_false = false_count != 0 && !_woort_IRv2_dominates(L, if_false, if_true) &&
+    bool hoist_false = false_count != 0 && !_woort_IRv2_dominates(L, if_true, b) &&
         _hoist_group(L, true_edge, true_count, false_count);
 
     /*
