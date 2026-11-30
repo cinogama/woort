@@ -232,7 +232,7 @@ static bool _mark_reachable(_woort_IRv2LowerFunc* L)
     {
         woort_IRv2Block* const b =
             *(woort_IRv2Block* const*)woort_vector_at(&stack, woort_vector_size(&stack) - 1);
-        woort_vector_erase_at(&stack, woort_vector_size(&stack) - 1);
+        (void)woort_vector_pop_back(&stack);
 
         _woort_IRv2_info(L, b)->m_reachable = true;
         ok = _visit_successors(L, &stack, stamp, b);

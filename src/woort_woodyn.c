@@ -545,10 +545,8 @@
     WOODYN_WRAP(woort_REPLPrinter_destroy)                                  \
     WOODYN_WRAP(woort_REPLPrinter_flush)
 
-static woort_Dylib* _s_libwoort_woodyn = NULL;
-static const woort_ExternLibFunc _s_libwoort_woodyn_funcs[] = {
-#define WOODYN_WRAP(F) {#F, (void*)&F},
-    /* 导出表要点名已废弃的 woort_CodeEnv_lock / unlock，取它们的地址会触发废弃警告 */
+/* 导出表要点名已废弃的 woort_CodeEnv_lock / unlock，取它们的地址会触发废弃警告；
+   GCC 的语法分析器不接受出现在初始化列表里的 #pragma，屏蔽包在整个声明外面 */
 #if defined(_MSC_VER)
 #pragma warning(push)
 #pragma warning(disable : 4996)
@@ -556,15 +554,20 @@ static const woort_ExternLibFunc _s_libwoort_woodyn_funcs[] = {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
+
+static woort_Dylib* _s_libwoort_woodyn = NULL;
+static const woort_ExternLibFunc _s_libwoort_woodyn_funcs[] = {
+#define WOODYN_WRAP(F) {#F, (void*)&F},
     WOODYN_WOORT_FUNCTION_LIST
+#undef WOODYN_WRAP
+    WOORT_EXTERN_LIB_FUNC_END
+};
+
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #elif defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
-#undef WOODYN_WRAP
-    WOORT_EXTERN_LIB_FUNC_END
-};
 
 WOORT_NODISCARD bool woort_woodyn_init(void)
 {
