@@ -55,7 +55,7 @@ static void _woort_WAIPO_BreakpointCollection_init(
 static void _woort_WAIPO_BreakpointCollection_deinit(
     woort_WAIPO_BreakpointCollection* collection)
 {
-    for (size_t i = 0; i < collection->m_user_breakpoints.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&collection->m_user_breakpoints); ++i)
     {
         woort_WAIPO_UserBreakpoint* ub =
             (woort_WAIPO_UserBreakpoint*)woort_vector_at(
@@ -222,7 +222,7 @@ WOORT_NODISCARD static bool _woort_WAIPO_BreakpointCollection_add_user_breakpoin
                 collection, ips[i]);
 
         /* 回滚：取消已生效的断点并移除条目 */
-        for (size_t j = 0; j < emplaced->m_ips.m_size; ++j)
+        for (size_t j = 0; j < woort_vector_size(&emplaced->m_ips); ++j)
             _woort_WAIPO_BreakpointCollection_cancel_debug_break_at_without_lock(
                 collection,
                 *(const woort_Bytecode**)woort_vector_at(&emplaced->m_ips, j));
@@ -230,7 +230,7 @@ WOORT_NODISCARD static bool _woort_WAIPO_BreakpointCollection_add_user_breakpoin
         woort_vector_deinit(&emplaced->m_ips);
         (void)woort_vector_erase_at(
             &collection->m_user_breakpoints,
-            collection->m_user_breakpoints.m_size - 1);
+            woort_vector_size(&collection->m_user_breakpoints) - 1);
         return false;
     }
 
@@ -319,7 +319,7 @@ WOORT_NODISCARD static const woort_WAIPO_UserBreakpoint*
 _woort_WAIPO_BreakpointCollection_get_user_breakpoint_at_without_lock(
     woort_WAIPO_BreakpointCollection* collection, size_t index)
 {
-    assert(index < collection->m_user_breakpoints.m_size);
+    assert(index < woort_vector_size(&collection->m_user_breakpoints));
 
     const woort_WAIPO_UserBreakpoint* const result =
         (const woort_WAIPO_UserBreakpoint*)woort_vector_at(
@@ -358,7 +358,7 @@ _woort_WAIPO_BreakpointCollection_find_user_breakpoint_and_get_info(
     /* 编号稳定且不复用，按编号线性查找而非下标 */
     bool found = false;
 
-    const size_t count = collection->m_user_breakpoints.m_size;
+    const size_t count = woort_vector_size(&collection->m_user_breakpoints);
     for (size_t i = 0; i < count; ++i)
     {
         const woort_WAIPO_UserBreakpoint* user_breakpoint =
@@ -391,7 +391,7 @@ static void _woort_WAIPO_BreakpointCollection_remove_user_breakpoint_at_without_
         (woort_WAIPO_UserBreakpoint*)woort_vector_at(
             &collection->m_user_breakpoints, index);
 
-    for (size_t k = 0; k < ub->m_ips.m_size; ++k)
+    for (size_t k = 0; k < woort_vector_size(&ub->m_ips); ++k)
     {
         _woort_WAIPO_BreakpointCollection_cancel_debug_break_at_without_lock(
             collection,
@@ -410,7 +410,7 @@ WOORT_NODISCARD static bool _woort_WAIPO_BreakpointCollection_delete_user_breakp
     woort_rwspinlock_write_lock(&collection->m_rwspin);
 
     /* 编号稳定且不复用，按编号线性查找而非下标 */
-    const size_t count = collection->m_user_breakpoints.m_size;
+    const size_t count = woort_vector_size(&collection->m_user_breakpoints);
     bool found = false;
 
     for (size_t i = 0; i < count; ++i)
@@ -437,11 +437,11 @@ static void _woort_WAIPO_BreakpointCollection_clear_user_breakpoints(
 
     /* 从尾部向前逐条移除，erase_at 无需搬移后续元素；编号分配器不重置，
        清空后新设断点仍不与历史编号冲突 */
-    while (collection->m_user_breakpoints.m_size != 0)
+    while (woort_vector_size(&collection->m_user_breakpoints) != 0)
     {
         _woort_WAIPO_BreakpointCollection_remove_user_breakpoint_at_without_lock(
             collection,
-            collection->m_user_breakpoints.m_size - 1);
+            woort_vector_size(&collection->m_user_breakpoints) - 1);
     }
     woort_rwspinlock_write_unlock(&collection->m_rwspin);
 }
@@ -464,7 +464,7 @@ WOORT_NODISCARD static bool _woort_WAIPO_BreakpointCollection_query_breakpoints(
 {
     woort_rwspinlock_read_lock(&collection->m_rwspin);
 
-    const size_t count = collection->m_user_breakpoints.m_size;
+    const size_t count = woort_vector_size(&collection->m_user_breakpoints);
     bool canceled = false;
 
     for (size_t i = 0; i < count; ++i)
@@ -530,7 +530,7 @@ static bool _woort_WAIPO_collect_break_ip_callback(
     const woort_Bytecode* ip = ctx->m_cenv->m_code_begin + bytecode_offset;
 
     /* 同一偏移只记录一次 */
-    for (size_t k = 0; k < ctx->m_ips->m_size; ++k)
+    for (size_t k = 0; k < woort_vector_size(ctx->m_ips); ++k)
     {
         if (*(const woort_Bytecode**)woort_vector_at(ctx->m_ips, k) == ip)
             return true;
@@ -1612,7 +1612,7 @@ WOORT_NODISCARD size_t woort_WAIPO_Debugger_do_get_local_count(
 
     (void)trace;
     (void)cenv;
-    return local_vars->m_size;
+    return woort_vector_size(local_vars);
 }
 
 static void _woort_WAIPO_Debugger_set_local_variable_info(
@@ -1692,7 +1692,7 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_get_variable_by_name(
         woort_Value* const sb_addr =
             current_vm->m_stack_end - trace.m_callstack_offset_of_base;
 
-        for (size_t i = 0; i < local_vars->m_size; ++i)
+        for (size_t i = 0; i < woort_vector_size(local_vars); ++i)
         {
             const woort_LocalVarDebugInfo* info =
                 (const woort_LocalVarDebugInfo*)woort_vector_at(
@@ -1712,7 +1712,7 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_get_variable_by_name(
         /*
          * 搜索当前 CodeEnv 中的静态变量。
          */
-        for (size_t i = 0; i < cenv->m_pdb.m_static_var_debug_info.m_size; ++i)
+        for (size_t i = 0; i < woort_vector_size(&cenv->m_pdb.m_static_var_debug_info); ++i)
         {
             const woort_StaticVarDebugInfo* info =
                 (const woort_StaticVarDebugInfo*)woort_vector_at(
@@ -1724,7 +1724,7 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_get_variable_by_name(
             _woort_WAIPO_Debugger_set_static_variable_info(
                 &variable_info,
                 info,
-                cenv->m_const_records.m_size,
+                woort_vector_size(&cenv->m_const_records),
                 cenv->m_data_begin);
 
             if (!callback(&variable_info, userdata))
@@ -1771,7 +1771,7 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_set_source_breakpoint(
 
     woort_CodeEnv_foreach(&_woort_WAIPO_break_by_file_line_callback, &ctx);
 
-    if (ctx.m_ips.m_size == 0)
+    if (woort_vector_size(&ctx.m_ips) == 0)
     {
         woort_vector_deinit(&ctx.m_ips);
         return false;
@@ -1780,7 +1780,7 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_set_source_breakpoint(
     const bool added = _woort_WAIPO_BreakpointCollection_add_user_breakpoint(
         &debugger->m_breakpoint_collection,
         (const woort_Bytecode* const*)ctx.m_ips.m_data,
-        ctx.m_ips.m_size,
+        woort_vector_size(&ctx.m_ips),
         line,
         out_id,
         "%s",
@@ -1807,7 +1807,7 @@ static bool _woort_WAIPO_break_by_func_callback(
      * 函数名按子串匹配，可能命中多个函数（含跨 CodeEnv 的同名函数），
      * 枚举全部命中入口，合并为同一个断点。
      */
-    for (size_t i = 0; i < cenv->m_function_boundaries.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&cenv->m_function_boundaries); ++i)
     {
         const woort_FunctionBoundary* boundary =
             (const woort_FunctionBoundary*)woort_vector_at(
@@ -1838,7 +1838,7 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_set_function_breakpoint(
 
     woort_CodeEnv_foreach(&_woort_WAIPO_break_by_func_callback, &ctx);
 
-    if (ctx.m_ips.m_size == 0)
+    if (woort_vector_size(&ctx.m_ips) == 0)
     {
         woort_vector_deinit(&ctx.m_ips);
         return false;
@@ -1847,7 +1847,7 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_set_function_breakpoint(
     const bool added = _woort_WAIPO_BreakpointCollection_add_user_breakpoint(
         &debugger->m_breakpoint_collection,
         (const woort_Bytecode* const*)ctx.m_ips.m_data,
-        ctx.m_ips.m_size,
+        woort_vector_size(&ctx.m_ips),
         WOORT_WAIPO_DEBUGGER_BREAKPOINT_NO_LINE,
         out_id,
         "%s",

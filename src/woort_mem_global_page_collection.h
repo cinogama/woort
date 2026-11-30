@@ -55,12 +55,12 @@ WOORT_NODISCARD static inline woort_mem_PageHead* woort_mem_free_page_list_pick(
     woort_spinlock_lock(&self->m_spin);
     {
         woort_mem_PageHead* page = NULL;
-        while (self->m_pages.m_size > 0)
+        while (woort_vector_size(&self->m_pages) > 0)
         {
             page = *(woort_mem_PageHead**)
-                woort_vector_at(&self->m_pages, self->m_pages.m_size - 1);
+                woort_vector_at(&self->m_pages, woort_vector_size(&self->m_pages) - 1);
             if (!woort_vector_erase_at(
-                    &self->m_pages, self->m_pages.m_size - 1))
+                    &self->m_pages, woort_vector_size(&self->m_pages) - 1))
             {
                 WOORT_DEBUG("woort_vector_erase_at failed in free page list pick");
                 abort();
@@ -146,7 +146,7 @@ static inline void woort_mem_gpc_remove_marked_run_out_pages(
 
         woort_spinlock_lock(&free_list->m_spin);
         {
-            for (size_t i = 0; i < free_list->m_pages.m_size; ++i)
+            for (size_t i = 0; i < woort_vector_size(&free_list->m_pages); ++i)
             {
                 woort_mem_PageHead* page =
                     *(woort_mem_PageHead**)

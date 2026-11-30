@@ -490,10 +490,10 @@ static void woort_mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
 
     while (true)
     {
-        if (self->m_local_work.m_size == 0)
+        if (woort_vector_size(&self->m_local_work) == 0)
             woort_mem_gcworker_drain_queue_into_local(self);
 
-        if (self->m_local_work.m_size == 0)
+        if (woort_vector_size(&self->m_local_work) == 0)
         {
             woort_atomic_store_explicit(
                 &self->m_is_draining,
@@ -504,10 +504,10 @@ static void woort_mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
 
         woort_mem_UnitHead* const unit =
             *(woort_mem_UnitHead**)woort_vector_at(
-                &self->m_local_work, self->m_local_work.m_size - 1);
+                &self->m_local_work, woort_vector_size(&self->m_local_work) - 1);
 
         (void)woort_vector_erase_at(
-            &self->m_local_work, self->m_local_work.m_size - 1);
+            &self->m_local_work, woort_vector_size(&self->m_local_work) - 1);
 
         assert(WOORT_MEM_UNIT_LIFE_SELF_MARKED
             == woort_atomic_load_explicit(

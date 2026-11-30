@@ -1217,7 +1217,7 @@ static bool _collect_edge(
 {
     const woort_IRv2Block* const target = edge->m_target;
 
-    for (size_t k = 0; k < target->m_params.m_size; ++k)
+    for (size_t k = 0; k < woort_vector_size(&target->m_params); ++k)
     {
         const woort_IRv2Value* const param =
             *(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, k);
@@ -1386,7 +1386,7 @@ static bool _emit_once(
     _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, L->m_block);
     woort_IRLabel* const label = _woort_IRv2_label(L, op->m_target);
 
-    for (size_t k = 0; k < info->m_edges.m_size; ++k)
+    for (size_t k = 0; k < woort_vector_size(&info->m_edges); ++k)
     {
         const _woort_IRv2Edge* const edge =
             (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k);
@@ -1405,16 +1405,16 @@ static bool _emit_once(
          * 目标不支配本块时搬运直接放在 JIFINITED 之前，落下来的那条路接着读本块：
          * 本块里还要读、或者块末还活着的寄存器不能在这里改写。
          */
-        bool before = L->m_copies.m_size != 0 && !_woort_IRv2_dominates(L, op->m_target, L->m_block);
-        for (size_t i = 0; before && i < L->m_copies.m_size; ++i)
+        bool before = woort_vector_size(&L->m_copies) != 0 && !_woort_IRv2_dominates(L, op->m_target, L->m_block);
+        for (size_t i = 0; before && i < woort_vector_size(&L->m_copies); ++i)
         {
             before = !_woort_IRv2_live_in(L, L->m_block,
                 ((_woort_IRv2Copy*)L->m_copies.m_data)[i].m_param);
         }
 
-        if (L->m_copies.m_size == 0 || before)
+        if (woort_vector_size(&L->m_copies) == 0 || before)
         {
-            return _emit_copies(L, 0, L->m_copies.m_size) &&
+            return _emit_copies(L, 0, woort_vector_size(&L->m_copies)) &&
                 woort_IR_jifinited(lf, flag, label);
         }
 
@@ -1425,7 +1425,7 @@ static bool _emit_once(
             woort_IR_jifinited(lf, flag, split) &&
             woort_IR_jmp(lf, resume) &&
             woort_IR_bind(lf, split) &&
-            _emit_copies(L, 0, L->m_copies.m_size) &&
+            _emit_copies(L, 0, woort_vector_size(&L->m_copies)) &&
             woort_IR_jmp(lf, label) &&
             woort_IR_bind(lf, resume);
     }
@@ -1764,7 +1764,7 @@ static bool _remove_dead(
     const woort_IRv2Block* const b = L->m_block;
     const bool debug_variables = L->m_compiler->m_debug_variables != 0;
 
-    for (size_t i = b->m_ops.m_size; i-- > 0;)
+    for (size_t i = woort_vector_size(&b->m_ops); i-- > 0;)
     {
         const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
 
@@ -1783,7 +1783,7 @@ static bool _remove_dead(
         if (!_woort_IRv2_operands(op, WOORT_IRv2_TERM_NONE, operands))
             return false;
 
-        for (size_t k = 0; k < operands->m_size; ++k)
+        for (size_t k = 0; k < woort_vector_size(operands); ++k)
         {
             const woort_IRv2Value* const root = *(const woort_IRv2Value* const*)woort_vector_at(operands, k);
             assert(root->m_use_count != 0);
@@ -1800,7 +1800,7 @@ static void _mark_fused_gets(_woort_IRv2LowerFunc* L)
     const woort_IRv2Block* const b = L->m_block;
     const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
 
-    for (size_t i = 0; i < b->m_ops.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&b->m_ops); ++i)
     {
         if (ops[i].m_kind != WOORT_IRV2_OP_CAST || L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL)
             continue;
@@ -1830,7 +1830,7 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L)
     const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
     const uint32_t window = L->m_window;
 
-    for (size_t i = 0; i < b->m_ops.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&b->m_ops); ++i)
     {
         const woort_IRv2Op* const op = &ops[i];
 
@@ -1927,7 +1927,7 @@ static const _woort_IRv2Edge* _terminator_edge(
 {
     const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, L->m_block);
 
-    for (size_t k = 0; k < info->m_edges.m_size; ++k)
+    for (size_t k = 0; k < woort_vector_size(&info->m_edges); ++k)
     {
         const _woort_IRv2Edge* const edge =
             (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k);
@@ -2150,7 +2150,7 @@ static bool _hoist_group(
         const woort_IRv2Value* const value = _woort_IRv2_root(copies[i].m_src);
         bool owned = false;
 
-        for (size_t k = 0; k < target->m_params.m_size; ++k)
+        for (size_t k = 0; k < woort_vector_size(&target->m_params); ++k)
         {
             const woort_IRv2Value* const param =
                 *(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, k);
@@ -2185,7 +2185,7 @@ static bool _same_expectation(
 {
     const woort_IRv2Block* const target = first->m_target;
 
-    for (size_t k = 0; k < target->m_params.m_size; ++k)
+    for (size_t k = 0; k < woort_vector_size(&target->m_params); ++k)
     {
         const woort_IRv2Value* const param =
             *(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, k);
@@ -2226,11 +2226,11 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
     if (!_collect_edge(L, true_edge))
         return false;
 
-    const size_t true_count = L->m_copies.m_size;
+    const size_t true_count = woort_vector_size(&L->m_copies);
     if (!_collect_edge(L, false_edge))
         return false;
 
-    const size_t false_count = L->m_copies.m_size - true_count;
+    const size_t false_count = woort_vector_size(&L->m_copies) - true_count;
 
     const _woort_IRv2Copy* const copies = (_woort_IRv2Copy*)L->m_copies.m_data;
 
@@ -2251,7 +2251,7 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
      */
     if (hoist_true && hoist_false)
     {
-        for (size_t i = true_count; i < L->m_copies.m_size; ++i)
+        for (size_t i = true_count; i < woort_vector_size(&L->m_copies); ++i)
         {
             if (!_same_expectation(L, true_edge, &copies[i]))
             {
@@ -2431,7 +2431,7 @@ static bool _emit_terminator(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
         const _woort_IRv2Edge* const edge = _terminator_edge(L, 0);
 
         woort_vector_clear(&L->m_copies);
-        return _collect_edge(L, edge) && _emit_copies(L, 0, L->m_copies.m_size) && _jump(L, edge->m_target);
+        return _collect_edge(L, edge) && _emit_copies(L, 0, woort_vector_size(&L->m_copies)) && _jump(L, edge->m_target);
     }
 
     default:
@@ -2465,7 +2465,7 @@ static bool _straight_after(
     if (pred->m_block != from->m_index || in->m_position != UINT32_MAX)
         return false;
 
-    for (size_t k = 0; k < info->m_edges.m_size; ++k)
+    for (size_t k = 0; k < woort_vector_size(&info->m_edges); ++k)
     {
         if (((const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k))->m_position != UINT32_MAX)
             return false;
@@ -2482,7 +2482,7 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
     _woort_IRv2LowerFunc* L,
     woort_IRv2Block* b)
 {
-    const size_t count = b->m_ops.m_size;
+    const size_t count = woort_vector_size(&b->m_ops);
 
     L->m_block = b;
     L->m_fused = NULL;
@@ -2497,10 +2497,10 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
     L->m_hoisted_count = 0;
 
     if (L->m_hoisted_block != NULL && L->m_hoisted_block == L->m_emitted &&
-        b->m_params.m_size == 0 && _straight_after(L, _woort_IRv2_info(L, b), L->m_hoisted_block))
+        woort_vector_size(&b->m_params) == 0 && _straight_after(L, _woort_IRv2_info(L, b), L->m_hoisted_block))
     {
         L->m_hoisted = (const woort_IRv2Value* const*)L->m_hoisted_pairs.m_data;
-        L->m_hoisted_count = L->m_hoisted_pairs.m_size;
+        L->m_hoisted_count = woort_vector_size(&L->m_hoisted_pairs);
     }
 
     if (count > L->m_op_capacity)

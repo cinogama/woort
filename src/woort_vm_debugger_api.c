@@ -416,7 +416,7 @@ WOORT_NODISCARD size_t woort_VMRuntime_Debugger_serialize_value(
     const bool ok = _woort_serialize_dynbox_to_buf_for_debug(
         value->m_dynamic, &buf, &visited_set, 0, true);
 
-    const size_t content_len = ok ? buf.m_size : 0;
+    const size_t content_len = ok ? woort_vector_size(&buf) : 0;
 
     if (ok && value_content_buf_len != 0)
     {

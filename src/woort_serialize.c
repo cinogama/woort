@@ -906,7 +906,7 @@ WOORT_NODISCARD bool _woort_serialize_map_impl(
     woort_hashmap_deinit(&visited_set);
 
     const woort_GCString* const gcstr = woort_GCString_make_string(
-        buf.m_data, buf.m_size);
+        buf.m_data, woort_vector_size(&buf));
     woort_vector_deinit(&buf);
 
     dst->m_string = gcstr;
@@ -947,7 +947,7 @@ WOORT_NODISCARD bool _woort_serialize_vec_impl(
     woort_hashmap_deinit(&visited_set);
 
     const woort_GCString* const gcstr = woort_GCString_make_string(
-        buf.m_data, buf.m_size);
+        buf.m_data, woort_vector_size(&buf));
     woort_vector_deinit(&buf);
 
     dst->m_string = gcstr;

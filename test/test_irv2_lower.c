@@ -268,7 +268,7 @@ static void _compile(_Build build, _Module* m)
         return;
     }
 
-    for (size_t i = 0; i < m->m_compiler->m_functions.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_functions); ++i)
     {
         const woort_IRv2Function* const f =
             *(const woort_IRv2Function* const*)woort_vector_at(&m->m_compiler->m_functions, i);
@@ -1553,14 +1553,14 @@ static void _check_debug(void)
         static const char* const names[2] = { "i", "acc" };
         const woort_Vector* const records = &main->m_function->m_lir->m_local_var_records;
 
-        if (records->m_size != 2)
+        if (woort_vector_size(records) != 2)
             _fail("debug(main): %u variables recorded for the debugger, expected 2",
-                (unsigned)records->m_size);
+                (unsigned)woort_vector_size(records));
 
         for (size_t k = 0; k < 2; ++k)
         {
             size_t matches = 0;
-            for (size_t j = 0; j < records->m_size; ++j)
+            for (size_t j = 0; j < woort_vector_size(records); ++j)
             {
                 const woort_LocalVarRecord* const record =
                     (const woort_LocalVarRecord*)woort_vector_at(records, j);
@@ -1596,9 +1596,9 @@ static void _check_debug(void)
         _check_reserves(plain, 1, 0, 0);
         _simulate_all(&ssa);
 
-        if (plain->m_function->m_lir->m_local_var_records.m_size != 0)
+        if (woort_vector_size(&plain->m_function->m_lir->m_local_var_records) != 0)
             _fail("debug(main, ssa): %u variables recorded for the debugger, expected 0",
-                (unsigned)plain->m_function->m_lir->m_local_var_records.m_size);
+                (unsigned)woort_vector_size(&plain->m_function->m_lir->m_local_var_records));
     }
 
     _dispose(&ssa);

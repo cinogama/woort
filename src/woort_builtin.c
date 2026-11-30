@@ -239,7 +239,7 @@ static woort_api woort_builtin_input_read_s(void)
     }
     (void)woort_vm_swap(this_vm);
 
-    const woort_api r = woort_ret_buffer(vec.m_data, vec.m_size);
+    const woort_api r = woort_ret_buffer(vec.m_data, woort_vector_size(&vec));
     woort_vector_deinit(&vec);
     return r;
 }

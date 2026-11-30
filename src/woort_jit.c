@@ -236,7 +236,7 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
     woort_JIT_CompileFunctionContext value;
     value.m_jit_function = NULL;
 
-    for (size_t fidx = 0; fidx < cenv->m_function_boundaries.m_size; ++fidx)
+    for (size_t fidx = 0; fidx < woort_vector_size(&cenv->m_function_boundaries); ++fidx)
     {
         value.m_boundary = &env_function_boundaries[fidx];
         value.m_index = fidx;
@@ -324,7 +324,7 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
     const woort_ConstRecord* const env_constants =
         (const woort_ConstRecord*)cenv->m_const_records.m_data;
 
-    for (size_t cidx = 0; cidx < cenv->m_const_records.m_size; ++cidx)
+    for (size_t cidx = 0; cidx < woort_vector_size(&cenv->m_const_records); ++cidx)
     {
         switch (env_constants[cidx].m_type)
         {

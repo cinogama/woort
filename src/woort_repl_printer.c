@@ -58,7 +58,7 @@ WOORT_NODISCARD bool woort_REPLPrinter_print_mixed(
         woort_util_ptr_hash,
         woort_util_ptr_equal);
 
-    const size_t origin_buf_len = printer->m_print_buffer.m_size;
+    const size_t origin_buf_len = woort_vector_size(&printer->m_print_buffer);
     if (!_woort_serialize_dynbox_to_buf(
         boxed,
         &printer->m_print_buffer,
@@ -86,7 +86,7 @@ WOORT_NODISCARD bool woort_REPLPrinter_print_debug(
         woort_util_ptr_hash,
         woort_util_ptr_equal);
 
-    const size_t origin_buf_len = printer->m_print_buffer.m_size;
+    const size_t origin_buf_len = woort_vector_size(&printer->m_print_buffer);
     if (!_woort_serialize_dynbox_to_buf_for_debug(
         boxed,
         &printer->m_print_buffer,
@@ -108,7 +108,7 @@ WOORT_NODISCARD bool woort_REPLPrinter_print_string(
 {
     const size_t str_len = strlen(str);
 
-    const size_t origin_buf_len = printer->m_print_buffer.m_size;
+    const size_t origin_buf_len = woort_vector_size(&printer->m_print_buffer);
     if (!woort_vector_resize(&printer->m_print_buffer, origin_buf_len + str_len))
         return false;
 
@@ -123,7 +123,7 @@ WOORT_NODISCARD bool woort_REPLPrinter_print_string(
 WOORT_NODISCARD woort_REPLPrinter_FlushResult woort_REPLPrinter_flush(
     woort_REPLPrinter* printer)
 {
-    if (printer->m_print_buffer.m_size == 0)
+    if (woort_vector_size(&printer->m_print_buffer) == 0)
         return WOORT_REPL_PRINTER_FLUSH_NOTHING;
 
     const char zero = '\0';
@@ -139,7 +139,7 @@ WOORT_NODISCARD woort_REPLPrinter_FlushResult woort_REPLPrinter_flush(
     {
         printer->m_print_callback(
             printer->m_print_buffer.m_data,
-            printer->m_print_buffer.m_size - 1,
+            woort_vector_size(&printer->m_print_buffer) - 1,
             printer->m_print_callback_param);
     }
 

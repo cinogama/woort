@@ -237,7 +237,7 @@ static void _woort_CodeEnv_GC_destroy(woort_GCUnit* unit)
     woort_vector_deinit(&code_env->m_function_boundaries);
 
     /* 释放常量记录数据 */
-    for (size_t i = 0; i < code_env->m_const_records.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&code_env->m_const_records); ++i)
     {
         woort_ConstRecord* rec = (woort_ConstRecord*)woort_vector_at(
             &code_env->m_const_records, i);
@@ -247,7 +247,7 @@ static void _woort_CodeEnv_GC_destroy(woort_GCUnit* unit)
     woort_vector_deinit(&code_env->m_const_records);
 
     /* 释放关联的外部库 */
-    for (size_t i = 0; i < code_env->m_extern_libs.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&code_env->m_extern_libs); ++i)
     {
         woort_Dylib* lib = *(woort_Dylib**)woort_vector_at(&code_env->m_extern_libs, i);
         woort_dylib_unload(lib, WOORT_DYLIB_UNREF);
@@ -722,7 +722,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_source_maps(
     woort_CodeEnv* env,
     const woort_Vector* function_source_map)
 {
-    const uint32_t func_count = (uint32_t)function_source_map->m_size;
+    const uint32_t func_count = (uint32_t)woort_vector_size(function_source_map);
 
     /* 计算总条目数 */
     uint32_t total_entries = 0;
@@ -732,7 +732,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_source_maps(
             (const woort_Function_SourceMap*)woort_vector_at(
                 (woort_Vector*)function_source_map, i);
 
-        total_entries += (uint32_t)fsm->m_entries.m_size;
+        total_entries += (uint32_t)woort_vector_size(&fsm->m_entries);
     }
 
     if (total_entries == 0)
@@ -756,7 +756,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_source_maps(
             (const woort_Function_SourceMap*)woort_vector_at(
                 (woort_Vector*)function_source_map, i);
         const woort_Vector* vec = &fsm->m_entries;
-        for (size_t j = 0; j < vec->m_size; ++j)
+        for (size_t j = 0; j < woort_vector_size(vec); ++j)
         {
             const woort_SourceMap_Entry* src =
                 (const woort_SourceMap_Entry*)woort_vector_at(
@@ -836,15 +836,15 @@ void woort_CodeEnv_set_debug_info(
     const woort_Vector* function_source_map,
     const woort_Vector* static_var_debug)
 {
-    const uint32_t func_count = (uint32_t)function_source_map->m_size;
-    const uint32_t static_count = (uint32_t)static_var_debug->m_size;
+    const uint32_t func_count = (uint32_t)woort_vector_size(function_source_map);
+    const uint32_t static_count = (uint32_t)woort_vector_size(static_var_debug);
 
     /*
      * 转移局部变量调试信息。
      * 边界表由先行的 set_source_maps() 按同一 function_source_map 顺序
      * 构建，按下标平行遍历即得每个函数的 boundary，无需任何查找。
      */
-    assert(env->m_function_boundaries.m_size == function_source_map->m_size);
+    assert(woort_vector_size(&env->m_function_boundaries) == woort_vector_size(function_source_map));
 
     for (uint32_t i = 0; i < func_count; ++i)
     {
@@ -856,7 +856,7 @@ void woort_CodeEnv_set_debug_info(
             (const woort_FunctionBoundary*)woort_vector_at(
                 &env->m_function_boundaries, i);
 
-        if (f->m_local_var_records.m_size == 0)
+        if (woort_vector_size(&f->m_local_var_records) == 0)
             continue;
 
         woort_Vector* bucket = NULL;
@@ -874,7 +874,7 @@ void woort_CodeEnv_set_debug_info(
         if (emplace_result == WOORT_HASHMAP_RESULT_OK)
             woort_vector_init(bucket, sizeof(woort_LocalVarDebugInfo));
 
-        for (size_t j = 0; j < f->m_local_var_records.m_size; ++j)
+        for (size_t j = 0; j < woort_vector_size(&f->m_local_var_records); ++j)
         {
             const woort_LocalVarRecord* rec =
                 (const woort_LocalVarRecord*)woort_vector_at(
@@ -937,7 +937,7 @@ WOORT_NODISCARD
     uint32_t bytecode_offset)
 {
     const woort_Vector* vec = &env->m_function_boundaries;
-    const uint32_t count = (uint32_t)vec->m_size;
+    const uint32_t count = (uint32_t)woort_vector_size(vec);
 
     if (count == 0)
         return NULL;
@@ -1140,7 +1140,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_const_record(
     /* OPTIONAL */ const char* func_name)
 {
     assert(env != NULL);
-    assert((size_t)cidx < env->m_const_records.m_size);
+    assert((size_t)cidx < woort_vector_size(&env->m_const_records));
 
     woort_ConstRecord* rec = (woort_ConstRecord*)woort_vector_at(
         &env->m_const_records, cidx);
@@ -1200,7 +1200,7 @@ woort_Opcode_Global woort_CodeEnv_cidx_for_script_function(
     const woort_ConstRecord* const env_constants =
         (const woort_ConstRecord*)cenv->m_const_records.m_data;
 
-    for (size_t i = 0; i < cenv->m_const_records.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&cenv->m_const_records); ++i)
     {
         if (env_constants[i].m_type == WOORT_CONST_TYPE_SCRIPT_FUNC
             && cenv->m_data_begin[i].m_script_function == script_function)
@@ -1225,7 +1225,7 @@ void woort_CodeEnv_dejit(woort_CodeEnv* cenv)
      * SCRIPT_FUNC slots are no longer touched during JIT, so nothing to restore
      * for them. Only clear the JIT pointer cached on closure objects.
      */
-    for (size_t cidx = 0; cidx < cenv->m_const_records.m_size; ++cidx)
+    for (size_t cidx = 0; cidx < woort_vector_size(&cenv->m_const_records); ++cidx)
     {
         if (env_constants[cidx].m_type == WOORT_CONST_TYPE_SCRIPT_CLOSURE)
         {

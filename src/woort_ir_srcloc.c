@@ -47,7 +47,7 @@ void woort_StringPool_init(woort_StringPool* pool)
 void woort_StringPool_deinit(woort_StringPool* pool)
 {
     /* 释放所有已分配的字符串 */
-    for (size_t i = 0; i < pool->m_strings.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&pool->m_strings); ++i)
     {
         char** str_ptr = (char**)woort_vector_at(&pool->m_strings, i);
         free(*str_ptr);
@@ -91,7 +91,7 @@ WOORT_NODISCARD /* OPTIONAL */ const char* woort_StringPool_intern(
     if (ins_result != WOORT_HASHMAP_RESULT_OK)
     {
         /* 回滚：从 vector 中移除最后一个条目并释放 */
-        pool->m_strings.m_size--;
+        (void)woort_vector_pop_back(&pool->m_strings);
         free(dup);
         return NULL;
     }
@@ -122,24 +122,25 @@ WOORT_NODISCARD bool woort_SourceLocationStack_push(
 
 void woort_SourceLocationStack_pop(woort_SourceLocationStack* stack)
 {
-    assert(stack->m_stack.m_size > 0);
-    stack->m_stack.m_size--;
+    assert(woort_vector_size(&stack->m_stack) > 0);
+    (void)woort_vector_pop_back(&stack->m_stack);
 }
 
 WOORT_NODISCARD /* OPTIONAL */ const woort_SourceLocation*
 woort_SourceLocationStack_top(const woort_SourceLocationStack* stack)
 {
-    if (stack->m_stack.m_size == 0)
+    const size_t count = woort_vector_size(&stack->m_stack);
+    if (count == 0)
         return NULL;
 
     return (const woort_SourceLocation*)woort_vector_at(
-        (woort_Vector*)&stack->m_stack, stack->m_stack.m_size - 1);
+        (woort_Vector*)&stack->m_stack, count - 1);
 }
 
 WOORT_NODISCARD bool woort_SourceLocationStack_empty(
     const woort_SourceLocationStack* stack)
 {
-    return stack->m_stack.m_size == 0;
+    return woort_vector_size(&stack->m_stack) == 0;
 }
 
 /* ========================================================================

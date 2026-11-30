@@ -370,7 +370,7 @@ WOORT_NODISCARD const woort_Bytecode* woort_JIT_CodeEnv_code_end(const woort_Cod
 
 WOORT_NODISCARD size_t woort_JIT_CodeEnv_constant_count(const woort_CodeEnv* cenv)
 {
-    return cenv->m_const_records.m_size;
+    return woort_vector_size(&cenv->m_const_records);
 }
 
 WOORT_NODISCARD const woort_Value* woort_JIT_CodeEnv_static_data(const woort_CodeEnv* cenv)

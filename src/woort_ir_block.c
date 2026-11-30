@@ -733,7 +733,7 @@ WOORT_NODISCARD bool woort_IR_bind(
 {
     /* 记录绑定位置（当前指令列表的末尾就是即将插入的位置） */
     label->m_bound = true;
-    label->m_bind_index = (uint32_t)f->m_instructions.m_size;
+    label->m_bind_index = (uint32_t)woort_vector_size(&f->m_instructions);
 
     _EMIT_BEGIN(f, WOORT_IROP_KIND_LABEL);
     op_->m_label = label;

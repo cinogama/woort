@@ -155,7 +155,7 @@ static int64_t first_pushrchk_operand(
     woort_IRCompiler* irc,
     const woort_IRFunction* f)
 {
-    if (f->m_code_offset >= irc->m_committed_codes.m_size)
+    if (f->m_code_offset >= woort_vector_size(&irc->m_committed_codes))
         return -1;
 
     const woort_Bytecode bc =

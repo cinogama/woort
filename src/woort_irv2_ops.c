@@ -77,7 +77,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit(
     op->m_prev_consumer = b->m_last_consumer;
     op->m_prev_effect = b->m_last_effect;
 
-    const uint32_t index = (uint32_t)(b->m_ops.m_size - 1);
+    const uint32_t index = (uint32_t)(woort_vector_size(&b->m_ops) - 1);
     if (_woort_IRv2_is_consumer(kind))
         b->m_last_consumer = index;
     if (_woort_IRv2_is_barrier(kind))
@@ -106,7 +106,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit_result(
 
     op->m_result = result;
     result->m_def_block = b;
-    result->m_def_op = (uint32_t)(b->m_ops.m_size - 1);
+    result->m_def_op = (uint32_t)(woort_vector_size(&b->m_ops) - 1);
     return op;
 }
 
@@ -702,7 +702,7 @@ static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
     assert(args != NULL || argc == 0);
 
     woort_IRv2Function* const f = b->m_function;
-    const uint32_t op_index = (uint32_t)b->m_ops.m_size;
+    const uint32_t op_index = (uint32_t)woort_vector_size(&b->m_ops);
 
     /* 先把分配做完再往块里追加：失败时块里不会留下半条指令 */
     /* OPTIONAL */ const woort_IRv2Value* const* copy = NULL;
@@ -1237,7 +1237,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_once(
     assert(flag->m_type == WOORT_IRv2_TYPE_INT);
     assert(target->m_function == b->m_function);
     assert(target != *(woort_IRv2Block* const*)woort_vector_at(&b->m_function->m_blocks, 0));
-    assert(target->m_params.m_size == 0);
+    assert(woort_vector_size(&target->m_params) == 0);
 
     woort_IRv2Op* const op = _woort_IRv2_emit(b, WOORT_IRV2_OP_ONCE);
     if (op == NULL)

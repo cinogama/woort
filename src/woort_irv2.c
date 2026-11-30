@@ -101,14 +101,14 @@ static bool _same_constant(const woort_IRv2Constant* a, const woort_IRv2Constant
 static bool _grow_const_slots(woort_IRv2Compiler* c)
 {
     const size_t capacity =
-        c->m_const_slots.m_size < 16 ? 16 : c->m_const_slots.m_size * 2;
+        woort_vector_size(&c->m_const_slots) < 16 ? 16 : woort_vector_size(&c->m_const_slots) * 2;
 
     woort_vector_clear(&c->m_const_slots);
     if (!woort_vector_resize(&c->m_const_slots, capacity))
         return false;
     memset(c->m_const_slots.m_data, 0, capacity * sizeof(uint32_t));
 
-    for (size_t i = 0; i < c->m_constants.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&c->m_constants); ++i)
     {
         const woort_IRv2Constant* const e =
             (const woort_IRv2Constant*)woort_vector_at(&c->m_constants, i);
@@ -144,13 +144,13 @@ static const woort_IRv2Value* _intern_constant(
     io_entry->m_hash = _hash_constant(io_entry);
 
     /* 装填因子不超过 1/2 */
-    if ((size_t)c->m_interned_count + 1 > c->m_const_slots.m_size / 2 &&
+    if ((size_t)c->m_interned_count + 1 > woort_vector_size(&c->m_const_slots) / 2 &&
         !_grow_const_slots(c))
     {
         return NULL;
     }
 
-    size_t slot = (size_t)io_entry->m_hash & (c->m_const_slots.m_size - 1);
+    size_t slot = (size_t)io_entry->m_hash & (woort_vector_size(&c->m_const_slots) - 1);
     for (;;)
     {
         const uint32_t stored =
@@ -164,10 +164,10 @@ static const woort_IRv2Value* _intern_constant(
         if (_same_constant(existing, io_entry))
             return existing->m_value;
 
-        slot = (slot + 1) & (c->m_const_slots.m_size - 1);
+        slot = (slot + 1) & (woort_vector_size(&c->m_const_slots) - 1);
     }
 
-    io_entry->m_pool_index = (uint32_t)c->m_constants.m_size;
+    io_entry->m_pool_index = (uint32_t)woort_vector_size(&c->m_constants);
 
     woort_IRv2Value* const value =
         (woort_IRv2Value*)calloc(1, sizeof(woort_IRv2Value));
@@ -195,7 +195,7 @@ WOORT_NODISCARD const woort_IRv2Constant* _woort_IRv2_constant_at(
     uint32_t index)
 {
     assert(c != NULL);
-    assert(index < c->m_constants.m_size);
+    assert(index < woort_vector_size(&c->m_constants));
     return (const woort_IRv2Constant*)woort_vector_at(&c->m_constants, index);
 }
 
@@ -213,7 +213,7 @@ WOORT_NODISCARD uint32_t _woort_IRv2_function_raw_const(
     memset(&e, 0, sizeof(e));
     e.m_kind = WOORT_IRV2_CONST_FUNCTION;
     e.m_type = WOORT_IRv2_TYPE_CLOSURE;
-    e.m_pool_index = (uint32_t)c->m_constants.m_size;
+    e.m_pool_index = (uint32_t)woort_vector_size(&c->m_constants);
     e.m_function = function;
 
     if (!woort_vector_push_back(&c->m_constants, 1, &e))
@@ -303,16 +303,16 @@ WOORT_NODISCARD uint32_t _woort_IRv2_current_srcloc(woort_IRv2Function* f)
         return WOORT_SRCLOC_INVALID_INDEX;
 
     /* 绝大多数指令与上一条共享位置 */
-    if (f->m_source_locations.m_size != 0)
+    if (woort_vector_size(&f->m_source_locations) != 0)
     {
         const woort_SourceLocation* const last =
             (const woort_SourceLocation*)woort_vector_at(
-                &f->m_source_locations, f->m_source_locations.m_size - 1);
+                &f->m_source_locations, woort_vector_size(&f->m_source_locations) - 1);
         if (woort_SourceLocation_equal(top, last))
-            return (uint32_t)(f->m_source_locations.m_size - 1);
+            return (uint32_t)(woort_vector_size(&f->m_source_locations) - 1);
     }
 
-    for (size_t i = 0; i + 1 < f->m_source_locations.m_size; ++i)
+    for (size_t i = 0; i + 1 < woort_vector_size(&f->m_source_locations); ++i)
     {
         if (woort_SourceLocation_equal(
                 top, (const woort_SourceLocation*)woort_vector_at(&f->m_source_locations, i)))
@@ -322,7 +322,7 @@ WOORT_NODISCARD uint32_t _woort_IRv2_current_srcloc(woort_IRv2Function* f)
     if (!woort_vector_push_back(&f->m_source_locations, 1, top))
         return WOORT_SRCLOC_INVALID_INDEX; /* OOM：降级为无源码信息 */
 
-    return (uint32_t)(f->m_source_locations.m_size - 1);
+    return (uint32_t)(woort_vector_size(&f->m_source_locations) - 1);
 }
 
 /* ========================================================================
@@ -349,7 +349,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Compiler* woort_IRv2_com
 
 static void _destroy_block(woort_IRv2Block* b)
 {
-    for (size_t i = 0; i < b->m_ops.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&b->m_ops); ++i)
     {
         woort_IRv2Op* const op = (woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
         free((void*)op->m_args);
@@ -364,7 +364,7 @@ static void _destroy_block(woort_IRv2Block* b)
 
 static void _destroy_function(woort_IRv2Function* f)
 {
-    for (size_t i = 0; i < f->m_blocks.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&f->m_blocks); ++i)
         _destroy_block(*(woort_IRv2Block**)woort_vector_at(&f->m_blocks, i));
 
     /* SPREAD_STRUCT 拥有字段类型数组 */
@@ -395,17 +395,17 @@ WOORT_IRv2_API void woort_IRv2_close(
 {
     assert(c != NULL);
 
-    for (size_t i = 0; i < c->m_functions.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&c->m_functions); ++i)
         _destroy_function(*(woort_IRv2Function**)woort_vector_at(&c->m_functions, i));
 
-    for (size_t i = 0; i < c->m_globals.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&c->m_globals); ++i)
     {
         woort_IRv2Global* const g =
             *(woort_IRv2Global**)woort_vector_at(&c->m_globals, i);
         free(g);
     }
 
-    for (size_t i = 0; i < c->m_constants.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&c->m_constants); ++i)
     {
         const woort_IRv2Constant* const e =
             (const woort_IRv2Constant*)woort_vector_at(&c->m_constants, i);
@@ -416,10 +416,10 @@ WOORT_IRv2_API void woort_IRv2_close(
         free((void*)e->m_value);
     }
 
-    for (size_t i = 0; i < c->m_extra_values.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&c->m_extra_values); ++i)
         free(*(woort_IRv2Value**)woort_vector_at(&c->m_extra_values, i));
 
-    for (size_t i = 0; i < c->m_natives.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&c->m_natives); ++i)
         free(*(woort_IRv2Native**)woort_vector_at(&c->m_natives, i));
 
     woort_vector_deinit(&c->m_functions);
@@ -668,7 +668,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
     memset(&e, 0, sizeof(e));
     e.m_kind = WOORT_IRV2_CONST_CLOSURE;
     e.m_type = WOORT_IRv2_TYPE_CLOSURE;
-    e.m_pool_index = (uint32_t)c->m_constants.m_size;
+    e.m_pool_index = (uint32_t)woort_vector_size(&c->m_constants);
     e.m_function = function;
 
     woort_IRv2Value* const value =
@@ -697,7 +697,7 @@ WOORT_NODISCARD WOORT_IRv2_API woort_IRConstantIndex woort_IRv2_add_constant(
     assert(c != NULL);
     assert(!c->m_finished);
 
-    const uint32_t index = (uint32_t)c->m_constants.m_size;
+    const uint32_t index = (uint32_t)woort_vector_size(&c->m_constants);
 
     woort_IRv2Constant e;
     memset(&e, 0, sizeof(e));
@@ -716,7 +716,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
     woort_IRv2Type type)
 {
     assert(c != NULL);
-    assert(index < c->m_constants.m_size);
+    assert(index < woort_vector_size(&c->m_constants));
     assert(type != WOORT_IRv2_TYPE_VOID);
 
     woort_IRv2Value* const value =
@@ -743,7 +743,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Native* woort_IRv2_nativ
     woort_IRv2Type return_type)
 {
     assert(c != NULL);
-    assert(index < c->m_constants.m_size);
+    assert(index < woort_vector_size(&c->m_constants));
 
     woort_IRv2Native* const n = (woort_IRv2Native*)calloc(1, sizeof(woort_IRv2Native));
     if (n == NULL)
@@ -781,7 +781,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Global* woort_IRv2_globa
 
     g->m_compiler = c;
     g->m_type = (uint8_t)type;
-    g->m_index = (uint32_t)c->m_globals.m_size;
+    g->m_index = (uint32_t)woort_vector_size(&c->m_globals);
 
     if (name != NULL)
     {
@@ -941,7 +941,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Function* woort_IRv2_fun
     } while (0);
 
     /* OOM：入口块若已建好却没进 m_blocks，先把它的向量释放掉 */
-    if (entry != NULL && f->m_blocks.m_size == 0)
+    if (entry != NULL && woort_vector_size(&f->m_blocks) == 0)
     {
         woort_vector_deinit(&entry->m_params);
         woort_vector_deinit(&entry->m_ops);
@@ -981,7 +981,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_function_export(
 
     /* 名字在编译器内唯一；入口函数用的 WOORT_DEFAULT_ENTRY 也不能撞上 */
     assert(strcmp(symbol, WOORT_DEFAULT_ENTRY) != 0);
-    for (size_t i = 0; i < c->m_functions.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&c->m_functions); ++i)
     {
         const woort_IRv2Function* const g =
             *(const woort_IRv2Function* const*)woort_vector_at(&c->m_functions, i);
@@ -1088,7 +1088,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Block* woort_IRv2_block(
         return NULL;
 
     bool placed;
-    size_t place = f->m_blocks.m_size - 1;
+    size_t place = woort_vector_size(&f->m_blocks) - 1;
     if (insert_before == NULL)
     {
         placed = woort_vector_push_back(&f->m_blocks, 1, &b);
@@ -1098,7 +1098,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Block* woort_IRv2_block(
         assert(insert_before->m_function == f);
 
         size_t found = 0;
-        while (found < f->m_blocks.m_size &&
+        while (found < woort_vector_size(&f->m_blocks) &&
             *(woort_IRv2Block* const*)woort_vector_at(&f->m_blocks, found) != insert_before)
             ++found;
 
@@ -1117,7 +1117,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Block* woort_IRv2_block(
     }
 
     /* 下标从插入点起都变了 */
-    for (size_t i = place; i < f->m_blocks.m_size; ++i)
+    for (size_t i = place; i < woort_vector_size(&f->m_blocks); ++i)
         (*(woort_IRv2Block**)woort_vector_at(&f->m_blocks, i))->m_index = (uint32_t)i;
 
     return b;
@@ -1128,7 +1128,7 @@ WOORT_NODISCARD WOORT_IRv2_API const woort_IRv2Value* woort_IRv2_block_param(
     uint32_t index)
 {
     assert(b != NULL);
-    assert(index < b->m_params.m_size);
+    assert(index < woort_vector_size(&b->m_params));
     return *(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, index);
 }
 
@@ -1147,7 +1147,7 @@ static uint32_t _check_branch(
     assert(args != NULL || arg_count == 0);
     assert(target->m_function == b->m_function);
     assert(target != *(woort_IRv2Block* const*)woort_vector_at(&b->m_function->m_blocks, 0));
-    assert(arg_count == target->m_params.m_size);
+    assert(arg_count == woort_vector_size(&target->m_params));
 
     for (uint32_t i = 0; i < arg_count; ++i)
     {
@@ -1306,7 +1306,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
 
     ref->m_extra = v;
     ref->m_def_block = b;
-    ref->m_def_op = (uint32_t)b->m_ops.m_size;
+    ref->m_def_op = (uint32_t)woort_vector_size(&b->m_ops);
     return ref;
 }
 

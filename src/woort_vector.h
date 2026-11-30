@@ -25,12 +25,16 @@ typedef struct woort_Vector
 void woort_vector_init(woort_Vector* vector, size_t element_size);
 void woort_vector_deinit(woort_Vector* vector);
 
+WOORT_NODISCARD size_t woort_vector_size(const woort_Vector* vector);
+
 WOORT_NODISCARD bool woort_vector_reserve(woort_Vector* vector, size_t new_capacity);
 WOORT_NODISCARD bool woort_vector_resize(woort_Vector* vector, size_t new_size);
 WOORT_NODISCARD bool woort_vector_emplace_back(woort_Vector* vector, size_t count, void** out_element);
 WOORT_NODISCARD bool woort_vector_push_back(woort_Vector* vector, size_t count, const void* element);
 WOORT_NODISCARD bool woort_vector_insert(woort_Vector* vector, size_t place, const void* element);
 void woort_vector_clear(woort_Vector* vector);
+/* Removes the last element; returns false if the vector is empty. */
+WOORT_NODISCARD bool woort_vector_pop_back(woort_Vector* vector);
 
 WOORT_NODISCARD bool woort_vector_index(const woort_Vector* vector, size_t index, void** out_element);
 WOORT_NODISCARD void* woort_vector_at(const woort_Vector* vector, size_t index);

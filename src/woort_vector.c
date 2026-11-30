@@ -27,6 +27,10 @@ void woort_vector_deinit(woort_Vector* vector)
     }
     vector->m_capacity = 0;
 }
+size_t woort_vector_size(const woort_Vector* vector)
+{
+    return vector->m_size;
+}
 
 WOORT_NODISCARD bool woort_vector_reserve(woort_Vector* vector, size_t new_capacity)
 {
@@ -81,6 +85,14 @@ WOORT_NODISCARD bool woort_vector_push_back(woort_Vector* vector, size_t count, 
 void woort_vector_clear(woort_Vector* vector)
 {
     vector->m_size = 0;
+}
+WOORT_NODISCARD bool woort_vector_pop_back(woort_Vector* vector)
+{
+    if (vector->m_size == 0)
+        return false;
+
+    vector->m_size--;
+    return true;
 }
 WOORT_NODISCARD bool woort_vector_index(const woort_Vector* vector, size_t index, void** out_element)
 {

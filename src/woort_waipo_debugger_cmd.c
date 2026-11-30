@@ -270,8 +270,8 @@ static bool _woort_WAIPO_list_codeenv_callback(
         (const void*)cenv->m_code_begin,
         (const void*)cenv->m_code_end,
         cenv->m_data_count,
-        cenv->m_const_records.m_size,
-        cenv->m_function_boundaries.m_size);
+        woort_vector_size(&cenv->m_const_records),
+        woort_vector_size(&cenv->m_function_boundaries));
 
     ++ctx->m_index;
     return true;
@@ -444,7 +444,7 @@ static void _woort_WAIPO_emit_source_line(
 WOORT_NODISCARD static bool _woort_WAIPO_bp_lines_contains(
     const woort_Vector* bp_lines, size_t line)
 {
-    for (size_t i = 0; i < bp_lines->m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(bp_lines); ++i)
     {
         if (*(const size_t*)woort_vector_at(bp_lines, i) == line)
             return true;
@@ -483,7 +483,7 @@ static void _woort_WAIPO_print_source_file(
      * 将每个断点地址反查回源码位置，文件与当前展示文件一致时
      * 记录其起始行（srcloc 行号，0 起始），供逐行输出时标记断点。
      */
-    for (size_t i = 0; i < bp_ips.m_size; ++i)
+    for (size_t i = 0; i < woort_vector_size(&bp_ips); ++i)
     {
         const woort_Bytecode* const ip =
             *(const woort_Bytecode* const*)woort_vector_at(&bp_ips, i);
@@ -785,7 +785,7 @@ static bool _woort_WAIPO_dis_search_func_callback(
     _woort_WAIPO_DisSearchFuncContext* ctx =
         (_woort_WAIPO_DisSearchFuncContext*)user_data;
 
-    const size_t boundary_count = cenv->m_function_boundaries.m_size;
+    const size_t boundary_count = woort_vector_size(&cenv->m_function_boundaries);
     for (size_t i = 0; i < boundary_count; ++i)
     {
         const woort_FunctionBoundary* boundary =
@@ -856,7 +856,7 @@ static woort_WAIPO_CommandResult _woort_WAIPO_cmd_dis(
 
         if (func_name != NULL)
         {
-            const size_t boundary_count = cenv->m_function_boundaries.m_size;
+            const size_t boundary_count = woort_vector_size(&cenv->m_function_boundaries);
             for (size_t i = 0; i < boundary_count; ++i)
             {
                 const woort_FunctionBoundary* boundary =
@@ -1109,7 +1109,7 @@ void _woort_WAIPO_print_value(woort_DynBox boxed, bool is_fuzzy)
     if (_woort_serialize_dynbox_to_buf_for_debug(
         boxed, &buf, &visited_set, 0, is_fuzzy))
     {
-        (void)printf("%.*s", (int)buf.m_size, (const char*)buf.m_data);
+        (void)printf("%.*s", (int)woort_vector_size(&buf), (const char*)buf.m_data);
     }
 
     woort_vector_deinit(&buf);
@@ -1238,7 +1238,7 @@ static woort_WAIPO_CommandResult _woort_WAIPO_cmd_global(
     /*
      * m_data_begin 前 m_const_records.m_size 个槽位为常量区，其余为静态区。
      */
-    const size_t const_count = cenv->m_const_records.m_size;
+    const size_t const_count = woort_vector_size(&cenv->m_const_records);
 
     if (global_index < const_count)
     {
@@ -1259,7 +1259,7 @@ static woort_WAIPO_CommandResult _woort_WAIPO_cmd_global(
         const char* var_name = NULL;
 
         for (size_t i = 0;
-            i < cenv->m_pdb.m_static_var_debug_info.m_size; ++i)
+            i < woort_vector_size(&cenv->m_pdb.m_static_var_debug_info); ++i)
         {
             const woort_StaticVarDebugInfo* info =
                 (const woort_StaticVarDebugInfo*)woort_vector_at(
