@@ -1131,7 +1131,9 @@ static uint32_t _check_branch(
     for (uint32_t i = 0; i < arg_count; ++i)
     {
         _woort_IRv2_use(b->m_function, args[i]);
-        assert(_woort_IRv2_root(args[i])->m_type ==
+
+        /* 看值自己的类型，不看它别名的根：整数族之间换类型的别名是合法的实参 */
+        assert(woort_IRv2_type_of(args[i]) ==
             (*(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, i))->m_type);
     }
 
@@ -1225,7 +1227,9 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_ret(
     {
         assert(value != NULL);
         _woort_IRv2_use(f, value);
-        assert(_woort_IRv2_root(value)->m_type == f->m_return_type);
+
+        /* 看值自己的类型，不看它别名的根：整数族之间换类型的别名是合法的返回值 */
+        assert(woort_IRv2_type_of(value) == f->m_return_type);
     }
 
     b->m_terminator = WOORT_IRv2_TERM_RET;

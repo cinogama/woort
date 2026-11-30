@@ -17,6 +17,7 @@
  *   9. recursion  —— 深层递归：直接递归、互相递归、每层往窗口槽里建闭包、每层走一次压栈路径，
  *                    期间 VM 的栈不断加长
  *  10. unreachable —— 不可达的块：带终结指令的与没有终结指令的都不影响入口块里变量读取的解析
+ *  11. aliases    —— 整数族的别名：BOOL / NIL / HANDLE 的别名当作 INT 返回、作为块参数的实参
  */
 
 #include "test_irv2_common.h"
@@ -1396,6 +1397,98 @@ static void _build_unreachable(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
 }
 
+/* ========== 10. 整数族的别名 ========== */
+
+/*
+ * cast() 在整数族内部不产生指令，只换类型：别名带着转换之后的类型，它的根还是原来的类型。
+ * 返回值与块参数的实参看的是前者。
+ *   func flag(c: int) -> int：return (c < 1) as int     BOOL 的别名当作 INT 返回
+ *   func nil_int() -> int：return nil as int            NIL 的别名当作 INT 返回
+ *   func held() -> int：变量里先放一个 HANDLE 的别名，在循环里加两次
+ *                        第一条进入循环头的边上，块参数的实参就是这个别名
+ */
+static const long long g_expected_aliases[4] = { 1, 0, 0, 9 };
+
+static void _build_aliases(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* flag_entry = NULL;
+    woort_IRv2Function* const flag =
+        _function(c, "flag", g_one_int, 1, WOORT_IRv2_TYPE_INT, &flag_entry);
+    _NOT_NULL(flag);
+
+    if (flag != NULL)
+    {
+        (void)woort_IRv2_ret(flag_entry,
+            _to_int(flag_entry, _less(flag_entry, woort_IRv2_param(flag, 0), _int(c, 1))));
+    }
+
+    woort_IRv2Block* nil_entry = NULL;
+    woort_IRv2Function* const nil_int =
+        _function(c, "nil_int", NULL, 0, WOORT_IRv2_TYPE_INT, &nil_entry);
+    _NOT_NULL(nil_int);
+
+    if (nil_int != NULL)
+        (void)woort_IRv2_ret(nil_entry, _to_int(nil_entry, woort_IRv2_const_nil(c)));
+
+    woort_IRv2Block* held_entry = NULL;
+    woort_IRv2Function* const held =
+        _function(c, "held", NULL, 0, WOORT_IRv2_TYPE_INT, &held_entry);
+    _NOT_NULL(held);
+
+    if (held == NULL)
+        return;
+
+    woort_IRv2Variable* const v = _variable(held, "v");
+    woort_IRv2Variable* const i = _variable(held, "i");
+    _NOT_NULL(v);
+    _NOT_NULL(i);
+
+    if (v == NULL || i == NULL)
+        return;
+
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const two = _int(c, 2);
+
+    /* v = 7 as int（常量是 HANDLE）、i = 0；while (i < 2) { v = v + 1; i = i + 1 } */
+    _store(held_entry, v, _to_int(held_entry, woort_IRv2_const_handle(c, 7)));
+    _store(held_entry, i, zero);
+
+    woort_IRv2Block* const w = _block(held);
+    woort_IRv2Block* const body = _block(held);
+    woort_IRv2Block* const exit_block = _block(held);
+    _NOT_NULL(w);
+    _NOT_NULL(body);
+    _NOT_NULL(exit_block);
+
+    if (w == NULL || body == NULL || exit_block == NULL)
+        return;
+
+    (void)woort_IRv2_br(held_entry, w, NULL, 0);
+    (void)woort_IRv2_cond_br(w, _less(w, _load(w, i), two), body, NULL, 0, exit_block, NULL, 0);
+
+    _store(body, v, _add2(body, _load(body, v), one));
+    _store(body, i, _add2(body, _load(body, i), one));
+    (void)woort_IRv2_br(body, w, NULL, 0);
+
+    (void)woort_IRv2_ret(exit_block, _load(exit_block, v));
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const zero_arg[1] = { zero };
+    const woort_IRv2Value* const five_arg[1] = { _int(c, 5) };
+    const woort_IRv2Value* const results[4] = {
+        woort_IRv2_call(e, flag, zero_arg, 1),
+        woort_IRv2_call(e, flag, five_arg, 1),
+        woort_IRv2_call(e, nil_int, NULL, 0),
+        woort_IRv2_call(e, held, NULL, 0),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 4));
+}
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -1418,6 +1511,7 @@ int main(int argc, char** argv)
     _run_both("gc", _build_gc, &_fill_gc, &_after_gc, g_expected_gc, 2);
     _run_both("recursion", _build_recursion, NULL, NULL, g_expected_recursion, 6);
     _run_both("unreachable", _build_unreachable, NULL, NULL, g_expected_unreachable, 2);
+    _run_both("aliases", _build_aliases, NULL, NULL, g_expected_aliases, 4);
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 
