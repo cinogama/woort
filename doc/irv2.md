@@ -719,7 +719,3 @@ IRv2 通过 LIR 的公开接口发射绝大部分指令。为 lowering 新增或
 | `_woort_IR_LOADCONST`（私有） | 把常量直接加载到一个槽，不经过常量的寄存器：常量实参、装箱后的常量元素 |
 
 调用不需要新接口：`CALLNWO` / `CALLNFP` / `CALL` 的 `argc` 传 0，LIR 就只发 `RESULTNP`（结果没人用时什么都不发），不弹实参。
-
-### `WOORT_IRv2_API`
-
-`woort.h` 在公开声明结束之后把 `WOORT_API` 重定义成实现源文件导出自己函数时用的形式。因此 `woort_irv2.h` 不使用 `WOORT_API`，而是用 `WOORT_IRv2_API`：它与 `woort.h` 内部的 `WOORT_API` 含义相同（静态库为空，`WOORT_IMPL` 时导出，否则导入）。

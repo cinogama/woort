@@ -2586,7 +2586,7 @@ static bool _fill_constants(const woort_IRv2Compiler* c, woort_CodeEnv* cenv)
     return ok;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_finish(
+WOORT_NODISCARD bool woort_IRv2_finish(
     woort_IRv2Compiler* c,
     woort_CodeEnv** out_cenv)
 {

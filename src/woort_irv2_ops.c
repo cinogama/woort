@@ -171,7 +171,7 @@ static void _check_global(const woort_IRv2Block* b, const woort_IRv2Global* g)
  * 静态存储与内存
  * ======================================================================== */
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load(
     woort_IRv2Block* b,
     const woort_IRv2Global* g)
 {
@@ -185,7 +185,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load(
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_store(
+WOORT_NODISCARD bool woort_IRv2_store(
     woort_IRv2Block* b,
     const woort_IRv2Global* g,
     const woort_IRv2Value* value)
@@ -205,7 +205,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_store(
     return true;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkpvalue(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkpvalue(
     woort_IRv2Block* b,
     const woort_IRv2Value* value)
 {
@@ -223,7 +223,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkpval
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_loadpvalue(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_loadpvalue(
     woort_IRv2Block* b,
     const woort_IRv2Value* ptr,
     woort_IRv2Type type)
@@ -235,7 +235,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_loadpv
     return _emit_typed(b, WOORT_IRV2_OP_LOADPVALUE, ptr, (uint8_t)type, (uint8_t)type);
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_storepvalue(
+WOORT_NODISCARD bool woort_IRv2_storepvalue(
     woort_IRv2Block* b,
     const woort_IRv2Value* ptr,
     const woort_IRv2Value* value)
@@ -272,7 +272,7 @@ static void _check_arith(uint8_t kind, const woort_IRv2Value* a, const woort_IRv
 }
 
 #define _DEFINE_BINARY(name, kind)                                                \
-    WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* name(          \
+    WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* name(          \
         woort_IRv2Block* b, const woort_IRv2Value* lhs, const woort_IRv2Value* rhs)\
     {                                                                             \
         assert(lhs != NULL && rhs != NULL);                                       \
@@ -288,7 +288,7 @@ static void _check_arith(uint8_t kind, const woort_IRv2Value* a, const woort_IRv
     }
 
 #define _DEFINE_UNARY(name, kind, check)                                          \
-    WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* name(          \
+    WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* name(          \
         woort_IRv2Block* b, const woort_IRv2Value* a)                             \
     {                                                                             \
         assert(a != NULL);                                                        \
@@ -315,7 +315,7 @@ _DEFINE_UNARY(woort_IRv2_neg, WOORT_IRV2_OP_NEG, _CHECK_NUMERIC(a))
  * 比较与逻辑
  * ======================================================================== */
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
     woort_IRv2Block* b,
     woort_IRv2Predicate predicate,
     const woort_IRv2Value* lhs,
@@ -346,7 +346,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_and(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_and(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs)
@@ -366,7 +366,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_and(
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs)
@@ -386,7 +386,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
     woort_IRv2Block* b,
     const woort_IRv2Value* a)
 {
@@ -472,7 +472,7 @@ static bool _cast_is_free(uint8_t from, uint8_t to)
     }
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
     woort_IRv2Block* b,
     const woort_IRv2Value* value,
     woort_IRv2Type type)
@@ -500,7 +500,7 @@ static void _check_dyn_type(const woort_IRv2Value* value, woort_IRv2Type type)
     assert(type != WOORT_IRv2_TYPE_VOID && type != WOORT_IRv2_TYPE_DYN);
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
     woort_IRv2Block* b,
     const woort_IRv2Value* value,
     woort_IRv2Type type)
@@ -509,7 +509,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
     return _emit_typed(b, WOORT_IRV2_OP_UNBOX, value, (uint8_t)type, (uint8_t)type);
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_check(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_check(
     woort_IRv2Block* b,
     const woort_IRv2Value* value,
     woort_IRv2Type type)
@@ -518,7 +518,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_check(
     return _emit_typed(b, WOORT_IRV2_OP_CHECK, value, (uint8_t)type, WOORT_IRv2_TYPE_BOOL);
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_assert_type(
+WOORT_NODISCARD bool woort_IRv2_assert_type(
     woort_IRv2Block* b,
     const woort_IRv2Value* value,
     woort_IRv2Type type)
@@ -562,7 +562,7 @@ static void _check_field(const woort_IRv2Block* b, const woort_IRv2Value* index,
     (void)constant;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_get(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_get(
     woort_IRv2Block* b,
     woort_IRv2Type type,
     const woort_IRv2Value* container,
@@ -629,7 +629,7 @@ static bool _emit_set(
     return true;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set(
+WOORT_NODISCARD bool woort_IRv2_set(
     woort_IRv2Block* b,
     const woort_IRv2Value* container,
     const woort_IRv2Value* index,
@@ -662,7 +662,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set(
     return _emit_set(b, WOORT_IRV2_OP_SET, container, index, value);
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set_or_insert(
+WOORT_NODISCARD bool woort_IRv2_set_or_insert(
     woort_IRv2Block* b,
     const woort_IRv2Value* map,
     const woort_IRv2Value* key,
@@ -834,7 +834,7 @@ static void _check_args(
     }
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call(
     woort_IRv2Block* b,
     const woort_IRv2Function* callee,
     /* OPTIONAL */ const woort_IRv2Value* const* args,
@@ -866,7 +866,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call(
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_value(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_value(
     woort_IRv2Block* b,
     const woort_IRv2Value* callee,
     woort_IRv2Type result_type,
@@ -888,7 +888,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_v
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_native(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_native(
     woort_IRv2Block* b,
     const woort_IRv2Native* callee,
     /* OPTIONAL */ const woort_IRv2Value* const* args,
@@ -907,7 +907,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_n
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkclosure(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkclosure(
     woort_IRv2Block* b,
     const woort_IRv2Function* function,
     /* OPTIONAL */ const woort_IRv2Value* const* captures,
@@ -965,7 +965,7 @@ static void _check_elements(
     }
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkvec(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkvec(
     woort_IRv2Block* b,
     /* OPTIONAL */ const woort_IRv2Value* const* elements,
     uint32_t count)
@@ -977,7 +977,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkvec(
     return op != NULL ? op->m_result : NULL;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkmap(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkmap(
     woort_IRv2Block* b,
     /* OPTIONAL */ const woort_IRv2Value* const* items,
     uint32_t count)
@@ -992,7 +992,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkmap(
     return op != NULL ? op->m_result : NULL;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkstruct(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkstruct(
     woort_IRv2Block* b,
     /* OPTIONAL */ const woort_IRv2Value* const* fields,
     uint32_t count)
@@ -1004,7 +1004,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkstru
     return op != NULL ? op->m_result : NULL;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkunion(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkunion(
     woort_IRv2Block* b,
     const woort_IRv2Value* payload,
     uint32_t tag)
@@ -1023,7 +1023,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkunio
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packargs(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packargs(
     woort_IRv2Block* b)
 {
     assert(b != NULL);
@@ -1037,7 +1037,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packar
  * 展开
  * ======================================================================== */
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread(
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread(
     woort_IRv2Block* b,
     const woort_IRv2Value* vector,
     uint32_t count,
@@ -1057,7 +1057,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
     return v;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_rest(
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_rest(
     woort_IRv2Block* b,
     const woort_IRv2Value* vector,
     uint32_t fixed_count)
@@ -1075,7 +1075,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
     return v;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_struct(
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_struct(
     woort_IRv2Block* b,
     const woort_IRv2Value* structure,
     /* OPTIONAL */ const woort_IRv2Type* field_types,
@@ -1111,7 +1111,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
     return v;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_count(
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_count(
     woort_IRv2Block* b,
     const woort_IRv2Value* spread)
 {
@@ -1140,7 +1140,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * 变量
  * ======================================================================== */
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_store_var(
+WOORT_NODISCARD bool woort_IRv2_store_var(
     woort_IRv2Block* b,
     const woort_IRv2Variable* v,
     const woort_IRv2Value* value)
@@ -1168,7 +1168,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_store_var(
  * 原子操作、一次性初始化、陷阱
  * ======================================================================== */
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_aload(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_aload(
     woort_IRv2Block* b,
     const woort_IRv2Global* g)
 {
@@ -1183,7 +1183,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_aload(
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_astore(
+WOORT_NODISCARD bool woort_IRv2_astore(
     woort_IRv2Block* b,
     const woort_IRv2Global* g,
     const woort_IRv2Value* value)
@@ -1203,7 +1203,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_astore(
     return true;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cas(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cas(
     woort_IRv2Block* b,
     const woort_IRv2Global* g,
     const woort_IRv2Value* expected,
@@ -1227,7 +1227,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cas(
     return op->m_result;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_once(
+WOORT_NODISCARD bool woort_IRv2_once(
     woort_IRv2Block* b,
     const woort_IRv2Global* flag,
     woort_IRv2Block* target)
@@ -1248,7 +1248,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_once(
     return true;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_panic(
+WOORT_NODISCARD bool woort_IRv2_panic(
     woort_IRv2Block* b,
     const woort_IRv2Value* message)
 {
@@ -1265,13 +1265,13 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_panic(
     return true;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_debugtrap(
+WOORT_NODISCARD bool woort_IRv2_debugtrap(
     woort_IRv2Block* b)
 {
     return _woort_IRv2_emit(b, WOORT_IRV2_OP_DEBUGTRAP) != NULL;
 }
 
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_nop(
+WOORT_NODISCARD bool woort_IRv2_nop(
     woort_IRv2Block* b)
 {
     return _woort_IRv2_emit(b, WOORT_IRV2_OP_NOP) != NULL;

@@ -39,22 +39,6 @@
 
 #include "woort.h"
 
-/*
- * woort.h closes by redefining WOORT_API into the form that implementation
- * sources use to export their own functions, so WOORT_API cannot be used for
- * further public declarations. WOORT_IRv2_API has the meaning WOORT_API
- * carries inside woort.h.
- */
-#ifdef WOORT_STATIC_LIB
-#   define WOORT_IRv2_API
-#else
-#   ifdef WOORT_IMPL
-#       define WOORT_IRv2_API WOORT_EXPORT
-#   else
-#       define WOORT_IRv2_API WOORT_IMPORT
-#   endif
-#endif
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -130,7 +114,7 @@ typedef struct woort_IRv2Native woort_IRv2Native;
  * @brief Create an IRv2 compiler.
  * @return The new compiler, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Compiler* woort_IRv2_compiler(void);
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Compiler* woort_IRv2_compiler(void);
 
 /**
  * @brief Close a compiler and release everything it owns.
@@ -140,7 +124,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Compiler* woort_IRv2_com
  *
  * @param c  The compiler. Must not be NULL.
  */
-WOORT_IRv2_API void woort_IRv2_close(
+WOORT_LIB_API void woort_IRv2_close(
     woort_IRv2Compiler* c);
 
 /**
@@ -161,7 +145,7 @@ WOORT_IRv2_API void woort_IRv2_close(
  * @param c        The compiler. Must not be NULL.
  * @param enabled  True to give each variable a single frame slot.
  */
-WOORT_IRv2_API void woort_IRv2_set_debug_variables(
+WOORT_LIB_API void woort_IRv2_set_debug_variables(
     woort_IRv2Compiler* c,
     bool enabled);
 
@@ -176,7 +160,7 @@ WOORT_IRv2_API void woort_IRv2_set_debug_variables(
  * @return true on success, false on out-of-memory.
  * @note Call it at most once per compiler, before woort_IRv2_finish().
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set_entry(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_entry(
     woort_IRv2Compiler* c,
     woort_IRv2Function* f);
 
@@ -196,7 +180,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set_entry(
  * @param[out] out_cenv  Pointer that receives the CodeEnv. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_finish(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_finish(
     woort_IRv2Compiler* c,
     woort_CodeEnv** out_cenv);
 
@@ -219,7 +203,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_finish(
  * @param value  The value of the constant.
  * @return The constant, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_int(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_int(
     woort_IRv2Compiler* c,
     woort_Int value);
 
@@ -230,7 +214,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param value  The value of the constant.
  * @return The constant, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_handle(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_handle(
     woort_IRv2Compiler* c,
     woort_Handle value);
 
@@ -241,7 +225,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param value  The value of the constant.
  * @return The constant, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_real(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_real(
     woort_IRv2Compiler* c,
     woort_Real value);
 
@@ -252,7 +236,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param value  The value of the constant.
  * @return The constant, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_bool(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_bool(
     woort_IRv2Compiler* c,
     bool value);
 
@@ -262,7 +246,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param c  The compiler. Must not be NULL.
  * @return The constant, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_nil(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_nil(
     woort_IRv2Compiler* c);
 
 /**
@@ -275,7 +259,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param byte_length  Number of bytes.
  * @return The constant, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_string(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_string(
     woort_IRv2Compiler* c,
     /* OPTIONAL */ const void* utf8,
     size_t byte_length);
@@ -291,7 +275,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param value  An INT, HANDLE, REAL, BOOL or NIL constant. Must not be NULL.
  * @return The constant of type DYN, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
     woort_IRv2Compiler* c,
     const woort_IRv2Value* value);
 
@@ -310,7 +294,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param field_count  Number of fields.
  * @return The constant of type STRUCT, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_struct(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_struct(
     woort_IRv2Compiler* c,
     /* OPTIONAL */ const woort_IRv2Value* const* fields,
     uint32_t field_count);
@@ -325,7 +309,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param function  A function of @p c with no captures. Must not be NULL.
  * @return The constant of type CLOSURE, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure(
     woort_IRv2Compiler* c,
     const woort_IRv2Function* function);
 
@@ -339,7 +323,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param c  The compiler. Must not be NULL.
  * @return The index of the new slot, or WOORT_IRV2_INVALID_INDEX on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API woort_IRConstantIndex woort_IRv2_add_constant(
+WOORT_NODISCARD WOORT_LIB_API woort_IRConstantIndex woort_IRv2_add_constant(
     woort_IRv2Compiler* c);
 
 /**
@@ -350,7 +334,7 @@ WOORT_NODISCARD WOORT_IRv2_API woort_IRConstantIndex woort_IRv2_add_constant(
  * @param type   The type of the value the caller will store there. Must not be VOID.
  * @return The value, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_raw(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_raw(
     woort_IRv2Compiler* c,
     woort_IRConstantIndex index,
     woort_IRv2Type type);
@@ -367,7 +351,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  *                     return slot, or VOID if it leaves none.
  * @return The handle, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
     woort_IRv2Compiler* c,
     woort_IRConstantIndex index,
     woort_IRv2Type return_type);
@@ -386,7 +370,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Native* woort_IRv2_nativ
  * @param name  Variable name for debug information. May be NULL.
  * @return The slot handle, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Global* woort_IRv2_global(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Global* woort_IRv2_global(
     woort_IRv2Compiler* c,
     woort_IRv2Type type,
     /* OPTIONAL */ const char* name);
@@ -401,7 +385,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Global* woort_IRv2_globa
  * @param g  The slot. Must not be NULL.
  * @return The index of the slot in the CodeEnv produced by finish().
  */
-WOORT_NODISCARD WOORT_IRv2_API woort_IRStaticIndex woort_IRv2_global_index(
+WOORT_NODISCARD WOORT_LIB_API woort_IRStaticIndex woort_IRv2_global_index(
     const woort_IRv2Global* g);
 
 /**
@@ -411,7 +395,7 @@ WOORT_NODISCARD WOORT_IRv2_API woort_IRStaticIndex woort_IRv2_global_index(
  * @param g  The slot. Must not be NULL.
  * @return The value read, of the slot's type, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load(
     woort_IRv2Block* b,
     const woort_IRv2Global* g);
 
@@ -423,7 +407,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load(
  * @param value  The value to store. Its type must equal the slot's type. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_store(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_store(
     woort_IRv2Block* b,
     const woort_IRv2Global* g,
     const woort_IRv2Value* value);
@@ -451,7 +435,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_store(
  * @param[out] out_entry_block  Pointer that receives the entry block. Must not be NULL.
  * @return The function, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
     woort_IRv2Compiler* c,
     /* OPTIONAL */ const char* name,
     /* OPTIONAL */ const woort_IRv2Type* param_types,
@@ -471,7 +455,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Function* woort_IRv2_fun
  * @param index  Zero-based parameter index.
  * @return The value of the parameter.
  */
-WOORT_NODISCARD WOORT_IRv2_API const woort_IRv2Value* woort_IRv2_param(
+WOORT_NODISCARD WOORT_LIB_API const woort_IRv2Value* woort_IRv2_param(
     const woort_IRv2Function* f,
     uint32_t index);
 
@@ -485,7 +469,7 @@ WOORT_NODISCARD WOORT_IRv2_API const woort_IRv2Value* woort_IRv2_param(
  * @param index  Zero-based capture index.
  * @return The captured value.
  */
-WOORT_NODISCARD WOORT_IRv2_API const woort_IRv2Value* woort_IRv2_capture(
+WOORT_NODISCARD WOORT_LIB_API const woort_IRv2Value* woort_IRv2_capture(
     const woort_IRv2Function* f,
     uint32_t index);
 
@@ -502,7 +486,7 @@ WOORT_NODISCARD WOORT_IRv2_API const woort_IRv2Value* woort_IRv2_capture(
  * @return true on success, false on out-of-memory.
  * @note Call it at most once per function, before woort_IRv2_finish().
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_function_export(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_function_export(
     woort_IRv2Function* f,
     const char* symbol);
 
@@ -519,7 +503,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_function_export(
  * @note Call it after a successful woort_IRv2_finish() and before
  *       woort_IRv2_close().
  */
-WOORT_NODISCARD WOORT_IRv2_API const woort_Bytecode* woort_IRv2_function_address(
+WOORT_NODISCARD WOORT_LIB_API const woort_Bytecode* woort_IRv2_function_address(
     const woort_IRv2Function* f);
 
 /* ========== Variables ========== */
@@ -535,7 +519,7 @@ WOORT_NODISCARD WOORT_IRv2_API const woort_Bytecode* woort_IRv2_function_address
  * @param name  Variable name for debug information. May be NULL.
  * @return The variable, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Variable* woort_IRv2_variable(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Variable* woort_IRv2_variable(
     woort_IRv2Function* f,
     woort_IRv2Type type,
     /* OPTIONAL */ const char* name);
@@ -550,7 +534,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Variable* woort_IRv2_var
  * @param v  The variable. Must belong to the function of @p b. Must not be NULL.
  * @return The current value of the variable, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_load_var(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_load_var(
     woort_IRv2Block* b,
     const woort_IRv2Variable* v);
 
@@ -562,7 +546,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param value  The value to store. Its type must equal the variable's type. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_store_var(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_store_var(
     woort_IRv2Block* b,
     const woort_IRv2Variable* v,
     const woort_IRv2Value* value);
@@ -596,7 +580,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_store_var(
  *                       precede. May be NULL to append at the end.
  * @return The new block, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Block* woort_IRv2_block(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Block* woort_IRv2_block(
     woort_IRv2Function* f,
     /* OPTIONAL */ const woort_IRv2Type* param_types,
     uint32_t param_count,
@@ -609,7 +593,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Block* woort_IRv2_block(
  * @param index  Zero-based parameter index.
  * @return The value of the parameter.
  */
-WOORT_NODISCARD WOORT_IRv2_API const woort_IRv2Value* woort_IRv2_block_param(
+WOORT_NODISCARD WOORT_LIB_API const woort_IRv2Value* woort_IRv2_block_param(
     const woort_IRv2Block* b,
     uint32_t index);
 
@@ -624,7 +608,7 @@ WOORT_NODISCARD WOORT_IRv2_API const woort_IRv2Value* woort_IRv2_block_param(
  * @param arg_count  Number of arguments. Must equal the parameter count of @p target.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_br(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_br(
     woort_IRv2Block* b,
     woort_IRv2Block* target,
     /* OPTIONAL */ const woort_IRv2Value* const* args,
@@ -647,7 +631,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_br(
  * @param false_arg_count Number of arguments. Must equal the parameter count of @p if_false.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_cond_br(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_cond_br(
     woort_IRv2Block* b,
     const woort_IRv2Value* cond,
     woort_IRv2Block* if_true,
@@ -665,7 +649,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_cond_br(
  *               the function; it is NULL exactly when that return type is VOID.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_ret(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_ret(
     woort_IRv2Block* b,
     /* OPTIONAL */ const woort_IRv2Value* value);
 
@@ -684,7 +668,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_ret(
  * @param value  The initial content of the cell. Any type but VOID. Must not be NULL.
  * @return The PVALUE pointing to the cell, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkpvalue(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkpvalue(
     woort_IRv2Block* b,
     const woort_IRv2Value* value);
 
@@ -695,7 +679,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkpval
  * @param type  The type of the value kept in the cell. Must not be VOID.
  * @return The value read, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_loadpvalue(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_loadpvalue(
     woort_IRv2Block* b,
     const woort_IRv2Value* ptr,
     woort_IRv2Type type);
@@ -707,7 +691,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_loadpv
  * @param value  The new content. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_storepvalue(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_storepvalue(
     woort_IRv2Block* b,
     const woort_IRv2Value* ptr,
     const woort_IRv2Value* value);
@@ -741,37 +725,37 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_storepvalue(
  */
 
 /** @brief Add: result = lhs + rhs. */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_add(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_add(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
 /** @brief Subtract: result = lhs - rhs. */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_sub(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_sub(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
 /** @brief Multiply: result = lhs * rhs. */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mul(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mul(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
 /** @brief Divide: result = lhs / rhs. */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_div(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_div(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
 /** @brief Remainder: result = lhs mod rhs. */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mod(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mod(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
 /** @brief Negate: result = -value. */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_neg(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_neg(
     woort_IRv2Block* b,
     const woort_IRv2Value* value);
 
@@ -799,7 +783,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_neg(
  * @param rhs        The right operand. Must not be NULL.
  * @return The BOOL result, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
     woort_IRv2Block* b,
     woort_IRv2Predicate predicate,
     const woort_IRv2Value* lhs,
@@ -811,19 +795,19 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
  * Both operands are BOOL values that have already been computed; the
  * operation does not short-circuit.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_and(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_and(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
 /** @brief Logical disjunction: result = lhs || rhs. Operands are BOOL values that have already been computed. */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
 /** @brief Logical negation: result = !value. The operand is a BOOL value. */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
     woort_IRv2Block* b,
     const woort_IRv2Value* value);
 
@@ -868,7 +852,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
  * @param type   The target type. Must not be VOID.
  * @return The converted value, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
     woort_IRv2Block* b,
     const woort_IRv2Value* value,
     woort_IRv2Type type);
@@ -884,7 +868,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
  * @param type  The type the content must have. Must not be VOID or DYN.
  * @return The content, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
     woort_IRv2Block* b,
     const woort_IRv2Value* value,
     woort_IRv2Type type);
@@ -898,7 +882,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
  * @return A BOOL that is true when the dynamic value holds a value of exactly
  *         @p type, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_check(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_check(
     woort_IRv2Block* b,
     const woort_IRv2Value* value,
     woort_IRv2Type type);
@@ -914,7 +898,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_check(
  * @param type  The type the content must have. Must not be VOID or DYN.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_assert_type(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_assert_type(
     woort_IRv2Block* b,
     const woort_IRv2Value* value,
     woort_IRv2Type type);
@@ -942,7 +926,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_assert_type(
  * @param index      The index or key. Must not be NULL.
  * @return The value read, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_get(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_get(
     woort_IRv2Block* b,
     woort_IRv2Type type,
     const woort_IRv2Value* container,
@@ -968,7 +952,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_get(
  * @param value      The value to store. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set(
     woort_IRv2Block* b,
     const woort_IRv2Value* container,
     const woort_IRv2Value* index,
@@ -986,7 +970,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set(
  * @param value  The value to store. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set_or_insert(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_or_insert(
     woort_IRv2Block* b,
     const woort_IRv2Value* map,
     const woort_IRv2Value* key,
@@ -1013,7 +997,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_set_or_insert(
  * @param count    Number of elements.
  * @return The new vector of type VEC, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkvec(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkvec(
     woort_IRv2Block* b,
     /* OPTIONAL */ const woort_IRv2Value* const* elements,
     uint32_t count);
@@ -1031,7 +1015,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkvec(
  * @param count  Number of items in @p items.
  * @return The new map of type MAP, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkmap(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkmap(
     woort_IRv2Block* b,
     /* OPTIONAL */ const woort_IRv2Value* const* items,
     uint32_t count);
@@ -1046,7 +1030,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkmap(
  * @param count    Number of fields.
  * @return The new struct of type STRUCT, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkstruct(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkstruct(
     woort_IRv2Block* b,
     /* OPTIONAL */ const woort_IRv2Value* const* fields,
     uint32_t count);
@@ -1063,7 +1047,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkstru
  * @param tag      The number identifying the variant.
  * @return The new value of type STRUCT, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkunion(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkunion(
     woort_IRv2Block* b,
     const woort_IRv2Value* payload,
     uint32_t tag);
@@ -1092,7 +1076,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkunio
  * @param arg_count  Number of arguments.
  * @return The return value, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call(
     woort_IRv2Block* b,
     const woort_IRv2Function* callee,
     /* OPTIONAL */ const woort_IRv2Value* const* args,
@@ -1113,7 +1097,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call(
  * @param arg_count    Number of arguments.
  * @return The return value, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_value(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_value(
     woort_IRv2Block* b,
     const woort_IRv2Value* callee,
     woort_IRv2Type result_type,
@@ -1132,7 +1116,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_v
  * @param arg_count  Number of arguments.
  * @return The return value, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_native(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_native(
     woort_IRv2Block* b,
     const woort_IRv2Native* callee,
     /* OPTIONAL */ const woort_IRv2Value* const* args,
@@ -1152,7 +1136,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_n
  *                       value count of @p function.
  * @return The new closure of type CLOSURE, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkclosure(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkclosure(
     woort_IRv2Block* b,
     const woort_IRv2Function* function,
     /* OPTIONAL */ const woort_IRv2Value* const* captures,
@@ -1167,7 +1151,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkclos
  * @param b  The block the instruction is appended to. Must not be NULL.
  * @return The vector of extra arguments, of type VEC, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packargs(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packargs(
     woort_IRv2Block* b);
 
 /* ========== Spreads ========== */
@@ -1196,7 +1180,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packar
  * @note A vector shorter than @p count panics (index out of range) when the
  *       spread is used.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread(
     woort_IRv2Block* b,
     const woort_IRv2Value* vector,
     uint32_t count,
@@ -1216,7 +1200,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @return The spread, or NULL on out-of-memory.
  * @note A vector shorter than @p fixed_count panics (index out of range).
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_rest(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_rest(
     woort_IRv2Block* b,
     const woort_IRv2Value* vector,
     uint32_t fixed_count);
@@ -1233,7 +1217,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param field_count  Number of fields. At most 255.
  * @return The spread, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_struct(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_struct(
     woort_IRv2Block* b,
     const woort_IRv2Value* structure,
     /* OPTIONAL */ const woort_IRv2Type* field_types,
@@ -1246,7 +1230,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param spread  A spread created by woort_IRv2_spread_rest(). Must not be NULL.
  * @return The number of elements, as an INT value, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_count(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_count(
     woort_IRv2Block* b,
     const woort_IRv2Value* spread);
 
@@ -1265,7 +1249,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_
  * @param g  An INT slot. Must not be NULL.
  * @return The value read, of type INT, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_aload(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_aload(
     woort_IRv2Block* b,
     const woort_IRv2Global* g);
 
@@ -1276,7 +1260,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_aload(
  * @param value  An INT value. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_astore(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_astore(
     woort_IRv2Block* b,
     const woort_IRv2Global* g,
     const woort_IRv2Value* value);
@@ -1290,7 +1274,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_astore(
  * @return The value the slot had before the operation, so @p expected itself
  *         when the swap happened, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cas(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cas(
     woort_IRv2Block* b,
     const woort_IRv2Global* g,
     const woort_IRv2Value* expected,
@@ -1317,7 +1301,7 @@ WOORT_NODISCARD WOORT_IRv2_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cas(
  * @param target  The block reached once initialization is complete. It takes no parameters. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_once(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_once(
     woort_IRv2Block* b,
     const woort_IRv2Global* flag,
     woort_IRv2Block* target);
@@ -1333,7 +1317,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_once(
  * @param message  The message, of type STRING. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_panic(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_panic(
     woort_IRv2Block* b,
     const woort_IRv2Value* message);
 
@@ -1346,7 +1330,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_panic(
  * @param b  The block the instruction is appended to. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_debugtrap(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_debugtrap(
     woort_IRv2Block* b);
 
 /**
@@ -1354,7 +1338,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_debugtrap(
  * @param b  The block the instruction is appended to. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_nop(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_nop(
     woort_IRv2Block* b);
 
 /* ========== Introspection and Debug Information ========== */
@@ -1364,7 +1348,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_nop(
  * @param value  The value. Must not be NULL.
  * @return Its type.
  */
-WOORT_NODISCARD WOORT_IRv2_API woort_IRv2Type woort_IRv2_type_of(
+WOORT_NODISCARD WOORT_LIB_API woort_IRv2Type woort_IRv2_type_of(
     const woort_IRv2Value* value);
 
 /**
@@ -1381,7 +1365,7 @@ WOORT_NODISCARD WOORT_IRv2_API woort_IRv2Type woort_IRv2_type_of(
  * @param end_column    End column number (0-based).
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_push_srcloc(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_push_srcloc(
     woort_IRv2Function* f,
     /* OPTIONAL */ const char* filepath,
     uint32_t begin_line,
@@ -1396,7 +1380,7 @@ WOORT_NODISCARD WOORT_IRv2_API bool woort_IRv2_push_srcloc(
  *
  * @param f  The function. Must not be NULL.
  */
-WOORT_IRv2_API void woort_IRv2_pop_srcloc(
+WOORT_LIB_API void woort_IRv2_pop_srcloc(
     woort_IRv2Function* f);
 
 #ifdef __cplusplus
