@@ -72,6 +72,14 @@ typedef struct _woort_IRv2BlockInfo
 
     uint32_t m_visit_stamp;      /* 遍历用的访问标记，与 _woort_IRv2LowerFunc::m_stamp 比较 */
 
+    /*
+     * 出 SSA：块参数的活性，以 m_live 为下标的位图（没有块参数时为 NULL）。
+     * - m_uses：本块直接读到的块参数——指令、终结指令、各条出边上的实参；
+     * - m_live_out：块末还活着的块参数——后继块要读，或者后继块末还活着且进后继块的那条边不改写它。
+     */
+    /* OPTIONAL */ uint64_t* m_uses;
+    /* OPTIONAL */ uint64_t* m_live_out;
+
 } _woort_IRv2BlockInfo;
 
 /* 一个展开后的值：普通的值，或者静态展开里的一个元素 / 字段 */
@@ -107,14 +115,6 @@ typedef struct _woort_IRv2Copy
     bool m_done;
 
 } _woort_IRv2Copy;
-
-/* 一条定义直接写进目标块参数的寄存器（见 doc/irv2.md 的「出 SSA」） */
-typedef struct _woort_IRv2Direct
-{
-    const woort_IRv2Value* m_value;    /* 只在某条终结边上使用的结果 */
-    const woort_IRv2Value* m_param;    /* 目标参数 */
-
-} _woort_IRv2Direct;
 
 typedef struct _woort_IRv2LowerFunc
 {
@@ -174,13 +174,26 @@ typedef struct _woort_IRv2LowerFunc
     /* 指令在当前块里的发射状态（按指令下标） */
     /* OPTIONAL */ uint8_t* m_op_state;
 
-    /* 当前块的终结指令里，可以直接写进目标参数寄存器的定义 */
-    /* OPTIONAL */ _woort_IRv2Direct* m_direct;
-    size_t m_direct_count;
-    size_t m_direct_capacity;
+    /* 块参数的个数，以及活性位图（各块的 m_uses、m_live_out 与参数掩码）的存储 */
+    uint32_t m_param_count;
+    uint32_t m_param_words;
+    /* OPTIONAL */ uint64_t* m_liveness;
 
     /* 出 SSA 用的搬运列表 */
     woort_Vector /* _woort_IRv2Copy */ m_copies;
+
+    /*
+     * 最近一个条件跳转提前到分支之前的搬运（成对的参数、实参），以及那个块：两条路都会执行它们。
+     * 紧跟着发射的块只有那一个前驱、没有参数时，这些搬运在它里面也已经做过（_emit_block 挑出仍然有效的
+     * 记在 m_hoisted 里），它的出边上同样的搬运不用再发。
+     */
+    woort_Vector /* const woort_IRv2Value* */ m_hoisted_pairs;
+    /* OPTIONAL */ const woort_IRv2Block* m_hoisted_block;
+    /* OPTIONAL */ const woort_IRv2Value* const* m_hoisted;   /* 成对 */
+    size_t m_hoisted_count;
+
+    /* OPTIONAL：最近发射完的块 */
+    const woort_IRv2Block* m_emitted;
 
     /* LIR 当前的源码位置在 m_f->m_source_locations 里的下标；WOORT_SRCLOC_INVALID_INDEX 表示没有压栈 */
     uint32_t m_current_srcloc;
@@ -219,6 +232,11 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     uint8_t terminator,
     woort_Vector* out);
 
+/* 边上第 k 个参数的实参（声明的在前，变量提升追加的在后），已经是根 */
+WOORT_NODISCARD const woort_IRv2Value* _woort_IRv2_edge_arg(
+    const _woort_IRv2Edge* edge,
+    uint32_t k);
+
 WOORT_NODISCARD bool _woort_IRv2_order(
     _woort_IRv2LowerFunc* L);
 
@@ -231,6 +249,16 @@ WOORT_NODISCARD bool _woort_IRv2_dominates(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* a,
     const woort_IRv2Block* b);
+
+/*
+ * 出 SSA 的活性（规划直接写之后按寄存器算的）：param 的寄存器（连同共用它的块参数）在块 b 里
+ * 是否活着——b 读它（指令、终结指令、出边上的实参），或者块末它还活着（后继要读）。
+ * 没有块参数时恒为 false。
+ */
+WOORT_NODISCARD bool _woort_IRv2_live_in(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Block* b,
+    const woort_IRv2Value* param);
 
 /* 发射一个块（指令与终结指令）。变量提升与块的出边已经建好 */
 WOORT_NODISCARD bool _woort_IRv2_emit_block(

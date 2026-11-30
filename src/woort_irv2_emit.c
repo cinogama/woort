@@ -448,28 +448,6 @@ static const woort_IRv2Op* _fused_field_box(
     return get;
 }
 
-/*
- * 一条指令发射时读到的值：它的操作数，加上融进 cast 的字段读取的操作数
- * （字段读取自己不发射，到 cast 那里才读它的容器）。返回 false 表示 OOM。
- */
-static bool _reads_at(
-    const _woort_IRv2LowerFunc* L,
-    const woort_IRv2Op* op,
-    woort_Vector* out)
-{
-    if (!_woort_IRv2_operands(op, WOORT_IRv2_TERM_NONE, out))
-        return false;
-
-    if (op->m_kind == WOORT_IRV2_OP_CAST)
-    {
-        const woort_IRv2Op* const get = _fused_field_box(L, op);
-        if (get != NULL && !_woort_IRv2_operands(get, WOORT_IRv2_TERM_NONE, out))
-            return false;
-    }
-
-    return true;
-}
-
 /* 整数除法与取余之前的检查：除数是 0 和 -1 以外的常量时不用检查 */
 static bool _emit_div_check(
     _woort_IRv2LowerFunc* L,
@@ -1211,8 +1189,27 @@ static bool _emit_consumer(
  * ======================================================================== */
 
 /*
+ * 本块里已经做过「参数 := 实参」这条搬运（前驱的条件跳转提前到分支之前的，见 _emit_block）。
+ * 按值比，不按寄存器比：另一个值即使算进了同一个寄存器，也是后来的事，提前的那条搬运搬的不是它。
+ */
+static bool _hoisted(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Value* param,
+    const woort_IRv2Value* src)
+{
+    for (size_t i = 0; i < L->m_hoisted_count; i += 2)
+    {
+        if (L->m_hoisted[i] == param && L->m_hoisted[i + 1] == src)
+            return true;
+    }
+
+    return false;
+}
+
+/*
  * 收集一条边上需要的搬运：目标块的每个参数（声明的在前，变量提升追加的在后）
- * 从边上对应的实参取值。没人读的参数不搬；定义已经直接写进参数寄存器的也不搬。
+ * 从边上对应的实参取值。没人读的参数不搬；实参已经在参数寄存器里的（共用寄存器的块参数、
+ * 规划成直接写进参数寄存器的定义）不用搬，本块里已经搬过的也不搬。列表里只有真的要发的搬运。
  */
 static bool _collect_edge(
     _woort_IRv2LowerFunc* L,
@@ -1228,22 +1225,27 @@ static bool _collect_edge(
         if (param->m_use_count == 0)
             continue;
 
-        const woort_IRv2Value* const src =
-            k < edge->m_explicit_count
-                ? _woort_IRv2_root(edge->m_explicit[k])
-                : _woort_IRv2_root(*(const woort_IRv2Value* const*)
-                    woort_vector_at(&edge->m_promoted, k - edge->m_explicit_count));
+        const woort_IRv2Value* const src = _woort_IRv2_edge_arg(edge, (uint32_t)k);
 
         woort_IRValue* const dst = _lir(L, param);
         if (dst == NULL)
             return false;
 
-        if (src->m_kind == WOORT_IRv2_VALUE_RESULT &&
-            (src->m_flags & WOORT_IRV2_VALUE_HAS_LIR) != 0 &&
-            src->m_lir == dst)
+        /* 规划成直接写进参数寄存器的定义一定已经发射：链上的块排在前面 */
+        assert((src->m_flags & WOORT_IRV2_VALUE_DIRECT) == 0 ||
+            (src->m_flags & WOORT_IRV2_VALUE_HAS_LIR) != 0);
+
+        /* 已经在参数的寄存器里 */
+        if (src->m_kind != WOORT_IRv2_VALUE_CONST &&
+            (src->m_kind != WOORT_IRv2_VALUE_RESULT || (src->m_flags & WOORT_IRV2_VALUE_HAS_LIR) != 0) &&
+            _lir(L, src) == dst)
         {
             continue;
         }
+
+        /* 前驱提前到分支之前的搬运，本块里已经做过 */
+        if (_hoisted(L, param, src))
+            continue;
 
         const _woort_IRv2Copy copy = { param, src, NULL, false };
         if (!woort_vector_push_back(&L->m_copies, 1, &copy))
@@ -1366,8 +1368,9 @@ static bool _emit_copies(
 /*
  * once：目标块的参数在跳转的这条路上搬好。
  *
- * 目标不支配本块时，搬运直接放在 JIFINITED 之前：落下来的那条路不经过目标，读不到那些寄存器。
- * 目标支配本块（once 在目标引领的循环里）时，搬运放进单开的块：
+ * 目标不支配本块、落下来的那条路也读不到这些寄存器时，搬运直接放在 JIFINITED 之前：
+ * 那条路不经过目标。目标支配本块（once 在目标引领的循环里），或者本块里还要读这些寄存器
+ * （共用寄存器的别的块参数）时，搬运放进单开的块：
  *
  *   JIFINITED flag → L_split
  *   JMP L_continue
@@ -1398,7 +1401,18 @@ static bool _emit_once(
         if (label == NULL || !_collect_edge(L, edge))
             return false;
 
-        if (L->m_copies.m_size == 0 || !_woort_IRv2_dominates(L, op->m_target, L->m_block))
+        /*
+         * 目标不支配本块时搬运直接放在 JIFINITED 之前，落下来的那条路接着读本块：
+         * 本块里还要读、或者块末还活着的寄存器不能在这里改写。
+         */
+        bool before = L->m_copies.m_size != 0 && !_woort_IRv2_dominates(L, op->m_target, L->m_block);
+        for (size_t i = 0; before && i < L->m_copies.m_size; ++i)
+        {
+            before = !_woort_IRv2_live_in(L, L->m_block,
+                ((_woort_IRv2Copy*)L->m_copies.m_data)[i].m_param);
+        }
+
+        if (L->m_copies.m_size == 0 || before)
         {
             return _emit_copies(L, 0, L->m_copies.m_size) &&
                 woort_IR_jifinited(lf, flag, label);
@@ -1740,7 +1754,8 @@ static bool _is_container(uint8_t kind)
 
 /*
  * 从后往前删掉结果没人用的指令；它们用过的操作数随之少一次使用。
- * SSA 模式下写变量的指令不产生代码（读取已经解析成了别名的数据流），也不发射。
+ * SSA 模式下写变量的指令不产生代码（读取已经解析成了别名的数据流），也不发射；
+ * 它们对操作数的使用在出 SSA 的规划之前已经一起去掉了（_forget_stores）。
  */
 static bool _remove_dead(
     _woort_IRv2LowerFunc* L,
@@ -1755,12 +1770,7 @@ static bool _remove_dead(
 
         if (op->m_kind == WOORT_IRV2_OP_STORE_VAR && !debug_variables)
         {
-            /* 读取已经解析成了数据流：这次写不再是它操作数的一个用途 */
             L->m_op_state[i] = WOORT_IRV2_OP_STATE_DEAD;
-
-            const woort_IRv2Value* const root = _woort_IRv2_root(op->m_a);
-            assert(root->m_use_count != 0);
-            --((woort_IRv2Value*)root)->m_use_count;
             continue;
         }
 
@@ -1910,52 +1920,6 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L)
     L->m_rest.m_spread = NULL;
     return true;
 }
-
-/* 标记本块用到的值：出 SSA 要知道目标块的参数寄存器在块里是否还有别的用途 */
-static bool _mark_uses(
-    _woort_IRv2LowerFunc* L,
-    woort_Vector* operands)
-{
-    const woort_IRv2Block* const b = L->m_block;
-    const uint32_t stamp = ++L->m_stamp;
-
-    for (size_t i = 0; i < b->m_ops.m_size; ++i)
-    {
-        woort_vector_clear(operands);
-        if (L->m_op_state[i] != WOORT_IRV2_OP_STATE_DEAD &&
-            !_reads_at(L, (const woort_IRv2Op*)woort_vector_at(&b->m_ops, i), operands))
-        {
-            return false;
-        }
-
-        for (size_t k = 0; k < operands->m_size; ++k)
-            (*(woort_IRv2Value* const*)woort_vector_at(operands, k))->m_mark = stamp;
-    }
-
-    woort_vector_clear(operands);
-    if (!_woort_IRv2_operands(&b->m_term, b->m_terminator, operands))
-        return false;
-
-    for (size_t k = 0; k < operands->m_size; ++k)
-        (*(woort_IRv2Value* const*)woort_vector_at(operands, k))->m_mark = stamp;
-
-    /* 各条出边上变量提升追加的实参也是在本块里用到的 */
-    const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
-    for (size_t k = 0; k < info->m_edges.m_size; ++k)
-    {
-        const _woort_IRv2Edge* const edge =
-            (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k);
-
-        for (size_t j = 0; j < edge->m_promoted.m_size; ++j)
-        {
-            ((woort_IRv2Value*)_woort_IRv2_root(
-                *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j)))->m_mark = stamp;
-        }
-    }
-
-    return true;
-}
-
 /* 块的第 n 条终结边（COND_BR 的两条按真、假的顺序） */
 static const _woort_IRv2Edge* _terminator_edge(
     _woort_IRv2LowerFunc* L,
@@ -1980,141 +1944,6 @@ static const _woort_IRv2Edge* _terminator_edge(
     assert(false && "the terminator edge is missing");
     return NULL;
 }
-
-/*
- * value 在本块里是否还会在第 position 条指令发射之后被读：
- *   - 第 position 条之后的指令（融进 cast 的字段读取到 cast 那里才读它的容器）；
- *   - 第 position 条之前、但要到后面的消费者处才发射的下沉指令；
- *   - 终结指令的操作数，以及各条出边上追加的实参。
- * 第 position 条指令自己读它不要紧——VM 的指令都是先读操作数再写结果。
- * 返回 false 表示 OOM。
- */
-static bool _read_later(
-    _woort_IRv2LowerFunc* L,
-    woort_Vector* operands,
-    const woort_IRv2Value* value,
-    uint32_t position,
-    bool* out)
-{
-    const woort_IRv2Block* const b = L->m_block;
-    const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
-    *out = false;
-
-    for (size_t i = 0; i < b->m_ops.m_size && !*out; ++i)
-    {
-        const uint8_t state = L->m_op_state[i];
-        if (state == WOORT_IRV2_OP_STATE_DEAD || (i <= position && state != WOORT_IRV2_OP_STATE_SUNK))
-            continue;
-
-        woort_vector_clear(operands);
-        if (!_reads_at(L, ops + i, operands))
-            return false;
-
-        for (size_t k = 0; k < operands->m_size; ++k)
-            *out |= *(const woort_IRv2Value* const*)woort_vector_at(operands, k) == value;
-    }
-
-    if (*out)
-        return true;
-
-    woort_vector_clear(operands);
-    if (!_woort_IRv2_operands(&b->m_term, b->m_terminator, operands))
-        return false;
-
-    for (size_t k = 0; k < operands->m_size; ++k)
-        *out |= *(const woort_IRv2Value* const*)woort_vector_at(operands, k) == value;
-
-    const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
-    for (size_t k = 0; k < info->m_edges.m_size && !*out; ++k)
-    {
-        const _woort_IRv2Edge* const edge =
-            (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k);
-
-        for (size_t j = 0; j < edge->m_promoted.m_size; ++j)
-            *out |= _woort_IRv2_root(*(const woort_IRv2Value* const*)
-                woort_vector_at(&edge->m_promoted, j)) == value;
-    }
-
-    return true;
-}
-
-/*
- * 终结指令的实参里，哪些单用途的定义可以直接写进目标参数的寄存器。
- * 目标参数的寄存器在本块还有别的用途时，这些用途必须都在定义之前：定义会盖掉之后要读的值。
- */
-static bool _collect_direct(
-    _woort_IRv2LowerFunc* L,
-    woort_Vector* operands)
-{
-    const woort_IRv2Block* const b = L->m_block;
-    const uint32_t edge_count =
-        b->m_terminator == WOORT_IRv2_TERM_COND_BR ? 2 :
-        b->m_terminator == WOORT_IRv2_TERM_BR ? 1 : 0;
-
-    L->m_direct_count = 0;
-
-    for (uint32_t e = 0; e < edge_count; ++e)
-    {
-        const _woort_IRv2Edge* const edge = _terminator_edge(L, e);
-        const woort_IRv2Block* const target = edge->m_target;
-
-        for (size_t k = 0; k < target->m_params.m_size; ++k)
-        {
-            const woort_IRv2Value* const param =
-                *(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, k);
-
-            /* 没人读的参数不用写 */
-            if (param->m_use_count == 0)
-                continue;
-
-            const woort_IRv2Value* const src =
-                k < edge->m_explicit_count
-                    ? _woort_IRv2_root(edge->m_explicit[k])
-                    : _woort_IRv2_root(*(const woort_IRv2Value* const*)
-                        woort_vector_at(&edge->m_promoted, k - edge->m_explicit_count));
-
-            if (src->m_kind != WOORT_IRv2_VALUE_RESULT ||
-                src->m_use_count != 1 ||
-                src->m_cond_use_count != 0 ||
-                src->m_def_block != b ||
-                L->m_op_state[src->m_def_op] != WOORT_IRV2_OP_STATE_NORMAL)
-            {
-                continue;
-            }
-
-            /* 寄存器在本块还有别的用途：定义之后不能再有人读它（比如 i = i + 1 回到循环头） */
-            if (param->m_mark == L->m_stamp)
-            {
-                bool later = false;
-                if (!_read_later(L, operands, param, src->m_def_op, &later))
-                    return false;
-
-                if (later)
-                    continue;
-            }
-
-            if (L->m_direct_count == L->m_direct_capacity)
-            {
-                const size_t capacity = L->m_direct_capacity != 0 ? L->m_direct_capacity * 2 : 4;
-
-                _woort_IRv2Direct* const direct =
-                    (_woort_IRv2Direct*)realloc(L->m_direct, capacity * sizeof(_woort_IRv2Direct));
-                if (direct == NULL)
-                    return false;
-
-                L->m_direct = direct;
-                L->m_direct_capacity = capacity;
-            }
-
-            L->m_direct[L->m_direct_count].m_value = src;
-            L->m_direct[L->m_direct_count].m_param = param;
-            ++L->m_direct_count;
-        }
-    }
-
-    return true;
-}
-
 /*
  * cond_br 的条件是一个没有其它用途的整数比较时，比较融进条件跳转，不再生成布尔值。
  * 比较的两个操作数不能是目标块的参数：它们可能是边上搬运的目的地，而搬运在跳转之前执行。
@@ -2257,6 +2086,121 @@ static bool _copies_write(
 }
 
 /*
+ * 一组搬运里与另一组完全相同的（同一个寄存器、同一个来源）是多余的，去掉，返回剩下的条数。
+ * 条件跳转的两条边指向同一个块时，同一个参数在两条边上的实参常常相同：提前到分支之前的那条
+ * 两条路都会执行，落在分支之后的那条就不用再发了。两个目标块里共用寄存器的参数（出 SSA 让
+ * 互不干扰的参数共用寄存器）也是同一个寄存器。
+ */
+static size_t _drop_redundant(
+    _woort_IRv2LowerFunc* L,
+    size_t begin,
+    size_t count,
+    size_t other_begin,
+    size_t other_count)
+{
+    _woort_IRv2Copy* const copies = (_woort_IRv2Copy*)L->m_copies.m_data;
+    size_t kept = 0;
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        const woort_IRValue* const dst = _lir(L, copies[begin + i].m_param);
+        bool same = false;
+        for (size_t j = 0; j < other_count && !same; ++j)
+        {
+            const _woort_IRv2Copy* const other = &copies[other_begin + j];
+            if (_lir(L, other->m_param) != dst)
+                continue;
+
+            if (other->m_src->m_kind == WOORT_IRv2_VALUE_CONST)
+                same = copies[begin + i].m_src == other->m_src;
+            else
+                same = _lir(L, copies[begin + i].m_src) == _lir(L, other->m_src);
+        }
+
+        if (!same)
+            copies[begin + kept++] = copies[begin + i];
+    }
+
+    return kept;
+}
+
+/*
+ * 把一条边上的一组搬运（L->m_copies 里从 begin 起 count 条）提前到分支之前，对另一条边 other 是否安全。
+ * 提前的搬运两条路都会执行：
+ * - other 的目标块有同一个寄存器的参数（它自己接管这个寄存器）时，它在这条边上的实参要么就是
+ *   现在写进去的值，要么它的搬运到分支之后真的会发（实参不在寄存器里）；「已经在寄存器里」
+ *   省掉的那条搬运就错了；
+ * - other 上别的参数的实参若是这个寄存器里的另一个值，分支之后的那条搬运读到的就是新写进去的值；
+ * - 目标块不接管这个寄存器时，它的后面不能再读它：共用寄存器的别的块参数（比如循环头的）不被
+ *   任何一个目标支配，支配关系看不出来。
+ */
+static bool _hoist_group(
+    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2Edge* other,
+    size_t begin,
+    size_t count)
+{
+    const _woort_IRv2Copy* const copies = (_woort_IRv2Copy*)L->m_copies.m_data + begin;
+    const woort_IRv2Block* const target = other->m_target;
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        const uint32_t kind = copies[i].m_param->m_live;
+        const woort_IRValue* const reg = _lir(L, copies[i].m_param);
+        const woort_IRv2Value* const value = _woort_IRv2_root(copies[i].m_src);
+        bool owned = false;
+
+        for (size_t k = 0; k < target->m_params.m_size; ++k)
+        {
+            const woort_IRv2Value* const param =
+                *(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, k);
+            if (param->m_use_count == 0)
+                continue;
+
+            const woort_IRv2Value* const arg = _woort_IRv2_edge_arg(other, (uint32_t)k);
+            owned = owned || param->m_live == kind;
+
+            if (_woort_IRv2_root(arg) != value && arg->m_kind != WOORT_IRv2_VALUE_CONST &&
+                _lir(L, arg) == reg)
+            {
+                return false;
+            }
+        }
+
+        if (!owned && _woort_IRv2_live_in(L, target, copies[i].m_param))
+            return false;
+    }
+
+    return true;
+}
+
+/*
+ * 两组搬运都提前时它们先后执行，两条路都会执行后面那组：后面这组里的一条若写了前面那组的目标
+ * 自己接管的寄存器，那个块在前面那条边上期待的值必须就是现在写进去的值。
+ */
+static bool _same_expectation(
+    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2Edge* first,
+    const _woort_IRv2Copy* copy)
+{
+    const woort_IRv2Block* const target = first->m_target;
+
+    for (size_t k = 0; k < target->m_params.m_size; ++k)
+    {
+        const woort_IRv2Value* const param =
+            *(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, k);
+
+        if (param->m_use_count != 0 && param->m_live == copy->m_param->m_live &&
+            _woort_IRv2_root(_woort_IRv2_edge_arg(first, (uint32_t)k)) != _woort_IRv2_root(copy->m_src))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/*
  * 条件跳转。
  *
  * 一条边上的搬运能放在跳转之前，当且仅当另一条边的目标不被这条边的目标支配：
@@ -2289,10 +2233,54 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
 
     const size_t false_count = L->m_copies.m_size - true_count;
 
-    const bool hoist_true = true_count != 0 && !_woort_IRv2_dominates(L, if_true, if_false);
-    const bool hoist_false = false_count != 0 && !_woort_IRv2_dominates(L, if_false, if_true);
+    const _woort_IRv2Copy* const copies = (_woort_IRv2Copy*)L->m_copies.m_data;
+
+    /* 提前的搬运两条路都会执行：对另一条边要安全（_hoist_group） */
+    bool hoist_true = true_count != 0 && !_woort_IRv2_dominates(L, if_true, if_false) &&
+        _hoist_group(L, false_edge, 0, true_count);
+    bool hoist_false = false_count != 0 && !_woort_IRv2_dominates(L, if_false, if_true) &&
+        _hoist_group(L, true_edge, true_count, false_count);
+
+    /*
+     * 两组都提前时它们先后执行：后面一组写的寄存器若是前面那组的目标自己接管的，那个块期待的值
+     * 必须就是写进去的值（_same_expectation）；后面一组的来源也不能是前面一组的目的地——回边带着
+     * 循环变量的新值、另一条边带着它的旧值出循环时就是这样。不满足的那一组（假边）不提前，落在分支之后。
+     */
+    if (hoist_true && hoist_false)
+    {
+        for (size_t i = true_count; i < L->m_copies.m_size; ++i)
+        {
+            if (!_same_expectation(L, true_edge, &copies[i]))
+            {
+                hoist_false = false;
+                break;
+            }
+
+            if (copies[i].m_src->m_kind == WOORT_IRv2_VALUE_CONST)
+                continue;
+
+            const woort_IRValue* const from = _lir(L, copies[i].m_src);
+            if (from == NULL)
+                return false;
+
+            if (_copies_write(L, 0, true_count, from))
+            {
+                hoist_false = false;
+                break;
+            }
+        }
+    }
+
     const bool split_true = true_count != 0 && !hoist_true;
     const bool split_false = false_count != 0 && !hoist_false;
+
+    /* 只有一组提前时，另一组（整个落在分支之后）里与它相同的搬运是多余的 */
+    size_t split_count_true = true_count;
+    size_t split_count_false = false_count;
+    if (hoist_true && split_false)
+        split_count_false = _drop_redundant(L, true_count, false_count, 0, true_count);
+    else if (hoist_false && split_true)
+        split_count_true = _drop_redundant(L, 0, true_count, true_count, false_count);
 
     /* 放在跳转之前的搬运：真边的在前半段，假边的在后半段 */
     const size_t hoisted_true = hoist_true ? true_count : 0;
@@ -2345,6 +2333,25 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
     if (!_emit_copies(L, 0, hoisted_true) || !_emit_copies(L, true_count, hoisted_false))
         return false;
 
+    /* 记下提前的搬运：紧跟着的块里它们已经做过（_emit_block） */
+    L->m_hoisted_block = hoisted_true + hoisted_false == 0 ? NULL : b;
+    if (L->m_hoisted_block != NULL)
+    {
+        woort_vector_clear(&L->m_hoisted_pairs);
+        bool recorded = true;
+
+        for (size_t i = 0; i < hoisted_true + hoisted_false && recorded; ++i)
+        {
+            /* 真边的搬运在前半段，假边的从 true_count 起 */
+            const _woort_IRv2Copy* const copy = &copies[i < hoisted_true ? i : true_count + i - hoisted_true];
+            recorded = woort_vector_push_back(&L->m_hoisted_pairs, 1, &copy->m_param) &&
+                woort_vector_push_back(&L->m_hoisted_pairs, 1, &copy->m_src);
+        }
+
+        if (!recorded)
+            return false;
+    }
+
     if (cmp != NULL && !_set_srcloc(L, cmp->m_srcloc))
         return false;
 
@@ -2381,7 +2388,7 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
         : woort_IR_jcc(lf, cond, label_true);
 
     /* 落下来的是假边：它的搬运就放在这里 */
-    if (!taken || (split_false && !_emit_copies(L, true_count, false_count)))
+    if (!taken || (split_false && !_emit_copies(L, true_count, split_count_false)))
         return false;
 
     if (!split_true)
@@ -2392,7 +2399,7 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
     if (label_false == NULL || !woort_IR_jmp(lf, label_false) || !woort_IR_bind(lf, label_true))
         return false;
 
-    return _emit_copies(L, 0, true_count) && _jump(L, if_true);
+    return _emit_copies(L, 0, split_count_true) && _jump(L, if_true);
 }
 
 static bool _emit_terminator(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
@@ -2431,17 +2438,34 @@ static bool _emit_terminator(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
  * 块的发射
  * ======================================================================== */
 
-static const _woort_IRv2Direct* _find_direct(
+/*
+ * 本块只从前驱 from 的终结指令进来，自己所有的出边也都在块末：
+ * 进来之后、出去之前，路上没有别的边上的搬运。
+ */
+static bool _straight_after(
     const _woort_IRv2LowerFunc* L,
-    const woort_IRv2Value* result)
+    const _woort_IRv2BlockInfo* info,
+    const woort_IRv2Block* from)
 {
-    for (size_t i = 0; i < L->m_direct_count; ++i)
+    if (info->m_pred_count != 1)
+        return false;
+
+    const _woort_IRv2PredRef* const pred =
+        (const _woort_IRv2PredRef*)woort_vector_at(&info->m_preds, 0);
+    const _woort_IRv2BlockInfo* const pred_info = _woort_IRv2_info(L, from);
+    const _woort_IRv2Edge* const in =
+        (const _woort_IRv2Edge*)woort_vector_at(&pred_info->m_edges, pred->m_edge);
+
+    if (pred->m_block != from->m_index || in->m_position != UINT32_MAX)
+        return false;
+
+    for (size_t k = 0; k < info->m_edges.m_size; ++k)
     {
-        if (L->m_direct[i].m_value == result)
-            return &L->m_direct[i];
+        if (((const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k))->m_position != UINT32_MAX)
+            return false;
     }
 
-    return NULL;
+    return true;
 }
 
 /*
@@ -2456,6 +2480,22 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
 
     L->m_block = b;
     L->m_fused = NULL;
+
+    /*
+     * 上一个发射的块以条件跳转结尾、把一些搬运提前到了分支之前：两条路都做过它们。
+     * 本块只从它进来、没有参数（进来时没有搬运）、出边也都在块末（中间没有搬运）时，
+     * 这些搬运在本块里仍然有效。能改写参数寄存器的只有直接写进它的定义，而那样的定义
+     * 是本块末尾这个变量的值，边上搬的就是它、不是原来那个实参了。
+     */
+    L->m_hoisted = NULL;
+    L->m_hoisted_count = 0;
+
+    if (L->m_hoisted_block != NULL && L->m_hoisted_block == L->m_emitted &&
+        b->m_params.m_size == 0 && _straight_after(L, _woort_IRv2_info(L, b), L->m_hoisted_block))
+    {
+        L->m_hoisted = (const woort_IRv2Value* const*)L->m_hoisted_pairs.m_data;
+        L->m_hoisted_count = L->m_hoisted_pairs.m_size;
+    }
 
     if (count > L->m_op_capacity)
     {
@@ -2482,7 +2522,7 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
 
         _mark_fused_gets(L);
 
-        if (!_mark_sinks(L) || !_mark_uses(L, &operands) || !_collect_direct(L, &operands))
+        if (!_mark_sinks(L))
             break;
 
         _mark_fused_cond(L);
@@ -2498,23 +2538,19 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
 
             const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
 
-            /* 结果直接写进目标块参数的寄存器 */
+            /* 规划成直接写进目标块参数寄存器的定义（_plan_direct）：目的地是那个参数的寄存器 */
             woort_IRValue* into = NULL;
-            if (op->m_result != NULL)
+            if (op->m_result != NULL && (op->m_result->m_flags & WOORT_IRV2_VALUE_DIRECT) != 0)
             {
-                const _woort_IRv2Direct* const direct = _find_direct(L, op->m_result);
-                if (direct != NULL)
+                into = _lir(L, (const woort_IRv2Value*)op->m_result->m_extra);
+                if (into == NULL)
                 {
-                    into = _lir(L, direct->m_param);
-                    if (into == NULL)
-                    {
-                        emitted = false;
-                        break;
-                    }
-
-                    op->m_result->m_flags |= WOORT_IRV2_VALUE_HAS_LIR;
-                    op->m_result->m_lir = into;
+                    emitted = false;
+                    break;
                 }
+
+                op->m_result->m_flags |= WOORT_IRV2_VALUE_HAS_LIR;
+                op->m_result->m_lir = into;
             }
 
             emitted = _emit_def(L, op, into);
@@ -2525,6 +2561,9 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
 
         ok = _set_srcloc(L, WOORT_SRCLOC_INVALID_INDEX);
     } while (0);
+
+    if (ok)
+        L->m_emitted = b;
 
     woort_vector_deinit(&operands);
     return ok;

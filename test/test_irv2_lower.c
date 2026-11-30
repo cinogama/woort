@@ -12,8 +12,9 @@
  *                  （窗口落到 -129 之下）里再做调用
  *   4. fusion   —— 比较与条件跳转融合、真目标是下一个块时只发一条跳转、br 到下一个块不发指令
  *   5. debug    —— 调试模式下的变量
+ *   6. ssa exit —— 出 SSA：循环体与三层循环的循环体里没有搬运，新值就地写进循环头参数的寄存器
  *
- * 除 counts / fusion 的小程序只解码不运行之外，其余程序都在解释器与 JIT 下运行并核对结果。
+ * 除 counts / fusion / ssa exit 的小程序只解码不运行之外，其余程序都在解释器与 JIT 下运行并核对结果。
  * 解码要在 JIT 改写字节码之前做，所以每个用例编译两遍：一遍解码，一遍运行。
  */
 
@@ -1600,6 +1601,258 @@ static void _check_debug(void)
     _run_both("debug", &_build_debug, NULL, NULL, g_expected_debug, 2);
 }
 
+/* ========== 7. 出 SSA ========== */
+
+/*
+ * leib(n: real) -> real：x = 1; pi = 1; i = 2;
+ *   while (i < n) { x = -x; pi += x / (2 * i - 1); i += 1 }   return pi * 4
+ * 循环体与尾块是两个块（for 的 i++ 在尾块里）：x 的新值在循环体里还要用，也要交给回边，
+ * pi 在循环体里更新，i 在尾块里更新。三个新值都直接写进循环头参数的寄存器。
+ */
+static void _build_leib(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "leib", g_one_real, 1, WOORT_IRv2_TYPE_REAL, &e);
+    if (f == NULL)
+        return;
+
+    woort_IRv2Variable* const x = woort_IRv2_variable(f, WOORT_IRv2_TYPE_REAL, "x");
+    woort_IRv2Variable* const pi = woort_IRv2_variable(f, WOORT_IRv2_TYPE_REAL, "pi");
+    woort_IRv2Variable* const i = woort_IRv2_variable(f, WOORT_IRv2_TYPE_REAL, "i");
+    woort_IRv2Block* const head = _block(f);
+    woort_IRv2Block* const body = _block(f);
+    woort_IRv2Block* const step = _block(f);
+    woort_IRv2Block* const exit_block = _block(f);
+    _NOT_NULL(x);
+    if (x == NULL || pi == NULL || i == NULL || head == NULL || body == NULL || step == NULL ||
+        exit_block == NULL)
+    {
+        return;
+    }
+
+    _store(e, x, _real(c, 1.0));
+    _store(e, pi, _real(c, 1.0));
+    _store(e, i, _real(c, 2.0));
+    (void)woort_IRv2_br(e, head, NULL, 0);
+
+    (void)woort_IRv2_cond_br(head, _less(head, _load(head, i), woort_IRv2_param(f, 0)),
+        body, NULL, 0, exit_block, NULL, 0);
+
+    _store(body, x, woort_IRv2_neg(body, _load(body, x)));
+    const woort_IRv2Value* const twice =
+        woort_IRv2_mul(body, _real(c, 2.0), _load(body, i));
+    const woort_IRv2Value* const odd = woort_IRv2_sub(body, twice, _real(c, 1.0));
+    const woort_IRv2Value* const term = woort_IRv2_div(body, _load(body, x), odd);
+    _store(body, pi, woort_IRv2_add(body, _load(body, pi), term));
+    (void)woort_IRv2_br(body, step, NULL, 0);
+
+    _store(step, i, woort_IRv2_add(step, _load(step, i), _real(c, 1.0)));
+    (void)woort_IRv2_br(step, head, NULL, 0);
+
+    (void)woort_IRv2_ret(exit_block, woort_IRv2_mul(exit_block, _load(exit_block, pi), _real(c, 4.0)));
+
+    woort_IRv2Block* ent = NULL;
+    if (_entry(c, &ent) != NULL)
+        (void)woort_IRv2_ret(ent, woort_IRv2_mkvec(ent, NULL, 0));
+}
+
+/*
+ * fk(n: int, v: vec) -> int：fannkuch 的形状。
+ *   sign = 1; maxf = 0; sum = 0; k = 0;
+ *   for (;;) {                                     外层循环头 h0
+ *     q1 = int(v[1]); if (q1 != 1) {
+ *       for (i = 2; i <= n; ++i) sum += int(v[i]);  复制循环 h1
+ *       flips = 1;
+ *       for (;;) {                                  翻转循环 h2
+ *         qq = int(v[q1]);
+ *         if (qq == 1) { sum += sign * flips; if (flips > maxf) maxf = flips; break; }   菱形
+ *         for (i = 1, j = 9; i < j; ++i, --j) swap(v[i], v[j]);   内层循环 h3
+ *         ++flips;
+ *       }
+ *     }
+ *     sign = -sign; ++k;
+ *   } while (k < 4)
+ *   return sum + maxf
+ * v、n、sign、maxf 在三层循环里都不改写：穿过合流点的参数都是平凡的。
+ */
+static void _build_fk(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_VEC };
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "fk", params, 2, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return;
+
+    const woort_IRv2Type dyn = WOORT_IRv2_TYPE_DYN;
+    const woort_IRv2Value* const v = woort_IRv2_param(f, 1);
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const zero = _int(c, 0);
+
+    woort_IRv2Variable* const sign = _variable(f, "sign");
+    woort_IRv2Variable* const maxf = _variable(f, "maxf");
+    woort_IRv2Variable* const sum = _variable(f, "sum");
+    woort_IRv2Variable* const i = _variable(f, "i");
+    woort_IRv2Variable* const j = _variable(f, "j");
+    woort_IRv2Variable* const flips = _variable(f, "flips");
+    woort_IRv2Variable* const q1 = _variable(f, "q1");
+    woort_IRv2Variable* const k = _variable(f, "k");
+
+    woort_IRv2Block* const h0 = _block(f), * const pre = _block(f), * const h1 = _block(f);
+    woort_IRv2Block* const b1 = _block(f), * const post1 = _block(f), * const h2 = _block(f);
+    woort_IRv2Block* const done = _block(f), * const setmax = _block(f), * const flip = _block(f);
+    woort_IRv2Block* const h3 = _block(f), * const b3 = _block(f), * const post3 = _block(f);
+    woort_IRv2Block* const join = _block(f), * const exit_block = _block(f);
+    _NOT_NULL(sign);
+    if (sign == NULL || maxf == NULL || sum == NULL || i == NULL || j == NULL || flips == NULL ||
+        q1 == NULL || k == NULL || h0 == NULL || pre == NULL || h1 == NULL || b1 == NULL ||
+        post1 == NULL || h2 == NULL || done == NULL || setmax == NULL || flip == NULL ||
+        h3 == NULL || b3 == NULL || post3 == NULL || join == NULL || exit_block == NULL)
+    {
+        return;
+    }
+
+    _store(e, sign, one);
+    _store(e, maxf, zero);
+    _store(e, sum, zero);
+    _store(e, k, zero);
+    (void)woort_IRv2_br(e, h0, NULL, 0);
+
+    /* h0：q1 = int(v[1])；q1 != 1 时进 pre，否则出循环 */
+    _store(h0, q1, woort_IRv2_unbox(h0, woort_IRv2_get(h0, dyn, v, one), WOORT_IRv2_TYPE_INT));
+    (void)woort_IRv2_cond_br(h0, woort_IRv2_cmp(h0, WOORT_IRv2_PRED_NE, _load(h0, q1), one),
+        pre, NULL, 0, join, NULL, 0);
+
+    /* pre → h1：for (i = 2; i <= n; ++i) sum += int(v[i]) */
+    _store(pre, i, _int(c, 2));
+    (void)woort_IRv2_br(pre, h1, NULL, 0);
+    (void)woort_IRv2_cond_br(h1, woort_IRv2_cmp(h1, WOORT_IRv2_PRED_LE, _load(h1, i), n),
+        b1, NULL, 0, post1, NULL, 0);
+    _store(b1, sum, _add2(b1, _load(b1, sum),
+        woort_IRv2_unbox(b1, woort_IRv2_get(b1, dyn, v, _load(b1, i)), WOORT_IRv2_TYPE_INT)));
+    _store(b1, i, _add2(b1, _load(b1, i), one));
+    (void)woort_IRv2_br(b1, h1, NULL, 0);
+
+    /* post1 → h2：for (;;) { qq = int(v[q1]); qq == 1 ? done : flip } */
+    _store(post1, flips, one);
+    (void)woort_IRv2_br(post1, h2, NULL, 0);
+    const woort_IRv2Value* const qq =
+        woort_IRv2_unbox(h2, woort_IRv2_get(h2, dyn, v, _load(h2, q1)), WOORT_IRv2_TYPE_INT);
+    (void)woort_IRv2_cond_br(h2, woort_IRv2_cmp(h2, WOORT_IRv2_PRED_EQ, qq, one),
+        done, NULL, 0, flip, NULL, 0);
+
+    /* done：sum += sign * flips；flips > maxf ? setmax : join */
+    _store(done, sum, _add2(done, _load(done, sum),
+        _mul2(done, _load(done, sign), _load(done, flips))));
+    (void)woort_IRv2_cond_br(done, woort_IRv2_cmp(done, WOORT_IRv2_PRED_GT, _load(done, flips), _load(done, maxf)),
+        setmax, NULL, 0, join, NULL, 0);
+    _store(setmax, maxf, _load(setmax, flips));
+    (void)woort_IRv2_br(setmax, join, NULL, 0);
+
+    /* flip → h3：for (i = 1, j = 9; i < j; ++i, --j) swap(v[i], v[j]) */
+    _store(flip, i, one);
+    _store(flip, j, _int(c, 9));
+    (void)woort_IRv2_br(flip, h3, NULL, 0);
+    (void)woort_IRv2_cond_br(h3, woort_IRv2_cmp(h3, WOORT_IRv2_PRED_LT, _load(h3, i), _load(h3, j)),
+        b3, NULL, 0, post3, NULL, 0);
+    const woort_IRv2Value* const first = woort_IRv2_get(b3, dyn, v, _load(b3, i));
+    const woort_IRv2Value* const second = woort_IRv2_get(b3, dyn, v, _load(b3, j));
+    (void)woort_IRv2_set(b3, v, _load(b3, i), second);
+    (void)woort_IRv2_set(b3, v, _load(b3, j), first);
+    _store(b3, i, _add2(b3, _load(b3, i), one));
+    _store(b3, j, _sub2(b3, _load(b3, j), one));
+    (void)woort_IRv2_br(b3, h3, NULL, 0);
+
+    /* post3：++flips，回到 h2 */
+    _store(post3, flips, _add2(post3, _load(post3, flips), one));
+    (void)woort_IRv2_br(post3, h2, NULL, 0);
+
+    /* join：sign = -sign; ++k; k < 4 ? h0 : exit */
+    _store(join, sign, woort_IRv2_neg(join, _load(join, sign)));
+    _store(join, k, _add2(join, _load(join, k), one));
+    (void)woort_IRv2_cond_br(join, woort_IRv2_cmp(join, WOORT_IRv2_PRED_LT, _load(join, k), _int(c, 4)),
+        h0, NULL, 0, exit_block, NULL, 0);
+
+    (void)woort_IRv2_ret(exit_block, _add2(exit_block, _load(exit_block, sum), _load(exit_block, maxf)));
+
+    woort_IRv2Block* ent = NULL;
+    if (_entry(c, &ent) != NULL)
+        (void)woort_IRv2_ret(ent, woort_IRv2_mkvec(ent, NULL, 0));
+}
+
+/* fn 里助记符为 mnemonic 的一元指令（操作数与目的地是它仅有的两个 [SB n]）就地写的恰好 expected 条 */
+static void _expect_in_place(const _Fn* fn, const char* mnemonic, size_t expected)
+{
+    size_t found = 0;
+
+    for (size_t k = 0; k < fn->m_count; ++k)
+    {
+        int32_t first = 0;
+        int32_t last = 0;
+        found += _is_mnemonic(&fn->m_ins[k], mnemonic) &&
+            _sb_offset(&fn->m_ins[k], 0, &first) && _last_sb_offset(&fn->m_ins[k], &last) &&
+            first == last;
+    }
+
+    if (found != expected)
+        _fail("ssa exit(%s): %u %s in place, expected %u", _name(fn), (unsigned)found, mnemonic,
+            (unsigned)expected);
+}
+
+static void _check_ssa_exit(void)
+{
+    g_run_tag = "ssa exit";
+    const int failures_before = g_failures;
+
+    _Module leib;
+    _compile(&_build_leib, &leib);
+
+    const _Fn* const f = _decoded(&leib, "leib");
+    if (f == NULL)
+        _fail("leib not decoded");
+    else
+    {
+        /*
+         * 循环体：比较（没有融进跳转：i 是回边目标的参数）、跳转、取负（就地）、乘、减、除、
+         * 两个复合加（pi += …、i += … 就地），回边一条跳转。
+         * 整个函数没有搬运：三个新值都直接写进循环头参数的寄存器。
+         */
+        _expect_mnemonic(f, "MOV", 0);
+        _expect_in_place(f, "NEGR", 1);
+        _expect_mnemonic(f, "CADDR", 2);
+        _simulate_all(&leib);
+    }
+
+    _report("ssa exit(leib)", failures_before, 0);
+    _dispose(&leib);
+
+    const int fk_failures = g_failures;
+
+    _Module fk;
+    _compile(&_build_fk, &fk);
+
+    const _Fn* const g = _decoded(&fk, "fk");
+    if (g == NULL)
+        _fail("fk not decoded");
+    else
+    {
+        /*
+         * 三层循环的循环体里没有搬运：穿过合流点的平凡参数都去掉了，i、j、flips、sum 的新值
+         * 直接写进循环头参数的寄存器；合流点 join 的 sum、maxf 与外层循环头 h0 的共用寄存器，
+         * 进出 h0、进出 join 都不用搬。剩下 2 条在菱形 done 的两条边上，每个排列走一次：
+         * 两条边相同的 sum := sum' 提前到分支之前发一条，setmax 那条边上的 maxf := flips。
+         */
+        _expect_mnemonic(g, "MOV", 2);
+        _expect_mnemonic(g, "CSUBI", 1);
+        _expect_mnemonic(g, "LDIDVECX", 5);
+        _simulate_all(&fk);
+    }
+
+    _report("ssa exit(fk)", fk_failures, 0);
+    _dispose(&fk);
+}
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -1610,12 +1863,13 @@ int main(int argc, char** argv)
     woort_init(0, NULL);
     setvbuf(stdout, NULL, _IONBF, 0);
 
-    (void)printf("\n=== IRv2 lowering: sp, instruction counts, window layout, limits, fusion, debug ===\n\n");
+    (void)printf("\n=== IRv2 lowering: sp, instruction counts, window layout, limits, fusion, debug, ssa exit ===\n\n");
 
     _check_counts();
     _check_limits();
     _check_fusion();
     _check_debug();
+    _check_ssa_exit();
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 

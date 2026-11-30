@@ -98,6 +98,7 @@ typedef enum woort_IRv2ValueKind
 #define WOORT_IRV2_VALUE_SPREAD_BOXED 0x01 /* SPREAD：元素以 DYN 装箱传入 */
 #define WOORT_IRV2_VALUE_HAS_LIR      0x02 /* lowering：m_lir 已经确定 */
 #define WOORT_IRV2_VALUE_SUNK         0x04 /* lowering：结果直接写进窗口槽，没有自己的寄存器 */
+#define WOORT_IRV2_VALUE_DIRECT       0x08 /* lowering：结果直接写进块参数的寄存器，m_extra 是那个参数 */
 
 struct woort_IRv2Value
 {
@@ -128,7 +129,12 @@ struct woort_IRv2Value
     /* ALIAS / VAR_REF：指向的根；其余为 NULL */
     const woort_IRv2Value* m_alias;
 
-    /* VAR_REF：读的变量；SPREAD_REST：它的元素个数（由消费它的指令定义）；SPREAD_STRUCT：字段类型数组 */
+    /*
+     * VAR_REF：读的变量；BLOCK_PARAM（变量提升生成的）：所属的变量，出 SSA 据此让同一个变量的
+     * 两个块参数在互不干扰时共用寄存器；
+     * SPREAD_REST：它的元素个数（由消费它的指令定义）；SPREAD_STRUCT：字段类型数组；
+     * RESULT（DIRECT）：结果直接写进的块参数；其余为 NULL
+     */
     const void* m_extra;
 
     /* SPREAD*：被展开的向量或结构体 */
@@ -137,8 +143,8 @@ struct woort_IRv2Value
     /* lowering：对应的 LIR 值（寄存器、参数、捕获、常量，或直写的目标） */
     woort_IRValue* m_lir;
 
-    /* lowering：块开始发射时，本块用到的值都盖上当时的 m_stamp */
-    uint32_t m_mark;
+    /* lowering：块参数在活性分析里的下标（出 SSA 用），其余的值为 0 */
+    uint32_t m_live;
 
 };
 

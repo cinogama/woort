@@ -19,6 +19,9 @@
  *  10. unreachable —— 不可达的块：带终结指令的与没有终结指令的都不影响入口块里变量读取的解析
  *  11. aliases    —— 整数族的别名：BOOL / NIL / HANDLE 的别名当作 INT 返回、作为块参数的实参
  *  12. condition  —— 不是比较的条件：一次调用的返回值、一次 and 的结果直接作为条件跳转的条件
+ *  13. ssa exit  —— 出 SSA：参数的寄存器还要被读时新值不能直接写进去（显式的块参数）、
+ *                    定义在尾块之前的值直接写进回边的参数、菱形与嵌套循环、回边上的互换、
+ *                    fannkuch 的形状（提前到分支之前的搬运不重发）
  */
 
 #include "test_irv2_common.h"
@@ -1595,6 +1598,549 @@ static void _build_condition(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 3));
 }
 
+/* ========== 12. 出 SSA ========== */
+
+/*
+ * 变量提升出来的块参数在各条入边上取值。各条边上都是同一个值的参数（合流点两边都没改写的变量）
+ * 要去掉；回边上的新值在参数的寄存器不再被读时直接写进这个寄存器，定义可以在尾块之前的块里；
+ * 寄存器还要被读的地方一个都不能盖。
+ *
+ *   keep(n)：显式的块参数。循环头 H(x, k)，回边带着 t = x + 1；x 在块 S 里还要读，S 是循环体
+ *            另一条边的目标，所以 t 不能直接写进 x 的寄存器。返回 x * 1000 + t * 7。
+ *            n = 0：10077；n = 2：11084（x 是这一轮的参数值，不是 t）。
+ *   latch：  循环体与尾块是两个块（for 的 i++ 在尾块里）：x = -x 的新值在循环体里还要用，
+ *            也要交给回边。x = 1, pi = 1, i = 2; while (i < 7) { x = -x; pi += x * i; ++i }
+ *            pi = -3，x = -1，i = 7。
+ *   diamond：菱形的两边各改一个变量，第三个变量不改，合流之后三个都读。
+ *            a = 1, b = 100, s = 0; i = 0;
+ *            while (i < 6) { if (i % 2 == 0) b = b + i; else a = a * 2; s += a + b; ++i }
+ *            a = 8，b = 106，s = 637。
+ *   old：    新值算出来之后旧值还要读：i = 0; while (i < 4) { j = i + 1; s += i * 10 + j; i = j }
+ *            i = 4，s = 70。
+ *   swap：   回边上两个变量互换：a = 1, b = 2; 5 轮 { t = a; a = b + 1; b = t * 2 }   a = 15，b = 14。
+ *   nested： 外层变量在两层循环之间改写，也在内层菱形的一边改写；内层循环与菱形的另一边只读。
+ *            a = 1, s = 0;
+ *            for (i = 0; i < 3; ++i) { a *= 3; for (j = 0; j < 2; ++j) { if (j == 1) a += 1; s += a; } }
+ *            a = 40，s = 111。
+ *   fk：     fannkuch 的形状（_make_fk）：菱形 done 的 sum := sum' 提前到分支之前，紧跟着的 setmax
+ *            再去汇合点时不重发；p、q 是向量，q 是 n + 1 个 0。
+ *            fk(4, [0, 4, 3, 1, 2]) = -86，fk(3, [0, 3, 1, 2]) = 114，
+ *            fk(5, [0, 2, 5, 4, 3, 1]) = 14，fk(5, [0, 5, 2, 4, 1, 3]) = 654。
+ *   alias：  合流点的参数与循环头的参数共用寄存器，分支的另一条路上还要读循环头的参数（_make_alias）：
+ *            带着新值进合流点的那条搬运不能提前到分支之前。alias(1, 1) = 503，alias(1, 0) = 3003，alias(0, 0) = 401。
+ */
+static woort_IRv2Function* _make_keep(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type one[1] = { WOORT_IRv2_TYPE_INT };
+    static const woort_IRv2Type two[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "keep", one, 1, WOORT_IRv2_TYPE_INT, &entry);
+    if (f == NULL)
+        return NULL;
+
+    woort_IRv2Block* const head = woort_IRv2_block(f, two, 2, NULL);
+    woort_IRv2Block* const body = _block(f);
+    woort_IRv2Block* const other = _block(f);
+    _NOT_NULL(head);
+    if (head == NULL || body == NULL || other == NULL)
+        return f;
+
+    const woort_IRv2Value* const x = woort_IRv2_block_param(head, 0);
+    const woort_IRv2Value* const k = woort_IRv2_block_param(head, 1);
+    const woort_IRv2Value* const start[2] = { _int(c, 10), _int(c, 0) };
+    (void)woort_IRv2_br(entry, head, start, 2);
+    (void)woort_IRv2_br(head, body, NULL, 0);
+
+    const woort_IRv2Value* const t = woort_IRv2_add(body, x, _int(c, 1));
+    const woort_IRv2Value* const next_k = woort_IRv2_add(body, k, _int(c, 1));
+    const woort_IRv2Value* const next[2] = { t, next_k };
+    (void)woort_IRv2_cond_br(body, _less(body, next_k, woort_IRv2_param(f, 0)),
+        head, next, 2, other, NULL, 0);
+
+    /* x 是循环头的参数，t 定义在循环体里；这里两个都要读 */
+    (void)woort_IRv2_ret(other,
+        _add2(other, _mul2(other, x, _int(c, 1000)), _mul2(other, t, _int(c, 7))));
+
+    if (!woort_IRv2_function_export(f, "keep"))
+        _fail("export keep: out of memory");
+
+    return f;
+}
+
+/*
+ * fk(n, p, q)：fannkuch 的形状，q 是 n + 1 个 0。
+ *   sign = 1; maxf = 0; sum = 0; k = 0;
+ *   for (;;) {
+ *     q1 = p[1];
+ *     if (q1 != 1) {
+ *       for (i = 1; i <= n; ++i) q[i] = p[i];
+ *       flips = 0;
+ *       for (;;) {
+ *         qq = q[q1];
+ *         if (qq == 1) { sum += sign * flips; if (flips > maxf) maxf = flips; break; }
+ *         q[q1] = q1;
+ *         if (q1 >= 4) for (i = 2, j = q1 - 1;;) { swap(q[i], q[j]); ++i; --j; if (i >= j) break; }
+ *         q1 = qq; ++flips;
+ *       }
+ *     }
+ *     rotate p[1..n] left by one; sign = -sign; ++k;
+ *   } while (k < 4)
+ *   return sum * 100 + maxf * 10 + k
+ * 菱形 done 的两条边与外层循环头 h0 的出边汇合在 join：sum 在三条入边上是 sum'、sum' 与旧值，是真正的块参数。
+ * done 那条 sum := sum' 提前到分支之前发，紧跟着的 setmax 再去 join 时不重发。
+ *   fk(4, [0, 4, 3, 1, 2]) = -86      fk(3, [0, 3, 1, 2]) = 114
+ *   fk(5, [0, 2, 5, 4, 3, 1]) = 14    fk(5, [0, 5, 2, 4, 1, 3]) = 654
+ */
+static woort_IRv2Function* _make_fk(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[3] = {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_VEC, WOORT_IRv2_TYPE_VEC
+    };
+    const woort_IRv2Type dyn = WOORT_IRv2_TYPE_DYN;
+    const woort_IRv2Type integer = WOORT_IRv2_TYPE_INT;
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "fk", params, 3, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const p = woort_IRv2_param(f, 1);
+    const woort_IRv2Value* const q = woort_IRv2_param(f, 2);
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const two = _int(c, 2);
+    const woort_IRv2Value* const four = _int(c, 4);
+
+    woort_IRv2Variable* const sign = _variable(f, "sign");
+    woort_IRv2Variable* const maxf = _variable(f, "maxf");
+    woort_IRv2Variable* const sum = _variable(f, "sum");
+    woort_IRv2Variable* const k = _variable(f, "k");
+    woort_IRv2Variable* const q1 = _variable(f, "q1");
+    woort_IRv2Variable* const i = _variable(f, "i");
+    woort_IRv2Variable* const j = _variable(f, "j");
+    woort_IRv2Variable* const flips = _variable(f, "flips");
+    woort_IRv2Variable* const qq = _variable(f, "qq");
+    woort_IRv2Variable* const t = _variable(f, "t");
+    woort_IRv2Variable* const rj = _variable(f, "rj");
+
+    woort_IRv2Block* const h0 = _block(f);
+    woort_IRv2Block* const pre = _block(f);
+    woort_IRv2Block* const h1 = _block(f);
+    woort_IRv2Block* const b1 = _block(f);
+    woort_IRv2Block* const post1 = _block(f);
+    woort_IRv2Block* const h2 = _block(f);
+    woort_IRv2Block* const done = _block(f);
+    woort_IRv2Block* const setmax = _block(f);
+    woort_IRv2Block* const flip = _block(f);
+    woort_IRv2Block* const fbody = _block(f);
+    woort_IRv2Block* const h3 = _block(f);
+    woort_IRv2Block* const post3 = _block(f);
+    woort_IRv2Block* const join = _block(f);
+    woort_IRv2Block* const rh = _block(f);
+    woort_IRv2Block* const rb = _block(f);
+    woort_IRv2Block* const rpost = _block(f);
+    woort_IRv2Block* const exit_block = _block(f);
+
+    if (sign == NULL || maxf == NULL || sum == NULL || k == NULL || q1 == NULL || i == NULL || j == NULL ||
+        flips == NULL || qq == NULL || t == NULL || rj == NULL || h0 == NULL || pre == NULL || h1 == NULL ||
+        b1 == NULL || post1 == NULL || h2 == NULL || done == NULL || setmax == NULL || flip == NULL ||
+        fbody == NULL || h3 == NULL || post3 == NULL || join == NULL || rh == NULL || rb == NULL ||
+        rpost == NULL || exit_block == NULL)
+    {
+        return f;
+    }
+
+    _store(e, sign, one);
+    _store(e, maxf, _int(c, 0));
+    _store(e, sum, _int(c, 0));
+    _store(e, k, _int(c, 0));
+    (void)woort_IRv2_br(e, h0, NULL, 0);
+
+    /* h0：q1 = p[1]；q1 != 1 时进 pre，否则去 join */
+    _store(h0, q1, woort_IRv2_get(h0, integer, p, one));
+    (void)woort_IRv2_cond_br(h0,
+        woort_IRv2_cmp(h0, WOORT_IRv2_PRED_NE, _load(h0, q1), one), pre, NULL, 0, join, NULL, 0);
+
+    /* pre → h1：for (i = 1; i <= n; ++i) q[i] = p[i] */
+    _store(pre, i, one);
+    (void)woort_IRv2_br(pre, h1, NULL, 0);
+    (void)woort_IRv2_cond_br(h1, woort_IRv2_cmp(h1, WOORT_IRv2_PRED_LE, _load(h1, i), n),
+        b1, NULL, 0, post1, NULL, 0);
+    (void)woort_IRv2_set(b1, q, _load(b1, i), woort_IRv2_get(b1, dyn, p, _load(b1, i)));
+    _store(b1, i, _add2(b1, _load(b1, i), one));
+    (void)woort_IRv2_br(b1, h1, NULL, 0);
+
+    /* post1 → h2：flips = 0；for (;;) { qq = q[q1]; qq == 1 ? done : flip } */
+    _store(post1, flips, _int(c, 0));
+    (void)woort_IRv2_br(post1, h2, NULL, 0);
+    _store(h2, qq, woort_IRv2_get(h2, integer, q, _load(h2, q1)));
+    (void)woort_IRv2_cond_br(h2, woort_IRv2_cmp(h2, WOORT_IRv2_PRED_EQ, _load(h2, qq), one),
+        done, NULL, 0, flip, NULL, 0);
+
+    /* done：sum += sign * flips；flips > maxf ? setmax : join */
+    _store(done, sum, _add2(done, _load(done, sum), _mul2(done, _load(done, sign), _load(done, flips))));
+    (void)woort_IRv2_cond_br(done,
+        woort_IRv2_cmp(done, WOORT_IRv2_PRED_GT, _load(done, flips), _load(done, maxf)),
+        setmax, NULL, 0, join, NULL, 0);
+    _store(setmax, maxf, _load(setmax, flips));
+    (void)woort_IRv2_br(setmax, join, NULL, 0);
+
+    /* flip：q[q1] = q1；q1 >= 4 ? fbody : post3 */
+    (void)woort_IRv2_set(flip, q, _load(flip, q1), _load(flip, q1));
+    (void)woort_IRv2_cond_br(flip, woort_IRv2_cmp(flip, WOORT_IRv2_PRED_GE, _load(flip, q1), four),
+        fbody, NULL, 0, post3, NULL, 0);
+
+    /* fbody → h3：for (i = 2, j = q1 - 1;;) { swap(q[i], q[j]); ++i; --j; if (i >= j) break; } */
+    _store(fbody, i, two);
+    _store(fbody, j, _sub2(fbody, _load(fbody, q1), one));
+    (void)woort_IRv2_br(fbody, h3, NULL, 0);
+    const woort_IRv2Value* const first = woort_IRv2_get(h3, dyn, q, _load(h3, i));
+    const woort_IRv2Value* const second = woort_IRv2_get(h3, dyn, q, _load(h3, j));
+    (void)woort_IRv2_set(h3, q, _load(h3, i), second);
+    (void)woort_IRv2_set(h3, q, _load(h3, j), first);
+    _store(h3, i, _add2(h3, _load(h3, i), one));
+    _store(h3, j, _sub2(h3, _load(h3, j), one));
+    (void)woort_IRv2_cond_br(h3, woort_IRv2_cmp(h3, WOORT_IRv2_PRED_GE, _load(h3, i), _load(h3, j)),
+        post3, NULL, 0, h3, NULL, 0);
+
+    /* post3 → h2：q1 = qq; ++flips */
+    _store(post3, q1, _load(post3, qq));
+    _store(post3, flips, _add2(post3, _load(post3, flips), one));
+    (void)woort_IRv2_br(post3, h2, NULL, 0);
+
+    /* join → rh：t = p[1]; rj = 1; for (; rj < n; ++rj) p[rj] = p[rj + 1] */
+    _store(join, t, woort_IRv2_get(join, integer, p, one));
+    _store(join, rj, one);
+    (void)woort_IRv2_br(join, rh, NULL, 0);
+    (void)woort_IRv2_cond_br(rh, _less(rh, _load(rh, rj), n), rb, NULL, 0, rpost, NULL, 0);
+    (void)woort_IRv2_set(rb, p, _load(rb, rj),
+        woort_IRv2_get(rb, dyn, p, _add2(rb, _load(rb, rj), one)));
+    _store(rb, rj, _add2(rb, _load(rb, rj), one));
+    (void)woort_IRv2_br(rb, rh, NULL, 0);
+
+    /* rpost：p[n] = t; sign = -sign; ++k; k < 4 ? h0 : exit */
+    (void)woort_IRv2_set(rpost, p, n, _load(rpost, t));
+    _store(rpost, sign, woort_IRv2_neg(rpost, _load(rpost, sign)));
+    _store(rpost, k, _add2(rpost, _load(rpost, k), one));
+    (void)woort_IRv2_cond_br(rpost, _less(rpost, _load(rpost, k), four), h0, NULL, 0, exit_block, NULL, 0);
+
+    (void)woort_IRv2_ret(exit_block,
+        _add2(exit_block, _mul2(exit_block, _load(exit_block, sum), _int(c, 100)),
+            _add2(exit_block, _mul2(exit_block, _load(exit_block, maxf), _int(c, 10)), _load(exit_block, k))));
+
+    return f;
+}
+
+/*
+ * alias(c, d)：合流点的参数与循环头的参数共用寄存器时，分支的另一条路上还要读循环头的参数。
+ *   v = 1; i = 0; s = 0;
+ *   while (i < 2) {
+ *     old = v;
+ *     if (c) {
+ *       v = v + 1;
+ *       if (d) goto J;          // J 的 v 在这条边上来自新值
+ *       s += old * 10;          // 这条路上还要读旧值
+ *     } else {
+ *       s += 1;
+ *     }
+ *     J: s += v;                // 另一条边（else）上 v 没有改写，来自循环头的参数：J 的 v 与它共用寄存器
+ *     ++i;
+ *   }
+ *   return s * 100 + v
+ * 「J 的 v := v + 1」不能提前到分支之前：落下来的那条路上 old 读的就是那个寄存器。
+ *   alias(1, 1) = 503    alias(1, 0) = 3003    alias(0, 0) = 401
+ */
+static woort_IRv2Function* _make_alias(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type two[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "alias", two, 2, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const flag_c = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const flag_d = woort_IRv2_param(f, 1);
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const two_c = _int(c, 2);
+
+    woort_IRv2Variable* const v = _variable(f, "v");
+    woort_IRv2Variable* const i = _variable(f, "i");
+    woort_IRv2Variable* const s = _variable(f, "s");
+    woort_IRv2Variable* const old = _variable(f, "old");
+
+    woort_IRv2Block* const head = _block(f);
+    woort_IRv2Block* const body = _block(f);
+    woort_IRv2Block* const then_block = _block(f);
+    woort_IRv2Block* const else_block = _block(f);
+    woort_IRv2Block* const join = _block(f);
+    woort_IRv2Block* const reads_old = _block(f);
+    woort_IRv2Block* const latch = _block(f);
+    woort_IRv2Block* const exit_block = _block(f);
+
+    if (v == NULL || i == NULL || s == NULL || old == NULL || head == NULL || body == NULL ||
+        then_block == NULL || else_block == NULL || join == NULL || reads_old == NULL ||
+        latch == NULL || exit_block == NULL)
+    {
+        return f;
+    }
+
+    _store(e, v, one);
+    _store(e, i, _int(c, 0));
+    _store(e, s, _int(c, 0));
+    (void)woort_IRv2_br(e, head, NULL, 0);
+    (void)woort_IRv2_cond_br(head, _less(head, _load(head, i), two_c), body, NULL, 0, exit_block, NULL, 0);
+
+    _store(body, old, _load(body, v));
+    (void)woort_IRv2_cond_br(body, flag_c, then_block, NULL, 0, else_block, NULL, 0);
+
+    _store(then_block, v, _add2(then_block, _load(then_block, v), one));
+    (void)woort_IRv2_cond_br(then_block, flag_d, join, NULL, 0, reads_old, NULL, 0);
+
+    _store(else_block, s, _add2(else_block, _load(else_block, s), one));
+    (void)woort_IRv2_br(else_block, join, NULL, 0);
+
+    _store(join, s, _add2(join, _load(join, s), _load(join, v)));
+    (void)woort_IRv2_br(join, latch, NULL, 0);
+
+    _store(reads_old, s, _add2(reads_old, _load(reads_old, s),
+        _mul2(reads_old, _load(reads_old, old), _int(c, 10))));
+    (void)woort_IRv2_br(reads_old, latch, NULL, 0);
+
+    _store(latch, i, _add2(latch, _load(latch, i), one));
+    (void)woort_IRv2_br(latch, head, NULL, 0);
+
+    (void)woort_IRv2_ret(exit_block,
+        _add2(exit_block, _mul2(exit_block, _load(exit_block, s), _int(c, 100)), _load(exit_block, v)));
+
+    return f;
+}
+
+static void _build_ssa_exit(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const keep = _make_keep(c);
+    woort_IRv2Function* const fk = _make_fk(c);
+    woort_IRv2Function* const alias = _make_alias(c);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const two = _int(c, 2);
+    const woort_IRv2Value* const three = _int(c, 3);
+    const woort_IRv2Value* const four = _int(c, 4);
+    const woort_IRv2Value* const five = _int(c, 5);
+    const woort_IRv2Value* const six = _int(c, 6);
+    const woort_IRv2Value* const seven = _int(c, 7);
+    const woort_IRv2Value* const ten = _int(c, 10);
+
+    const woort_IRv2Value* const kept[2] = {
+        keep != NULL ? woort_IRv2_call(e, keep, &zero, 1) : NULL,      /* keep(0) = 10077 */
+        keep != NULL ? woort_IRv2_call(e, keep, &two, 1) : NULL,       /* keep(2) = 11084 */
+    };
+
+    /* fk(n, p, q)：q 是 n + 1 个 0 */
+    const woort_IRv2Value* const p4[5] = { zero, four, three, one, two };
+    const woort_IRv2Value* const p3[4] = { zero, three, one, two };
+    const woort_IRv2Value* const p5a[6] = { zero, two, five, four, three, one };
+    const woort_IRv2Value* const p5b[6] = { zero, five, two, four, one, three };
+    const woort_IRv2Value* const zeros6[6] = { zero, zero, zero, zero, zero, zero };
+
+    const woort_IRv2Value* const args4[3] = { four, woort_IRv2_mkvec(e, p4, 5), woort_IRv2_mkvec(e, zeros6, 5) };
+    const woort_IRv2Value* const args3[3] = { three, woort_IRv2_mkvec(e, p3, 4), woort_IRv2_mkvec(e, zeros6, 4) };
+    const woort_IRv2Value* const args5a[3] = { five, woort_IRv2_mkvec(e, p5a, 6), woort_IRv2_mkvec(e, zeros6, 6) };
+    const woort_IRv2Value* const args5b[3] = { five, woort_IRv2_mkvec(e, p5b, 6), woort_IRv2_mkvec(e, zeros6, 6) };
+
+    const woort_IRv2Value* const fks[4] = {
+        fk != NULL ? woort_IRv2_call(e, fk, args4, 3) : NULL,      /* -86 */
+        fk != NULL ? woort_IRv2_call(e, fk, args3, 3) : NULL,      /* 114 */
+        fk != NULL ? woort_IRv2_call(e, fk, args5a, 3) : NULL,     /* 14 */
+        fk != NULL ? woort_IRv2_call(e, fk, args5b, 3) : NULL,     /* 654 */
+    };
+
+    const woort_IRv2Value* const args_c1d1[2] = { one, one };
+    const woort_IRv2Value* const args_c1d0[2] = { one, zero };
+    const woort_IRv2Value* const args_c0d0[2] = { zero, zero };
+
+    const woort_IRv2Value* const aliased[3] = {
+        alias != NULL ? woort_IRv2_call(e, alias, args_c1d1, 2) : NULL,    /* 503 */
+        alias != NULL ? woort_IRv2_call(e, alias, args_c1d0, 2) : NULL,    /* 3003 */
+        alias != NULL ? woort_IRv2_call(e, alias, args_c0d0, 2) : NULL,    /* 401 */
+    };
+
+    woort_IRv2Variable* const x = _variable(main, "x");
+    woort_IRv2Variable* const pi = _variable(main, "pi");
+    woort_IRv2Variable* const i = _variable(main, "i");
+    woort_IRv2Variable* const j = _variable(main, "j");
+    woort_IRv2Variable* const a = _variable(main, "a");
+    woort_IRv2Variable* const b = _variable(main, "b");
+    woort_IRv2Variable* const s = _variable(main, "s");
+    woort_IRv2Variable* const t = _variable(main, "t");
+
+    /* latch：循环体 body 与尾块 step 是两个块，回边在 step 上 */
+    woort_IRv2Block* const head = _block(main);
+    woort_IRv2Block* const body = _block(main);
+    woort_IRv2Block* const step = _block(main);
+    woort_IRv2Block* const exit_latch = _block(main);
+
+    _store(e, x, one);
+    _store(e, pi, one);
+    _store(e, i, two);
+    (void)woort_IRv2_br(e, head, NULL, 0);
+    (void)woort_IRv2_cond_br(head, _less(head, _load(head, i), seven), body, NULL, 0, exit_latch, NULL, 0);
+
+    /* x 的新值在循环体里就要用（乘 i），也要交给回边 */
+    _store(body, x, woort_IRv2_neg(body, _load(body, x)));
+    _store(body, pi, _add2(body, _load(body, pi), _mul2(body, _load(body, x), _load(body, i))));
+    (void)woort_IRv2_br(body, step, NULL, 0);
+    _store(step, i, _add2(step, _load(step, i), one));
+    (void)woort_IRv2_br(step, head, NULL, 0);
+
+    const woort_IRv2Value* const latch_pi = _load(exit_latch, pi);      /* -3 */
+    const woort_IRv2Value* const latch_x = _load(exit_latch, x);        /* -1 */
+    const woort_IRv2Value* const latch_i = _load(exit_latch, i);        /* 7 */
+
+    /* diamond：then 改 b，else 改 a，合流之后读 a、b、s */
+    _store(exit_latch, a, one);
+    _store(exit_latch, b, _int(c, 100));
+    _store(exit_latch, s, zero);
+    _store(exit_latch, i, zero);
+
+    woort_IRv2Block* const d_head = _block(main);
+    woort_IRv2Block* const d_body = _block(main);
+    woort_IRv2Block* const then_block = _block(main);
+    woort_IRv2Block* const else_block = _block(main);
+    woort_IRv2Block* const d_merge = _block(main);
+    woort_IRv2Block* const d_exit = _block(main);
+
+    (void)woort_IRv2_br(exit_latch, d_head, NULL, 0);
+    (void)woort_IRv2_cond_br(d_head, _less(d_head, _load(d_head, i), six), d_body, NULL, 0, d_exit, NULL, 0);
+
+    const woort_IRv2Value* const even =
+        woort_IRv2_cmp(d_body, WOORT_IRv2_PRED_EQ,
+            woort_IRv2_mod(d_body, _load(d_body, i), two), zero);
+    (void)woort_IRv2_cond_br(d_body, even, then_block, NULL, 0, else_block, NULL, 0);
+
+    _store(then_block, b, _add2(then_block, _load(then_block, b), _load(then_block, i)));
+    (void)woort_IRv2_br(then_block, d_merge, NULL, 0);
+    _store(else_block, a, _mul2(else_block, _load(else_block, a), two));
+    (void)woort_IRv2_br(else_block, d_merge, NULL, 0);
+
+    _store(d_merge, s, _add2(d_merge, _load(d_merge, s),
+        _add2(d_merge, _load(d_merge, a), _load(d_merge, b))));
+    _store(d_merge, i, _add2(d_merge, _load(d_merge, i), one));
+    (void)woort_IRv2_br(d_merge, d_head, NULL, 0);
+
+    const woort_IRv2Value* const dia_a = _load(d_exit, a);              /* 8 */
+    const woort_IRv2Value* const dia_b = _load(d_exit, b);              /* 106 */
+    const woort_IRv2Value* const dia_s = _load(d_exit, s);              /* 637 */
+
+    /* old：j = i + 1 算出来之后 i 的旧值还要读 */
+    woort_IRv2Block* const o_head = _block(main);
+    woort_IRv2Block* const o_body = _block(main);
+    woort_IRv2Block* const o_exit = _block(main);
+
+    _store(d_exit, s, zero);
+    _store(d_exit, i, zero);
+    (void)woort_IRv2_br(d_exit, o_head, NULL, 0);
+    (void)woort_IRv2_cond_br(o_head, _less(o_head, _load(o_head, i), four), o_body, NULL, 0, o_exit, NULL, 0);
+
+    _store(o_body, j, _add2(o_body, _load(o_body, i), one));
+    _store(o_body, s, _add2(o_body, _load(o_body, s),
+        _add2(o_body, _mul2(o_body, _load(o_body, i), ten), _load(o_body, j))));
+    _store(o_body, i, _load(o_body, j));
+    (void)woort_IRv2_br(o_body, o_head, NULL, 0);
+
+    const woort_IRv2Value* const old_i = _load(o_exit, i);              /* 4 */
+    const woort_IRv2Value* const old_s = _load(o_exit, s);              /* 70 */
+
+    /* swap：回边上 a 与 b 互换 */
+    woort_IRv2Block* const w_head = _block(main);
+    woort_IRv2Block* const w_body = _block(main);
+    woort_IRv2Block* const w_exit = _block(main);
+
+    _store(o_exit, a, one);
+    _store(o_exit, b, two);
+    _store(o_exit, i, zero);
+    (void)woort_IRv2_br(o_exit, w_head, NULL, 0);
+    (void)woort_IRv2_cond_br(w_head, _less(w_head, _load(w_head, i), _int(c, 5)),
+        w_body, NULL, 0, w_exit, NULL, 0);
+
+    _store(w_body, t, _load(w_body, a));
+    _store(w_body, a, _add2(w_body, _load(w_body, b), one));
+    _store(w_body, b, _mul2(w_body, _load(w_body, t), two));
+    _store(w_body, i, _add2(w_body, _load(w_body, i), one));
+    (void)woort_IRv2_br(w_body, w_head, NULL, 0);
+
+    const woort_IRv2Value* const swap_a = _load(w_exit, a);             /* 15 */
+    const woort_IRv2Value* const swap_b = _load(w_exit, b);             /* 14 */
+
+    /* nested：a 在两层循环之间改写，也在内层菱形的一边改写 */
+    woort_IRv2Block* const o2_head = _block(main);
+    woort_IRv2Block* const o2_body = _block(main);
+    woort_IRv2Block* const i2_head = _block(main);
+    woort_IRv2Block* const i2_body = _block(main);
+    woort_IRv2Block* const i2_then = _block(main);
+    woort_IRv2Block* const i2_else = _block(main);
+    woort_IRv2Block* const i2_merge = _block(main);
+    woort_IRv2Block* const i2_exit = _block(main);
+    woort_IRv2Block* const o2_exit = _block(main);
+
+    _store(w_exit, a, one);
+    _store(w_exit, s, zero);
+    _store(w_exit, i, zero);
+    (void)woort_IRv2_br(w_exit, o2_head, NULL, 0);
+    (void)woort_IRv2_cond_br(o2_head, _less(o2_head, _load(o2_head, i), three), o2_body, NULL, 0, o2_exit, NULL, 0);
+
+    _store(o2_body, a, _mul2(o2_body, _load(o2_body, a), three));
+    _store(o2_body, j, zero);
+    (void)woort_IRv2_br(o2_body, i2_head, NULL, 0);
+    (void)woort_IRv2_cond_br(i2_head, _less(i2_head, _load(i2_head, j), two), i2_body, NULL, 0, i2_exit, NULL, 0);
+
+    (void)woort_IRv2_cond_br(i2_body, _less(i2_body, _load(i2_body, j), one),
+        i2_else, NULL, 0, i2_then, NULL, 0);
+    (void)woort_IRv2_br(i2_else, i2_merge, NULL, 0);
+    _store(i2_then, a, _add2(i2_then, _load(i2_then, a), one));
+    (void)woort_IRv2_br(i2_then, i2_merge, NULL, 0);
+
+    _store(i2_merge, s, _add2(i2_merge, _load(i2_merge, s), _load(i2_merge, a)));
+    _store(i2_merge, j, _add2(i2_merge, _load(i2_merge, j), one));
+    (void)woort_IRv2_br(i2_merge, i2_head, NULL, 0);
+
+    _store(i2_exit, i, _add2(i2_exit, _load(i2_exit, i), one));
+    (void)woort_IRv2_br(i2_exit, o2_head, NULL, 0);
+
+    const woort_IRv2Value* const nested_a = _load(o2_exit, a);          /* 40 */
+    const woort_IRv2Value* const nested_s = _load(o2_exit, s);          /* 111 */
+
+    const woort_IRv2Value* const results[21] = {
+        kept[0], kept[1],
+        fks[0], fks[1], fks[2], fks[3],
+        aliased[0], aliased[1], aliased[2],
+        latch_pi, latch_x, latch_i,
+        dia_a, dia_b, dia_s,
+        old_i, old_s,
+        swap_a, swap_b,
+        nested_a, nested_s,
+    };
+    (void)woort_IRv2_ret(o2_exit, woort_IRv2_mkvec(o2_exit, results, 21));
+}
+
+static const long long g_expected_ssa_exit[21] = {
+    10077, 11084,
+    -86, 114, 14, 654,
+    503, 3003, 401,
+    -3, -1, 7,
+    8, 106, 637,
+    4, 70,
+    15, 14,
+    40, 111,
+};
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -1619,6 +2165,7 @@ int main(int argc, char** argv)
     _run_both("unreachable", _build_unreachable, NULL, NULL, g_expected_unreachable, 2);
     _run_both("aliases", _build_aliases, NULL, NULL, g_expected_aliases, 4);
     _run_both("condition", _build_condition, NULL, NULL, g_expected_condition, 3);
+    _run_both("ssa exit", _build_ssa_exit, NULL, NULL, g_expected_ssa_exit, 21);
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 

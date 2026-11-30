@@ -111,6 +111,20 @@ WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2LowerFunc* L)
 
         /* 终结指令的操作数在块尾使用：块里的定义都在它之前 */
         ok = ok && _check_op(L, b, UINT32_MAX, &b->m_term, b->m_terminator, &operands);
+
+        /* 变量提升追加的实参同样在块尾可用：变量提升之后才查得到 */
+        const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
+        for (size_t k = 0; ok && k < info->m_edges.m_size; ++k)
+        {
+            const _woort_IRv2Edge* const edge =
+                (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k);
+
+            for (size_t j = 0; ok && j < edge->m_promoted.m_size; ++j)
+            {
+                ok = _check_use(L, b, UINT32_MAX,
+                    _woort_IRv2_root(*(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j)));
+            }
+        }
     }
 
     assert(ok && "invalid IRv2 function: an unterminated reachable block, "
