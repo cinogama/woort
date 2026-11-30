@@ -1427,16 +1427,16 @@ static void _check_fusion(void)
     else
     {
         /*
-         * 循环：loop 是入口的下一个块，入口去 loop 不发跳转；体是 loop 的下一个块，真边直接落下，
-         * 假边是一条向前的比较跳转；回边一条向后的跳转。i + 1 就地算进 loop 参数的寄存器
+         * 循环旋转：loop 只剩入口那一次检查（一条向前的比较跳转），体是 loop 的下一个块，真边直接落下；
+         * 条件在体的末尾再算一遍，融进回边的比较跳转，没有无条件的回边。i + 1 就地算进体的参数的寄存器
          * （一条 CADDI），所以唯一的 MOV 是调用实参进窗口。
          */
         _expect_op(main, "CALLNWO", WOORT_OPCODE_CALLNWO, 1);
         _expect_mnemonic(main, "CADDI", 1);
         _expect_op(main, "JFWD", WOORT_OPCODE_JFWD, 0);
-        _expect_op(main, "JBCK", WOORT_OPCODE_JBCK, 1);
+        _expect_op(main, "JBCK", WOORT_OPCODE_JBCK, 0);
         _expect_op(main, "JFDCMP", WOORT_OPCODE_JFDCMP, 1);
-        _expect_op(main, "JBCKCMP", WOORT_OPCODE_JBCKCMP, 0);
+        _expect_op(main, "JBCKCMP", WOORT_OPCODE_JBCKCMP, 1);
         _expect_op(main, "MOV", WOORT_OPCODE_MOV, 1);
         _expect_fused_compare(main);
         _simulate_all(&loop);
@@ -1606,8 +1606,9 @@ static void _check_debug(void)
 /*
  * leib(n: real) -> real：x = 1; pi = 1; i = 2;
  *   while (i < n) { x = -x; pi += x / (2 * i - 1); i += 1 }   return pi * 4
- * 循环体与尾块是两个块（for 的 i++ 在尾块里）：x 的新值在循环体里还要用，也要交给回边，
- * pi 在循环体里更新，i 在尾块里更新。三个新值都直接写进循环头参数的寄存器。
+ * 循环体与尾块是两个块（for 的 i++ 在尾块里）：循环旋转把回边接到循环体上，条件在尾块末尾再算一遍。
+ * x 的新值在循环体里还要用，也要交给回边；pi 在循环体里更新，i 在尾块里更新。三个新值都直接写进
+ * 循环体参数的寄存器，出口直接读同一个寄存器。
  */
 static void _build_leib(woort_IRv2Compiler* c)
 {
@@ -1814,13 +1815,17 @@ static void _check_ssa_exit(void)
     else
     {
         /*
-         * 循环体：比较（没有融进跳转：i 是回边目标的参数）、跳转、取负（就地）、乘、减、除、
-         * 两个复合加（pi += …、i += … 就地），回边一条跳转。
-         * 整个函数没有搬运：三个新值都直接写进循环头参数的寄存器。
+         * 循环旋转：循环头只剩入口那一次检查（一条比较、一条向前的跳转），尾块（i += 1）的末尾
+         * 再算一遍条件。每轮迭代：取负（就地）、乘、减、除、两个复合加（pi += …、i += … 就地），
+         * 三个新值都直接写进循环体参数的寄存器；回边是一条带比较的向后跳转，没有无条件的回边。
+         * 整个函数没有搬运。
          */
         _expect_mnemonic(f, "MOV", 0);
         _expect_in_place(f, "NEGR", 1);
         _expect_mnemonic(f, "CADDR", 2);
+        _expect_op(f, "JBCK", WOORT_OPCODE_JBCK, 0);
+        _expect_mnemonic(f, "LTR", 2);
+        _expect_mnemonic(f, "JBCKNZ", 1);
         _simulate_all(&leib);
     }
 
@@ -1839,13 +1844,17 @@ static void _check_ssa_exit(void)
     {
         /*
          * 三层循环的循环体里没有搬运：穿过合流点的平凡参数都去掉了，i、j、flips、sum 的新值
-         * 直接写进循环头参数的寄存器；合流点 join 的 sum、maxf 与外层循环头 h0 的共用寄存器，
-         * 进出 h0、进出 join 都不用搬。剩下 2 条在菱形 done 的两条边上，每个排列走一次：
-         * 两条边相同的 sum := sum' 提前到分支之前发一条，setmax 那条边上的 maxf := flips。
+         * 直接写进循环体参数的寄存器；复制循环、内层循环与外层循环是旋转过的（条件在循环体末尾，
+         * 回边带着比较），翻转循环的循环头里有一段读内存的指令，不旋转；合流点 join 的 sum、maxf
+         * 与外层循环头 h0 的共用寄存器，进出 h0、进出 join 都不用搬。
+         * 剩下 2 条在菱形 done 的两条边上，每个排列走一次：两条边相同的 sum := sum' 提前到分支之前
+         * 发一条，setmax 那条边上的 maxf := flips。
          */
         _expect_mnemonic(g, "MOV", 2);
         _expect_mnemonic(g, "CSUBI", 1);
         _expect_mnemonic(g, "LDIDVECX", 5);
+        _expect_op(g, "JBCK", WOORT_OPCODE_JBCK, 1);
+        _expect_op(g, "JBCKCMP", WOORT_OPCODE_JBCKCMP, 3);
         _simulate_all(&fk);
     }
 

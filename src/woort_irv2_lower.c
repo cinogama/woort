@@ -1158,7 +1158,7 @@ static uint64_t* _own_mask(_woort_IRv2LowerFunc* L, uint32_t block)
 
 /*
  * 各块读到的块参数：指令（写变量的不算，它们不发射）、终结指令、出边上追加的实参。
- * 返回 false 表示 OOM。
+ * 三张表一起清零：共用寄存器之后编号变了，上一次算出的块末活性不能再用。返回 false 表示 OOM。
  */
 static bool _collect_uses(_woort_IRv2LowerFunc* L)
 {
@@ -1166,9 +1166,7 @@ static bool _collect_uses(_woort_IRv2LowerFunc* L)
         return true;
 
     const size_t blocks = L->m_block_count;
-    (void)memset(L->m_liveness, 0, blocks * L->m_param_words * sizeof(uint64_t));
-    (void)memset(L->m_liveness + blocks * L->m_param_words * 2, 0,
-        blocks * L->m_param_words * sizeof(uint64_t));
+    (void)memset(L->m_liveness, 0, blocks * L->m_param_words * 3 * sizeof(uint64_t));
 
     woort_Vector operands;
     woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
@@ -1298,41 +1296,54 @@ WOORT_NODISCARD bool _woort_IRv2_live_in(
 }
 
 /*
- * 同一个变量的两个块参数互不干扰时共用一个寄存器。
- * 后一个参数在一条入边上的实参是前一个参数（变量在这条路上没有被改写）时，这条边上的搬运
- * 「后 = 前」才能省掉；前提是两个参数不在任何一个块里同时活着。同一个变量的两个版本是可以
- * 同时活着的——合流点之前读出来的值留到合流点之后再用——那时它们各要各的寄存器。
- * 共用按类进行：两类合并之前，任何一对成员都不干扰。
+ * 同一个变量的两个块参数不在任何一个块里同时活着时，共用一个寄存器。
+ * 一个参数是另一个参数在入边上的实参（变量在这条路上没有被改写）时，共用之后这条边上的搬运
+ * 「后 = 前」就没有了；循环体的参数与循环出口的参数带着同一个新值时，新值直接写进这个寄存器，
+ * 两条边上都不用搬。同一个变量的两个版本是可以同时活着的——合流点之前读出来的值留到合流点
+ * 之后再用——那时它们各要各的寄存器。共用按类进行：两类合并之前，任何一对成员都不干扰。
  *
  * 做完之后重新编号：共用寄存器的参数有同一个 m_live，活性按寄存器算，规划直接写入时
  * 「这个寄存器之后还会不会被读」就把同类的参数都算进去。
  * 在第一次活性分析之后、规划之前做。返回 false 表示 OOM。
  */
+static bool _classes_clash(const uint64_t* where, uint32_t words, uint32_t a, uint32_t b)
+{
+    for (uint32_t w = 0; w < words; ++w)
+    {
+        if ((where[(size_t)a * words + w] & where[(size_t)b * words + w]) != 0)
+            return true;
+    }
+
+    return false;
+}
+
 static bool _coalesce_params(_woort_IRv2LowerFunc* L)
 {
     const uint32_t count = L->m_param_count;
     if (count == 0)
         return true;
 
-    uint32_t* const parent = (uint32_t*)malloc(count * 3 * sizeof(uint32_t));
+    uint32_t* const parent = (uint32_t*)malloc(count * sizeof(uint32_t));
     const woort_IRv2Value** const params =
         (const woort_IRv2Value**)malloc(count * sizeof(woort_IRv2Value*));
-    if (parent == NULL || params == NULL)
+    const uint32_t words = (L->m_block_count + 63) / 64;
+    uint64_t* const where = (uint64_t*)calloc((size_t)count * words, sizeof(uint64_t));
+    if (parent == NULL || params == NULL || where == NULL)
     {
         free(parent);
         free(params);
+        free(where);
         return false;
     }
-
-    uint32_t* const members_a = parent + count;
-    uint32_t* const members_b = parent + count * 2;
 
     for (uint32_t i = 0; i < count; ++i)
         parent[i] = i;
 
+    /* 参数按下标；每一类在哪些块里活着（位图，按块） */
     for (uint32_t i = 0; i < L->m_block_count; ++i)
     {
-        if (!L->m_infos[i].m_reachable)
+        const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
+        if (!info->m_reachable)
             continue;
 
         const woort_IRv2Block* const b = _block_at(L, i);
@@ -1342,12 +1353,18 @@ static bool _coalesce_params(_woort_IRv2LowerFunc* L)
                 *(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, k);
             params[param->m_live] = param;
         }
+
+        for (uint32_t x = 0; x < count; ++x)
+        {
+            if (_live_in_block(info, x))
+                where[(size_t)x * words + i / 64] |= UINT64_C(1) << (i % 64);
+        }
     }
 
+    /* 排在前面的块里的参数并入后面的块里的参数：结果里的指令在后面的块里直接写进这个寄存器 */
     for (uint32_t i = 0; i < L->m_block_count; ++i)
     {
-        const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
-        if (!info->m_reachable || info->m_pred_count == 0)
+        if (!L->m_infos[i].m_reachable || L->m_infos[i].m_pred_count == 0)
             continue;
 
         const woort_IRv2Block* const b = _block_at(L, i);
@@ -1359,63 +1376,45 @@ static bool _coalesce_params(_woort_IRv2LowerFunc* L)
                 *(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, k);
             const uint32_t later_class = _class_of(parent, later->m_live);
 
-            for (size_t p = 0; p < info->m_pred_count; ++p)
+            for (uint32_t j = 0; j < i; ++j)
             {
-                const _woort_IRv2PredRef* const ref =
-                    (const _woort_IRv2PredRef*)woort_vector_at(&info->m_preds, p);
-                const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)woort_vector_at(
-                    &_woort_IRv2_info(L, _block_at(L, ref->m_block))->m_edges, ref->m_edge);
-                const woort_IRv2Value* const earlier = _woort_IRv2_root(
-                    *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, k - declared));
-
-                /* 实参是同一个变量的另一个块参数 */
-                if (earlier->m_kind != WOORT_IRv2_VALUE_BLOCK_PARAM ||
-                    earlier->m_extra == NULL || earlier->m_extra != later->m_extra ||
-                    earlier == later)
-                {
-                    continue;
-                }
-
-                const uint32_t earlier_class = _class_of(parent, earlier->m_live);
-                if (earlier_class == later_class)
+                if (!L->m_infos[j].m_reachable || L->m_infos[j].m_pred_count == 0)
                     continue;
 
-                size_t count_a = 0;
-                size_t count_b = 0;
-                for (uint32_t x = 0; x < count; ++x)
-                {
-                    if (_class_of(parent, x) == earlier_class)
-                        members_a[count_a++] = x;
-                    else if (_class_of(parent, x) == later_class)
-                        members_b[count_b++] = x;
-                }
+                const woort_IRv2Block* const e = _block_at(L, j);
+                const uint32_t e_declared = _declared_count(L, e);
 
-                /* 有没有哪个块里两类的成员同时活着 */
-                bool clash = false;
-                for (uint32_t j = 0; j < L->m_block_count && !clash; ++j)
+                for (size_t m = e_declared; m < e->m_params.m_size; ++m)
                 {
-                    const _woort_IRv2BlockInfo* const other = &L->m_infos[j];
-                    if (!other->m_reachable)
+                    const woort_IRv2Value* const earlier =
+                        *(const woort_IRv2Value* const*)woort_vector_at(&e->m_params, m);
+                    const uint32_t earlier_class = _class_of(parent, earlier->m_live);
+
+                    if (earlier->m_extra != later->m_extra || earlier_class == later_class ||
+                        _classes_clash(where, words, earlier_class, later_class))
+                    {
                         continue;
+                    }
 
-                    bool live_a = false;
-                    bool live_b = false;
-                    for (size_t n = 0; n < count_a && !live_a; ++n)
-                        live_a = _live_in_block(other, members_a[n]);
-                    for (size_t n = 0; n < count_b && !live_b; ++n)
-                        live_b = _live_in_block(other, members_b[n]);
+                    for (uint32_t w = 0; w < words; ++w)
+                        where[(size_t)later_class * words + w] |= where[(size_t)earlier_class * words + w];
 
-                    clash = live_a && live_b;
-                }
-
-                if (!clash)
                     parent[earlier_class] = later_class;
+                }
             }
         }
     }
 
     /* 重新编号：每一类一个下标；共用寄存器的参数拿到代表的寄存器 */
-    uint32_t* const index = members_a;
+    uint32_t* const index = (uint32_t*)malloc(count * sizeof(uint32_t));
+    free(where);
+    if (index == NULL)
+    {
+        free(parent);
+        free(params);
+        return false;
+    }
+
     uint32_t classes = 0;
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -1448,6 +1447,7 @@ static bool _coalesce_params(_woort_IRv2LowerFunc* L)
 
     L->m_param_count = classes;
 
+    free(index);
     free(parent);
     free(params);
     return ok;
@@ -1742,8 +1742,12 @@ static bool _plan_direct(_woort_IRv2LowerFunc* L)
                     continue;
 
                 const woort_IRv2Value* const src = _woort_IRv2_edge_arg(edge, (uint32_t)k);
-                if (src->m_kind != WOORT_IRv2_VALUE_RESULT || src->m_cond_use_count != 0)
+                /* 一条定义只直接写一个寄存器：后面的边再要它（比如循环出口），搬一次 */
+                if (src->m_kind != WOORT_IRv2_VALUE_RESULT || src->m_cond_use_count != 0 ||
+                    (src->m_flags & WOORT_IRV2_VALUE_DIRECT) != 0)
+                {
                     continue;
+                }
 
                 /* 定义在链上的哪一块 */
                 uint32_t j = count;
@@ -1849,6 +1853,362 @@ static void _plan_window(_woort_IRv2LowerFunc* L)
 }
 
 /* ========================================================================
+ * 循环旋转
+ * ======================================================================== */
+
+/*
+ * 循环头的指令只有条件的计算时，把回边改成直接回到条件跳转的两边，条件在循环尾再算一遍：
+ *
+ *   entry → H: c = f(…); cond_br(c, A, B)        entry → H: c = f(…); cond_br(c, A, B)
+ *   …                                             …
+ *   L: br H                                       L: c' = f'(…); cond_br(c', A, B)
+ *
+ * 每轮迭代少一条无条件的回边跳转；woolang 的 for / while 循环（条件在循环头）由此与手写 LIR 的
+ * 循环（条件在底部）每轮指令数相同。H 里的指令必须可以重算（运算与比较，不会陷入、没有副作用），
+ * 结果只在 H 里用（后面的指令、条件、H 出边上的实参）：回边不再经过 H，别处读到的会是上一轮的值。
+ * H 读变量、读自己声明的参数，在 L 里换成读 L 末尾的变量、读回边上的实参——那正是下一轮进 H 时的值。
+ */
+
+/* 可以搬到最后再算一遍的指令：运算、比较与逻辑，不会陷入、没有副作用 */
+static bool _recomputable(uint8_t kind)
+{
+    return kind == WOORT_IRV2_OP_ADD || kind == WOORT_IRV2_OP_SUB || kind == WOORT_IRV2_OP_MUL ||
+        kind == WOORT_IRV2_OP_NEG || kind == WOORT_IRV2_OP_CMP || kind == WOORT_IRV2_OP_AND ||
+        kind == WOORT_IRV2_OP_OR || kind == WOORT_IRV2_OP_NOT;
+}
+
+typedef struct _woort_IRv2Rotation
+{
+    _woort_IRv2LowerFunc* m_l;
+    const woort_IRv2Block* m_head;          /* 循环头 */
+    const _woort_IRv2Edge* m_back;          /* 回边 latch → head，带着 head 声明的参数的实参 */
+    woort_IRv2Block* m_latch;               /* 循环尾：拷贝追加在它后面 */
+    /* OPTIONAL */ const woort_IRv2Value* const* m_copies;   /* head 第 k 条指令的结果在 latch 里的拷贝 */
+
+} _woort_IRv2Rotation;
+
+/*
+ * head 里用的值，在 latch 里对应什么。别名换成同样类型的别名。NULL 表示出错（不认识的值或 OOM）。
+ */
+static const woort_IRv2Value* _at_latch(const _woort_IRv2Rotation* r, const woort_IRv2Value* value)
+{
+    const woort_IRv2Value* const root = _woort_IRv2_root(value);
+    const woort_IRv2Value* mapped = NULL;
+
+    switch (root->m_kind)
+    {
+    case WOORT_IRv2_VALUE_RESULT:
+        mapped = root->m_def_block == r->m_head ? r->m_copies[root->m_def_op] : value;
+        break;
+
+    case WOORT_IRv2_VALUE_BLOCK_PARAM:
+        /* head 声明的参数：回边上的实参 */
+        if (root->m_def_block != r->m_head || root->m_index >= r->m_back->m_explicit_count)
+            mapped = value;
+        else
+            mapped = _woort_IRv2_root(r->m_back->m_explicit[root->m_index]);
+        break;
+
+    case WOORT_IRv2_VALUE_VAR_REF:
+        mapped = woort_IRv2_load_var(r->m_latch, (const woort_IRv2Variable*)root->m_extra);
+        break;
+
+    default:
+        /* 常量、函数参数、捕获值、别的块的参数：latch 里照用 */
+        mapped = value;
+        break;
+    }
+
+    if (mapped == NULL)
+        return NULL;
+
+    return value == root ? mapped : woort_IRv2_cast(r->m_latch, mapped, value->m_type);
+}
+
+/* 在 latch 里照 op 的样子再算一遍，操作数已经换好 */
+static const woort_IRv2Value* _copy_op(
+    woort_IRv2Block* latch,
+    const woort_IRv2Op* op,
+    const woort_IRv2Value* a,
+    /* OPTIONAL */ const woort_IRv2Value* b)
+{
+    switch (op->m_kind)
+    {
+    case WOORT_IRV2_OP_ADD:
+        return woort_IRv2_add(latch, a, b);
+
+    case WOORT_IRV2_OP_SUB:
+        return woort_IRv2_sub(latch, a, b);
+
+    case WOORT_IRV2_OP_MUL:
+        return woort_IRv2_mul(latch, a, b);
+
+    case WOORT_IRV2_OP_NEG:
+        return woort_IRv2_neg(latch, a);
+
+    case WOORT_IRV2_OP_CMP:
+        return woort_IRv2_cmp(latch, (woort_IRv2Predicate)op->m_predicate, a, b);
+
+    case WOORT_IRV2_OP_AND:
+        return woort_IRv2_and(latch, a, b);
+
+    case WOORT_IRV2_OP_OR:
+        return woort_IRv2_or(latch, a, b);
+
+    default:
+    {
+        assert(op->m_kind == WOORT_IRV2_OP_NOT);
+        return woort_IRv2_not(latch, a);
+    }
+    }
+}
+
+/*
+ * value 在 head 里的使用次数：head 的指令、条件、出边上的实参。返回 -1 表示 OOM。
+ */
+static int _uses_in_head(
+    const woort_IRv2Block* head,
+    const _woort_IRv2BlockInfo* info,
+    const woort_IRv2Value* value,
+    woort_Vector* operands)
+{
+    int uses = _woort_IRv2_root(head->m_term.m_a) == value;
+
+    for (size_t k = 0; k < head->m_ops.m_size && uses >= 0; ++k)
+    {
+        const int n = _count_reads((const woort_IRv2Op*)woort_vector_at(&head->m_ops, k),
+            WOORT_IRv2_TERM_NONE, value, operands);
+        uses = n < 0 ? -1 : uses + n;
+    }
+
+    if (uses < 0)
+        return -1;
+
+    for (size_t e = 0; e < info->m_edges.m_size; ++e)
+    {
+        const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, e);
+        for (uint32_t j = 0; j < edge->m_explicit_count; ++j)
+            uses += _woort_IRv2_root(edge->m_explicit[j]) == value;
+    }
+
+    return uses;
+}
+
+/*
+ * 回边 back（latch → head）能不能旋转：head 以条件跳转结尾、两边不是它自己也不相同；latch 被 head
+ * 支配、以 br 回到 head；head 的指令都可以重算。head 的指令结果与它声明的参数只能在 head 里用
+ * （指令、条件、出边上的实参）：回边不再经过 head，别处读到的会是上一轮的值。
+ * 返回 1 表示可以，0 表示不可以，-1 表示 OOM。
+ */
+static int _rotatable(
+    _woort_IRv2LowerFunc* L,
+    const woort_IRv2Block* head,
+    woort_IRv2Block* latch,
+    const _woort_IRv2Edge* back,
+    woort_Vector* operands)
+{
+    const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, head);
+
+    if (head->m_terminator != WOORT_IRv2_TERM_COND_BR || latch->m_terminator != WOORT_IRv2_TERM_BR ||
+        !back->m_terminator || back->m_target != head || !_woort_IRv2_dominates(L, head, latch) ||
+        head->m_term.m_if_true == head || head->m_term.m_if_false == head ||
+        head->m_term.m_if_true == head->m_term.m_if_false)
+    {
+        return 0;
+    }
+
+    int ok = 1;
+    for (size_t k = 0; ok == 1 && k < head->m_ops.m_size; ++k)
+    {
+        const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&head->m_ops, k);
+        if (!_recomputable(op->m_kind))
+            return 0;
+
+        const int uses = _uses_in_head(head, info, op->m_result, operands);
+        if (uses < 0)
+            ok = -1;
+        else if (uses != (int)op->m_result->m_use_count)
+            return 0;
+    }
+
+    for (size_t k = 0; ok == 1 && k < head->m_params.m_size; ++k)
+    {
+        const woort_IRv2Value* const param =
+            *(const woort_IRv2Value* const*)woort_vector_at(&head->m_params, k);
+
+        const int uses = _uses_in_head(head, info, param, operands);
+        if (uses < 0)
+            ok = -1;
+        else if (uses != (int)param->m_use_count)
+            return 0;
+    }
+
+    return ok;
+}
+
+/* 旋转一条回边：latch 的 br head 换成「head 的指令的拷贝 + cond_br(两边)」 */
+static bool _rotate(
+    _woort_IRv2LowerFunc* L,
+    woort_IRv2Block* head,
+    woort_IRv2Block* latch,
+    const _woort_IRv2Edge* back,
+    const _woort_IRv2Edge* in,
+    const _woort_IRv2Edge* out)
+{
+    const size_t count = head->m_ops.m_size;
+    const size_t arg_count = in->m_explicit_count + out->m_explicit_count;
+
+    /* 拷贝的结果，之后是两边上映射过的实参 */
+    const woort_IRv2Value** const block =
+        (const woort_IRv2Value**)malloc((count + arg_count + 1) * sizeof(const woort_IRv2Value*));
+    if (block == NULL)
+        return false;
+
+    const woort_IRv2Value** const copies = block;
+    const woort_IRv2Value** const mapped = block + count;
+
+    /* 回边原来的实参不再使用（映射还要读它们，数组等映射完再放掉） */
+    for (uint32_t k = 0; k < latch->m_term.m_argc; ++k)
+        --((woort_IRv2Value*)_woort_IRv2_root(latch->m_term.m_args[k]))->m_use_count;
+
+    /* 拿掉终结指令，拷贝追加在 latch 的指令后面 */
+    latch->m_terminator = WOORT_IRv2_TERM_NONE;
+
+    const _woort_IRv2Rotation r = { L, head, back, latch, copies };
+    const woort_IRv2Op* const ops = (const woort_IRv2Op*)head->m_ops.m_data;
+    bool ok = true;
+
+    for (size_t k = 0; ok && k < count; ++k)
+    {
+        const woort_IRv2Value* const a = _at_latch(&r, ops[k].m_a);
+        const woort_IRv2Value* const b = ops[k].m_b != NULL ? _at_latch(&r, ops[k].m_b) : NULL;
+
+        ok = a != NULL && (ops[k].m_b == NULL || b != NULL);
+        copies[k] = ok ? _copy_op(latch, &ops[k], a, b) : NULL;
+        ok = ok && copies[k] != NULL;
+
+        if (ok)
+            ((woort_IRv2Op*)woort_vector_at(&latch->m_ops, copies[k]->m_def_op))->m_srcloc = ops[k].m_srcloc;
+    }
+
+    const woort_IRv2Value* const cond = ok ? _at_latch(&r, head->m_term.m_a) : NULL;
+
+    size_t n = 0;
+    for (uint32_t j = 0; ok && j < in->m_explicit_count; ++j)
+        ok = (mapped[n++] = _at_latch(&r, in->m_explicit[j])) != NULL;
+
+    for (uint32_t j = 0; ok && j < out->m_explicit_count; ++j)
+        ok = (mapped[n++] = _at_latch(&r, out->m_explicit[j])) != NULL;
+
+    /* cond_br 把实参拷走，回边原来的实参数组在这里放掉 */
+    free((void*)latch->m_term.m_args);
+
+    ok = ok && cond != NULL &&
+        woort_IRv2_cond_br(latch, cond, in->m_target, mapped, in->m_explicit_count,
+            out->m_target, mapped + in->m_explicit_count, out->m_explicit_count);
+
+    free(block);
+
+    if (ok)
+        latch->m_term.m_srcloc = head->m_term.m_srcloc;
+
+    return ok;
+}
+
+/*
+ * 对每个循环头、每条回边试一次；旋转之后 CFG 变了，重建之后再找。回边旋转之后就不再是 br，
+ * 所以总会停。返回 1 表示旋转过，0 表示没有可旋转的回边，-1 表示 OOM。
+ */
+static int _rotate_loops(_woort_IRv2LowerFunc* L)
+{
+    woort_Vector operands;
+    woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
+
+    int result = 0;
+    bool again = true;
+
+    while (result >= 0 && again)
+    {
+        again = false;
+
+        for (uint32_t i = 0; i < L->m_block_count && result >= 0 && !again; ++i)
+        {
+            const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
+            if (!info->m_reachable)
+                continue;
+
+            woort_IRv2Block* const head = _block_at(L, i);
+
+            for (size_t p = 0; p < info->m_pred_count && result >= 0 && !again; ++p)
+            {
+                const _woort_IRv2PredRef* const ref =
+                    (const _woort_IRv2PredRef*)woort_vector_at(&info->m_preds, p);
+                woort_IRv2Block* const latch = _block_at(L, ref->m_block);
+                const _woort_IRv2Edge* const back =
+                    (_woort_IRv2Edge*)woort_vector_at(&_woort_IRv2_info(L, latch)->m_edges, ref->m_edge);
+
+                /* head 的两条终结边：真是 in，假是 out */
+                const _woort_IRv2Edge* in = NULL;
+                const _woort_IRv2Edge* out = NULL;
+
+                for (size_t e = 0; e < info->m_edges.m_size; ++e)
+                {
+                    const _woort_IRv2Edge* const edge =
+                        (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, e);
+                    if (edge->m_terminator)
+                    {
+                        if (edge->m_if_true)
+                            in = edge;
+                        else
+                            out = edge;
+                    }
+                }
+
+                const int rotatable = _rotatable(L, head, latch, back, &operands);
+                if (rotatable < 0)
+                {
+                    result = -1;
+                    break;
+                }
+
+                if (rotatable == 0)
+                    continue;
+
+                if (!_rotate(L, head, latch, back, in, out))
+                {
+                    result = -1;
+                    break;
+                }
+
+                result = 1;
+                again = true;
+            }
+        }
+
+        if (result >= 0 && again)
+        {
+            /* 出边、入边、可达标记全部重算（_build_cfg 要求块信息是清零的） */
+            _destroy_infos(L);
+            (void)memset(L->m_infos, 0, L->m_block_count * sizeof(_woort_IRv2BlockInfo));
+
+            free(L->m_order);
+            free(L->m_rpo);
+            free(L->m_idom);
+            L->m_order = NULL;
+            L->m_rpo = NULL;
+            L->m_idom = NULL;
+
+            if (!_build_cfg(L) || !_woort_IRv2_order(L) || !_woort_IRv2_dominators(L))
+                result = -1;
+        }
+    }
+
+    woort_vector_deinit(&operands);
+    return result;
+}
+
+
+/* ========================================================================
  * 单个函数的 lowering
  * ======================================================================== */
 
@@ -1872,6 +2232,11 @@ static bool _lower_function(_woort_IRv2LowerFunc* L)
         {
             break;
         }
+
+        /* 循环旋转在变量提升之前做：新的合流点（循环体的第一块）由提升补上参数 */
+        const int rotated = _rotate_loops(L);
+        if (rotated < 0 || (rotated != 0 && !_woort_IRv2_verify(L)))
+            break;
 
         if (f->m_variable_count != 0 &&
             !(L->m_compiler->m_debug_variables ? _create_homes(L) : _promote(L)))

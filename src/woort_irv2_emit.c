@@ -2284,7 +2284,10 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
 
     /* 放在跳转之前的搬运：真边的在前半段，假边的在后半段 */
     const size_t hoisted_true = hoist_true ? true_count : 0;
-    const size_t hoisted_false = hoist_false ? false_count : 0;
+
+    /* 两组都提前时先后执行：后面那组里与前面那组写同一个寄存器、取同一个来源的是多余的 */
+    const size_t hoisted_false = !hoist_false ? 0 :
+        hoist_true ? _drop_redundant(L, true_count, false_count, 0, true_count) : false_count;
 
     /* 条件：融进来的比较，或者一个寄存器 */
     const woort_IRv2Op* cmp = L->m_fused;
