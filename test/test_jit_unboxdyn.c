@@ -44,7 +44,7 @@ static int run_unbox_int(woort_Int value)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL unbox_int(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
@@ -105,7 +105,7 @@ static int run_unbox_real(double value)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL unbox_real(%g): status=%d\n", value, (int)st); ++failures; }
     else
@@ -165,7 +165,7 @@ static int run_unbox_bool(woort_Int value)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL unbox_bool(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
     else

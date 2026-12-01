@@ -77,7 +77,7 @@ static int run_compound(OpKind op, woort_Int x, woort_Int y, woort_Int expect)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL)
     {

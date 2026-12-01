@@ -40,7 +40,7 @@ static int run_negi(woort_Int value, woort_Int expect)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL negi(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
     else

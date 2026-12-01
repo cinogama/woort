@@ -50,7 +50,7 @@ static int run_cmpi(cmpi_builder build, woort_Int a, woort_Int b, woort_Int expe
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL cmpi(%lld,%lld): status=%d\n", (long long)a, (long long)b, (int)st); ++failures; }
     else

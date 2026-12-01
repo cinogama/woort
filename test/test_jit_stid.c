@@ -58,7 +58,7 @@ static int run_stidveci(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL stidveci: status=%d\n", (int)st); ++failures; }
@@ -139,7 +139,7 @@ static int run_stidvecx(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL stidvecx: status=%d\n", (int)st); ++failures; }
@@ -206,7 +206,7 @@ static int run_stidmapii(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL stidmapii: status=%d\n", (int)st); ++failures; }
@@ -280,7 +280,7 @@ static int run_stiddictii(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL stiddictii: status=%d\n", (int)st); ++failures; }
@@ -350,7 +350,7 @@ static int run_stidstruct(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL stidstruct: status=%d\n", (int)st); ++failures; }

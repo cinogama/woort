@@ -268,7 +268,7 @@ static void vm_thread_entry(void* user_data)
         woort_StackValue sv;
         if (woort_push_reserve(2, &sv))
         {
-            woort_load_const(sv, g_cenv, g_c_main);
+            woort_CodeEnv_load_const(sv, g_cenv, g_c_main);
             status = woort_invoke(sv + 1, sv);
             woort_pop(2);
         }

@@ -44,7 +44,7 @@ static int run_check_int(woort_Int value, uint8_t check_type, woort_Int expect)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL check int(%lld) as %u: status=%d\n", (long long)value, (unsigned)check_type, (int)st); ++failures; }
     else
@@ -103,7 +103,7 @@ static int run_check_real(double value, uint8_t check_type, woort_Int expect)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL check real(%g) as %u: status=%d\n", value, (unsigned)check_type, (int)st); ++failures; }
     else
@@ -162,7 +162,7 @@ static int run_check_bool(woort_Int value, uint8_t check_type, woort_Int expect)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL check bool(%lld) as %u: status=%d\n", (long long)value, (unsigned)check_type, (int)st); ++failures; }
     else

@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
 
-    woort_load_const(sv, cenv, c_c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_c_main);
 
     const clock_t b0 = clock();
     (void)woort_invoke(sv + 1, sv);

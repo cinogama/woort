@@ -164,7 +164,7 @@ extern 函数/闭包的 `lib_name`/`func_name` 参数与 `woort_CodeEnv_set_cons
 
 ### 执行入口约定
 
-默认入口是常量池中名为 `WOORT_DEFAULT_ENTRY`（`"@entry"`）的具名外部常量。`woort_bootup` 会加载该常量并调用（`jit` 参数为 `true` 时先做 JIT 编译）。也可以用 `woort_load_const` / `woort_load_extern_const` 自行加载任意函数值后用 `woort_invoke` 调用。
+默认入口是常量池中名为 `WOORT_DEFAULT_ENTRY`（`"@entry"`）的具名外部常量。`woort_bootup` 会加载该常量并调用（`jit` 参数为 `true` 时先做 JIT 编译）。也可以用 `woort_CodeEnv_load_const` / `woort_load_extern_const` 自行加载任意函数值后用 `woort_invoke` 调用。
 
 ---
 

@@ -394,12 +394,6 @@ typedef struct woort_ExternLibFunc
 /** @brief Opaque handle to a streaming file (virtual or disk). */
 typedef struct woort_VFile woort_VFile;
 
-/** @brief Index into the constant pool of a CodeEnv. */
-typedef uint32_t woort_IRConstantIndex;
-
-/** @brief Index into the static data area of a CodeEnv. */
-typedef uint32_t woort_IRStaticIndex;
-
 /** @brief The Woolang integer type (64-bit signed). */
 typedef int64_t woort_Int;
 
@@ -898,7 +892,6 @@ WOORT_LIB_API void woort_VMRuntime_print_backtrace(
 typedef woort_VMRuntime woort_vm;
 typedef woort_StackValue woort_value;
 typedef woort_CodeEnv woort_codeenv;
-typedef woort_IRConstantIndex woort_constidx;
 typedef woort_VmCallStatus woort_callstatus;
 
 /**
@@ -920,7 +913,6 @@ WOORT_NODISCARD WOORT_LIB_API
 #define woort_vm_close woort_VMRuntime_destroy
 #define woort_vm_swap woort_VMRuntime_swap
 #define woort_vm_get_runtime_error woort_VMRuntime_get_runtime_error_msg
-#define woort_codeenv_drop woort_CodeEnv_drop
 
 typedef enum woort_PanicReason
 {
@@ -1039,15 +1031,6 @@ WOORT_NODISCARD WOORT_LIB_API woort_VmCallStatus woort_spawn(
  */
 WOORT_NODISCARD WOORT_LIB_API woort_VmCallStatus woort_resume(
     woort_StackValue dst);
-
-/**
- * @brief Load a constant from a CodeEnv into a stack slot.
- * @param dst       Destination stack slot.
- * @param code_env  The code environment holding the constant pool.
- * @param cidx      The constant pool index to load.
- */
-WOORT_LIB_API void woort_load_const(
-    woort_StackValue dst, const woort_CodeEnv* code_env, woort_IRConstantIndex cidx);
 
 /**
  * @brief Load an extern constant from a CodeEnv into a stack slot by name.

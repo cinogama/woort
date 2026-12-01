@@ -42,7 +42,7 @@ static int run_box_int_case(woort_Int value)
 
     woort_StackValue sv;
     (void)woort_push_reserve(3, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL box_int(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
 
@@ -102,7 +102,7 @@ static int run_box_real_case(double value)
 
     woort_StackValue sv;
     (void)woort_push_reserve(3, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL box_real(%g): status=%d\n", value, (int)st); ++failures; }
 
@@ -162,7 +162,7 @@ static int run_box_bool_case(woort_Int value)
 
     woort_StackValue sv;
     (void)woort_push_reserve(3, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL box_bool(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
 

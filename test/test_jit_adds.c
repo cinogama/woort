@@ -54,7 +54,7 @@ static int run_str_binop(str_binop_builder build, const char* name, const char* 
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL %s(\"%s\",\"%s\"): status=%d\n", name, a, b, (int)st); ++failures; }
     else
@@ -116,7 +116,7 @@ static int run_str_cmpop(str_binop_builder build, const char* name, const char* 
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL %s(\"%s\",\"%s\"): status=%d\n", name, a, b, (int)st); ++failures; }
     else

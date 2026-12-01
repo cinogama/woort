@@ -261,7 +261,7 @@ static void test_ir_label_and_bind(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(42, woort_int(sv + 1));
@@ -356,7 +356,7 @@ static void test_ir_mov_load_store(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(10, woort_int(sv + 1));
@@ -425,7 +425,7 @@ static void test_ir_stack_ops(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(30, woort_int(sv + 1));
@@ -485,7 +485,7 @@ static void test_ir_type_conversions(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(9, woort_int(sv + 1));
@@ -547,7 +547,7 @@ static void test_ir_real_arithmetic(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_REAL(10.0 / 3.0, woort_real(sv + 1));
@@ -618,7 +618,7 @@ static void test_ir_real_comparisons(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(3, woort_int(sv + 1));
@@ -680,7 +680,7 @@ static void test_ir_string_comparisons(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(1, woort_int(sv + 1));
@@ -733,7 +733,7 @@ static void test_ir_string_concat(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     const char* result = woort_string(sv + 1);
@@ -796,7 +796,7 @@ static void test_ir_logical_ops(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(2, woort_int(sv + 1));
@@ -855,7 +855,7 @@ static void test_ir_jcc_jccz(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(0, woort_int(sv + 1));
@@ -911,7 +911,7 @@ static void test_ir_jcc_variants(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(5, woort_int(sv + 1));
@@ -962,7 +962,7 @@ static void test_vm_call_status(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(12345, woort_int(sv + 1));
@@ -1067,7 +1067,7 @@ static void test_box_types(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(12345, woort_int(sv + 1));
@@ -1120,7 +1120,7 @@ static void test_struct_operations(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
 
@@ -1228,7 +1228,7 @@ static void test_call_conventions(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(6, woort_int(sv + 1));
@@ -1285,7 +1285,7 @@ static void test_extern_function_call(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(6, woort_int(sv + 1));
@@ -1335,7 +1335,7 @@ static void test_float_type(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     woort_Real result = woort_real(sv + 1);
@@ -1398,7 +1398,7 @@ static void test_stack_reserve_pop(void)
     TEST_ASSERT_EQ_INT(40, woort_int(sv));
 
     woort_pop(1);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     woort_pop(2);
@@ -1621,7 +1621,7 @@ static void test_return_macros(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(12345, woort_int(sv + 1));
@@ -1745,7 +1745,7 @@ static void test_recursive_fibonacci(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(55, woort_int(sv + 1));
@@ -1794,7 +1794,7 @@ static void test_vm_status_resync(void)
     woort_StackValue sv;
     TEST_ASSERT(woort_push_reserve(3, &sv));
 
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(12345, woort_int(sv + 1));
@@ -1901,7 +1901,7 @@ static void test_abort_and_yield(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv + 1, cenv, c_entry);
+    woort_CodeEnv_load_const(sv + 1, cenv, c_entry);
 
     g_captured_int = 0;
     woort_VmCallStatus status = woort_invoke(sv + 1, sv + 1);
@@ -1957,7 +1957,7 @@ static void test_const_struct(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
 
@@ -2199,7 +2199,7 @@ static void test_struct_detailed_ops(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
 

@@ -64,7 +64,7 @@ static int run_ldidxdict_int(int boxed_result)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL ldidxdict_int(%d): status=%d\n", boxed_result, (int)st); ++failures; }
@@ -144,7 +144,7 @@ static int run_ldidxdict_real(int boxed_result)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL ldidxdict_real(%d): status=%d\n", boxed_result, (int)st); ++failures; }
@@ -224,7 +224,7 @@ static int run_ldidxdict_bool(int boxed_result)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL ldidxdict_bool(%d): status=%d\n", boxed_result, (int)st); ++failures; }
@@ -304,7 +304,7 @@ static int run_ldidxdict_dyn(int boxed_result)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL ldidxdict_dyn(%d): status=%d\n", boxed_result, (int)st); ++failures; }
@@ -372,7 +372,7 @@ static int run_ldidstruct(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL ldidstruct: status=%d\n", (int)st); ++failures; }

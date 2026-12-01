@@ -38,6 +38,12 @@ typedef struct woort_IRValue woort_IRValue;
 /** @brief Opaque handle to an IR label (branch target). */
 typedef struct woort_IRLabel woort_IRLabel;
 
+/** @brief Index into the constant pool of a CodeEnv. */
+typedef uint32_t woort_IRConstantIndex;
+
+/** @brief Index into the static data area of a CodeEnv. */
+typedef uint32_t woort_IRStaticIndex;
+
 /* ========== IR API ========== */
 
 /**
@@ -1872,6 +1878,17 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_ret(woort_IRFunction* f, const woort
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_ret_void(woort_IRFunction* f);
 
+/* ========== CodeEnv Constant Pool Access ========== */
+
+/**
+ * @brief Load a constant from a CodeEnv into a stack slot.
+ * @param dst       Destination stack slot.
+ * @param code_env  The code environment holding the constant pool.
+ * @param cidx      The constant pool index to load.
+ */
+WOORT_LIB_API void woort_CodeEnv_load_const(
+    woort_StackValue dst, const woort_CodeEnv* code_env, woort_IRConstantIndex cidx);
+
 /**
  * @name CodeEnv Constant Pool Setters
  * @brief Set the value of a constant pool entry of a new CodeEnv.
@@ -2127,6 +2144,14 @@ WOORT_LIB_API void woort_CodeEnv_get_static_value(
  */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_CodeEnv_get_static_storage_count(
     const woort_CodeEnv* code_env);
+
+/* ========== Convenience Aliases ========== */
+
+/** @brief Alias for woort_IRConstantIndex. */
+typedef woort_IRConstantIndex woort_constidx;
+
+/** @brief Alias for woort_CodeEnv_drop(). */
+#define woort_codeenv_drop woort_CodeEnv_drop
 
 #ifdef __cplusplus
 }

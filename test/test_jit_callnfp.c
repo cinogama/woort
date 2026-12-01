@@ -62,7 +62,7 @@ static int run_jit_callnfp_witharg(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     const int ok = (st == WOORT_VM_CALL_STATUS_NORMAL);
     const woort_Int got = woort_int(sv + 1);
@@ -117,7 +117,7 @@ static int run_jit_callnfp_noarg(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     const int ok = (st == WOORT_VM_CALL_STATUS_NORMAL);
     const woort_Int got = woort_int(sv + 1);

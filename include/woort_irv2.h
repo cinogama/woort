@@ -37,7 +37,7 @@
  *  - A compiler is used from one thread.
  */
 
-#include "woort.h"
+#include "woort_ir.h"
 
 #ifdef __cplusplus
 extern "C" {

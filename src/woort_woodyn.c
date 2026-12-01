@@ -341,7 +341,7 @@
     WOODYN_WRAP(woort_invoke)                                               \
     WOODYN_WRAP(woort_spawn)                                                \
     WOODYN_WRAP(woort_resume)                                               \
-    WOODYN_WRAP(woort_load_const)                                           \
+    WOODYN_WRAP(woort_CodeEnv_load_const)                                           \
     WOODYN_WRAP(woort_load_extern_const)                                    \
     WOODYN_WRAP(woort_set_value)                                            \
     WOODYN_WRAP(woort_set_dup_boxed)                                        \

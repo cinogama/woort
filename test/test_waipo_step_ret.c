@@ -387,7 +387,7 @@ woort_api native_call_closure_const(void)
     if (!woort_push_reserve(2, &sv))
         return woort_ret_panic("Stack overflow.");
 
-    woort_load_const(sv, g_cenv, g_c_closure);
+    woort_CodeEnv_load_const(sv, g_cenv, g_c_closure);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     g_inner_got = woort_int(sv + 1);
     woort_pop(2);
@@ -419,7 +419,7 @@ static woort_Int run_main_once(
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, g_cenv, c_main);
+    woort_CodeEnv_load_const(sv, g_cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     const woort_Int result =

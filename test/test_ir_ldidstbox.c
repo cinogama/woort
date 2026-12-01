@@ -368,7 +368,7 @@ static void _invoke_vector(
     woort_StackValue sv;
 
     (void)woort_push_reserve(3, &sv); /* [0] 函数 [1] 返回值 [2] 元素 */
-    woort_load_const(sv, ctx->m_cenv, c_entry);
+    woort_CodeEnv_load_const(sv, ctx->m_cenv, c_entry);
 
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL)
@@ -762,7 +762,7 @@ static void run_mode3(void)
 
         woort_StackValue sv;
         (void)woort_push_reserve(2, &sv);
-        woort_load_const(sv, ctx.m_cenv, c_entry);
+        woort_CodeEnv_load_const(sv, ctx.m_cenv, c_entry);
         const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
         woort_pop(2);
 

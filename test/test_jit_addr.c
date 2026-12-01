@@ -56,7 +56,7 @@ static int run_real_binop(real_binop_builder build, const char* name, woort_Real
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL %s(%g,%g): status=%d\n", name, a, b, (int)st); ++failures; }
     else
@@ -115,7 +115,7 @@ static int run_real_unop(real_unop_builder build, const char* name, woort_Real s
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL %s(%g): status=%d\n", name, src, (int)st); ++failures; }
     else
@@ -177,7 +177,7 @@ static int run_real_cmpop(real_binop_builder build, const char* name, woort_Real
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL %s(%g,%g): status=%d\n", name, a, b, (int)st); ++failures; }
     else

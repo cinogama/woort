@@ -55,7 +55,7 @@ static int run_jifinited_fallthrough(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL jifinited_fallthrough: status=%d\n", (int)st); ++failures; }
     else
@@ -126,7 +126,7 @@ static int run_jifinited_multi_invoke(void)
     {
         woort_StackValue sv;
         (void)woort_push_reserve(2, &sv);
-        woort_load_const(sv, cenv, c_entry);
+        woort_CodeEnv_load_const(sv, cenv, c_entry);
         const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
         if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL jifinited_multi[%d]: status=%d\n", i, (int)st); ++failures; }
         else
@@ -203,7 +203,7 @@ static int run_cas(void)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_entry);
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL cas: status=%d\n", (int)st); ++failures; }
     else

@@ -61,7 +61,7 @@ static int run_ldidxvec(uint32_t count, woort_Int idx)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL)
@@ -151,7 +151,7 @@ static int run_ldidxvecx(uint32_t count, woort_Int idx)
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_load_const(sv, cenv, c_main);
+    woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     if (st != WOORT_VM_CALL_STATUS_NORMAL)

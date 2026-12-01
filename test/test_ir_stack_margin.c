@@ -403,7 +403,7 @@ static void run_large_capture_case(
     {
         woort_StackValue sv;
         (void)woort_push_reserve(2, &sv);
-        woort_load_const(sv, cenv, probes[i].m_entry);
+        woort_CodeEnv_load_const(sv, cenv, probes[i].m_entry);
         const woort_VmCallStatus status = woort_invoke(sv + 1, sv);
 
         if (status != WOORT_VM_CALL_STATUS_NORMAL)
