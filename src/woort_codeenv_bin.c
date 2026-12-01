@@ -18,8 +18,7 @@
  * 二进制序列化 / 反序列化
  * ========================================================================
  *
- *  整体字节布局（version 8；与 v7 唯一差异：局部变量调试条目的
- *  u32 function_offset 改为 u32 fb_index——所属函数在函数边界表中的下标）：
+ *  整体字节布局（version 9；格式与 v8 一致，字节码指令集有更新）：
  *
  *    header (32 字节)
  *      u32 magic           0x54524f57 ("WORT")
@@ -81,7 +80,7 @@
   * 二进制格式版本号与魔数。
   */
 #define WOORT_CODEENV_BINARY_MAGIC   0x54524f57u  /* "WORT" */
-#define WOORT_CODEENV_BINARY_VERSION 8u
+#define WOORT_CODEENV_BINARY_VERSION 9u
 
   /* 字符串引用的 NULL 哨兵。序列化时写入此 offset 表示"无字符串"。 */
 #define WOORT_STRREF_NULL UINT32_MAX
