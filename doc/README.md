@@ -1,6 +1,6 @@
 # WooRT 技术文档
 
-WooRT（Woolang Runtime）是 Woolang 脚本语言的 C11 运行时，包含字节码解释器、基于 GC 的内存管理器（内置的 `woort_mem` 分配层）、IR 编译器与调试支持。公开 API 头文件是 [`include/woort.h`](../include/woort.h) 和 [`include/woort_irv2.h`](../include/woort_irv2.h)。
+WooRT（Woolang Runtime）是 Woolang 脚本语言的 C11 运行时，包含字节码解释器、基于 GC 的内存管理器（内置的 `woort_mem` 分配层）、IR 编译器与调试支持。公开 API 头文件是 [`include/woort.h`](../include/woort.h)（运行时）、[`include/woort_ir.h`](../include/woort_ir.h)（低层 IR 与 CodeEnv 接口）和 [`include/woort_irv2.h`](../include/woort_irv2.h)（IRv2）。
 
 本目录是 WooRT 的架构与技术参考文档。所有文档与代码同步，权威定义以头文件与源码为准。
 
@@ -27,6 +27,7 @@ WooRT（Woolang Runtime）是 Woolang 脚本语言的 C11 运行时，包含字�
 
 ```c
 #include "woort.h"
+#include "woort_ir.h"
 #include <stdio.h>
 
 woort_api my_print(void) {
@@ -53,6 +54,7 @@ int main(int argc, char** argv) {
 
 ```
 include/woort.h             公开 API 头（extern "C" 保护）
+include/woort_ir.h          IR 与 CodeEnv 接口（低层 IR）
 include/woort_irv2.h        IRv2 接口：带类型的 SSA IR
 src/
 ├─ woort.c                   顶层：init/shutdown/VM 调度

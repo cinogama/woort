@@ -11,6 +11,7 @@
  */
 
 #include "woort.h"
+#include "woort_ir.h"
 
 #include "woort_irv2_core.h"
 #include "woort_ir_block.h"

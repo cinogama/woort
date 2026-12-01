@@ -713,7 +713,7 @@ IRv2 通过 LIR 的公开接口发射绝大部分指令。为 lowering 新增或
 
 | 接口 | 用途 |
 |------|------|
-| `woort_IR_MKVECNP` / `MKMAPNP` / `MKSTRUCTNP` / `MKCLOSURENP`（`woort.h`） | 不弹栈的构造。`CONSNP` 指令组此前没有 IR 接口，这四个是 LIR 公开接口里仅有的新增 |
+| `woort_IR_MKVECNP` / `MKMAPNP` / `MKSTRUCTNP` / `MKCLOSURENP`（`woort_ir.h`） | 不弹栈的构造。`CONSNP` 指令组此前没有 IR 接口，这四个是 LIR 公开接口里仅有的新增 |
 | `woort_IRFunction_new_slot(f, index)`（私有） | 操作数窗口的槽：一种新的值来源 `WOORT_IRVALUE_SOURCE_SLOT`，偏移在寄存器分配之后随帧大小确定。`index` 是窗口里的读序（0 最靠近 `sp`） |
 | `woort_IRFunction` 的 `m_operand_window` 与帧大小的计算（私有） | 入口的 `PUSHRCHK` 把窗口一并预留，窗口落在临时槽 −126/−127/−128 之下（见[栈的布局](#栈的布局)） |
 | `_woort_IR_LOADCONST`（私有） | 把常量直接加载到一个槽，不经过常量的寄存器：常量实参、装箱后的常量元素 |

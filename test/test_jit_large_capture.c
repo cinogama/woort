@@ -11,6 +11,7 @@
  * outer 压栈 1..C -> MKCLOSURE -> CALL -> 返回结果，核对精确值。
  */
 #include "woort.h"
+#include "woort_ir.h"
 
 #include <stdio.h>
 #include <stdint.h>

@@ -5,6 +5,7 @@ woort_codeenv.h
 */
 
 #include "woort.h"
+#include "woort_ir.h"
 
 #include "woort_diagnosis.h"
 #include "woort_opcode_formal.h"

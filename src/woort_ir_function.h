@@ -7,6 +7,7 @@
  * finish 阶段：Label->Block 切分、活跃性分析、栈槽分配、常量加载放置。
  */
 
+#include "woort_ir.h"
 #include "woort_ir_block.h"
 #include "woort_ir_value.h"
 #include "woort_ir_op.h"

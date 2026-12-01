@@ -1,4 +1,5 @@
 #include "woort.h"
+#include "woort_ir.h"
 
 #include "woort_irv2.h"
 

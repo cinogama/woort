@@ -13,6 +13,7 @@ add_library(woort
     ${woort_src_h}
     ${woort_src_cpp}
     "../include/woort.h"
+    "../include/woort_ir.h"
     "../include/woort_irv2.h")
 
 target_compile_definitions(woort PRIVATE -DWOORT_IMPL)

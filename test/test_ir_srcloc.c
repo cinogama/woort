@@ -11,6 +11,7 @@
  */
 
 #include "woort.h"
+#include "woort_ir.h"
 
 #include <stdio.h>
 #include <stdlib.h>

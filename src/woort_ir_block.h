@@ -13,6 +13,7 @@
  */
 
 #include "woort.h"
+#include "woort_ir.h"
 
 #include "woort_ir_value.h"
 #include "woort_ir_op.h"

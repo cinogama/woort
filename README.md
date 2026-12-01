@@ -29,6 +29,7 @@ WooRT 是 [Woolang](https://git.cinogama.net/cinogamaproject/woolang) 脚本语�
 
 ```c
 #include "woort.h"
+#include "woort_ir.h"
 #include <stdio.h>
 
 woort_api my_print(void) {
@@ -63,7 +64,7 @@ ctest --test-dir build -C Debug --output-on-failure
 
 ### 文档
 
-[`doc/`](./doc) 目录包含完整技术参考，建议从 [`doc/runtime.md`](./doc/runtime.md) 开始阅读。权威 API 定义见 [`include/woort.h`](./include/woort.h)。
+[`doc/`](./doc) 目录包含完整技术参考，建议从 [`doc/runtime.md`](./doc/runtime.md) 开始阅读。权威 API 定义见 [`include/woort.h`](./include/woort.h)（运行时）与 [`include/woort_ir.h`](./include/woort_ir.h)（IR 与 CodeEnv 接口）。
 
 ---
 
@@ -84,6 +85,7 @@ WooRT is the C11 runtime for the [Woolang](https://git.cinogama.net/cinogamaproj
 
 ```c
 #include "woort.h"
+#include "woort_ir.h"
 #include <stdio.h>
 
 woort_api my_print(void) {
@@ -118,4 +120,4 @@ ctest --test-dir build -C Debug --output-on-failure
 
 ### Documentation
 
-The [`doc/`](./doc) directory contains the full technical reference. A recommended starting point is [`doc/runtime.md`](./doc/runtime.md). The authoritative API definition is [`include/woort.h`](./include/woort.h).
+The [`doc/`](./doc) directory contains the full technical reference. A recommended starting point is [`doc/runtime.md`](./doc/runtime.md). The authoritative API definition is [`include/woort.h`](./include/woort.h) for the runtime and [`include/woort_ir.h`](./include/woort_ir.h) for the IR and CodeEnv API.

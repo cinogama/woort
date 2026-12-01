@@ -7,6 +7,7 @@
  */
 
 #include "woort.h"
+#include "woort_ir.h"
 
 #include "woort_ir_function.h"
 #include "woort_ir_srcloc.h"

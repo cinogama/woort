@@ -1,7 +1,7 @@
 #pragma once
 
 /*
- * IRv2: the typed, SSA-form IR above the low-level IR of woort.h.
+ * IRv2: the typed, SSA-form IR above the low-level IR of woort_ir.h.
  *
  * The low-level IR (woort_IR_*) is register-allocated and close to the final
  * bytecode. It has no notion of the operand stack: every call argument is
@@ -168,9 +168,9 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_entry(
  * @brief Compile everything and produce a CodeEnv.
  *
  * For every function the IR is verified, lowered onto the low-level IR of
- * woort.h, and compiled by woort_IRCompiler_finish(). The constant pool of the
- * result is then filled in: every constant, script function, closure and
- * extern symbol referenced through this compiler. Slots allocated with
+ * woort_ir.h, and compiled by woort_IRCompiler_finish(). The constant pool
+ * of the result is then filled in: every constant, script function, closure
+ * and extern symbol referenced through this compiler. Slots allocated with
  * woort_IRv2_add_constant() are left untouched for the caller to fill.
  *
  * Once this function returns, @p c is read-only: nothing more can be built

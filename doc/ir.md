@@ -2,7 +2,7 @@
 
 WooRT 的字节码受操作数范围、跳转范围等一系列制约因素约束。为此我们提供一个类似 AsmJit 风格的 IR 接口——无限可变虚拟寄存器 + Label 显式跳转，开发者通过调用这些 IR API，生成最终的 WooRT 字节码。
 
-IR 接口的声明集中在 [`include/woort.h`](../include/woort.h) 的 `IR Compiler` / `IR Instruction Emission` 两节，内部实现位于 `src/woort_ir_*.c`。
+IR 接口的声明集中在 [`include/woort_ir.h`](../include/woort_ir.h) 的 `IR Compiler` / `IR Instruction Emission` 两节，内部实现位于 `src/woort_ir_*.c`。CodeEnv 的常量池、静态存储、陷阱、源码位置与二进制序列化接口也声明在这个头文件里。
 
 ## 概念
 

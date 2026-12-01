@@ -1,6 +1,6 @@
 # 子系统
 
-本文档介绍 WooRT 的几个独立子系统：二进制序列化、虚拟文件系统（VFS）、动态库（Dylib）、调试器与陷阱（Debugger/Trap）、线程与协程。所有公开 API 见 [`include/woort.h`](../include/woort.h)。
+本文档介绍 WooRT 的几个独立子系统：二进制序列化、虚拟文件系统（VFS）、动态库（Dylib）、调试器与陷阱（Debugger/Trap）、线程与协程。所有公开 API 见 [`include/woort.h`](../include/woort.h)（运行时）与 [`include/woort_ir.h`](../include/woort_ir.h)（IR 与 CodeEnv 接口）。
 
 ---
 

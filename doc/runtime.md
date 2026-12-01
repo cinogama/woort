@@ -1,6 +1,6 @@
 # WooRT 运行时使用指南
 
-本文档介绍如何使用 WooRT 运行时：初始化、CodeEnv、VM 生命周期、调用约定以及原生（C）函数编写。权威 API 见 [`include/woort.h`](../include/woort.h)。
+本文档介绍如何使用 WooRT 运行时：初始化、CodeEnv、VM 生命周期、调用约定以及原生（C）函数编写。权威 API 见 [`include/woort.h`](../include/woort.h)（运行时）与 [`include/woort_ir.h`](../include/woort_ir.h)（IR 与 CodeEnv 接口）。
 
 > 阅读顺序建议：本文（运行时） → [values.md](./values.md)（值与装箱） → [ir.md](./ir.md)（IR 编译） → [opcodes.md](./opcodes.md)（指令集） → [gc.md](./gc.md)（GC） → [subsystems.md](./subsystems.md)（序列化/VFS/Dylib/调试器）。
 
@@ -53,6 +53,7 @@ int main(int argc, char** argv) {
 
 ```c
 #include "woort.h"
+#include "woort_ir.h"
 #include <stdio.h>
 
 woort_api my_print(void) {
