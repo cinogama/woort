@@ -123,6 +123,8 @@ woort_GCUnit_init_delay_alloc(ATTRIB, obj);
 
 还有 `woort_GCUnit_realloc(ptr, sz)` 用于原地扩容（调用 `woort_mem_reallocate`）。
 
+**需要多次分配的对象**（容器的实例与它的数据区）：让实例保持未注册，先把数据区分配好挂到实例上，最后才注册实例。数据区的分配失败、让出 GC 作用域时，未注册的单元不参与回收，实例既不会被清扫，也不需要先写进虚拟机栈里保活。VM 构造指令（`MKVEC*` / `MKMAP*` / `PACKARG`，解释器与 JIT）使用的 `woort_GCVec_new_with_sized_for_vm` 与 `woort_GCMap_new_with_sized_for_vm` 就是这样实现的，所以这些指令可以读完栈上的元素再写目的槽；它们返回之后、实例被写到可被扫描到的地方之前，调用方不得再触发分配。
+
 ---
 
 ## 写屏障（Write Barriers）

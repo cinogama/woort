@@ -15,6 +15,15 @@ extern const woort_GCUnitProxy WOORT_GCVEC_UNIT_PROXY;
 
 WOORT_NODISCARD woort_GCVec* woort_GCVec_new(void);
 
+/*
+ * 创建长度为 size 的向量，等价于 woort_GCVec_new() 之后 _woort_GCVec_extern(vec, size)。
+ * 供 VM 的指令实现（解释器与 JIT）使用：数据区的分配在实例标注为就绪之前完成，
+ * 分配失败让出 GC 作用域时实例尚未向 GC 注册，不会被回收，调用方不必先把实例写进
+ * 栈里——指令因此可以先读完栈上的元素，最后才写目的槽。
+ * 返回之后、实例被写到可被扫描到的地方之前，调用方不得再触发分配。
+ */
+WOORT_NODISCARD woort_GCVec* woort_GCVec_new_with_sized_for_vm(size_t size);
+
 void _woort_GCVec_extern(woort_GCVec* vec, size_t size);
 void woort_GCVec_resize_without_init(woort_GCVec* vec, size_t size);
 void woort_GCVec_resize_with(woort_GCVec* vec, size_t size, woort_DynBox init_val);

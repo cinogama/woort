@@ -43,12 +43,15 @@ void woort_JIT_GC_mixed_write_barrier_value(
     woort_GC_mixed_write_barrier_value(modified_value, src_value);
 }
 
+/*
+ * make_vec / make_map：JIT 的 MKVEC* / MKMAP* 调用。元素全部读完之后结果才由
+ * JIT 代码写进目的槽；构造期间实例只在本函数的局部变量里，所以容器用
+ * *_new_with_sized_for_vm 创建——分配失败让出 GC 作用域时实例尚未向 GC 注册。
+ */
 WOORT_NODISCARD woort_GCVec* woort_JIT_make_vec(
     woort_Value* sp, size_t count)
 {
-    woort_GCVec* const gcvec = woort_GCVec_new();
-
-    _woort_GCVec_extern(gcvec, count);
+    woort_GCVec* const gcvec = woort_GCVec_new_with_sized_for_vm(count);
 
     for (size_t i = 1; i <= count; ++i)
         woort_GC_init_write_barrier_dynbox(
@@ -60,9 +63,7 @@ WOORT_NODISCARD woort_GCVec* woort_JIT_make_vec(
 WOORT_NODISCARD woort_GCMap* woort_JIT_make_map(
     woort_Value* sp, size_t count)
 {
-    woort_GCMap* const gcmap = woort_GCMap_new();
-
-    woort_GCMap_reserve(gcmap, count);
+    woort_GCMap* const gcmap = woort_GCMap_new_with_sized_for_vm(count);
 
     for (size_t i = 0; i < count; ++i)
     {

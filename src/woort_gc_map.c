@@ -142,6 +142,27 @@ void woort_GCMap_reserve(woort_GCMap* gcmap, size_t kv_count)
     _woort_GCMap_rehash(gcmap);
 }
 
+WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_sized_for_vm(size_t kv_count)
+{
+    woort_GCMap* const gcmap = woort_GCUnit_alloc_delay_init(
+        sizeof(woort_GCMap));
+
+    gcmap->m_gc_unit.m_proxy = &WOORT_GCMAP_UNIT_PROXY;
+    gcmap->m_entries = NULL;
+    gcmap->m_buckets = NULL;
+    gcmap->m_mask = 0;
+    gcmap->m_size = 0;
+
+    // NOTE: 预留容量可能因内存不足让出 GC 作用域，此情况是安全的，
+    //      因为我们尚未给 MAP 实例分配属性，GC 不会将其回收。
+    woort_GCMap_reserve(gcmap, kv_count);
+
+    // 完成分配，标注容器实例就绪
+    woort_GCUnit_init_delay_alloc(A, gcmap);
+
+    return gcmap;
+}
+
 /* 假定 key 不存在于 map 中，创建新 bucket（dynbox key + init 写屏障）
    并链接到冲突链头部。调用者负责后续写入 m_val。 */
 static woort_GCMap_Bucket* _woort_GCMap_create_bucket(

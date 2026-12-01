@@ -29,6 +29,29 @@ WOORT_NODISCARD woort_GCVec* woort_GCVec_new(void)
     return gcvec;
 }
 
+WOORT_NODISCARD woort_GCVec* woort_GCVec_new_with_sized_for_vm(size_t size)
+{
+    woort_GCVec* const gcvec = woort_GCUnit_alloc_delay_init(sizeof(woort_GCVec));
+    gcvec->m_gc_unit.m_proxy = &WOORT_GCVEC_UNIT_PROXY;
+
+    woort_DynBox* datas = NULL;
+    if (0 != (gcvec->m_space = gcvec->m_length = size))
+    {
+        // NOTE: 此处分配可能发生失败而让出 GC 作用域，此情况是安全的，
+        //      因为我们尚未给 VEC 实例分配属性，GC 不会将其回收。
+        datas = woort_GCUnit_alloc_delay_init(
+            size * sizeof(woort_DynBox));
+        woort_GCUnit_init_delay_alloc(A, datas);
+    }
+
+    gcvec->m_datas = datas;
+
+    // 完成分配，标注容器实例就绪
+    woort_GCUnit_init_delay_alloc(A, gcvec);
+
+    return gcvec;
+}
+
 static void _woort_GCVec_assure_vec_space(woort_GCVec* vec, size_t size)
 {
     if (vec->m_space >= size)

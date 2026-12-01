@@ -7,8 +7,7 @@
 #include "woort_opcode.h"
 #include "woort_opcode_formal.h"
 
-extern "C" woort_GCVec* woort_GCVec_new(void);
-extern "C" void _woort_GCVec_extern(woort_GCVec* vec, size_t size);
+extern "C" woort_GCVec* woort_GCVec_new_with_sized_for_vm(size_t size);
 
 #include "woort_mem.h"
 
@@ -5756,20 +5755,14 @@ void woort_JIT_Backend_arm64_PACKARG(void* emitter, woort_Opcode_Stack dst, woor
     WOORT_JIT_CODE(mov(pack_argc, sb_3_val));
     WOORT_JIT_CODE(sub(pack_argc, pack_argc, Imm(static_cast<int32_t>(skip))));
 
+    /* 实例在数据区分配完成之前不向 GC 注册，不必先写进目的槽保活 */
     const Gp gcvec = em->c->new_gp_ptr();
     {
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCVec_new,
-            FuncSignature::build<woort_GCVec*>());
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCVec_new_with_sized_for_vm,
+            FuncSignature::build<woort_GCVec*, size_t>());
+        invoke_node->set_arg(0, pack_argc);
         invoke_node->set_ret(0, gcvec);
-    }
-
-    {
-        InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCVec_extern,
-            FuncSignature::build<void, woort_GCVec*, size_t>());
-        invoke_node->set_arg(0, gcvec);
-        invoke_node->set_arg(1, pack_argc);
     }
 
     const Gp datas_ptr = em->c->new_gp_ptr();
