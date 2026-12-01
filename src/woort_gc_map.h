@@ -19,12 +19,18 @@ WOORT_NODISCARD woort_GCMap* woort_GCMap_new(void);
 
 /*
  * 创建映射并为 kv_count 对键值预留好容量，等价于 woort_GCMap_new() 之后
- * woort_GCMap_reserve(map, kv_count)。供 VM 的指令实现（解释器与 JIT）使用，
- * 约定同 woort_GCVec_new_with_sized_for_vm：预留发生在实例标注为就绪之前，
- * 分配失败让出 GC 作用域时实例不会被回收，调用方不必先把实例写进栈里。
- * 容量一次到位，之后插入不超过 kv_count 个不同的键时不再分配。
+ * woort_GCMap_reserve(map, kv_count)。用于构造期间没有地方安放实例的调用方
+ * （VM 的 MKMAP*、装箱值的副本），约定同 woort_GCVec_new_with_sized_for_vm：
+ * 预留发生在实例标注为就绪之前，分配失败让出 GC 作用域时实例不会被回收，
+ * 调用方不必先把实例写进栈里。容量一次到位，之后插入不超过 kv_count 个不同的键时不再分配。
  */
 WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_sized_for_vm(size_t kv_count);
+
+/*
+ * 创建 src 的浅副本，等价于 woort_GCMap_new() 之后 woort_GCMap_copy(dst, src)。
+ * 约定同上：容量在实例标注为就绪之前一次预留到位，之后拷贝里的插入不再分配。
+ */
+WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_copy_for_vm(const woort_GCMap* src);
 
 void woort_GCMap_reserve(woort_GCMap* gcmap, size_t kv_count);
 void woort_GCMap_set_or_insert(woort_GCMap* gcmap, woort_DynBox key, woort_DynBox val);

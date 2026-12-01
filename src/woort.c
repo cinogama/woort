@@ -856,11 +856,14 @@ void woort_set_union_vec(
     woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
     woort_GCVec* const vec = woort_GCVec_new();
     assert(vec != NULL);
-    if (cap > 0)
-        woort_GCVec_resize_without_init(vec, cap);
 
+    /* 先挂到联合上再预留空间：resize 里的分配可能让出 GC 作用域，
+       此时实例已经能经栈上的联合被扫到 */
     woort_GC_init_write_barrier_gcunit(
         (void**)&s->m_datas[1].m_vec, vec);
+
+    if (cap > 0)
+        woort_GCVec_resize_without_init(vec, cap);
 }
 
 void woort_set_union_map(
@@ -872,11 +875,13 @@ void woort_set_union_map(
     woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
     woort_GCMap* const map = woort_GCMap_new();
     assert(map != NULL);
-    if (reserve > 0)
-        woort_GCMap_reserve(map, reserve);
 
+    /* 同 woort_set_union_vec：先挂到联合上，再做可能让出 GC 作用域的预留 */
     woort_GC_init_write_barrier_gcunit(
         (void**)&s->m_datas[1].m_map, map);
+
+    if (reserve > 0)
+        woort_GCMap_reserve(map, reserve);
 }
 
 void woort_set_union_struct(

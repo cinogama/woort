@@ -17,12 +17,18 @@ WOORT_NODISCARD woort_GCVec* woort_GCVec_new(void);
 
 /*
  * 创建长度为 size 的向量，等价于 woort_GCVec_new() 之后 _woort_GCVec_extern(vec, size)。
- * 供 VM 的指令实现（解释器与 JIT）使用：数据区的分配在实例标注为就绪之前完成，
- * 分配失败让出 GC 作用域时实例尚未向 GC 注册，不会被回收，调用方不必先把实例写进
- * 栈里——指令因此可以先读完栈上的元素，最后才写目的槽。
+ * 用于构造期间没有地方安放实例的调用方（VM 的 MKVEC* / PACKARG，装箱值的副本）：
+ * 数据区的分配在实例标注为就绪之前完成，分配失败让出 GC 作用域时实例尚未向 GC 注册，
+ * 不会被回收，调用方不必先把实例写进栈里——指令因此可以先读完栈上的元素，最后才写目的槽。
  * 返回之后、实例被写到可被扫描到的地方之前，调用方不得再触发分配。
  */
 WOORT_NODISCARD woort_GCVec* woort_GCVec_new_with_sized_for_vm(size_t size);
+
+/*
+ * 创建 src 的浅副本，等价于 woort_GCVec_new() 之后 woort_GCVec_copy(dst, src)。
+ * 约定同上：数据区在实例标注为就绪之前分配，之后只拷贝元素、不再分配。
+ */
+WOORT_NODISCARD woort_GCVec* woort_GCVec_new_with_copy_for_vm(const woort_GCVec* src);
 
 void _woort_GCVec_extern(woort_GCVec* vec, size_t size);
 void woort_GCVec_resize_without_init(woort_GCVec* vec, size_t size);

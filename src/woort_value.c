@@ -724,6 +724,11 @@ WOORT_NODISCARD bool woort_DynBox_equal(woort_DynBox a, woort_DynBox b)
     return false;
 }
 
+/*
+ * 三种容器都是连数据区 / 容量一起建好之后再填内容，填内容时不分配：
+ * 调用方（woort_set_dup_boxed、woort_GCPin_set_dup_boxed_internal）在本函数返回之前
+ * 没有地方安放副本，副本若在填充之前就已向 GC 注册，填充里的分配一旦让出 GC 作用域它就会被回收。
+ */
 WOORT_NODISCARD woort_DynBox _woort_DynBox_make_dup_boxed(woort_DynBox v_m_s_to_dup)
 {
     woort_Value _unboxed;
@@ -732,20 +737,14 @@ WOORT_NODISCARD woort_DynBox _woort_DynBox_make_dup_boxed(woort_DynBox v_m_s_to_
     {
     case WOORT_BOX_VALUE_TYPE_VEC:
     {
-        woort_GCVec* const dst = woort_GCVec_new();
-        const woort_GCVec* const src = _unboxed.m_vec;
-
-        woort_GCVec_copy(dst, src);
+        woort_GCVec* const dst = woort_GCVec_new_with_copy_for_vm(_unboxed.m_vec);
 
         result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)dst);
         break;
     }
     case WOORT_BOX_VALUE_TYPE_MAP:
     {
-        woort_GCMap* const dst = woort_GCMap_new();
-        const woort_GCMap* const src = _unboxed.m_map;
-
-        woort_GCMap_copy(dst, src);
+        woort_GCMap* const dst = woort_GCMap_new_with_copy_for_vm(_unboxed.m_map);
 
         result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)dst);
         break;

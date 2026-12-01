@@ -163,6 +163,18 @@ WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_sized_for_vm(size_t kv_count)
     return gcmap;
 }
 
+WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_copy_for_vm(const woort_GCMap* src)
+{
+    woort_GCMap* const dst = woort_GCMap_new_with_sized_for_vm(src->m_size);
+
+    /* dst 是空的、src 的键互不相同：正好 m_size 次插入都落在预留的容量里，不会再分配 */
+    void* const buckets = dst->m_buckets;
+    woort_GCMap_copy(dst, src);
+    assert(dst->m_buckets == buckets);
+
+    return dst;
+}
+
 /* 假定 key 不存在于 map 中，创建新 bucket（dynbox key + init 写屏障）
    并链接到冲突链头部。调用者负责后续写入 m_val。 */
 static woort_GCMap_Bucket* _woort_GCMap_create_bucket(

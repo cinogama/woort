@@ -2424,6 +2424,172 @@ static void test_log_trace_output(void)
     TEST_END();
 }
 
+/* ========== 测试: 联合的 vec / map 变体（容器先挂到联合上，再预留空间） ========== */
+static void test_union_container_setters(void)
+{
+    TEST_BEGIN("union_container_setters_set_union_vec_map");
+
+    woort_VMRuntime* vm;
+    TEST_ASSERT(woort_VMRuntime_create(&vm));
+    (void)woort_VMRuntime_swap(vm);
+
+    /* [0] 向量变体 [1] map 变体 [2] 读出的负载 [3] 读出的值 [4] 要放进去的元素 */
+    woort_StackValue sv;
+    TEST_ASSERT(woort_push_reserve(5, &sv));
+
+    /* 向量变体：长度预先置为 3（内容未初始化），之后照常 push */
+    woort_set_union_vec(sv, 7, 3);
+    TEST_ASSERT_EQ_INT(7, woort_union_get(sv + 2, sv));
+    TEST_ASSERT(woort_vec_len(sv + 2) == 3);
+
+    woort_set_box_int(sv + 4, 42);
+    woort_vec_push(sv + 2, sv + 4);
+
+    TEST_ASSERT_EQ_INT(7, woort_union_get(sv + 2, sv));
+    TEST_ASSERT(woort_vec_len(sv + 2) == 4);
+    TEST_ASSERT(woort_vec_get(sv + 3, sv + 2, 3));
+    TEST_ASSERT_EQ_INT(42, woort_unbox_int(sv + 3));
+
+    /* cap 为 0：空向量 */
+    woort_set_union_vec(sv, 8, 0);
+    TEST_ASSERT_EQ_INT(8, woort_union_get(sv + 2, sv));
+    TEST_ASSERT(woort_vec_len(sv + 2) == 0);
+
+    /* map 变体，不预留 */
+    woort_set_union_map(sv + 1, 9, 0);
+    TEST_ASSERT_EQ_INT(9, woort_union_get(sv + 2, sv + 1));
+    TEST_ASSERT(woort_map_len(sv + 2) == 0);
+
+    woort_set_box_int(sv + 4, 100);
+    TEST_ASSERT(woort_map_set_by_int(sv + 2, 10, sv + 4));
+    TEST_ASSERT(woort_map_len(sv + 2) == 1);
+    TEST_ASSERT(woort_map_get_by_int(sv + 3, sv + 2, 10));
+    TEST_ASSERT_EQ_INT(100, woort_unbox_int(sv + 3));
+
+    /* map 变体，预留 4 对 */
+    woort_set_union_map(sv + 1, 10, 4);
+    TEST_ASSERT_EQ_INT(10, woort_union_get(sv + 2, sv + 1));
+    TEST_ASSERT(woort_map_len(sv + 2) == 0);
+
+    for (woort_Int k = 0; k < 4; ++k)
+    {
+        woort_set_box_int(sv + 4, k);
+        TEST_ASSERT(woort_map_set_by_int(sv + 2, k, sv + 4));
+    }
+
+    TEST_ASSERT(woort_map_len(sv + 2) == 4);
+    TEST_ASSERT(woort_map_get_by_int(sv + 3, sv + 2, 3));
+    TEST_ASSERT_EQ_INT(3, woort_unbox_int(sv + 3));
+
+    woort_pop(5);
+    (void)woort_VMRuntime_swap(NULL);
+    woort_VMRuntime_destroy(vm);
+
+    TEST_END();
+}
+
+/* ========== 测试: 装箱值的浅副本（woort_set_dup_boxed / woort_GCPin_set_dup_boxed） ========== */
+static void test_dup_boxed(void)
+{
+    TEST_BEGIN("dup_boxed_vec_map_struct_and_pin");
+
+    woort_VMRuntime* vm;
+    TEST_ASSERT(woort_VMRuntime_create(&vm));
+    (void)woort_VMRuntime_swap(vm);
+
+    /* [0] 原向量 [1] 向量副本 [2] 原 map [3] map 副本 [4] 原结构体 [5] 结构体副本
+       [6] 装箱整数 [7] 它的副本 [8] 从 pin 里读出的值 [9] 读出的元素 [10] 要放进去的值 */
+    woort_StackValue sv;
+    TEST_ASSERT(woort_push_reserve(11, &sv));
+
+    /* 向量：三个装箱整数 */
+    woort_set_vec(sv);
+    for (woort_Int k = 0; k < 3; ++k)
+    {
+        woort_set_box_int(sv + 10, k + 1);
+        woort_vec_push(sv, sv + 10);
+    }
+
+    woort_set_dup_boxed(sv + 1, sv);
+    TEST_ASSERT(woort_vec_len(sv + 1) == 3);
+    for (woort_Int k = 0; k < 3; ++k)
+    {
+        TEST_ASSERT(woort_vec_get(sv + 9, sv + 1, (size_t)k));
+        TEST_ASSERT_EQ_INT(k + 1, woort_unbox_int(sv + 9));
+    }
+
+    /* pin 里也放一份 */
+    woort_GCPin* const pin = woort_GCPin_create(1);
+    woort_GCPin_set_dup_boxed(pin, 0, sv);
+    woort_GCPin_get(sv + 8, pin, 0);
+    TEST_ASSERT(woort_vec_len(sv + 8) == 3);
+    TEST_ASSERT(woort_vec_get(sv + 9, sv + 8, 2));
+    TEST_ASSERT_EQ_INT(3, woort_unbox_int(sv + 9));
+    woort_GCPin_destroy(pin);
+
+    /* 改动原向量不影响副本 */
+    woort_set_box_int(sv + 10, 99);
+    TEST_ASSERT(woort_vec_set(sv, 0, sv + 10));
+    woort_vec_push(sv, sv + 10);
+
+    TEST_ASSERT(woort_vec_len(sv) == 4);
+    TEST_ASSERT(woort_vec_len(sv + 1) == 3);
+    TEST_ASSERT(woort_vec_get(sv + 9, sv + 1, 0));
+    TEST_ASSERT_EQ_INT(1, woort_unbox_int(sv + 9));
+
+    /* map：两对 */
+    woort_set_map(sv + 2);
+    for (woort_Int k = 0; k < 2; ++k)
+    {
+        woort_set_box_int(sv + 10, (k + 1) * 100);
+        TEST_ASSERT(woort_map_set_by_int(sv + 2, (k + 1) * 10, sv + 10));
+    }
+
+    woort_set_dup_boxed(sv + 3, sv + 2);
+    TEST_ASSERT(woort_map_len(sv + 3) == 2);
+    TEST_ASSERT(woort_map_get_by_int(sv + 9, sv + 3, 20));
+    TEST_ASSERT_EQ_INT(200, woort_unbox_int(sv + 9));
+
+    TEST_ASSERT(woort_map_erase_by_int(sv + 2, 10));
+    TEST_ASSERT(woort_map_len(sv + 2) == 1);
+    TEST_ASSERT(woort_map_len(sv + 3) == 2);
+    TEST_ASSERT(woort_map_get_by_int(sv + 9, sv + 3, 10));
+    TEST_ASSERT_EQ_INT(100, woort_unbox_int(sv + 9));
+
+    /* 结构体：两个字段 */
+    woort_set_struct(sv + 4, 2);
+    woort_struct_set_int(sv + 4, 0, 5);
+    woort_struct_set_int(sv + 4, 1, 6);
+
+    woort_set_dup_boxed(sv + 5, sv + 4);
+    TEST_ASSERT(woort_struct_len(sv + 5) == 2);
+    TEST_ASSERT_EQ_INT(5, woort_struct_get_int(sv + 5, 0));
+    TEST_ASSERT_EQ_INT(6, woort_struct_get_int(sv + 5, 1));
+
+    woort_struct_set_int(sv + 4, 0, 50);
+    TEST_ASSERT_EQ_INT(5, woort_struct_get_int(sv + 5, 0));
+
+    /* 空的向量与 map */
+    woort_set_vec(sv + 6);
+    woort_set_dup_boxed(sv + 7, sv + 6);
+    TEST_ASSERT(woort_vec_len(sv + 7) == 0);
+
+    woort_set_map(sv + 6);
+    woort_set_dup_boxed(sv + 7, sv + 6);
+    TEST_ASSERT(woort_map_len(sv + 7) == 0);
+
+    /* 不是容器的装箱值：原样赋值 */
+    woort_set_box_int(sv + 6, 11);
+    woort_set_dup_boxed(sv + 7, sv + 6);
+    TEST_ASSERT_EQ_INT(11, woort_unbox_int(sv + 7));
+
+    woort_pop(11);
+    (void)woort_VMRuntime_swap(NULL);
+    woort_VMRuntime_destroy(vm);
+
+    TEST_END();
+}
+
 int main(int argc, char** argv)
 {
     (void)argc;
@@ -2476,6 +2642,8 @@ int main(int argc, char** argv)
     test_struct_detailed_ops();
     test_serialize_deserialize_inf_nan();
     test_log_trace_output();
+    test_union_container_setters();
+    test_dup_boxed();
 
     (void)printf("\n=== Results: %d/%d passed ===\n\n",
         g_tests_passed, g_tests_run);

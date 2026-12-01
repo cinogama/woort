@@ -52,6 +52,25 @@ WOORT_NODISCARD woort_GCVec* woort_GCVec_new_with_sized_for_vm(size_t size)
     return gcvec;
 }
 
+/* 把 src 的元素逐个写进 dst；dst 至少有 src->m_length 个元素的空间，内容尚未初始化。不分配 */
+static void _woort_GCVec_copy_elements(woort_GCVec* dst, const woort_GCVec* src)
+{
+    for (size_t i = 0; i < src->m_length; ++i)
+    {
+        woort_GC_init_write_barrier_dynbox(
+            &dst->m_datas[i], src->m_datas[i]);
+    }
+}
+
+WOORT_NODISCARD woort_GCVec* woort_GCVec_new_with_copy_for_vm(const woort_GCVec* src)
+{
+    woort_GCVec* const dst = woort_GCVec_new_with_sized_for_vm(src->m_length);
+
+    _woort_GCVec_copy_elements(dst, src);
+
+    return dst;
+}
+
 static void _woort_GCVec_assure_vec_space(woort_GCVec* vec, size_t size)
 {
     if (vec->m_space >= size)
@@ -262,11 +281,7 @@ void woort_GCVec_copy(woort_GCVec* dst, const woort_GCVec* src)
     woort_GCVec_clear(dst);
     _woort_GCVec_extern(dst, src->m_length);
 
-    for (size_t i = 0; i < src->m_length; i++)
-    {
-        woort_GC_init_write_barrier_dynbox(
-            &dst->m_datas[i], src->m_datas[i]);
-    }
+    _woort_GCVec_copy_elements(dst, src);
 }
 
 void woort_GCVec_swap(woort_GCVec* a, woort_GCVec* b)
