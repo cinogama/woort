@@ -1,7 +1,7 @@
 #pragma once
 
 /** @brief Woort version encoded as (major, minor, patch, tweak). */
-#define WOORT_VERSION WOORT_VERSION_WRAP(1, 0, 8, 5)
+#define WOORT_VERSION WOORT_VERSION_WRAP(1, 0, 9, 0)
 
 #ifndef WOORT_MSVC_RC_INCLUDE
 
