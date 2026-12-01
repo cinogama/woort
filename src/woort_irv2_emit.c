@@ -1744,14 +1744,6 @@ static bool _is_pure(uint8_t kind)
     }
 }
 
-static bool _is_container(uint8_t kind)
-{
-    return kind == WOORT_IRV2_OP_MKVEC ||
-        kind == WOORT_IRV2_OP_MKMAP ||
-        kind == WOORT_IRV2_OP_MKSTRUCT ||
-        kind == WOORT_IRV2_OP_MKCLOSURE;
-}
-
 /*
  * 从后往前删掉结果没人用的指令；它们用过的操作数随之少一次使用。
  * SSA 模式下写变量的指令不产生代码（读取已经解析成了别名的数据流），也不发射；
@@ -1822,7 +1814,9 @@ static void _mark_fused_gets(_woort_IRv2LowerFunc* L)
  *     所以它们必须是自己之后、消费者之前最后一条这样的指令；
  *   - 内层的调用 / 构造自己也要占用读序靠前的窗口槽 [0, m)，
  *     而外层是从读序靠后的槽写起的，所以要求已经写好的槽都不在这个范围里。
- *     调用的结果在消费之后才写进槽，构造则在读取之前就写了目的地，后者严一格。
+ *     内层的结果是读完这些槽之后才写进目的槽的（调用在返回之后，构造的 MK*NP
+ *     先读完元素再写目的地，见 doc/opcodes.md 的容器创建一节），
+ *     所以目的槽自己可以落在 [0, m) 里。
  */
 static bool _mark_sinks(_woort_IRv2LowerFunc* L)
 {
@@ -1893,11 +1887,15 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L)
 
                 if (sink && _woort_IRv2_is_consumer(kind))
                 {
-                    /* 外层按读序从靠后的槽写起：这个值之前已经写好的是读序更大的槽 */
+                    /*
+                     * 外层按读序从靠后的槽写起：这个值之前已经写好的是读序更大的槽，
+                     * 它们不能落在内层占用的 [0, inner) 里。内层自己的目的槽（读序 index）
+                     * 是它读完之后才写的，可以是它用过的槽。
+                     */
                     const uint32_t index = _read_index(op->m_kind, pos, count);
                     const uint32_t inner = _consumer_count(&ops[def]);
                     sink = ops[def].m_static_count != UINT32_MAX &&
-                        (inner > window || inner <= index + (_is_container(kind) ? 0 : 1));
+                        (inner > window || inner <= index + 1);
                 }
             }
             else

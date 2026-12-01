@@ -7,6 +7,9 @@
  *   2. counts   —— doc/irv2.md「生成的代码」那张表：几段小程序的指令逐条对照，
  *                  函数体里没有带栈检查的压栈，入口只有一条 PUSHRCHK；
  *                  调用与构造的值落在读序槽上，窗口是预留区里最深的一段
+ *   2b. nested  —— 作为实参的内层构造直接构造在它在外层窗口里的槽上（MK*NP 先读完元素才写目的槽，
+ *                  目的槽可以是内层自己占用的槽）：向量、嵌套的向量、map、struct、闭包，逐条对照指令序列，
+ *                  并在解释器与 JIT 下核对结果
  *   3. limits   —— 放不进窗口的消费者走压栈路径（超过 32 个值的、带运行期展开的）：每个值一条带栈检查的
  *                  压栈，消费指令自己弹栈，入口窗口仍是 32；130 个参数的函数、130 个捕获的闭包
  *                  （窗口落到 -129 之下）里再做调用
@@ -857,6 +860,367 @@ static void _check_counts(void)
         _report(tag, failures_before, 0);
         _dispose(&module);
     }
+}
+
+/* ========== 2b. 内层的构造直接写进它在外层窗口里的槽 ========== */
+
+static const woort_IRv2Type g_one_vec[1] = { WOORT_IRv2_TYPE_VEC };
+static const woort_IRv2Type g_two_vecs[2] = { WOORT_IRv2_TYPE_VEC, WOORT_IRv2_TYPE_VEC };
+static const woort_IRv2Type g_map_last_params[4] = {
+    WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_MAP
+};
+static const woort_IRv2Type g_struct_mid_params[3] = {
+    WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_STRUCT, WOORT_IRv2_TYPE_INT
+};
+static const woort_IRv2Type g_callc2_params[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_CLOSURE };
+
+/* x * k */
+static const woort_IRv2Value* _scaled(
+    woort_IRv2Block* b, woort_IRv2Compiler* c, const woort_IRv2Value* x, woort_Int k)
+{
+    return woort_IRv2_mul(b, x, _int(c, k));
+}
+
+/* v[k]，v 的元素是装箱的整数 */
+static const woort_IRv2Value* _at(woort_IRv2Block* b, woort_IRv2Compiler* c,
+    const woort_IRv2Value* v, woort_Int k)
+{
+    return woort_IRv2_get(b, WOORT_IRv2_TYPE_INT, v, _int(c, k));
+}
+
+/* func vec2(a: vec, b: vec) -> int { return a[0] * 1000 + a[1] * 100 + b[0] * 10 + b[1]; } */
+static woort_IRv2Function* _make_vec2(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "vec2", g_two_vecs, 2, WOORT_IRv2_TYPE_INT, &entry);
+    if (f != NULL)
+    {
+        const woort_IRv2Value* const a = woort_IRv2_param(f, 0);
+        const woort_IRv2Value* const b = woort_IRv2_param(f, 1);
+        const woort_IRv2Value* const thousands = _scaled(entry, c, _at(entry, c, a, 0), 1000);
+        const woort_IRv2Value* const hundreds = _scaled(entry, c, _at(entry, c, a, 1), 100);
+        const woort_IRv2Value* const tens = _scaled(entry, c, _at(entry, c, b, 0), 10);
+        const woort_IRv2Value* const ones = _at(entry, c, b, 1);
+        (void)woort_IRv2_ret(entry, _add2(entry, _add2(entry, thousands, hundreds), _add2(entry, tens, ones)));
+    }
+    return f;
+}
+
+/* func one(a: vec) -> int { return a[0] * 10 + a[1]; } */
+static woort_IRv2Function* _make_one(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "one", g_one_vec, 1, WOORT_IRv2_TYPE_INT, &entry);
+    if (f != NULL)
+    {
+        const woort_IRv2Value* const a = woort_IRv2_param(f, 0);
+        (void)woort_IRv2_ret(entry, _add2(entry, _scaled(entry, c, _at(entry, c, a, 0), 10), _at(entry, c, a, 1)));
+    }
+    return f;
+}
+
+/* func first(a: vec) -> int { return a[0]; } */
+static woort_IRv2Function* _make_first(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "first", g_one_vec, 1, WOORT_IRv2_TYPE_INT, &entry);
+    if (f != NULL)
+        (void)woort_IRv2_ret(entry, _at(entry, c, woort_IRv2_param(f, 0), 0));
+    return f;
+}
+
+/* func map_last(a: int, b: int, c: int, m: map) -> int { return m[10] * 10 + m[20] + a + b + c; } */
+static woort_IRv2Function* _make_map_last(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "map_last", g_map_last_params, 4, WOORT_IRv2_TYPE_INT, &entry);
+    if (f != NULL)
+    {
+        const woort_IRv2Value* const m = woort_IRv2_param(f, 3);
+        const woort_IRv2Value* const tens = _scaled(entry, c, _at(entry, c, m, 10), 10);
+        const woort_IRv2Value* const sum =
+            _add2(entry, _add2(entry, tens, _at(entry, c, m, 20)),
+                _add2(entry, _add2(entry, woort_IRv2_param(f, 0), woort_IRv2_param(f, 1)), woort_IRv2_param(f, 2)));
+        (void)woort_IRv2_ret(entry, sum);
+    }
+    return f;
+}
+
+/* func struct_mid(a: int, s: struct, b: int) -> int { return a + s[0] + s[1] + b; } */
+static woort_IRv2Function* _make_struct_mid(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "struct_mid", g_struct_mid_params, 3, WOORT_IRv2_TYPE_INT, &entry);
+    if (f != NULL)
+    {
+        const woort_IRv2Value* const s = woort_IRv2_param(f, 1);
+        const woort_IRv2Value* const sum =
+            _add2(entry, _add2(entry, woort_IRv2_param(f, 0), _at(entry, c, s, 0)),
+                _add2(entry, _at(entry, c, s, 1), woort_IRv2_param(f, 2)));
+        (void)woort_IRv2_ret(entry, sum);
+    }
+    return f;
+}
+
+/* func add(捕获 x: int, y: int) -> int { return x + y; } */
+static woort_IRv2Function* _make_add(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f =
+        woort_IRv2_function(c, "add", NULL, 0, false, g_two_ints, 2, WOORT_IRv2_TYPE_INT, &entry);
+    _NOT_NULL(f);
+    if (f != NULL)
+        (void)woort_IRv2_ret(entry, _add2(entry, woort_IRv2_capture(f, 0), woort_IRv2_capture(f, 1)));
+    return f;
+}
+
+/* func callc2(k: int, c: closure) -> int { return k + c(); } */
+static woort_IRv2Function* _make_callc2(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "callc2", g_callc2_params, 2, WOORT_IRv2_TYPE_INT, &entry);
+    if (f != NULL)
+    {
+        const woort_IRv2Value* const called =
+            woort_IRv2_call_value(entry, woort_IRv2_param(f, 1), WOORT_IRv2_TYPE_INT, NULL, 0);
+        (void)woort_IRv2_ret(entry, _add2(entry, woort_IRv2_param(f, 0), called));
+    }
+    return f;
+}
+
+/*
+ * 探针函数都返回一个 INT。作为实参的容器各建在各条语句里（同一条表达式里几个调用的先后次序不确定）。
+ */
+#define NESTED_PROBES 6
+
+/* p_vec: return vec2([1, 2], [3, 4]);                                                        1234 */
+static woort_IRv2Function* _build_p_vec(woort_IRv2Compiler* c, const woort_IRv2Function* vec2)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "p_vec", NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const first[2] = { _int(c, 1), _int(c, 2) };
+    const woort_IRv2Value* const second[2] = { _int(c, 3), _int(c, 4) };
+    woort_IRv2Value* const a = woort_IRv2_mkvec(e, first, 2);
+    woort_IRv2Value* const b = woort_IRv2_mkvec(e, second, 2);
+    const woort_IRv2Value* const args[2] = { a, b };
+    (void)woort_IRv2_ret(e, woort_IRv2_call(e, vec2, args, 2));
+    return f;
+}
+
+/* p_nested: outer = [[1, 2], [3, 4]]; return one(outer[0]);                                      12 */
+static woort_IRv2Function* _build_p_nested(woort_IRv2Compiler* c, const woort_IRv2Function* one)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "p_nested", NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const inner0[2] = { _int(c, 1), _int(c, 2) };
+    const woort_IRv2Value* const inner1[2] = { _int(c, 3), _int(c, 4) };
+    woort_IRv2Value* const v0 = woort_IRv2_mkvec(e, inner0, 2);
+    woort_IRv2Value* const v1 = woort_IRv2_mkvec(e, inner1, 2);
+    const woort_IRv2Value* const outer_items[2] = { v0, v1 };
+    woort_IRv2Value* const outer = woort_IRv2_mkvec(e, outer_items, 2);
+    const woort_IRv2Value* const first = woort_IRv2_get(e, WOORT_IRv2_TYPE_VEC, outer, _int(c, 0));
+    const woort_IRv2Value* const args[1] = { first };
+    (void)woort_IRv2_ret(e, woort_IRv2_call(e, one, args, 1));
+    return f;
+}
+
+/* p_map: return map_last(7, 8, 9, [10: 5, 20: 6]);                                             80 */
+static woort_IRv2Function* _build_p_map(woort_IRv2Compiler* c, const woort_IRv2Function* map_last)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "p_map", NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    /* 键、值、键、值 */
+    const woort_IRv2Value* const pairs[4] = { _int(c, 10), _int(c, 5), _int(c, 20), _int(c, 6) };
+    woort_IRv2Value* const m = woort_IRv2_mkmap(e, pairs, 4);
+    const woort_IRv2Value* const args[4] = { _int(c, 7), _int(c, 8), _int(c, 9), m };
+    (void)woort_IRv2_ret(e, woort_IRv2_call(e, map_last, args, 4));
+    return f;
+}
+
+/* p_struct: return struct_mid(7, {3, 4}, 8);                                                   22 */
+static woort_IRv2Function* _build_p_struct(woort_IRv2Compiler* c, const woort_IRv2Function* struct_mid)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "p_struct", NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const fields[2] = { _int(c, 3), _int(c, 4) };
+    woort_IRv2Value* const s = woort_IRv2_mkstruct(e, fields, 2);
+    const woort_IRv2Value* const args[3] = { _int(c, 7), s, _int(c, 8) };
+    (void)woort_IRv2_ret(e, woort_IRv2_call(e, struct_mid, args, 3));
+    return f;
+}
+
+/* p_closure: return callc2(7, add(40, 2));                                                     49 */
+static woort_IRv2Function* _build_p_closure(woort_IRv2Compiler* c, const woort_IRv2Function* callc2,
+    const woort_IRv2Function* add)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "p_closure", NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const captures[2] = { _int(c, 40), _int(c, 2) };
+    woort_IRv2Value* const closure = woort_IRv2_mkclosure(e, add, captures, 2);
+    const woort_IRv2Value* const args[2] = { _int(c, 7), closure };
+    (void)woort_IRv2_ret(e, woort_IRv2_call(e, callc2, args, 2));
+    return f;
+}
+
+/* p_first: return first([9]);                                                                   9 */
+static woort_IRv2Function* _build_p_first(woort_IRv2Compiler* c, const woort_IRv2Function* first)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "p_first", NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const items[1] = { _int(c, 9) };
+    woort_IRv2Value* const v = woort_IRv2_mkvec(e, items, 1);
+    const woort_IRv2Value* const args[1] = { v };
+    (void)woort_IRv2_ret(e, woort_IRv2_call(e, first, args, 1));
+    return f;
+}
+
+/* 被调函数、六个探针，以及把它们的结果收成一个向量的入口 */
+static void _build_nested_constructs(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const vec2 = _make_vec2(c);
+    woort_IRv2Function* const one = _make_one(c);
+    woort_IRv2Function* const first = _make_first(c);
+    woort_IRv2Function* const map_last = _make_map_last(c);
+    woort_IRv2Function* const struct_mid = _make_struct_mid(c);
+    woort_IRv2Function* const add = _make_add(c);
+    woort_IRv2Function* const callc2 = _make_callc2(c);
+
+    woort_IRv2Function* const p_vec = _build_p_vec(c, vec2);
+    woort_IRv2Function* const p_nested = _build_p_nested(c, one);
+    woort_IRv2Function* const p_map = _build_p_map(c, map_last);
+    woort_IRv2Function* const p_struct = _build_p_struct(c, struct_mid);
+    woort_IRv2Function* const p_closure = _build_p_closure(c, callc2, add);
+    woort_IRv2Function* const p_first = _build_p_first(c, first);
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Function* const probes[NESTED_PROBES] = {
+        p_vec, p_nested, p_map, p_struct, p_closure, p_first
+    };
+
+    const woort_IRv2Value* results[NESTED_PROBES];
+    for (size_t k = 0; k < NESTED_PROBES; ++k)
+        results[k] = woort_IRv2_call(e, probes[k], NULL, 0);
+
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, NESTED_PROBES));
+}
+
+static const long long g_expected_nested[NESTED_PROBES] = { 1234, 12, 80, 22, 49, 9 };
+
+/*
+ * 指令序列逐条对照。下沉的那条 MK*NP（m_sunk）的目的槽是外层给这个实参的读序槽 m_slot，
+ * 它落在内层自己占用的 [0, m_inner) 里：读序靠后的槽写起，轮到它时读序更大的槽都已经写好，
+ * 内层的元素只能用 [0, m_inner)，而目的槽要等元素读完才写。
+ * 窗口 m_window 格，入口 PUSHRCHK 预留 m_reserve 格（寄存器 + 窗口；先后活着的寄存器共用槽位）。
+ */
+static const char* const g_seq_p_vec[] =
+    { "PUSHRCHK", "LOAD", "LOAD", "MKVECNP", "LOAD", "LOAD", "MKVECNP", "MOV", "CALLNWO", "RESULT", "RETVS" };
+static const char* const g_seq_p_nested[] =
+    { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "MKVECNP", "LOAD", "LOAD", "MKVECNP", "MOV", "MKVECNP", "LDIDVECX",
+      "MOV", "CALLNWO", "RESULT", "RETVS" };
+static const char* const g_seq_p_map[] =
+    { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "LOAD", "MKMAPNP", "LOAD", "LOAD", "LOAD", "CALLNWO", "RESULT",
+      "RETVS" };
+static const char* const g_seq_p_struct[] =
+    { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "MKSTRUCTNP", "LOAD", "CALLNWO", "RESULT", "RETVS" };
+static const char* const g_seq_p_closure[] =
+    { "PUSHRCHK", "LOAD", "LOAD", "MKCLOSURENP", "LOAD", "CALLNWO", "RESULT", "RETVS" };
+static const char* const g_seq_p_first[] = { "PUSHRCHK", "LOAD", "MKVECNP", "CALLNWO", "RESULT", "RETVS" };
+
+static void _check_nested_constructs(void)
+{
+    static const struct
+    {
+        const char* m_name;
+        const char* const* m_sequence;
+        size_t m_count;
+        uint32_t m_window;
+        uint32_t m_reserve;
+        size_t m_sunk;      /* 下沉的那条 MK*NP 在序列里的下标 */
+        uint32_t m_slot;    /* 它的目的槽（读序） */
+        uint32_t m_inner;   /* 它自己占用的槽数 */
+    } rows[] = {
+        { "p_vec",     g_seq_p_vec,     sizeof(g_seq_p_vec) / sizeof(char*),     2, 3, 6, 1, 2 },
+        { "p_nested",  g_seq_p_nested,  sizeof(g_seq_p_nested) / sizeof(char*),  2, 4, 7, 1, 2 },
+        { "p_map",     g_seq_p_map,     sizeof(g_seq_p_map) / sizeof(char*),     4, 5, 5, 3, 4 },
+        { "p_struct",  g_seq_p_struct,  sizeof(g_seq_p_struct) / sizeof(char*),  3, 4, 4, 1, 2 },
+        { "p_closure", g_seq_p_closure, sizeof(g_seq_p_closure) / sizeof(char*), 2, 3, 3, 1, 2 },
+        { "p_first",   g_seq_p_first,   sizeof(g_seq_p_first) / sizeof(char*),   1, 2, 2, 0, 1 },
+    };
+
+    g_run_tag = "nested";
+    const int failures_before = g_failures;
+
+    _Module module;
+    _compile(&_build_nested_constructs, &module);
+
+    if (module.m_count == 0)
+        _fail("nested: the module was not compiled");
+
+    for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); ++r)
+    {
+        const _Fn* const fn = _decoded(&module, rows[r].m_name);
+        if (fn == NULL)
+            continue;
+
+        /* 函数体里一条带栈检查的指令都没有 */
+        _check_reserves(fn, 1, 0, 0);
+        _expect_sequence(fn, rows[r].m_sequence, rows[r].m_count);
+
+        const uint32_t reserve = (uint32_t)WOORT_BYTECODE(ABC24, fn->m_ins[0].m_code[0]);
+        if (reserve != rows[r].m_reserve)
+            _fail("reserve(%s): %u slots, expected %u (registers + window %u)", rows[r].m_name,
+                (unsigned)reserve, (unsigned)rows[r].m_reserve, (unsigned)rows[r].m_window);
+
+        /* 窗口在指令里的范围：寄存器之下，读序 k 的槽在 [SB -(reserve - 1) + k]，读序 0 最深 */
+        const _Ins* const sunk = &fn->m_ins[rows[r].m_sunk];
+        int32_t offset = 0;
+        if (rows[r].m_sunk >= fn->m_count)
+            _fail("nested(%s): no instruction %u for the sunk constructor", rows[r].m_name,
+                (unsigned)rows[r].m_sunk);
+        else if (strncmp(sunk->m_text, "MK", 2) != 0)
+            _fail("nested(%s): instruction %u is \"%s\", expected the sunk constructor", rows[r].m_name,
+                (unsigned)rows[r].m_sunk, sunk->m_text);
+        else if (!_dst_offset(sunk, &offset))
+            _fail("nested(%s): \"%s\" has no destination slot", rows[r].m_name, sunk->m_text);
+        else
+        {
+            const int32_t expected = -(int32_t)(rows[r].m_reserve - 1) + (int32_t)rows[r].m_slot;
+            if (offset != expected)
+                _fail("nested(%s): the sunk constructor writes [SB %d], expected [SB %d] (read slot %u of its own window)",
+                    rows[r].m_name, (int)offset, (int)expected, (unsigned)rows[r].m_slot);
+        }
+
+        _dump(fn);
+    }
+
+    _simulate_all(&module);
+
+    _report("nested", failures_before, 0);
+    _dispose(&module);
+
+    _run_both("nested(run)", &_build_nested_constructs, NULL, NULL, g_expected_nested, NESTED_PROBES);
 }
 
 /* ========== 3. 上限与深帧：被调函数 ========== */
@@ -2288,9 +2652,10 @@ int main(int argc, char** argv)
     woort_init(0, NULL);
     setvbuf(stdout, NULL, _IONBF, 0);
 
-    (void)printf("\n=== IRv2 lowering: sp, instruction counts, window layout, limits, fusion, debug, ssa exit ===\n\n");
+    (void)printf("\n=== IRv2 lowering: sp, instruction counts, nested constructors, window layout, limits, fusion, debug, ssa exit ===\n\n");
 
     _check_counts();
+    _check_nested_constructs();
     _check_limits();
     _check_fusion();
     _check_debug();

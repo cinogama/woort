@@ -352,7 +352,7 @@ woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /*
 | `MKSTRUCTNP` | 2 | `OP6_M2_A8_BC16` | N8, W_ONLY S16 | 创建结构体，读取 N 个字段，不弹出 |
 | `MKCLOSURENP` | 3 | `OP6_M2_A8_BC16` + EX | N8, W_ONLY S16, R_ONLY C32 | 创建闭包，捕获 N 个变量，函数索引 C32，不弹出 |
 
-> `woort_IR_MKVECNP` 等接口发射这一族指令（IRv2 的 lowering 使用它们）。目的槽与元素槽重叠的写法目前没有编译器使用。
+> `woort_IR_MKVECNP` 等接口发射这一族指令，IRv2 的 lowering 把它们用在操作数窗口里（见 [irv2.md · 调用与容器的 lowering](./irv2.md#调用与容器的-lowering操作数窗口)）：作为实参的内层构造直接以外层的实参槽为目的槽，这个槽可以是构造自己的元素槽。
 
 ---
 
