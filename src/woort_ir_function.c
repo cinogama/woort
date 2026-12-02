@@ -152,6 +152,8 @@ static int _compare_intervals_by_start(const void* a, const void* b)
     const _woort_LiveInterval* ib = (const _woort_LiveInterval*)b;
     if (ia->m_start < ib->m_start) return -1;
     if (ia->m_start > ib->m_start) return 1;
+    if (ia->m_vreg_id < ib->m_vreg_id) return -1;
+    if (ia->m_vreg_id > ib->m_vreg_id) return 1;
     return 0;
 }
 

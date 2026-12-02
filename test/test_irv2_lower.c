@@ -1338,7 +1338,7 @@ static const long long g_expected_fold[2] = { 1372, 1234 };
 
 /*
  * q_args（入口预留 10 格：7 个寄存器 + 3 格窗口，读序 k 的槽在 [SB -9 + k]）：
- *   两个向量各构造进一个寄存器；v[1]、17 / 3 的结果留在寄存器 [SB -5]、[SB -4]；
+ *   两个向量各构造进一个寄存器；v[1]、17 / 3 的结果留在寄存器 [SB -5]、[SB -2]；
  *   w[2]、17 % 5 直接写进 pair2 的实参槽 [SB -9]、[SB -8]；pair2 的结果写进 bar3 的读序 2；
  *   v[1]、17 / 3 的结果经两条 MOV 进 bar3 的读序 0、1。
  */
@@ -1400,7 +1400,7 @@ static void _check_fold(void)
 
             /* 下标 14：v[1]；15：17 / 3；16：w[2]；17：17 % 5；20、21：两条 MOV */
             _expect_dst(fn, 14, "LDIDVEC", -5);
-            _expect_dst(fn, 15, "DIVI", -4);
+            _expect_dst(fn, 15, "DIVI", -2);
             _expect_dst(fn, 16, "LDIDVEC", -9);
             _expect_dst(fn, 17, "MODI", -8);
             _expect_dst(fn, 20, "MOV", -8);
