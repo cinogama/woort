@@ -3,7 +3,8 @@
  *
  * IR 函数分析引擎实现。
  * 包含：虚拟寄存器/Label 分配、基本块切分、CFG 构建、
- *       活跃性分析、栈槽分配（线性扫描）、支配树 + 常量加载放置。
+ *       活跃性分析、栈槽分配（线性扫描）、支配树 + 常量加载放置、
+ *       单用途结果的 MOV 并进生产者。
  */
 
 #include "woort.h"
@@ -2106,6 +2107,182 @@ static bool _phase4c_update_const_load_offsets(woort_IRFunction* f)
 }
 
 /* ===================================================================
+ * Phase 5: 单用途结果的 MOV 并进生产者
+ * ===================================================================
+ *
+ * 一条指令的结果只被一条 MOV 消费时（MOV c = a），让这条指令直接写 c，MOV 去掉。
+ * 指令的位置不变，所以 IRv2 不下沉的指令也能这样改写：会陷入的除法、下标读取，
+ * 以及调用之后取结果（RESULTNP）。IRv2 的下沉是把指令挪到使用处，两者互补。
+ *
+ * 要满足的条件（都要在栈槽分配之后判断，所以放在最后）：
+ *
+ *   - 生产者与 MOV 在同一个基本块里，生产者在先；
+ *   - 两者之间没有隐式读写操作数窗口或 sp 的指令，也没有跳转和返回：
+ *     调用、容器构造、压栈路径上的指令、CAS、PACKARG。MOV 的目的地若是窗口槽，
+ *     中间的一次调用会把它当实参读走；
+ *   - 两者之间没有任何指令读写 MOV 的目的地所在的栈槽。按栈槽而不是按虚拟寄存器判断：
+ *     目的地的活跃区间可能要从 MOV 才开始，之前那一格住着别的值；
+ *   - 生产者不能是上面这些指令里带目的地的那些（CAS 的目的地同时是它的输入），调用除外。
+ *
+ * 生产者先读完源再写目的地，所以目的地所在的栈格恰好也是生产者的源没有关系。
+ * 目的地超出生产者操作数的编码范围时，发射层照常经过临时槽再搬回去。
+ * 内存不足时跳过，不影响正确性。
+ */
+
+/* 隐式读写操作数窗口或 sp 的指令，以及跳转和返回 */
+static bool _phase5_implicit_stack_access(woort_IROp_Kind kind)
+{
+    switch (kind)
+    {
+    case WOORT_IROP_KIND_CALLNWO:
+    case WOORT_IROP_KIND_CALLNFP:
+    case WOORT_IROP_KIND_CALLNJIT:
+    case WOORT_IROP_KIND_CALL:
+    case WOORT_IROP_KIND_MKCLOSURE:
+    case WOORT_IROP_KIND_MKVEC:
+    case WOORT_IROP_KIND_MKMAP:
+    case WOORT_IROP_KIND_MKSTRUCT:
+    case WOORT_IROP_KIND_MKUNION:
+    case WOORT_IROP_KIND_MKVECNP:
+    case WOORT_IROP_KIND_MKMAPNP:
+    case WOORT_IROP_KIND_MKSTRUCTNP:
+    case WOORT_IROP_KIND_MKCLOSURENP:
+    case WOORT_IROP_KIND_UNPACKVEC:
+    case WOORT_IROP_KIND_UNPACKVECX:
+    case WOORT_IROP_KIND_UNPACKVECALL:
+    case WOORT_IROP_KIND_UNPACKVECXALL:
+    case WOORT_IROP_KIND_PUSHCHK:
+    case WOORT_IROP_KIND_PUSHSTATICCHK:
+    case WOORT_IROP_KIND_PUSHBOXDYN:
+    case WOORT_IROP_KIND_PUSHIDSTRUCT:
+    case WOORT_IROP_KIND_PUSHIDSTBOXI:
+    case WOORT_IROP_KIND_PUSHIDSTBOXR:
+    case WOORT_IROP_KIND_PUSHIDSTBOXB:
+    case WOORT_IROP_KIND_POP:
+    case WOORT_IROP_KIND_POPR:
+    case WOORT_IROP_KIND_POPRS:
+    case WOORT_IROP_KIND_JMP:
+    case WOORT_IROP_KIND_JCC:
+    case WOORT_IROP_KIND_JCCZ:
+    case WOORT_IROP_KIND_JCC_LT:
+    case WOORT_IROP_KIND_JCC_LE:
+    case WOORT_IROP_KIND_JCC_EQ:
+    case WOORT_IROP_KIND_JCC_GT:
+    case WOORT_IROP_KIND_JCC_GE:
+    case WOORT_IROP_KIND_JCC_NE:
+    case WOORT_IROP_KIND_JIFINITED:
+    case WOORT_IROP_KIND_CAS:
+    case WOORT_IROP_KIND_PACKARG:
+    case WOORT_IROP_KIND_DEBUGTRAP:
+    case WOORT_IROP_KIND_PANIC:
+    case WOORT_IROP_KIND_RET:
+    case WOORT_IROP_KIND_RET_VOID:
+        return true;
+
+    default:
+        return false;
+    }
+}
+
+static bool _phase5_is_call(woort_IROp_Kind kind)
+{
+    return kind == WOORT_IROP_KIND_CALLNWO ||
+        kind == WOORT_IROP_KIND_CALLNFP ||
+        kind == WOORT_IROP_KIND_CALLNJIT ||
+        kind == WOORT_IROP_KIND_CALL;
+}
+
+/* a 与 dst 在同一个栈槽（dst 已分配；没有栈槽的值，比如常量，不算） */
+static bool _phase5_shares_slot(const woort_IRValue* a, const woort_IRValue* dst)
+{
+    return a != NULL &&
+        a->m_assigned_stack_offset == dst->m_assigned_stack_offset;
+}
+
+static void _phase5_fold_result_moves(woort_IRFunction* f)
+{
+    const uint32_t vreg_count = f->m_next_vreg_id;
+    const size_t instr_count = woort_vector_size(&f->m_instructions);
+
+    if (vreg_count == 0 || instr_count == 0)
+        return;
+
+    woort_IROp* const instrs = (woort_IROp*)f->m_instructions.m_data;
+
+    /* 每个虚拟寄存器被读的次数 */
+    uint32_t* const use_count = (uint32_t*)calloc(vreg_count, sizeof(uint32_t));
+    if (use_count == NULL)
+        return;
+
+    for (size_t i = 0; i < instr_count; ++i)
+    {
+        for (int s = 0; s < 3; ++s)
+        {
+            const woort_IRValue* const v = instrs[i].m_src[s];
+            if (v != NULL && v->m_source == WOORT_IRVALUE_SOURCE_VREG)
+                ++use_count[v->m_id];
+        }
+    }
+
+    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
+    for (uint32_t b = 0; b < block_count; ++b)
+    {
+        const woort_IRBlock* const blk = (const woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+
+        for (uint32_t i = blk->m_begin; i < blk->m_end; ++i)
+        {
+            woort_IROp* const move = &instrs[i];
+            const woort_IRValue* const src = move->m_src[0];
+            const woort_IRValue* const dst = move->m_dst;
+
+            if (move->m_op != WOORT_IROP_KIND_MOV ||
+                src == NULL || dst == NULL ||
+                src->m_source != WOORT_IRVALUE_SOURCE_VREG ||
+                use_count[src->m_id] != 1)
+            {
+                continue;
+            }
+
+            /* 往回找生产者：中途碰到隐式访问操作数栈的指令，或者目的地那一格被读写，就不能改写 */
+            for (uint32_t def = i; def-- > blk->m_begin;)
+            {
+                woort_IROp* const producer = &instrs[def];
+
+                if (producer->m_op == WOORT_IROP_KIND_NOP ||
+                    producer->m_op == WOORT_IROP_KIND_EMPTY)
+                {
+                    continue;
+                }
+
+                if (producer->m_dst == src)
+                {
+                    /* 调用也可以是生产者：它的结果在返回之后才写进目的地 */
+                    if (!_phase5_implicit_stack_access(producer->m_op) ||
+                        _phase5_is_call(producer->m_op))
+                    {
+                        producer->m_dst = (woort_IRValue*)dst;
+                        move->m_op = WOORT_IROP_KIND_EMPTY;
+                    }
+
+                    break;
+                }
+
+                if (_phase5_implicit_stack_access(producer->m_op) ||
+                    _phase5_shares_slot(producer->m_dst, dst) ||
+                    _phase5_shares_slot(producer->m_src[0], dst) ||
+                    _phase5_shares_slot(producer->m_src[1], dst) ||
+                    _phase5_shares_slot(producer->m_src[2], dst))
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    free(use_count);
+}
+
+/* ===================================================================
  * 主分析入口
  * =================================================================== */
 
@@ -2173,5 +2350,9 @@ WOORT_NODISCARD bool _woort_IRFunction_analyze_and_allocate(
     }
 
     free(const_placement_block);
+
+    /* Phase 5: 只被一条 MOV 消费的结果直接写进 MOV 的目的地（不改栈槽分配，只改写入目标） */
+    _phase5_fold_result_moves(f);
+
     return true;
 }

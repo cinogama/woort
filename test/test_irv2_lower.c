@@ -10,6 +10,8 @@
  *   2b. nested  —— 作为实参的内层构造直接构造在它在外层窗口里的槽上（MK*NP 先读完元素才写目的槽，
  *                  目的槽可以是内层自己占用的槽）：向量、嵌套的向量、map、struct、闭包，逐条对照指令序列，
  *                  并在解释器与 JIT 下核对结果
+ *   2c. fold    —— IRv2 不下沉的指令（除法、下标读取、不重新发射的内层调用）的结果由 LIR 直接写进窗口槽：
+ *                  逐条对照指令序列与目的槽，并在解释器与 JIT 下核对结果（边界情形在 test_ir_mov_fold.c）
  *   3. limits   —— 放不进窗口的消费者走压栈路径（超过 32 个值的、带运行期展开的）：每个值一条带栈检查的
  *                  压栈，消费指令自己弹栈，入口窗口仍是 32；130 个参数的函数、130 个捕获的闭包
  *                  （窗口落到 -129 之下）里再做调用
@@ -1136,9 +1138,10 @@ static const long long g_expected_nested[NESTED_PROBES] = { 1234, 12, 80, 22, 49
  */
 static const char* const g_seq_p_vec[] =
     { "PUSHRCHK", "LOAD", "LOAD", "MKVECNP", "LOAD", "LOAD", "MKVECNP", "MOV", "CALLNWO", "RESULT", "RETVS" };
+/* p_nested 的向量副本先构造进寄存器、再 MOV 进外层的读序 0；最后那个 LDIDVECX 的结果直接写进 one 的实参槽 */
 static const char* const g_seq_p_nested[] =
     { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "MKVECNP", "LOAD", "LOAD", "MKVECNP", "MOV", "MKVECNP", "LDIDVECX",
-      "MOV", "CALLNWO", "RESULT", "RETVS" };
+      "CALLNWO", "RESULT", "RETVS" };
 static const char* const g_seq_p_map[] =
     { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "LOAD", "MKMAPNP", "LOAD", "LOAD", "LOAD", "CALLNWO", "RESULT",
       "RETVS" };
@@ -1221,6 +1224,222 @@ static void _check_nested_constructs(void)
     _dispose(&module);
 
     _run_both("nested(run)", &_build_nested_constructs, NULL, NULL, g_expected_nested, NESTED_PROBES);
+}
+
+/* ========== 2c. 单用途结果的 MOV 并进生产者（LIR 的 Phase 5，IRv2 的形态） ========== */
+
+/*
+ * IRv2 不下沉会陷入的指令（除法、下标读取），也不把带两个以上实参的内层调用再发射一遍，
+ * 它们的结果原本留在寄存器里，由一条 MOV 写进窗口槽；LIR 在栈槽分配之后把这条 MOV 并进
+ * 生产者（见 doc/ir.md）。直接用 LIR 接口构造的各种边界情形在 test_ir_mov_fold.c 里。
+ *
+ *   q_args   bar3(v[1], 17 / 3, pair2(w[2], 17 % 5))
+ *            w[2] 与 17 % 5 直接写进 pair2 的实参槽；v[1] 与 17 / 3 排在 pair2 的调用之前，
+ *            调用会把窗口槽当实参读走，它们的结果仍然经 MOV 进 bar3 的实参槽
+ *   q_chain  bar3(pair2(1, 2), 3, 4)
+ *            pair2 的结果（RESULT）直接写进 bar3 的第 0 个实参槽
+ */
+
+/* func bar3(a: int, b: int, c: int) -> int { return a * 100 + b * 10 + c; } */
+static woort_IRv2Function* _make_bar3(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[3] = {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT
+    };
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "bar3", params, 3, WOORT_IRv2_TYPE_INT, &entry);
+    if (f != NULL)
+    {
+        const woort_IRv2Value* const hundreds = _scaled(entry, c, woort_IRv2_param(f, 0), 100);
+        const woort_IRv2Value* const tens = _scaled(entry, c, woort_IRv2_param(f, 1), 10);
+        (void)woort_IRv2_ret(entry, _add2(entry, _add2(entry, hundreds, tens), woort_IRv2_param(f, 2)));
+    }
+    return f;
+}
+
+/* func pair2(a: int, b: int) -> int { return a * 10 + b; } */
+static woort_IRv2Function* _make_pair2(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const f = _function(c, "pair2", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &entry);
+    if (f != NULL)
+    {
+        const woort_IRv2Value* const tens = _scaled(entry, c, woort_IRv2_param(f, 0), 10);
+        (void)woort_IRv2_ret(entry, _add2(entry, tens, woort_IRv2_param(f, 1)));
+    }
+    return f;
+}
+
+/* q_args: v = [10, 11, 12]; w = [20, 21, 22]; return bar3(v[1], 17 / 3, pair2(w[2], 17 % 5));   1372 */
+static woort_IRv2Function* _build_q_args(
+    woort_IRv2Compiler* c, const woort_IRv2Function* bar3, const woort_IRv2Function* pair2)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "q_args", NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const v_items[3] = { _int(c, 10), _int(c, 11), _int(c, 12) };
+    const woort_IRv2Value* const w_items[3] = { _int(c, 20), _int(c, 21), _int(c, 22) };
+    woort_IRv2Value* const v = woort_IRv2_mkvec(e, v_items, 3);
+    woort_IRv2Value* const w = woort_IRv2_mkvec(e, w_items, 3);
+
+    const woort_IRv2Value* const a0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, v, _int(c, 1)); /* 11 */
+    const woort_IRv2Value* const a1 = woort_IRv2_div(e, _int(c, 17), _int(c, 3));          /* 5 */
+    const woort_IRv2Value* const p0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, w, _int(c, 2)); /* 22 */
+    const woort_IRv2Value* const p1 = woort_IRv2_mod(e, _int(c, 17), _int(c, 5));          /* 2 */
+    const woort_IRv2Value* const inner[2] = { p0, p1 };
+    const woort_IRv2Value* const a2 = woort_IRv2_call(e, pair2, inner, 2);                 /* 222 */
+
+    const woort_IRv2Value* const args[3] = { a0, a1, a2 };
+    (void)woort_IRv2_ret(e, woort_IRv2_call(e, bar3, args, 3));
+    return f;
+}
+
+/* q_chain: return bar3(pair2(1, 2), 3, 4);                                                 1234 */
+static woort_IRv2Function* _build_q_chain(
+    woort_IRv2Compiler* c, const woort_IRv2Function* bar3, const woort_IRv2Function* pair2)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "q_chain", NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const inner[2] = { _int(c, 1), _int(c, 2) };
+    const woort_IRv2Value* const p = woort_IRv2_call(e, pair2, inner, 2); /* 12 */
+    const woort_IRv2Value* const args[3] = { p, _int(c, 3), _int(c, 4) };
+    (void)woort_IRv2_ret(e, woort_IRv2_call(e, bar3, args, 3));
+    return f;
+}
+
+static void _build_fold(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const bar3 = _make_bar3(c);
+    woort_IRv2Function* const pair2 = _make_pair2(c);
+
+    woort_IRv2Function* const q_args = _build_q_args(c, bar3, pair2);
+    woort_IRv2Function* const q_chain = _build_q_chain(c, bar3, pair2);
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Function* const probes[2] = { q_args, q_chain };
+    const woort_IRv2Value* results[2];
+    for (size_t k = 0; k < 2; ++k)
+        results[k] = woort_IRv2_call(e, probes[k], NULL, 0);
+
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+}
+
+static const long long g_expected_fold[2] = { 1372, 1234 };
+
+/*
+ * q_args（入口预留 10 格：7 个寄存器 + 3 格窗口，读序 k 的槽在 [SB -9 + k]）：
+ *   两个向量各构造进一个寄存器；v[1]、17 / 3 的结果留在寄存器 [SB -5]、[SB -4]；
+ *   w[2]、17 % 5 直接写进 pair2 的实参槽 [SB -9]、[SB -8]；pair2 的结果写进 bar3 的读序 2；
+ *   v[1]、17 / 3 的结果经两条 MOV 进 bar3 的读序 0、1。
+ */
+static const char* const g_seq_q_args[] =
+    { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "MKVECNP", "LOAD", "LOAD",
+      "LOAD", "MKVECNP", "LDIDVEC", "DIVI", "LDIDVEC", "MODI", "CALLNWO", "RESULT", "MOV", "MOV", "CALLNWO",
+      "RESULT", "RETVS" };
+
+/* q_chain（预留 4 格：2 个寄存器 + 2 格窗口）：pair2 的 RESULT 直接写进 bar3 的读序 0 [SB -3] */
+static const char* const g_seq_q_chain[] =
+    { "PUSHRCHK", "LOAD", "LOAD", "CALLNWO", "RESULT", "LOAD", "LOAD", "CALLNWO", "RESULT", "RETVS" };
+
+/* 第 index 条指令是 mnemonic，它的目的槽（文本里最后一个 [SB n]）是 slot */
+static void _expect_dst(const _Fn* fn, size_t index, const char* mnemonic, int32_t slot)
+{
+    int32_t offset = 0;
+
+    if (index >= fn->m_count)
+    {
+        _fail("%s: no instruction %u", _name(fn), (unsigned)index);
+        return;
+    }
+
+    if (!_is_mnemonic(&fn->m_ins[index], mnemonic))
+    {
+        _fail("%s: instruction %u is \"%s\", expected %s", _name(fn), (unsigned)index,
+            fn->m_ins[index].m_text, mnemonic);
+        return;
+    }
+
+    if (!_dst_offset(&fn->m_ins[index], &offset))
+        _fail("%s: \"%s\" has no destination slot", _name(fn), fn->m_ins[index].m_text);
+    else if (offset != slot)
+        _fail("%s: instruction %u (\"%s\") writes [SB %d], expected [SB %d]", _name(fn), (unsigned)index,
+            fn->m_ins[index].m_text, (int)offset, (int)slot);
+}
+
+static void _check_fold(void)
+{
+    g_run_tag = "fold";
+    const int failures_before = g_failures;
+
+    _Module module;
+    _compile(&_build_fold, &module);
+
+    if (module.m_count == 0)
+        _fail("fold: the module was not compiled");
+
+    {
+        const _Fn* const fn = _decoded(&module, "q_args");
+        if (fn == NULL)
+        {
+            _fail("fold: q_args not decoded");
+        }
+        else
+        {
+            _check_reserves(fn, 1, 0, 0);
+            _expect_sequence(fn, g_seq_q_args, sizeof(g_seq_q_args) / sizeof(char*));
+
+            /* 下标 14：v[1]；15：17 / 3；16：w[2]；17：17 % 5；20、21：两条 MOV */
+            _expect_dst(fn, 14, "LDIDVEC", -5);
+            _expect_dst(fn, 15, "DIVI", -4);
+            _expect_dst(fn, 16, "LDIDVEC", -9);
+            _expect_dst(fn, 17, "MODI", -8);
+            _expect_dst(fn, 20, "MOV", -8);
+            _expect_dst(fn, 21, "MOV", -9);
+
+            if (_count_mnemonic(fn, "MOV") != 2)
+                _fail("fold(q_args): %u MOV, expected 2 (only the two results that precede pair2's call)",
+                    (unsigned)_count_mnemonic(fn, "MOV"));
+
+            _dump(fn);
+        }
+    }
+
+    {
+        const _Fn* const fn = _decoded(&module, "q_chain");
+        if (fn == NULL)
+        {
+            _fail("fold: q_chain not decoded");
+        }
+        else
+        {
+            _check_reserves(fn, 1, 0, 0);
+            _expect_sequence(fn, g_seq_q_chain, sizeof(g_seq_q_chain) / sizeof(char*));
+
+            _expect_dst(fn, 4, "RESULT", -3);
+
+            if (_count_mnemonic(fn, "MOV") != 0)
+                _fail("fold(q_chain): %u MOV, expected none", (unsigned)_count_mnemonic(fn, "MOV"));
+
+            _dump(fn);
+        }
+    }
+
+    _simulate_all(&module);
+
+    _report("fold", failures_before, 0);
+    _dispose(&module);
+
+    _run_both("fold(run)", &_build_fold, NULL, NULL, g_expected_fold, 2);
 }
 
 /* ========== 3. 上限与深帧：被调函数 ========== */
@@ -1862,31 +2081,58 @@ static void _build_debug(woort_IRv2Compiler* c)
 static const long long g_expected_debug[2] = { 45, 10 };
 
 /*
- * fn 里「一条加法读了槽 home，紧接着一条 MOV 把加法的结果写回 home」的次数：
- * 调试模式下写变量的形态——值算在临时槽里，再搬进变量独占的槽。
+ * fn 里「一条算术指令读了槽 home，并把结果写回 home」的次数，调试模式下写变量的两种形态：
+ * 值算在临时槽里再搬回 home（一条读了 home 的加法紧跟一条 MOV home = 结果），
+ * 或者值直接算进 home（复合形式 [home] += …，见 LIR 的单用途结果的 MOV 并进生产者）。
  */
 static size_t _count_write_backs(const _Fn* fn, int32_t home)
 {
     size_t count = 0;
 
-    for (size_t i = 0; i + 1 < fn->m_count; ++i)
+    for (size_t i = 0; i < fn->m_count; ++i)
     {
         int32_t a = 0;
         int32_t b = 0;
-        int32_t result = 0;
-        int32_t move_dst = 0;
-        int32_t move_src = 0;
+
+        /* 复合形式：[home] += …，目的地就是读的左操作数 */
+        if (_op(&fn->m_ins[i]) == WOORT_OPCODE_OPCIASMD)
+        {
+            count += _sb_offset(&fn->m_ins[i], 0, &a) && a == home;
+            continue;
+        }
 
         if (_op(&fn->m_ins[i]) != WOORT_OPCODE_OPIASMD ||
             !_sb_offset(&fn->m_ins[i], 0, &a) || !_sb_offset(&fn->m_ins[i], 1, &b) ||
-            !_sb_offset(&fn->m_ins[i], 2, &result) || (a != home && b != home))
+            (a != home && b != home))
         {
             continue;
         }
 
+        int32_t result = 0;
+        int32_t move_dst = 0;
+        int32_t move_src = 0;
+
+        if (i + 1 >= fn->m_count || !_sb_offset(&fn->m_ins[i], 2, &result))
+            continue;
+
         const _Ins* const next = &fn->m_ins[i + 1];
         count += _op(next) == WOORT_OPCODE_MOV && _sb_offset(next, 0, &move_dst) &&
             _sb_offset(next, 1, &move_src) && move_dst == home && move_src == result;
+    }
+
+    return count;
+}
+
+/* fn 里复合形式的算术指令直接以 home 为目的地的条数 */
+static size_t _count_compound_into(const _Fn* fn, int32_t home)
+{
+    size_t count = 0;
+
+    for (size_t i = 0; i < fn->m_count; ++i)
+    {
+        int32_t dst = 0;
+        count += _op(&fn->m_ins[i]) == WOORT_OPCODE_OPCIASMD &&
+            _sb_offset(&fn->m_ins[i], 0, &dst) && dst == home;
     }
 
     return count;
@@ -1937,6 +2183,13 @@ static void _check_debug(void)
                 if (write_backs != 1)
                     _fail("debug(main): \"%s\" lives in [SB %d], where it is read and written back "
                         "%u times in the loop body, expected 1", names[k], home, (unsigned)write_backs);
+
+                /* 循环体里的那次写回是直接算进变量独占的槽（复合形式），不经过临时槽的 MOV */
+                const size_t compound = _count_compound_into(main, home);
+                if (compound != 1)
+                    _fail("debug(main): \"%s\" lives in [SB %d], where %u compound arithmetic "
+                        "instructions write it, expected 1 (acc += i and i += 1 are computed straight "
+                        "into the variable's slot)", names[k], home, (unsigned)compound);
             }
 
             if (matches != 1)
@@ -2656,6 +2909,7 @@ int main(int argc, char** argv)
 
     _check_counts();
     _check_nested_constructs();
+    _check_fold();
     _check_limits();
     _check_fusion();
     _check_debug();
