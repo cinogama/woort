@@ -2879,10 +2879,11 @@ static void _check_ssa_exit(void)
         /*
          * 各层循环的循环体里没有搬运，自增自减都是复合指令：内层反转循环每轮 LDIDVEC ×2、STIDVECI ×2、
          * CADDI、CSUBI、带比较的回边，与手写 LIR 相同；翻转循环体末尾的条件块隔着两个空块发回边，
-         * ++i、--j 的新值照样直接写进循环体参数的寄存器。整个函数 3 条 MOV：新的最大值（maxflips := flips）、
-         * 翻转循环每轮的 q1 := qq（LIR 也有）、每个排列一次的 sum := sum'；两条 ADDI 是下标 j + 1、i + 1。
+         * ++i、--j 的新值照样直接写进循环体参数的寄存器。sum := sum' 经 LIR 跨基本块 MOV 折叠并进
+         * CADDI，整个函数只剩 2 条 MOV：新的最大值（maxflips := flips）与翻转循环每轮的 q1 := qq
+         * （LIR 也有）；两条 ADDI 是下标 j + 1、i + 1。
          */
-        _expect_mnemonic(h, "MOV", 3);
+        _expect_mnemonic(h, "MOV", 2);
         _expect_mnemonic(h, "ADDI", 2);
         _expect_mnemonic(h, "SUBI", 1);
         _expect_op(h, "JBCK", WOORT_OPCODE_JBCK, 1);

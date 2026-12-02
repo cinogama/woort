@@ -2107,30 +2107,44 @@ static bool _phase4c_update_const_load_offsets(woort_IRFunction* f)
 }
 
 /* ===================================================================
- * Phase 5: 单用途结果的 MOV 并进生产者
+ * Phase 5: 单用途结果的 MOV 并进生产者（支持跨基本块与 MOV 链迭代）
  * ===================================================================
  *
- * 一条指令的结果只被一条 MOV 消费时（MOV c = a），让这条指令直接写 c，MOV 去掉。
- * 指令的位置不变，所以 IRv2 不下沉的指令也能这样改写：会陷入的除法、下标读取，
- * 以及调用之后取结果（RESULTNP）。IRv2 的下沉是把指令挪到使用处，两者互补。
+ * 当一条 MOV（dst = src）读取的虚拟寄存器 src 的所有到达定义都只被这条 MOV
+ * 消费时，让这些生产者直接写 dst，这条 MOV 去掉。指令的位置不变，所以 IRv2
+ * 不下沉的指令也能这样改写：会陷入的除法、下标读取，以及调用之后取结果
+ * （RESULTNP）。IRv2 的下沉是把指令挪到使用处，两者互补。
  *
  * 要满足的条件（都要在栈槽分配之后判断，所以放在最后）：
  *
- *   - 生产者与 MOV 在同一个基本块里，生产者在先；
- *   - 两者之间没有隐式读写操作数窗口或 sp 的指令，也没有跳转和返回：
- *     调用、容器构造、压栈路径上的指令、CAS、PACKARG。MOV 的目的地若是窗口槽，
- *     中间的一次调用会把它当实参读走；
- *   - 两者之间没有任何指令读写 MOV 的目的地所在的栈槽。按栈槽而不是按虚拟寄存器判断：
- *     目的地的活跃区间可能要从 MOV 才开始，之前那一格住着别的值；
- *   - 生产者不能是上面这些指令里带目的地的那些（CAS 的目的地同时是它的输入），调用除外。
+ *   1. 反向到达定义（从 MOV 沿 CFG 往回找 src 的全部到达生产者）：
+ *      - 每条从入口到达该 MOV 的路径都必须先经过一个合法生产者，且中途不能
+ *        绕回该 MOV 本身；
+ *      - 生产者到 MOV 之间的任意路径上不能有隐式读写操作数窗口或 sp、或
+ *        陷入/调试同步的屏障指令（调用、容器构造、压栈/弹栈、解包、CAS、
+ *        PACKARG、DEBUGTRAP、PANIC）；
+ *      - 生产者到 MOV 之间的任意路径上（含跨入块头部发射的 m_const_loads）
+ *        不能有任何读写 dst 所在栈槽（按栈槽偏移而不是按虚拟寄存器判断），
+ *        也不能有其他虚拟寄存器覆写 src 所在栈槽；
+ *      - 生产者不能是带目的地的屏障指令（如 CAS 的目的地同时是输入），调用除外。
+ *   2. 正向无其他消费者（从每个生产者之后沿 CFG 往前找）：
+ *      - src 在被重新定义之前不能到达除该 MOV 之外的任何读操作数（use_count == 1
+ *        时直接成立，否则沿 CFG 验证，允许同一可变虚拟寄存器在不同区段复用）。
+ *   3. 正向不提前暴露 dst 栈槽（从每个生产者之后沿 CFG 往前找）：
+ *      - 离开生产者的所有路径（含不经过该 MOV 的分叉路径和循环回边）在到达
+ *        该 MOV、被不读该槽的指令或块头 m_const_loads 完全覆写、或函数返回
+ *        （且返回值不读该槽）之前，不能有任何指令读取 dst 所在栈槽，也不能
+ *        遇到屏障指令。
  *
- * 生产者先读完源再写目的地，所以目的地所在的栈格恰好也是生产者的源没有关系。
- * 目的地超出生产者操作数的编码范围时，发射层照常经过临时槽再搬回去。
+ * 生产者先读完源再写目的地，所以目的地所在的栈格恰好也是生产者的源没有关系
+ * （若存在循环回边让生产者再次执行并读该槽，条件 3 会拦住）。
+ * 外层迭代到不动点，使中间环节原本被栈槽冲突挡住的 MOV 链在后继折叠后也能
+ * 继续并进生产者。目的地超出编码范围时，发射层照常经过临时槽再搬回去。
  * 内存不足时跳过，不影响正确性。
  */
 
-/* 隐式读写操作数窗口或 sp 的指令，以及跳转和返回 */
-static bool _phase5_implicit_stack_access(woort_IROp_Kind kind)
+/* 隐式读写操作数窗口或 sp 的指令，以及 CAS / 调试陷阱 / panic 屏障 */
+static bool _phase5_is_barrier(woort_IROp_Kind kind)
 {
     switch (kind)
     {
@@ -2161,22 +2175,10 @@ static bool _phase5_implicit_stack_access(woort_IROp_Kind kind)
     case WOORT_IROP_KIND_POP:
     case WOORT_IROP_KIND_POPR:
     case WOORT_IROP_KIND_POPRS:
-    case WOORT_IROP_KIND_JMP:
-    case WOORT_IROP_KIND_JCC:
-    case WOORT_IROP_KIND_JCCZ:
-    case WOORT_IROP_KIND_JCC_LT:
-    case WOORT_IROP_KIND_JCC_LE:
-    case WOORT_IROP_KIND_JCC_EQ:
-    case WOORT_IROP_KIND_JCC_GT:
-    case WOORT_IROP_KIND_JCC_GE:
-    case WOORT_IROP_KIND_JCC_NE:
-    case WOORT_IROP_KIND_JIFINITED:
     case WOORT_IROP_KIND_CAS:
     case WOORT_IROP_KIND_PACKARG:
     case WOORT_IROP_KIND_DEBUGTRAP:
     case WOORT_IROP_KIND_PANIC:
-    case WOORT_IROP_KIND_RET:
-    case WOORT_IROP_KIND_RET_VOID:
         return true;
 
     default:
@@ -2192,6 +2194,19 @@ static bool _phase5_is_call(woort_IROp_Kind kind)
         kind == WOORT_IROP_KIND_CALL;
 }
 
+static bool _phase5_is_valid_producer(woort_IROp_Kind kind)
+{
+    /* 调用也可以是生产者：它的结果在返回之后才写进目的地 */
+    return !_phase5_is_barrier(kind) || _phase5_is_call(kind);
+}
+
+static bool _phase5_is_nop_like(woort_IROp_Kind kind)
+{
+    return kind == WOORT_IROP_KIND_NOP ||
+        kind == WOORT_IROP_KIND_EMPTY ||
+        kind == WOORT_IROP_KIND_LABEL;
+}
+
 /* a 与 dst 在同一个栈槽（dst 已分配；没有栈槽的值，比如常量，不算） */
 static bool _phase5_shares_slot(const woort_IRValue* a, const woort_IRValue* dst)
 {
@@ -2199,23 +2214,450 @@ static bool _phase5_shares_slot(const woort_IRValue* a, const woort_IRValue* dst
         a->m_assigned_stack_offset == dst->m_assigned_stack_offset;
 }
 
+static bool _phase5_op_reads_slot(const woort_IROp* op, const woort_IRValue* dst)
+{
+    return _phase5_shares_slot(op->m_src[0], dst) ||
+        _phase5_shares_slot(op->m_src[1], dst) ||
+        _phase5_shares_slot(op->m_src[2], dst);
+}
+
+static bool _phase5_op_reads_vreg(const woort_IROp* op, const woort_IRValue* v)
+{
+    return op->m_src[0] == v ||
+        op->m_src[1] == v ||
+        op->m_src[2] == v;
+}
+
+static bool _phase5_block_reachable(const woort_IRFunction* f, uint32_t b)
+{
+    if (b == 0)
+        return true;
+    const woort_IRBlock* const blk = (const woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+    return blk->m_idom >= 0;
+}
+
+static bool _phase5_const_loads_write_slot(const woort_IRBlock* blk, int32_t slot)
+{
+    const size_t count = woort_vector_size(&blk->m_const_loads);
+    for (size_t i = 0; i < count; ++i)
+    {
+        const _woort_ConstLoadInfo* const info =
+            (const _woort_ConstLoadInfo*)woort_vector_at(&blk->m_const_loads, i);
+        if (info->m_stack_offset == slot)
+            return true;
+    }
+    return false;
+}
+
+typedef struct _Phase5Ctx
+{
+    const woort_IRFunction* m_f;
+    woort_IROp* m_instrs;
+    uint32_t m_block_count;
+    uint32_t* m_use_count;
+    uint32_t* m_visited;         /* [m_block_count]，用世代戳避免每次 memset */
+    uint32_t m_stamp;
+    uint32_t* m_queue;           /* [m_block_count] */
+    uint32_t* m_producers;       /* [m_block_count]，到达生产者指令下标 */
+    uint32_t* m_producer_blocks; /* [m_block_count]，生产者所在块号 */
+
+} _Phase5Ctx;
+
+static uint32_t _phase5_next_stamp(_Phase5Ctx* ctx)
+{
+    if (++ctx->m_stamp == 0)
+    {
+        memset(ctx->m_visited, 0, ctx->m_block_count * sizeof(uint32_t));
+        ctx->m_stamp = 1;
+    }
+    return ctx->m_stamp;
+}
+
+/*
+ * 在基本块 b 的 [blk->m_begin, end_idx) 内倒序扫描，寻找 src 的最近定义。
+ * 返回 false 表示遇到屏障、dst 栈槽冲突、src 栈槽被异名写或绕回 move_idx；
+ * 返回 true 时，*out_found 表示是否在本范围内找到了合法生产者（下标写入 *out_producer）。
+ */
+static bool _phase5_scan_backward_range(
+    const _Phase5Ctx* ctx,
+    uint32_t b,
+    uint32_t end_idx,
+    const woort_IRValue* src,
+    const woort_IRValue* dst,
+    uint32_t move_idx,
+    bool* out_found,
+    uint32_t* out_producer)
+{
+    const woort_IRBlock* const blk =
+        (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
+
+    for (uint32_t idx = end_idx; idx-- > blk->m_begin;)
+    {
+        const woort_IROp* const op = &ctx->m_instrs[idx];
+
+        if (_phase5_is_nop_like(op->m_op))
+            continue;
+
+        if (idx == move_idx)
+            return false;
+
+        if (op->m_dst == src)
+        {
+            if (!_phase5_is_valid_producer(op->m_op))
+                return false;
+
+            *out_found = true;
+            *out_producer = idx;
+            return true;
+        }
+
+        if (_phase5_is_barrier(op->m_op) ||
+            _is_return_op(op->m_op) ||
+            _phase5_shares_slot(op->m_dst, dst) ||
+            _phase5_op_reads_slot(op, dst) ||
+            (op->m_dst != NULL && _phase5_shares_slot(op->m_dst, src)))
+        {
+            return false;
+        }
+    }
+
+    *out_found = false;
+    return true;
+}
+
+static bool _phase5_enqueue_reachable_preds(
+    _Phase5Ctx* ctx,
+    uint32_t b,
+    uint32_t stamp,
+    uint32_t* q_tail)
+{
+    if (b == 0)
+        return false;
+
+    const woort_IRBlock* const blk =
+        (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
+    const size_t pred_count = woort_vector_size(&blk->m_predecessors);
+    bool any_pred = false;
+
+    for (size_t pi = 0; pi < pred_count; ++pi)
+    {
+        const uint32_t pred =
+            *(const uint32_t*)woort_vector_at(&blk->m_predecessors, pi);
+        if (!_phase5_block_reachable(ctx->m_f, pred))
+            continue;
+
+        any_pred = true;
+        if (ctx->m_visited[pred] != stamp)
+        {
+            ctx->m_visited[pred] = stamp;
+            ctx->m_queue[(*q_tail)++] = pred;
+        }
+    }
+
+    return any_pred;
+}
+
+static void _phase5_enqueue_succs(
+    _Phase5Ctx* ctx,
+    uint32_t b,
+    uint32_t stamp,
+    uint32_t* q_tail)
+{
+    const woort_IRBlock* const blk =
+        (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
+    const size_t succ_count = woort_vector_size(&blk->m_successors);
+
+    for (size_t si = 0; si < succ_count; ++si)
+    {
+        const uint32_t succ =
+            *(const uint32_t*)woort_vector_at(&blk->m_successors, si);
+        if (ctx->m_visited[succ] != stamp)
+        {
+            ctx->m_visited[succ] = stamp;
+            ctx->m_queue[(*q_tail)++] = succ;
+        }
+    }
+}
+
+static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move_block, uint32_t move_idx)
+{
+    woort_IROp* const move = &ctx->m_instrs[move_idx];
+    const woort_IRValue* const src = move->m_src[0];
+    const woort_IRValue* const dst = move->m_dst;
+
+    if (move->m_op != WOORT_IROP_KIND_MOV ||
+        src == NULL || dst == NULL ||
+        dst->m_assigned_stack_offset == WOORT_IRVALUE_STACK_NOT_ASSIGN)
+    {
+        return false;
+    }
+
+    /* 自赋值 MOV x = x：本身不发射字节码，直接抹掉以便上游 MOV 链继续折叠 */
+    if (src == dst)
+    {
+        move->m_op = WOORT_IROP_KIND_EMPTY;
+        move->m_dst = NULL;
+        move->m_src[0] = NULL;
+        if (src->m_source == WOORT_IRVALUE_SOURCE_VREG)
+        {
+            assert(ctx->m_use_count[src->m_id] > 0);
+            --ctx->m_use_count[src->m_id];
+        }
+        return true;
+    }
+
+    if (src->m_source != WOORT_IRVALUE_SOURCE_VREG ||
+        src->m_assigned_stack_offset == WOORT_IRVALUE_STACK_NOT_ASSIGN)
+    {
+        return false;
+    }
+
+    const int32_t dst_slot = dst->m_assigned_stack_offset;
+    const int32_t src_slot = src->m_assigned_stack_offset;
+
+    /* 1. 反向沿 CFG 收集 src 的所有到达生产者，并检验每条路径无屏障、无槽冲突 */
+    const uint32_t bw_stamp = _phase5_next_stamp(ctx);
+    uint32_t producer_count = 0;
+    uint32_t q_head = 0;
+    uint32_t q_tail = 0;
+
+    bool found = false;
+    uint32_t prod_idx = 0;
+    if (!_phase5_scan_backward_range(
+            ctx, move_block, move_idx, src, dst, move_idx, &found, &prod_idx))
+    {
+        return false;
+    }
+
+    if (found)
+    {
+        ctx->m_producers[producer_count] = prod_idx;
+        ctx->m_producer_blocks[producer_count] = move_block;
+        ++producer_count;
+    }
+    else
+    {
+        const woort_IRBlock* const move_blk =
+            (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, move_block);
+        if (_phase5_const_loads_write_slot(move_blk, dst_slot) ||
+            _phase5_const_loads_write_slot(move_blk, src_slot))
+        {
+            return false;
+        }
+        if (!_phase5_enqueue_reachable_preds(ctx, move_block, bw_stamp, &q_tail))
+            return false;
+    }
+
+    while (q_head < q_tail)
+    {
+        const uint32_t b = ctx->m_queue[q_head++];
+        const woort_IRBlock* const blk =
+            (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
+
+        if (!_phase5_scan_backward_range(
+                ctx, b, blk->m_end, src, dst, move_idx, &found, &prod_idx))
+        {
+            return false;
+        }
+
+        if (found)
+        {
+            assert(producer_count < ctx->m_block_count);
+            ctx->m_producers[producer_count] = prod_idx;
+            ctx->m_producer_blocks[producer_count] = b;
+            ++producer_count;
+        }
+        else
+        {
+            if (_phase5_const_loads_write_slot(blk, dst_slot) ||
+                _phase5_const_loads_write_slot(blk, src_slot))
+            {
+                return false;
+            }
+            if (!_phase5_enqueue_reachable_preds(ctx, b, bw_stamp, &q_tail))
+                return false;
+        }
+    }
+
+    if (producer_count == 0)
+        return false;
+
+    /* 2. 正向验证：这些生产者定义的 src 在被重定义前不会到达除 move_idx 外的任何读取 */
+    if (ctx->m_use_count[src->m_id] > 1)
+    {
+        const uint32_t b1_stamp = _phase5_next_stamp(ctx);
+        q_head = 0;
+        q_tail = 0;
+
+        for (uint32_t k = 0; k < producer_count; ++k)
+        {
+            const uint32_t pb = ctx->m_producer_blocks[k];
+            const woort_IRBlock* const pb_blk =
+                (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, pb);
+            bool killed = false;
+
+            for (uint32_t idx = ctx->m_producers[k] + 1; idx < pb_blk->m_end; ++idx)
+            {
+                const woort_IROp* const op = &ctx->m_instrs[idx];
+                if (_phase5_is_nop_like(op->m_op))
+                    continue;
+                if (idx != move_idx && _phase5_op_reads_vreg(op, src))
+                    return false;
+                if (op->m_dst == src)
+                {
+                    killed = true;
+                    break;
+                }
+            }
+
+            if (!killed)
+                _phase5_enqueue_succs(ctx, pb, b1_stamp, &q_tail);
+        }
+
+        while (q_head < q_tail)
+        {
+            const uint32_t b = ctx->m_queue[q_head++];
+            const woort_IRBlock* const blk =
+                (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
+            bool killed = false;
+
+            for (uint32_t idx = blk->m_begin; idx < blk->m_end; ++idx)
+            {
+                const woort_IROp* const op = &ctx->m_instrs[idx];
+                if (_phase5_is_nop_like(op->m_op))
+                    continue;
+                if (idx != move_idx && _phase5_op_reads_vreg(op, src))
+                    return false;
+                if (op->m_dst == src)
+                {
+                    killed = true;
+                    break;
+                }
+            }
+
+            if (!killed)
+                _phase5_enqueue_succs(ctx, b, b1_stamp, &q_tail);
+        }
+    }
+
+    /* 3. 正向验证：离开生产者的所有路径在到达 move_idx / 覆写 dst 槽 / 返回前不读 dst 槽且无屏障 */
+    {
+        const uint32_t b2_stamp = _phase5_next_stamp(ctx);
+        q_head = 0;
+        q_tail = 0;
+
+        for (uint32_t k = 0; k < producer_count; ++k)
+        {
+            const uint32_t pb = ctx->m_producer_blocks[k];
+            const woort_IRBlock* const pb_blk =
+                (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, pb);
+            bool stopped = false;
+
+            for (uint32_t idx = ctx->m_producers[k] + 1; idx < pb_blk->m_end; ++idx)
+            {
+                const woort_IROp* const op = &ctx->m_instrs[idx];
+                if (_phase5_is_nop_like(op->m_op))
+                    continue;
+                if (idx == move_idx)
+                {
+                    stopped = true;
+                    break;
+                }
+                if (_phase5_op_reads_slot(op, dst) || _phase5_is_barrier(op->m_op))
+                    return false;
+                if (_phase5_shares_slot(op->m_dst, dst))
+                {
+                    stopped = true;
+                    break;
+                }
+            }
+
+            if (!stopped)
+                _phase5_enqueue_succs(ctx, pb, b2_stamp, &q_tail);
+        }
+
+        while (q_head < q_tail)
+        {
+            const uint32_t b = ctx->m_queue[q_head++];
+            const woort_IRBlock* const blk =
+                (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
+
+            /* 块头常量加载覆写 dst 槽（若该块能到 move_idx，步骤 1 已拦截；此处为分叉路径的覆写） */
+            if (_phase5_const_loads_write_slot(blk, dst_slot))
+                continue;
+
+            bool stopped = false;
+            for (uint32_t idx = blk->m_begin; idx < blk->m_end; ++idx)
+            {
+                const woort_IROp* const op = &ctx->m_instrs[idx];
+                if (_phase5_is_nop_like(op->m_op))
+                    continue;
+                if (idx == move_idx)
+                {
+                    stopped = true;
+                    break;
+                }
+                if (_phase5_op_reads_slot(op, dst) || _phase5_is_barrier(op->m_op))
+                    return false;
+                if (_phase5_shares_slot(op->m_dst, dst))
+                {
+                    stopped = true;
+                    break;
+                }
+            }
+
+            if (!stopped)
+                _phase5_enqueue_succs(ctx, b, b2_stamp, &q_tail);
+        }
+    }
+
+    /* 全部条件满足：改写所有到达生产者的写入目标，并去掉该 MOV */
+    for (uint32_t k = 0; k < producer_count; ++k)
+        ctx->m_instrs[ctx->m_producers[k]].m_dst = (woort_IRValue*)dst;
+
+    move->m_op = WOORT_IROP_KIND_EMPTY;
+    move->m_dst = NULL;
+    move->m_src[0] = NULL;
+
+    assert(ctx->m_use_count[src->m_id] > 0);
+    --ctx->m_use_count[src->m_id];
+    return true;
+}
+
 static void _phase5_fold_result_moves(woort_IRFunction* f)
 {
     const uint32_t vreg_count = f->m_next_vreg_id;
     const size_t instr_count = woort_vector_size(&f->m_instructions);
+    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
 
-    if (vreg_count == 0 || instr_count == 0)
+    if (vreg_count == 0 || instr_count == 0 || block_count == 0)
         return;
 
     woort_IROp* const instrs = (woort_IROp*)f->m_instructions.m_data;
 
     /* 每个虚拟寄存器被读的次数 */
     uint32_t* const use_count = (uint32_t*)calloc(vreg_count, sizeof(uint32_t));
-    if (use_count == NULL)
+    uint32_t* const visited = (uint32_t*)calloc(block_count, sizeof(uint32_t));
+    uint32_t* const queue = (uint32_t*)malloc(block_count * sizeof(uint32_t));
+    uint32_t* const producers = (uint32_t*)malloc(block_count * sizeof(uint32_t));
+    uint32_t* const producer_blocks = (uint32_t*)malloc(block_count * sizeof(uint32_t));
+
+    if (use_count == NULL || visited == NULL || queue == NULL ||
+        producers == NULL || producer_blocks == NULL)
+    {
+        free(use_count);
+        free(visited);
+        free(queue);
+        free(producers);
+        free(producer_blocks);
         return;
+    }
 
     for (size_t i = 0; i < instr_count; ++i)
     {
+        if (_phase5_is_nop_like(instrs[i].m_op))
+            continue;
+
         for (int s = 0; s < 3; ++s)
         {
             const woort_IRValue* const v = instrs[i].m_src[s];
@@ -2224,62 +2666,42 @@ static void _phase5_fold_result_moves(woort_IRFunction* f)
         }
     }
 
-    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
-    for (uint32_t b = 0; b < block_count; ++b)
+    _Phase5Ctx ctx;
+    ctx.m_f = f;
+    ctx.m_instrs = instrs;
+    ctx.m_block_count = block_count;
+    ctx.m_use_count = use_count;
+    ctx.m_visited = visited;
+    ctx.m_stamp = 0;
+    ctx.m_queue = queue;
+    ctx.m_producers = producers;
+    ctx.m_producer_blocks = producer_blocks;
+
+    bool changed;
+    do
     {
-        const woort_IRBlock* const blk = (const woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
-
-        for (uint32_t i = blk->m_begin; i < blk->m_end; ++i)
+        changed = false;
+        for (uint32_t b = 0; b < block_count; ++b)
         {
-            woort_IROp* const move = &instrs[i];
-            const woort_IRValue* const src = move->m_src[0];
-            const woort_IRValue* const dst = move->m_dst;
-
-            if (move->m_op != WOORT_IROP_KIND_MOV ||
-                src == NULL || dst == NULL ||
-                src->m_source != WOORT_IRVALUE_SOURCE_VREG ||
-                use_count[src->m_id] != 1)
-            {
+            if (!_phase5_block_reachable(f, b))
                 continue;
-            }
 
-            /* 往回找生产者：中途碰到隐式访问操作数栈的指令，或者目的地那一格被读写，就不能改写 */
-            for (uint32_t def = i; def-- > blk->m_begin;)
+            const woort_IRBlock* const blk =
+                (const woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+
+            for (uint32_t i = blk->m_begin; i < blk->m_end; ++i)
             {
-                woort_IROp* const producer = &instrs[def];
-
-                if (producer->m_op == WOORT_IROP_KIND_NOP ||
-                    producer->m_op == WOORT_IROP_KIND_EMPTY)
-                {
-                    continue;
-                }
-
-                if (producer->m_dst == src)
-                {
-                    /* 调用也可以是生产者：它的结果在返回之后才写进目的地 */
-                    if (!_phase5_implicit_stack_access(producer->m_op) ||
-                        _phase5_is_call(producer->m_op))
-                    {
-                        producer->m_dst = (woort_IRValue*)dst;
-                        move->m_op = WOORT_IROP_KIND_EMPTY;
-                    }
-
-                    break;
-                }
-
-                if (_phase5_implicit_stack_access(producer->m_op) ||
-                    _phase5_shares_slot(producer->m_dst, dst) ||
-                    _phase5_shares_slot(producer->m_src[0], dst) ||
-                    _phase5_shares_slot(producer->m_src[1], dst) ||
-                    _phase5_shares_slot(producer->m_src[2], dst))
-                {
-                    break;
-                }
+                if (_phase5_try_fold_move(&ctx, b, i))
+                    changed = true;
             }
         }
-    }
+    } while (changed);
 
     free(use_count);
+    free(visited);
+    free(queue);
+    free(producers);
+    free(producer_blocks);
 }
 
 /* ===================================================================

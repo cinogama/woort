@@ -20,10 +20,27 @@
  *   7. dst_written   —— 生产者与 MOV 之间目的地被写过：不改写
  *   8. call_between  —— 中间有一次调用：不改写
  *   9. cas           —— 生产者是 CAS（它的目的地同时是输入）：不改写；改写了比较的初值就不对
- *  10. other_block   —— 生产者与 MOV 不在同一个基本块里（赋值可能被跳过）：不改写
- *  11. far_dst       —— 目的地超出除法的编码范围：经临时槽 -126 再搬回，结果照常
- *  12. window_barrier —— 目的地是操作数窗口的槽，中间的调用把它当实参读走：不改写
+ *  10. other_block            —— 生产者与 MOV 跨块，且早一条路径读了目的地（a < b ? b : a / b）：不改写
+ *  11. far_dst                —— 目的地超出除法的编码范围：经临时槽 -126 再搬回，结果照常
+ *  12. window_barrier         —— 目的地是操作数窗口的槽，中间的调用把它当实参读走：不改写
  *            （窗口是 IRv2 专用的内部机制，这个用例直接设置 m_operand_window 来构造同样的情形）
+ *  13. chain_blocked_mid      —— MOV 链中间环节因栈槽冲突被挡住，后继折叠解除冲突后迭代并进生产者
+ *  14. multi_mov_fanout       —— 同一结果被两条不同 MOV 消费（a = t; b = t）：不改写
+ *  15. reused_vreg            —— 可变虚拟寄存器 t 在不重叠的两个区段复用，两次各自折叠
+ *  16. cross_diamond          —— 跨基本块菱形：B0 生产、B1/B2 不碰目的地、B3 合并后 MOV：折叠
+ *  17. cross_multi_producer   —— 跨基本块多生产者合流（if/else 两条分支都写 t，合流块 MOV a = t）：双双折叠
+ *  18. cross_chain            —— 跨基本块 MOV 链（B0 生产 -> B1 MOV u = t -> B2 MOV a = u）：折叠到 B0
+ *  19. cross_diverge_dead_dst —— 跨基本块分叉，另一支不读目的地直接返回：折叠
+ *  20. cross_diverge_killed_dst —— 跨基本块分叉，另一支先覆写目的地再读：折叠
+ *  21. cross_loop_merge       —— 循环回边合流 MOV r = t，退出块不读 r：折叠消去循环内 MOV
+ *  22. conflict_user_cross    —— 跨块冲突（ADDI t=a+b; 分支改写并使用 a; 合流 MOV a=t）：不改写
+ *  23. cross_diverge_reads_dst —— 跨块分叉的另一支读取目的地：不改写
+ *  24. cross_loop_reads_dst   —— 循环内生产者读目的地、循环外 MOV 写目的地：不改写
+ *  25. cross_loop_reads_src   —— 循环内生产者读并写源寄存器、循环外 MOV：不改写
+ *  26. cross_loop_exit_reads_dst —— 循环回边合流 MOV，但循环退出后读改写前的目的地：不改写
+ *  27. cross_diverge_window_barrier —— 跨块分叉的另一支调用函数读取窗口槽：不改写
+ *  28. cross_call_between     —— 跨基本块路径上经过调用屏障：不改写
+ *  29. cross_const_load_clobber —— 跨基本块路径上块头 m_const_loads 覆写目的地所在栈槽：不改写
  */
 #define WOORT_IMPL
 #include "woort.h"
@@ -292,6 +309,8 @@ typedef struct _Module
     woort_IRFunction* m_g;                  /* 被调函数 */
     woort_IRConstantIndex m_c_entry;
     woort_IRConstantIndex m_c_g;
+    woort_IRConstantIndex m_c_1;
+    woort_IRConstantIndex m_c_2;
     woort_IRConstantIndex m_c_5;
     woort_IRConstantIndex m_c_9;
     woort_IRConstantIndex m_c_100;
@@ -306,6 +325,8 @@ static void _module_begin(_Module* m, int callee, int with_static)
     m->m_irc = woort_IRCompiler_create();
     m->m_c_entry = woort_IRCompiler_add_constant(m->m_irc);
     m->m_c_g = woort_IRCompiler_add_constant(m->m_irc);
+    m->m_c_1 = woort_IRCompiler_add_constant(m->m_irc);
+    m->m_c_2 = woort_IRCompiler_add_constant(m->m_irc);
     m->m_c_5 = woort_IRCompiler_add_constant(m->m_irc);
     m->m_c_9 = woort_IRCompiler_add_constant(m->m_irc);
     m->m_c_100 = woort_IRCompiler_add_constant(m->m_irc);
@@ -345,6 +366,8 @@ static void _module_finish(_Module* m, int callee)
         (void)woort_CodeEnv_query_function(m->m_cenv, m->m_g, &g_addr);
 
     bool locked = woort_GC_sync_marking_lock();
+    woort_CodeEnv_set_const_int(m->m_cenv, m->m_c_1, 1);
+    woort_CodeEnv_set_const_int(m->m_cenv, m->m_c_2, 2);
     woort_CodeEnv_set_const_int(m->m_cenv, m->m_c_5, 5);
     woort_CodeEnv_set_const_int(m->m_cenv, m->m_c_9, 9);
     woort_CodeEnv_set_const_int(m->m_cenv, m->m_c_100, 100);
@@ -840,6 +863,643 @@ static void _check_window_barrier(const _Fn* fn)
         "window slot after g returned", (int)slot0, (int)result);
 }
 
+/* ========== 13. chain_blocked_mid：中间环节因栈槽冲突被挡住，后继折叠后迭代并进生产者 ========== */
+
+static void _body_chain_blocked_mid(woort_IRFunction* f, _Module* m)
+{
+    (void)m;
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const u = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const r = woort_IRFunction_new_vreg(f);
+
+    (void)woort_IR_DIVI(f, t, a, b);   /* t = a / b */
+    (void)woort_IR_ADDI(f, u, b, b);   /* 中间读写 u 所在的槽（不碰 a） */
+    (void)woort_IR_ADDI(f, r, u, b);   /* r = 3b */
+    (void)woort_IR_MOV(f, u, t);       /* 第一轮因上面读写 u 槽无法折进 DIVI */
+    (void)woort_IR_MOV(f, a, u);       /* 先折进上一条变成 a = t，第二轮再折进 CDIVI a /= b */
+    (void)woort_IR_ADDI(f, r, a, r);   /* r = a / b + 3b */
+    (void)woort_IR_ret(f, r);
+}
+
+static void _check_chain_blocked_mid(const _Fn* fn)
+{
+    const size_t cdiv = _find(fn, "CDIVI");
+    if (cdiv != SIZE_MAX)
+    {
+        _expect_slot(fn, cdiv, "CDIVI", 0, 3);
+        _expect_slot(fn, cdiv, "CDIVI", 1, 4);
+    }
+    _expect_count_of(fn, "DIVI", 0);
+    _expect_count_of(fn, "MOV", 0);
+}
+
+static const _Call g_chain_blocked[] = { { 7, 2, 9 }, { 9, 4, 14 } };
+
+/* ========== 14. multi_mov_fanout：ADDI t = a + b; MOV a = t; MOV b = t ========== */
+
+static void _body_multi_mov_fanout(woort_IRFunction* f, _Module* m)
+{
+    (void)m;
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const r = woort_IRFunction_new_vreg(f);
+
+    (void)woort_IR_ADDI(f, t, a, b);
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_MOV(f, b, t);
+    (void)woort_IR_ADDI(f, r, a, b);
+    (void)woort_IR_ret(f, r);
+}
+
+static void _check_multi_mov_fanout(const _Fn* fn)
+{
+    (void)_expect_moved_into_a(fn, "ADDI");
+    _expect_count_of(fn, "MOV", 2);
+}
+
+static const _Call g_twice_sum[] = { { 7, 2, 18 }, { 9, 4, 26 } };
+
+/* ========== 15. reused_vreg：可变 vreg t 在不重叠的两个区段复用 ========== */
+
+static void _body_reused_vreg(woort_IRFunction* f, _Module* m)
+{
+    (void)m;
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const r = woort_IRFunction_new_vreg(f);
+
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ADDI(f, t, a, b);
+    (void)woort_IR_MOV(f, b, t);
+    (void)woort_IR_ADDI(f, r, a, b);
+    (void)woort_IR_ret(f, r);
+}
+
+static void _check_reused_vreg(const _Fn* fn)
+{
+    const size_t cdiv = _find(fn, "CDIVI");
+    if (cdiv != SIZE_MAX)
+    {
+        _expect_slot(fn, cdiv, "CDIVI", 0, 3);
+        _expect_slot(fn, cdiv, "CDIVI", 1, 4);
+    }
+    _expect_count_of(fn, "DIVI", 0);
+    _expect_count_of(fn, "MOV", 0);
+}
+
+static const _Call g_reused_vreg[] = { { 7, 2, 8 }, { 9, 4, 8 } };
+
+/* ========== 16. cross_diamond：跨基本块菱形单生产者 ========== */
+
+static void _body_cross_diamond(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    const woort_IRValue* const v9 = woort_IRFunction_fetch_const(f, m->m_c_9);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const x = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const r = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_small = woort_IRFunction_new_label(f);
+    woort_IRLabel* const l_merge = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_LTI(f, c, b, v5);
+    (void)woort_IR_jcc(f, c, l_small);
+
+    (void)woort_IR_ADDI(f, x, b, v5);
+    (void)woort_IR_jmp(f, l_merge);
+
+    (void)woort_IR_bind(f, l_small);
+    (void)woort_IR_ADDI(f, x, b, v9);
+
+    (void)woort_IR_bind(f, l_merge);
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ADDI(f, r, a, x);
+    (void)woort_IR_ret(f, r);
+}
+
+static void _check_cdiv_no_mov(const _Fn* fn)
+{
+    const size_t cdiv = _find(fn, "CDIVI");
+    if (cdiv != SIZE_MAX)
+    {
+        _expect_slot(fn, cdiv, "CDIVI", 0, 3);
+        _expect_slot(fn, cdiv, "CDIVI", 1, 4);
+    }
+    _expect_count_of(fn, "DIVI", 0);
+    _expect_count_of(fn, "MOV", 0);
+}
+
+static const _Call g_cross_diamond[] = { { 7, 2, 14 }, { 9, 4, 15 }, { 20, 6, 14 } };
+
+/* ========== 17. cross_multi_producer：跨基本块多生产者合流 ========== */
+
+static void _body_cross_multi_producer(woort_IRFunction* f, _Module* m)
+{
+    (void)m;
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_lt = woort_IRFunction_new_label(f);
+    woort_IRLabel* const l_merge = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_LTI(f, c, a, b);
+    (void)woort_IR_jcc(f, c, l_lt);
+
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_jmp(f, l_merge);
+
+    (void)woort_IR_bind(f, l_lt);
+    (void)woort_IR_ADDI(f, t, a, b);
+
+    (void)woort_IR_bind(f, l_merge);
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ret(f, a);
+}
+
+static void _check_cross_multi_producer(const _Fn* fn)
+{
+    const size_t cdiv = _find(fn, "CDIVI");
+    const size_t cadd = _find(fn, "CADDI");
+    if (cdiv != SIZE_MAX)
+    {
+        _expect_slot(fn, cdiv, "CDIVI", 0, 3);
+        _expect_slot(fn, cdiv, "CDIVI", 1, 4);
+    }
+    if (cadd != SIZE_MAX)
+    {
+        _expect_slot(fn, cadd, "CADDI", 0, 3);
+        _expect_slot(fn, cadd, "CADDI", 1, 4);
+    }
+    _expect_count_of(fn, "DIVI", 0);
+    _expect_count_of(fn, "ADDI", 0);
+    _expect_count_of(fn, "MOV", 0);
+}
+
+static const _Call g_cross_multi_producer[] = { { 7, 2, 3 }, { 2, 7, 9 }, { 9, 4, 2 } };
+
+/* ========== 18. cross_chain：跨基本块 MOV 链 ========== */
+
+static void _body_cross_chain(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    const woort_IRValue* const v9 = woort_IRFunction_fetch_const(f, m->m_c_9);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const u = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c1 = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c2 = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_b1 = woort_IRFunction_new_label(f);
+    woort_IRLabel* const l_b2 = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_LTI(f, c1, b, v5);
+    (void)woort_IR_jcc(f, c1, l_b1);
+    (void)woort_IR_ret(f, b);
+
+    (void)woort_IR_bind(f, l_b1);
+    (void)woort_IR_MOV(f, u, t);
+    (void)woort_IR_LTI(f, c2, b, v9);
+    (void)woort_IR_jcc(f, c2, l_b2);
+    (void)woort_IR_ret(f, b);
+
+    (void)woort_IR_bind(f, l_b2);
+    (void)woort_IR_MOV(f, a, u);
+    (void)woort_IR_ret(f, a);
+}
+
+static const _Call g_cross_chain[] = { { 7, 2, 3 }, { 9, 4, 2 }, { 20, 6, 6 } };
+
+/* ========== 19. cross_diverge_dead_dst：分叉另一支不读目的地直接返回 ========== */
+
+static void _body_cross_diverge_dead_dst(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_b1 = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_LTI(f, c, b, v5);
+    (void)woort_IR_jcc(f, c, l_b1);
+    (void)woort_IR_ret(f, b);
+
+    (void)woort_IR_bind(f, l_b1);
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ret(f, a);
+}
+
+/* ========== 20. cross_diverge_killed_dst：分叉另一支先覆写目的地再读 ========== */
+
+static void _body_cross_diverge_killed_dst(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const r = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_b1 = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_LTI(f, c, b, v5);
+    (void)woort_IR_jcc(f, c, l_b1);
+
+    (void)woort_IR_MOV(f, a, b);
+    (void)woort_IR_ADDI(f, r, a, b);
+    (void)woort_IR_ret(f, r);
+
+    (void)woort_IR_bind(f, l_b1);
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ret(f, a);
+}
+
+static void _check_cross_diverge_killed_dst(const _Fn* fn)
+{
+    const size_t cdiv = _find(fn, "CDIVI");
+    if (cdiv != SIZE_MAX)
+    {
+        _expect_slot(fn, cdiv, "CDIVI", 0, 3);
+        _expect_slot(fn, cdiv, "CDIVI", 1, 4);
+    }
+    _expect_count_of(fn, "DIVI", 0);
+    _expect_count_of(fn, "MOV", 1); /* 只剩另一支的 a = b */
+}
+
+static const _Call g_cross_diverge_killed[] = { { 7, 2, 3 }, { 20, 6, 12 } };
+
+/* ========== 21. cross_loop_merge：循环回边合流 MOV a = t，退出块不读 a ========== */
+
+static void _body_cross_loop_merge(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v1 = woort_IRFunction_fetch_const(f, m->m_c_1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    const woort_IRValue* const v9 = woort_IRFunction_fetch_const(f, m->m_c_9);
+    woort_IRValue* const n = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const z = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_loop = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_MOV(f, n, b);
+    (void)woort_IR_MOV(f, t, a);
+    (void)woort_IR_jmp(f, l_loop);
+
+    (void)woort_IR_bind(f, l_loop);
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ADDI(f, z, a, v5);
+    (void)woort_IR_ADDI(f, t, z, v9);
+    (void)woort_IR_SUBI(f, n, n, v1);
+    (void)woort_IR_jcc(f, n, l_loop);
+
+    (void)woort_IR_ret(f, z);
+}
+
+static void _check_cross_loop_merge(const _Fn* fn)
+{
+    /* MOV a = t 折进循环前的 MOV a = a（省略）与循环内的 ADDI a = z + 9，只剩循环前一条 MOV n = b */
+    _expect_count_of(fn, "MOV", 1);
+}
+
+static const _Call g_cross_loop_merge[] = { { 7, 2, 26 }, { 9, 3, 42 } };
+
+/* ========== 22. conflict_user_cross：ADDI t=a+b; 分支改写并使用 a; 合流 MOV a=t ========== */
+
+static void _body_conflict_user_cross(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    const woort_IRValue* const v9 = woort_IRFunction_fetch_const(f, m->m_c_9);
+    woort_IRValue* const x = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const r = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_merge = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_MOV(f, x, v9);
+    (void)woort_IR_ADDI(f, t, a, b);
+    (void)woort_IR_LTI(f, c, b, v5);
+    (void)woort_IR_jcc(f, c, l_merge);
+
+    (void)woort_IR_MOV(f, a, b);
+    (void)woort_IR_ADDI(f, x, a, v5);
+
+    (void)woort_IR_bind(f, l_merge);
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ADDI(f, r, a, x);
+    (void)woort_IR_ret(f, r);
+}
+
+static void _check_conflict_user_cross(const _Fn* fn)
+{
+    (void)_expect_moved_into_a(fn, "ADDI");
+}
+
+static const _Call g_conflict_user_cross[] = { { 7, 2, 18 }, { 20, 6, 37 } };
+
+/* ========== 23. cross_diverge_reads_dst：分叉另一支读目的地 ========== */
+
+static void _body_cross_diverge_reads_dst(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_b1 = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_LTI(f, c, b, v5);
+    (void)woort_IR_jcc(f, c, l_b1);
+    (void)woort_IR_ret(f, a);
+
+    (void)woort_IR_bind(f, l_b1);
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ret(f, a);
+}
+
+static const _Call g_cross_diverge_reads_dst[] = { { 7, 2, 3 }, { 20, 6, 20 } };
+
+/* ========== 24. cross_loop_reads_dst：循环内生产者读目的地、循环外 MOV ========== */
+
+static void _body_cross_loop_reads_dst(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v1 = woort_IRFunction_fetch_const(f, m->m_c_1);
+    woort_IRValue* const n = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_loop = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_MOV(f, n, b);
+    (void)woort_IR_bind(f, l_loop);
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_SUBI(f, n, n, v1);
+    (void)woort_IR_jcc(f, n, l_loop);
+
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ret(f, a);
+}
+
+static const _Call g_cross_loop_reads_dst[] = { { 16, 2, 8 }, { 27, 3, 9 } };
+
+/* ========== 25. cross_loop_reads_src：循环内生产者读并写源寄存器、循环外 MOV ========== */
+
+static void _body_cross_loop_reads_src(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v1 = woort_IRFunction_fetch_const(f, m->m_c_1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    woort_IRValue* const n = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_loop = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_MOV(f, n, b);
+    (void)woort_IR_MOV(f, t, a);
+    (void)woort_IR_bind(f, l_loop);
+    (void)woort_IR_ADDI(f, t, t, v5);
+    (void)woort_IR_SUBI(f, n, n, v1);
+    (void)woort_IR_jcc(f, n, l_loop);
+
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ret(f, a);
+}
+
+static void _check_cross_loop_reads_src(const _Fn* fn)
+{
+    const size_t cadd = _find(fn, "CADDI");
+    if (cadd == SIZE_MAX)
+        return;
+
+    int32_t target = 0;
+    if (!_sb(&fn->m_ins[cadd], 0, &target))
+        return;
+
+    if (target == 3)
+        (void)_fail("CADDI writes [SB +3] directly: loop-carried source was wrongly folded");
+
+    for (size_t i = cadd + 1; i < fn->m_count; ++i)
+    {
+        int32_t dst = 0;
+        int32_t src = 0;
+        if (_is(&fn->m_ins[i], "MOV") &&
+            _sb(&fn->m_ins[i], 0, &dst) && _sb(&fn->m_ins[i], 1, &src) &&
+            dst == 3 && src == target)
+        {
+            return;
+        }
+    }
+
+    (void)_fail("no \"MOV [SB +3] = [SB %d]\" after the loop", (int)target);
+}
+
+static const _Call g_cross_loop_reads_src[] = { { 7, 2, 17 }, { 9, 3, 24 } };
+
+/* ========== 26. cross_loop_exit_reads_dst：循环回边合流 MOV 但退出块读旧目的地 ========== */
+
+static void _body_cross_loop_exit_reads_dst(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v1 = woort_IRFunction_fetch_const(f, m->m_c_1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    woort_IRValue* const n = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const r = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_loop = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_MOV(f, n, b);
+    (void)woort_IR_MOV(f, t, a);
+    (void)woort_IR_jmp(f, l_loop);
+
+    (void)woort_IR_bind(f, l_loop);
+    (void)woort_IR_MOV(f, r, t);
+    (void)woort_IR_ADDI(f, t, r, v5);
+    (void)woort_IR_SUBI(f, n, n, v1);
+    (void)woort_IR_jcc(f, n, l_loop);
+
+    (void)woort_IR_ret(f, r);
+}
+
+static void _check_cross_loop_exit_reads_dst(const _Fn* fn)
+{
+    /* 循环前的两条 MOV + 循环内的 MOV r = t 都在 */
+    _expect_count_of(fn, "MOV", 3);
+}
+
+static const _Call g_cross_loop_exit_reads_dst[] = { { 7, 2, 12 }, { 9, 3, 19 } };
+
+/* ========== 27. cross_diverge_window_barrier：分叉另一支调用函数读窗口槽 ========== */
+
+static void _body_cross_diverge_window_barrier(woort_IRFunction* f, _Module* m)
+{
+    f->m_operand_window = 2;
+
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const u = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const u2 = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_b1 = woort_IRFunction_new_label(f);
+
+    g_slot0 = woort_IRFunction_new_slot(f, 0);
+
+    (void)woort_IR_MOV(f, g_slot0, b);
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_LTI(f, c, b, v5);
+    (void)woort_IR_jcc(f, c, l_b1);
+
+    (void)woort_IR_CALLNWO(f, m->m_c_g, 0, u);
+    (void)woort_IR_ret(f, u);
+
+    (void)woort_IR_bind(f, l_b1);
+    (void)woort_IR_MOV(f, g_slot0, t);
+    (void)woort_IR_CALLNWO(f, m->m_c_g, 0, u2);
+    (void)woort_IR_ret(f, u2);
+}
+
+static void _check_cross_diverge_window_barrier(const _Fn* fn)
+{
+    const int32_t slot0 = g_slot0->m_assigned_stack_offset;
+    const size_t div = _find(fn, "DIVI");
+    int32_t result = 0;
+
+    if (div == SIZE_MAX || !_sb(&fn->m_ins[div], 2, &result))
+        return;
+
+    if (result == slot0)
+        (void)_fail("DIVI writes window slot [SB %d] directly despite diverging CALL reading it", (int)slot0);
+}
+
+static const _Call g_cross_diverge_window[] = { { 7, 2, 103 }, { 20, 6, 106 } };
+
+/* ========== 28. cross_call_between：跨基本块路径上经过调用屏障 ========== */
+
+static void _body_cross_call_between(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_b1 = woort_IRFunction_new_label(f);
+
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_LTI(f, c, b, v5);
+    (void)woort_IR_jcc(f, c, l_b1);
+    (void)woort_IR_ret(f, b);
+
+    (void)woort_IR_bind(f, l_b1);
+    (void)woort_IR_CALLNWO(f, m->m_c_g, 0, NULL);
+    (void)woort_IR_MOV(f, a, t);
+    (void)woort_IR_ret(f, a);
+}
+
+/* ========== 29. cross_const_load_clobber：中间块头 m_const_loads 覆写目的地槽位 ========== */
+
+static const woort_IRValue* g_clobber_c5;
+static woort_IRValue* g_clobber_dst;
+
+static void _body_cross_const_load_clobber(woort_IRFunction* f, _Module* m)
+{
+    woort_IRValue* const a = woort_IRFunction_get_argument(f, 0);
+    woort_IRValue* const b = woort_IRFunction_get_argument(f, 1);
+    const woort_IRValue* const v2 = woort_IRFunction_fetch_const(f, m->m_c_2);
+    const woort_IRValue* const v5 = woort_IRFunction_fetch_const(f, m->m_c_5);
+    const woort_IRValue* const v9 = woort_IRFunction_fetch_const(f, m->m_c_9);
+    woort_IRValue* const t = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c1 = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const c2 = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const x1 = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const x2 = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const dst = woort_IRFunction_new_vreg(f);
+    woort_IRValue* const r = woort_IRFunction_new_vreg(f);
+    woort_IRLabel* const l_early = woort_IRFunction_new_label(f);
+    woort_IRLabel* const l_b2a = woort_IRFunction_new_label(f);
+    woort_IRLabel* const l_b2b = woort_IRFunction_new_label(f);
+    woort_IRLabel* const l_b3 = woort_IRFunction_new_label(f);
+
+    g_clobber_c5 = v5;
+    g_clobber_dst = dst;
+
+    /* B0：DIVI 产出 t，跳过 L_early 落入 B1（仅读参数 a，不碰局部槽） */
+    (void)woort_IR_DIVI(f, t, a, b);
+    (void)woort_IR_jccz(f, a, l_early);
+
+    /* B1：B2a 与 B2b 的公共支配者，块头发射 LOAD c5 -> slot K；但本路径 B0->B1->B1_mid->B3 不读 c5 */
+    (void)woort_IR_LTI(f, c1, b, v2);
+    (void)woort_IR_jcc(f, c1, l_b2a);
+
+    /* B1_mid */
+    (void)woort_IR_LTI(f, c2, b, v9);
+    (void)woort_IR_jcc(f, c2, l_b2b);
+    (void)woort_IR_jmp(f, l_b3);
+
+    /* B2a / B2b：仅在此处两次使用 c5，c5 在 B2b 结束后死亡 */
+    (void)woort_IR_bind(f, l_b2a);
+    (void)woort_IR_ADDI(f, x1, v5, b);
+    (void)woort_IR_ret(f, x1);
+
+    (void)woort_IR_bind(f, l_b2b);
+    (void)woort_IR_ADDI(f, x2, v5, a);
+    (void)woort_IR_ret(f, x2);
+
+    /* B3：dst 拿走 c5 刚释放的槽 K，t 在后面被重定义因此不释放自己的槽 */
+    (void)woort_IR_bind(f, l_b3);
+    (void)woort_IR_MOV(f, dst, t);
+    (void)woort_IR_ADDI(f, t, b, b);
+    (void)woort_IR_ADDI(f, r, dst, t);
+    (void)woort_IR_ret(f, r);
+
+    (void)woort_IR_bind(f, l_early);
+    (void)woort_IR_ret(f, a);
+}
+
+static void _check_cross_const_load_clobber(const _Fn* fn)
+{
+    const int32_t c5_slot = g_clobber_c5->m_assigned_stack_offset;
+    const int32_t dst_slot = g_clobber_dst->m_assigned_stack_offset;
+
+    if (c5_slot == WOORT_IRVALUE_STACK_NOT_ASSIGN || c5_slot != dst_slot)
+    {
+        (void)_fail("test setup invalid: c5 ([SB %d]) and dst ([SB %d]) did not share a slot",
+            (int)c5_slot, (int)dst_slot);
+    }
+
+    const size_t div = _find(fn, "DIVI");
+    int32_t result = 0;
+    if (div == SIZE_MAX || !_sb(&fn->m_ins[div], 2, &result))
+        return;
+
+    if (result == dst_slot)
+        (void)_fail("DIVI writes [SB %d] directly despite B1 m_const_loads clobbering that slot",
+            (int)dst_slot);
+}
+
+static const _Call g_cross_const_load_clobber[] = {
+    { 7, 1, 6 },
+    { 7, 2, 12 },
+    { 27, 9, 21 },
+    { 45, 10, 24 },
+    { 0, 2, 0 },
+};
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -867,6 +1527,40 @@ int main(int argc, char** argv)
         _run_case("far_dst", &_body_far_dst, &_check_far_dst, NO_CALLEE, 0, g_divide, 2, jit);
         _run_case("window_barrier", &_body_window_barrier, &_check_window_barrier, ARG_CALLEE, 0,
             g_arg_and_quotient, 2, jit);
+        _run_case("chain_blocked_mid", &_body_chain_blocked_mid, &_check_chain_blocked_mid, NO_CALLEE, 0,
+            g_chain_blocked, 2, jit);
+        _run_case("multi_mov_fanout", &_body_multi_mov_fanout, &_check_multi_mov_fanout, NO_CALLEE, 0,
+            g_twice_sum, 2, jit);
+        _run_case("reused_vreg", &_body_reused_vreg, &_check_reused_vreg, NO_CALLEE, 0,
+            g_reused_vreg, 2, jit);
+        _run_case("cross_diamond", &_body_cross_diamond, &_check_cdiv_no_mov, NO_CALLEE, 0,
+            g_cross_diamond, 3, jit);
+        _run_case("cross_multi_producer", &_body_cross_multi_producer, &_check_cross_multi_producer, NO_CALLEE, 0,
+            g_cross_multi_producer, 3, jit);
+        _run_case("cross_chain", &_body_cross_chain, &_check_cdiv_no_mov, NO_CALLEE, 0,
+            g_cross_chain, 3, jit);
+        _run_case("cross_diverge_dead_dst", &_body_cross_diverge_dead_dst, &_check_cdiv_no_mov, NO_CALLEE, 0,
+            g_cross_chain, 3, jit);
+        _run_case("cross_diverge_killed_dst", &_body_cross_diverge_killed_dst, &_check_cross_diverge_killed_dst,
+            NO_CALLEE, 0, g_cross_diverge_killed, 2, jit);
+        _run_case("cross_loop_merge", &_body_cross_loop_merge, &_check_cross_loop_merge, NO_CALLEE, 0,
+            g_cross_loop_merge, 2, jit);
+        _run_case("conflict_user_cross", &_body_conflict_user_cross, &_check_conflict_user_cross, NO_CALLEE, 0,
+            g_conflict_user_cross, 2, jit);
+        _run_case("cross_diverge_reads_dst", &_body_cross_diverge_reads_dst, &_check_other_block, NO_CALLEE, 0,
+            g_cross_diverge_reads_dst, 2, jit);
+        _run_case("cross_loop_reads_dst", &_body_cross_loop_reads_dst, &_check_other_block, NO_CALLEE, 0,
+            g_cross_loop_reads_dst, 2, jit);
+        _run_case("cross_loop_reads_src", &_body_cross_loop_reads_src, &_check_cross_loop_reads_src, NO_CALLEE, 0,
+            g_cross_loop_reads_src, 2, jit);
+        _run_case("cross_loop_exit_reads_dst", &_body_cross_loop_exit_reads_dst, &_check_cross_loop_exit_reads_dst,
+            NO_CALLEE, 0, g_cross_loop_exit_reads_dst, 2, jit);
+        _run_case("cross_diverge_window_barrier", &_body_cross_diverge_window_barrier,
+            &_check_cross_diverge_window_barrier, ARG_CALLEE, 0, g_cross_diverge_window, 2, jit);
+        _run_case("cross_call_between", &_body_cross_call_between, &_check_other_block, VOID_CALLEE, 0,
+            g_cross_chain, 3, jit);
+        _run_case("cross_const_load_clobber", &_body_cross_const_load_clobber, &_check_cross_const_load_clobber,
+            NO_CALLEE, 0, g_cross_const_load_clobber, 5, jit);
     }
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
