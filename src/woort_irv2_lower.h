@@ -155,8 +155,7 @@ typedef struct _woort_IRv2LowerFunc
      * 嵌套在它里面发射的消费者（结果直接写进窗口槽的内层调用）从 m_item_next 起，
      * 用完由调用方把两个下标退回去。
      */
-    /* OPTIONAL */ _woort_IRv2Item* m_items;
-    size_t m_item_capacity;
+    woort_Vector /* _woort_IRv2Item */ m_items;
     size_t m_item_base;
     size_t m_item_next;
 

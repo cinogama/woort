@@ -192,28 +192,14 @@ static const _woort_IRv2Item* _item(
     _woort_IRv2LowerFunc* L,
     uint32_t pos)
 {
-    return L->m_items + L->m_item_base + pos;
+    return (_woort_IRv2Item*)L->m_items.m_data + L->m_item_base + pos;
 }
 
 static bool _reserve_items(
     _woort_IRv2LowerFunc* L,
     size_t count)
 {
-    if (count <= L->m_item_capacity)
-        return true;
-
-    size_t capacity = L->m_item_capacity != 0 ? L->m_item_capacity : 16;
-    while (capacity < count)
-        capacity *= 2;
-
-    _woort_IRv2Item* const items =
-        (_woort_IRv2Item*)realloc(L->m_items, capacity * sizeof(_woort_IRv2Item));
-    if (items == NULL)
-        return false;
-
-    L->m_items = items;
-    L->m_item_capacity = capacity;
-    return true;
+    return woort_vector_reserve(&L->m_items, count);
 }
 
 /*
@@ -270,7 +256,7 @@ static uint32_t _expand_items(
     for (uint32_t i = 0; i < op->m_argc; ++i)
     {
         const woort_IRv2Value* const a = op->m_args[i];
-        _woort_IRv2Item* item = &L->m_items[base + count];
+        _woort_IRv2Item* item = (_woort_IRv2Item*)L->m_items.m_data + base + count;
 
         switch (a->m_kind)
         {
@@ -333,8 +319,9 @@ static uint32_t _expand_items(
         if (constant == NULL)
             return UINT32_MAX;
 
-        L->m_items[base].m_from_spread = false;
-        L->m_items[base].m_value = constant;
+        _woort_IRv2Item* const first = (_woort_IRv2Item*)L->m_items.m_data + base;
+        first->m_from_spread = false;
+        first->m_value = constant;
     }
 
     L->m_item_base = base;

@@ -2377,7 +2377,7 @@ static bool _lower_function(_woort_IRv2LowerFunc* L)
     free(L->m_idom);
     free(L->m_op_state);
     free(L->m_liveness);
-    free(L->m_items);
+    woort_vector_deinit(&L->m_items);
     woort_vector_deinit(&L->m_copies);
     woort_vector_deinit(&L->m_hoisted_pairs);
     return ok;
@@ -2398,6 +2398,7 @@ static bool _lower_all(woort_IRv2Compiler* c)
         L.m_current_srcloc = WOORT_SRCLOC_INVALID_INDEX;
         woort_vector_init(&L.m_copies, sizeof(_woort_IRv2Copy));
         woort_vector_init(&L.m_hoisted_pairs, sizeof(const woort_IRv2Value*));
+        woort_vector_init(&L.m_items, sizeof(_woort_IRv2Item));
 
         bool ok = woort_IRCompiler_add_function(
             c->m_lir, f->m_param_count + L.m_variadic_shift, f->m_captured_count, &L.m_lir);
@@ -2413,6 +2414,7 @@ static bool _lower_all(woort_IRv2Compiler* c)
 
         woort_vector_deinit(&L.m_copies);
         woort_vector_deinit(&L.m_hoisted_pairs);
+        woort_vector_deinit(&L.m_items);
         if (!ok)
             return false;
     }

@@ -37,17 +37,19 @@ WOORT_NODISCARD bool woort_vector_reserve(woort_Vector* vector, size_t new_capac
     if (new_capacity <= vector->m_capacity)
         return true; /* No need to reserve. */
 
-    /* Make capacity to the next power of two. */
-    while (new_capacity > vector->m_capacity)
+    /* Make capacity to the next power of two. 分配成功之前不改 vector 自己的容量：
+       失败时 vector 保持原样，下一次 reserve 仍会重新尝试。 */
+    size_t capacity = vector->m_capacity;
+    while (new_capacity > capacity)
     {
-        if (vector->m_capacity == 0)
-            vector->m_capacity = 8; /* Initial capacity. */
+        if (capacity == 0)
+            capacity = 8; /* Initial capacity. */
         else
-            vector->m_capacity *= 2;
+            capacity *= 2;
     }
     void* const new_data = realloc(
         vector->m_data,
-        vector->m_capacity * vector->m_element_size);
+        capacity * vector->m_element_size);
     if (new_data == NULL)
     {
         WOORT_DEBUG("Reallocation failed.");
@@ -55,6 +57,7 @@ WOORT_NODISCARD bool woort_vector_reserve(woort_Vector* vector, size_t new_capac
     }
 
     vector->m_data = new_data;
+    vector->m_capacity = capacity;
     return true;
 }
 WOORT_NODISCARD bool woort_vector_resize(woort_Vector* vector, size_t new_size)

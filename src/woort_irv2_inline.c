@@ -27,10 +27,12 @@
 
 #include "woort.h"
 
+#include "woort_hashmap.h"
 #include "woort_irv2.h"
 #include "woort_irv2_core.h"
 #include "woort_irv2_lower.h"
 #include "woort_setting.h"
+#include "woort_util.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -104,62 +106,32 @@ static uint32_t _block_index(const woort_IRv2Function* f, const woort_IRv2Block*
 }
 
 /* 指针哈希表：键是值、块或变量的指针，值是一个指针 */
-typedef struct _PtrMap
+static void _map_init(woort_HashMap* map)
 {
-    const void** m_keys;
-    const void** m_values;
-    size_t m_mask;      /* 容量减 1，容量是 2 的幂 */
-
-} _PtrMap;
-
-static bool _map_init(_PtrMap* m, size_t expected)
-{
-    size_t capacity = 16;
-    while (capacity < expected * 4)
-        capacity *= 2;
-
-    m->m_keys = (const void**)calloc(capacity, sizeof(const void*));
-    m->m_values = (const void**)calloc(capacity, sizeof(const void*));
-    m->m_mask = capacity - 1;
-
-    return m->m_keys != NULL && m->m_values != NULL;
+    woort_hashmap_init(
+        map,
+        sizeof(const void*),
+        sizeof(const void*),
+        &woort_util_ptr_hash,
+        &woort_util_ptr_equal);
 }
 
-static void _map_deinit(_PtrMap* m)
+/* 记下 key → value；key 已经在表里时覆盖。OOM 返回 false */
+static bool _map_put(woort_HashMap* map, const void* key, const void* value)
 {
-    free(m->m_keys);
-    free(m->m_values);
-}
+    void* slot;
+    if (woort_hashmap_get_or_emplace(map, &key, &slot) == WOORT_HASHMAP_RESULT_OUT_OF_MEMORY)
+        return false;
 
-static size_t _map_hash(const void* key)
-{
-    return (size_t)((uintptr_t)key * (uintptr_t)0x9E3779B97F4A7C15ULL >> 24);
-}
-
-/* 记下 key → value；key 已经在表里时覆盖 */
-static void _map_put(const _PtrMap* m, const void* key, const void* value)
-{
-    size_t slot = _map_hash(key) & m->m_mask;
-    while (m->m_keys[slot] != NULL && m->m_keys[slot] != key)
-        slot = (slot + 1) & m->m_mask;
-
-    m->m_keys[slot] = key;
-    m->m_values[slot] = value;
+    *(const void**)slot = value;
+    return true;
 }
 
 /* key 对应的值；没有则 NULL（值不会是 NULL） */
-static const void* _map_get(const _PtrMap* m, const void* key)
+static const void* _map_get(woort_HashMap* map, const void* key)
 {
-    size_t slot = _map_hash(key) & m->m_mask;
-    while (m->m_keys[slot] != NULL)
-    {
-        if (m->m_keys[slot] == key)
-            return m->m_values[slot];
-
-        slot = (slot + 1) & m->m_mask;
-    }
-
-    return NULL;
+    void* slot;
+    return woort_hashmap_find(map, &key, &slot) ? *(const void* const*)slot : NULL;
 }
 
 /* ========================================================================
@@ -197,19 +169,6 @@ static const woort_IRv2Block* _successor(const woort_IRv2Block* b, uint32_t n)
     default:
         return NULL;
     }
-}
-
-/* 函数的值池里有几个值 */
-static size_t _value_count(const woort_IRv2Function* f)
-{
-    size_t count = 0;
-    for (const woort_IRv2Value* v = (const woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
-         v != NULL; v = (const woort_IRv2Value*)woort_linklist_next((void*)v))
-    {
-        ++count;
-    }
-
-    return count;
 }
 
 /* 放掉一个数组（它的元素带 const） */
@@ -561,6 +520,33 @@ static void _measure(const woort_IRv2Function* f, const bool* reach, _Size* out)
 }
 
 /*
+ * _estimate 的峰值统计：把每个值的活跃区间记到差分数组上。
+ * key 是键的存储地址，value 是值的存储地址（位置 + 1）。
+ */
+typedef struct _EstimatePeak
+{
+    woort_HashMap* m_last;
+    int32_t* m_diff;
+
+} _EstimatePeak;
+
+static bool _estimate_peak(const void* key, void* value, void* user_data)
+{
+    _EstimatePeak* const peak = (_EstimatePeak*)user_data;
+
+    const void* const v = *(const void* const*)key;
+    const uint32_t d = (uint32_t)(uintptr_t)*(const void* const*)value - 1;
+    const void* const used = _map_get(peak->m_last, v);
+
+    /* 没人用的值只在定义处占一个位置 */
+    const uint32_t u = used != NULL ? (uint32_t)(uintptr_t)used - 1 : d;
+
+    ++peak->m_diff[d];
+    --peak->m_diff[u + 1];
+    return true;
+}
+
+/*
  * 估计函数的寄存器槽用量：峰值活跃值 peak、用到的不同常量 consts、操作数窗口 window。
  *
  * 可达块按逆后序排成一条线，每条指令、每个终结指令各占一个位置（出边上的实参在终结指令处使用）。
@@ -580,14 +566,15 @@ static bool _estimate(
     const uint32_t count = (uint32_t)woort_vector_size(&f->m_blocks);
     uint32_t* const rpo = (uint32_t*)malloc(count * sizeof(uint32_t));
     uint32_t* const begin = (uint32_t*)malloc((size_t)count * sizeof(uint32_t));
-    _PtrMap first;      /* 值 → 它的定义位置 + 1（0 表示没有） */
-    _PtrMap last;       /* 值 → 它的最后一次使用位置 + 1 */
-    _PtrMap consts;     /* 常量 → 它自己（集合） */
+    woort_HashMap first;    /* 值 → 它的定义位置 + 1（0 表示没有） */
+    woort_HashMap last;     /* 值 → 它的最后一次使用位置 + 1 */
+    woort_HashMap consts;   /* 常量 → 它自己（集合） */
 
-    bool ok = rpo != NULL && begin != NULL &&
-        _map_init(&first, _value_count(f) * 2 + 16) &&
-        _map_init(&last, _value_count(f) * 2 + 16) &&
-        _map_init(&consts, 64);
+    _map_init(&first);
+    _map_init(&last);
+    _map_init(&consts);
+
+    bool ok = rpo != NULL && begin != NULL;
 
     uint32_t positions = 0;
     uint32_t window = 0;
@@ -629,9 +616,11 @@ static bool _estimate(
         const uint32_t ops = (uint32_t)woort_vector_size(&b->m_ops);
 
         /* 块参数在块首定义 */
-        for (size_t k = 0; k < woort_vector_size(&b->m_params); ++k)
-            _map_put(&first, *(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, k),
+        for (size_t k = 0; ok && k < woort_vector_size(&b->m_params); ++k)
+        {
+            ok = _map_put(&first, *(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, k),
                 (const void*)(uintptr_t)(base + 1));
+        }
 
         /* 指令，然后终结指令 */
         for (uint32_t k = 0; ok && k <= ops; ++k)
@@ -641,7 +630,7 @@ static bool _estimate(
             const uint32_t position = base + k;
 
             if (!terminator && op->m_result != NULL)
-                _map_put(&first, op->m_result, (const void*)(uintptr_t)(position + 1));
+                ok = _map_put(&first, op->m_result, (const void*)(uintptr_t)(position + 1));
 
             if (!terminator && _woort_IRv2_is_consumer(op->m_kind))
             {
@@ -670,12 +659,12 @@ static bool _estimate(
                     *(const woort_IRv2Value* const*)woort_vector_at(&operands, n);
 
                 if (value->m_kind == WOORT_IRv2_VALUE_CONST)
-                    _map_put(&consts, value, value);
+                    ok = _map_put(&consts, value, value);
                 else if (value->m_kind != WOORT_IRv2_VALUE_VAR_REF &&
                     value->m_kind != WOORT_IRv2_VALUE_PARAM &&
                     value->m_kind != WOORT_IRv2_VALUE_CAPTURE)
                 {
-                    _map_put(&last, value, (const void*)(uintptr_t)(position + 1));
+                    ok = _map_put(&last, value, (const void*)(uintptr_t)(position + 1));
                 }
             }
         }
@@ -717,7 +706,7 @@ static bool _estimate(
         if (!any)
             continue;
 
-        for (size_t n = 0; n < woort_vector_size(&writes); ++n)
+        for (size_t n = 0; ok && n < woort_vector_size(&writes); ++n)
         {
             const _Write* const write = (const _Write*)woort_vector_at(&writes, n);
             if (write->m_variable != variable || (nearest != NULL && write != nearest))
@@ -727,7 +716,7 @@ static bool _estimate(
                 write->m_value->m_kind != WOORT_IRv2_VALUE_PARAM &&
                 write->m_value->m_kind != WOORT_IRv2_VALUE_CAPTURE)
             {
-                _map_put(&last, write->m_value, (const void*)(uintptr_t)(position + 1));
+                ok = _map_put(&last, write->m_value, (const void*)(uintptr_t)(position + 1));
             }
         }
     }
@@ -735,21 +724,10 @@ static bool _estimate(
     /* 峰值：差分数组的前缀和的最大值 */
     if (ok)
     {
-        for (size_t slot = 0; slot <= first.m_mask; ++slot)
-        {
-            const void* const key = first.m_keys[slot];
-            if (key == NULL)
-                continue;
-
-            const uint32_t d = (uint32_t)(uintptr_t)first.m_values[slot] - 1;
-            const void* const used = _map_get(&last, key);
-
-            /* 没人用的值只在定义处占一个位置 */
-            const uint32_t u = used != NULL ? (uint32_t)(uintptr_t)used - 1 : d;
-
-            ++diff[d];
-            --diff[u + 1];
-        }
+        _EstimatePeak peak_state;
+        peak_state.m_last = &last;
+        peak_state.m_diff = diff;
+        (void)woort_hashmap_foreach(&first, &_estimate_peak, &peak_state);
 
         int32_t live = 0;
         int32_t peak = 0;
@@ -761,12 +739,7 @@ static bool _estimate(
         }
 
         *out_peak = (uint32_t)peak;
-
-        uint32_t consts_count = 0;
-        for (size_t slot = 0; slot <= consts.m_mask; ++slot)
-            consts_count += consts.m_keys[slot] != NULL;
-
-        *out_consts = consts_count;
+        *out_consts = (uint32_t)woort_hashmap_size(&consts);
         *out_window = window > WOORT_IRV2_WINDOW_MAX ? WOORT_IRV2_WINDOW_MAX : window;
     }
 
@@ -774,9 +747,9 @@ static bool _estimate(
     woort_vector_deinit(&writes);
     woort_vector_deinit(&operands);
 
-    _map_deinit(&first);
-    _map_deinit(&last);
-    _map_deinit(&consts);
+    woort_hashmap_deinit(&first);
+    woort_hashmap_deinit(&last);
+    woort_hashmap_deinit(&consts);
     free(begin);
     free(rpo);
     return ok;
@@ -1202,7 +1175,7 @@ typedef struct _Clone
     uint32_t* m_srclocs;
 
     /* 被调方的值 → 调用方里的值（指令的结果、块参数、展开值、别名） */
-    _PtrMap m_values;
+    woort_HashMap m_values;
 
     /* 多块时的接续块：被调方的返回值经它的第一个参数流到调用点之后 */
     woort_IRv2Block* m_continue;
@@ -1278,7 +1251,9 @@ static const woort_IRv2Value* _map_read(_Clone* k, const woort_IRv2Value* read)
     copy->m_def_block = k->m_blocks[where->m_index];
     copy->m_def_op = where->m_index == 0 ? read->m_def_op + k->m_entry_offset : read->m_def_op;
 
-    _map_put(&k->m_values, read, copy);
+    if (!_map_put(&k->m_values, read, copy))
+        return NULL;
+
     return copy;
 }
 
@@ -1320,7 +1295,8 @@ static const woort_IRv2Value* _mapped(_Clone* k, const woort_IRv2Value* value, w
         if (mapped == NULL)
             return NULL;
 
-        _map_put(&k->m_values, value, mapped);
+        if (!_map_put(&k->m_values, value, mapped))
+            return NULL;
     }
 
     return mapped;
@@ -1341,6 +1317,8 @@ static bool _clone_prepare(
 {
     woort_IRv2Function* const caller = k->m_caller;
     const woort_IRv2Function* const callee = k->m_callee;
+
+    _map_init(&k->m_values);
 
     const uint32_t block_count = (uint32_t)woort_vector_size(&callee->m_blocks);
     woort_IRv2Type* types = NULL;
@@ -1368,8 +1346,7 @@ static bool _clone_prepare(
     *out_order = NULL;
     *out_sources = NULL;
 
-    bool ok = k->m_blocks != NULL && order != NULL && sources != NULL &&
-        _map_init(&k->m_values, _value_count(callee) * 2 + 16);
+    bool ok = k->m_blocks != NULL && order != NULL && sources != NULL;
 
     /* 入口块之外的可达块各建一个克隆块，块参数的位置一一对应 */
     for (uint32_t i = 1; ok && i < block_count; ++i)
@@ -1393,9 +1370,9 @@ static bool _clone_prepare(
         sources[*out_count] = i;
         ++*out_count;
 
-        for (size_t p = 0; p < woort_vector_size(&source->m_params); ++p)
+        for (size_t p = 0; ok && p < woort_vector_size(&source->m_params); ++p)
         {
-            _map_put(&k->m_values, *(const woort_IRv2Value* const*)woort_vector_at(&source->m_params, p),
+            ok = _map_put(&k->m_values, *(const woort_IRv2Value* const*)woort_vector_at(&source->m_params, p),
                 *(const woort_IRv2Value* const*)woort_vector_at(&copy->m_params, p));
         }
     }
@@ -1458,7 +1435,7 @@ static bool _clone_prepare(
                 if (copy == NULL)
                     ok = false;
                 else
-                    _map_put(&k->m_values, op->m_result, copy);
+                    ok = _map_put(&k->m_values, op->m_result, copy);
             }
 
             for (uint32_t a = 0; ok && a < op->m_argc; ++a)
@@ -1507,10 +1484,11 @@ static bool _clone_prepare(
                     }
 
                     copy->m_extra = count;
-                    _map_put(&k->m_values, (const woort_IRv2Value*)spread->m_extra, count);
+                    ok = _map_put(&k->m_values, (const woort_IRv2Value*)spread->m_extra, count);
                 }
 
-                _map_put(&k->m_values, spread, copy);
+                if (ok)
+                    ok = _map_put(&k->m_values, spread, copy);
             }
         }
     }
@@ -2302,7 +2280,7 @@ static bool _inline_call(
     free(k.m_blocks);
     free(k.m_variables);
     free(k.m_srclocs);
-    _map_deinit(&k.m_values);
+    woort_hashmap_deinit(&k.m_values);
     woort_vector_deinit(&operands);
 
     if (ok)
