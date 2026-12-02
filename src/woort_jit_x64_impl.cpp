@@ -7,7 +7,7 @@
 #include "woort_opcode.h"
 #include "woort_opcode_formal.h"
 
-extern "C" woort_GCVec* woort_GCVec_new_with_sized_for_vm(size_t size);
+extern "C" woort_GCVec* woort_GCVec_new_sized_for_vm(size_t size);
 
 #include "woort_mem.h"
 
@@ -5791,7 +5791,7 @@ void woort_JIT_Backend_x64_PACKARG(void* emitter, woort_Opcode_Stack dst, woort_
         InvokeNode* invoke_node;
         WOORT_JIT_CODE(invoke(
             Out(invoke_node),
-            Imm(reinterpret_cast<intptr_t>(woort_GCVec_new_with_sized_for_vm)),
+            Imm(reinterpret_cast<intptr_t>(woort_GCVec_new_sized_for_vm)),
             FuncSignature::build<woort_GCVec*, size_t>()));
         invoke_node->set_arg(0, pack_argc);
         invoke_node->set_ret(0, gcvec);

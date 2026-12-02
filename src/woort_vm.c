@@ -1481,14 +1481,14 @@ _label_continue_execution:
             MKVEC / MKMAP / MKSTRUCT / MKCLOSURE 一族：先读完栈上的元素，最后才写目的槽
             （目的槽可以与元素槽重叠）。容器需要的分配都在构造函数里完成，之后直到
             指令结束都不再分配，所以正在构造的实例不必先写进栈里保活，见
-            woort_GCVec_new_with_sized_for_vm 与 woort_GCMap_new_with_sized_for_vm。
+            woort_GCVec_new_sized_for_vm 与 woort_GCMap_new_reserved_for_vm。
         */
         /* MKVEC */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CONS, 0):
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCVec* const gcvec = woort_GCVec_new_with_sized_for_vm(size);
+            woort_GCVec* const gcvec = woort_GCVec_new_sized_for_vm(size);
 
             for (size_t i = 1; i <= size; ++i)
                 woort_GC_init_write_barrier_dynbox(
@@ -1504,7 +1504,7 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCMap* const gcmap = woort_GCMap_new_with_sized_for_vm(size);
+            woort_GCMap* const gcmap = woort_GCMap_new_reserved_for_vm(size);
 
             for (size_t i = 0; i < size; ++i)
             {
@@ -1555,7 +1555,7 @@ _label_continue_execution:
         {
             const size_t size = rt_ip[1];
 
-            woort_GCVec* const gcvec = woort_GCVec_new_with_sized_for_vm(size);
+            woort_GCVec* const gcvec = woort_GCVec_new_sized_for_vm(size);
 
             for (size_t i = 1; i <= size; ++i)
                 woort_GC_init_write_barrier_dynbox(
@@ -1572,7 +1572,7 @@ _label_continue_execution:
         {
             const size_t size = rt_ip[1];
 
-            woort_GCMap* const gcmap = woort_GCMap_new_with_sized_for_vm(size);
+            woort_GCMap* const gcmap = woort_GCMap_new_reserved_for_vm(size);
 
             for (size_t i = 0; i < size; ++i)
             {
@@ -1647,7 +1647,7 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCVec* const gcvec = woort_GCVec_new_with_sized_for_vm(size);
+            woort_GCVec* const gcvec = woort_GCVec_new_sized_for_vm(size);
 
             for (size_t i = 1; i <= size; ++i)
                 woort_GC_init_write_barrier_dynbox(
@@ -1662,7 +1662,7 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCMap* const gcmap = woort_GCMap_new_with_sized_for_vm(size);
+            woort_GCMap* const gcmap = woort_GCMap_new_reserved_for_vm(size);
 
             for (size_t i = 0; i < size; ++i)
             {
@@ -3744,7 +3744,7 @@ _label_continue_execution:
 
             const size_t pack_argc = (size_t)rt_sb[3].m_integer - skip_count;
 
-            woort_GCVec* const gcvec = woort_GCVec_new_with_sized_for_vm(pack_argc);
+            woort_GCVec* const gcvec = woort_GCVec_new_sized_for_vm(pack_argc);
 
             /* NOTE: PACKARG 指令被用于收集变长的参数，因此栈中的值预期均为
                DynBox, 直接使用 memcpy 复制到新的数组实例中完成装箱 */

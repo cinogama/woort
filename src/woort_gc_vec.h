@@ -22,7 +22,7 @@ WOORT_NODISCARD woort_GCVec* woort_GCVec_new(void);
  * 不会被回收，调用方不必先把实例写进栈里——指令因此可以先读完栈上的元素，最后才写目的槽。
  * 返回之后、实例被写到可被扫描到的地方之前，调用方不得再触发分配。
  */
-WOORT_NODISCARD woort_GCVec* woort_GCVec_new_with_sized_for_vm(size_t size);
+WOORT_NODISCARD woort_GCVec* woort_GCVec_new_sized_for_vm(size_t size);
 
 /*
  * 创建 src 的浅副本，等价于 woort_GCVec_new() 之后 woort_GCVec_copy(dst, src)。

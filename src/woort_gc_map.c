@@ -142,7 +142,7 @@ void woort_GCMap_reserve(woort_GCMap* gcmap, size_t kv_count)
     _woort_GCMap_rehash(gcmap);
 }
 
-WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_sized_for_vm(size_t kv_count)
+WOORT_NODISCARD woort_GCMap* woort_GCMap_new_reserved_for_vm(size_t kv_count)
 {
     woort_GCMap* const gcmap = woort_GCUnit_alloc_delay_init(
         sizeof(woort_GCMap));
@@ -183,7 +183,7 @@ WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_sized_for_vm(size_t kv_count)
 
 WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_copy_for_vm(const woort_GCMap* src)
 {
-    woort_GCMap* const dst = woort_GCMap_new_with_sized_for_vm(src->m_size);
+    woort_GCMap* const dst = woort_GCMap_new_reserved_for_vm(src->m_size);
 
     /* 空映射没有可拷贝的键值，woort_GCMap_copy 里的 reserve(0) 反而会分配桶 */
     if (src->m_size == 0)
