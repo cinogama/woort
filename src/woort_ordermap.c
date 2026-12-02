@@ -506,7 +506,7 @@ static inline woort_OrderMapNode* _woort_ordermap_find_insert_pos(
     return NULL;
 }
 
-static void _woort_ordermap_init(
+static bool _woort_ordermap_init(
     woort_OrderMap* map,
     size_t key_size,
     size_t value_size,
@@ -515,7 +515,11 @@ static void _woort_ordermap_init(
     assert(compare_fn != NULL);
 
     map->m_nil = (woort_OrderMapNode*)malloc(sizeof(woort_OrderMapNode));
-    assert(map->m_nil != NULL);
+    if (map->m_nil == NULL)
+    {
+        WOORT_DEBUG("Out of memory.");
+        return false;
+    }
 
     map->m_nil->m_color = WOORT_ORDERMAP_BLACK;
     map->m_nil->m_parent = map->m_nil;
@@ -530,6 +534,7 @@ static void _woort_ordermap_init(
     map->m_compare_fn = compare_fn;
     map->m_key_size = key_size;
     map->m_value_size = value_size;
+    return true;
 }
 
 static void _woort_ordermap_deinit(woort_OrderMap* map)
@@ -575,7 +580,11 @@ WOORT_NODISCARD bool woort_ordermap_create(
         return false;
     }
 
-    _woort_ordermap_init(map, key_size, value_size, compare_fn);
+    if (!_woort_ordermap_init(map, key_size, value_size, compare_fn))
+    {
+        free(map);
+        return false;
+    }
 
     *out_map = map;
     return true;

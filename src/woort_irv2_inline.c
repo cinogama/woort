@@ -222,7 +222,8 @@ static uint32_t _mark_reachable(
 
 /*
  * 可达块的逆后序：order[名次] 是块的下标，名次 0 是入口块；rpo[块下标] 是名次。
- * 返回可达块数。深度优先按出边的顺序，迭代实现。
+ * 返回可达块数；OOM 返回 UINT32_MAX（调用方不能把 0 当成成功，否则后续会用没算过的数据）。
+ * 深度优先按出边的顺序，迭代实现。
  */
 static uint32_t _reverse_postorder(
     const woort_IRv2Function* f,
@@ -238,12 +239,16 @@ static uint32_t _reverse_postorder(
     } _Frame;
 
     const uint32_t count = (uint32_t)woort_vector_size(&f->m_blocks);
+    if (count == 0)
+        return 0;
+
     _Frame* const stack = (_Frame*)malloc(count * sizeof(_Frame));
     uint8_t* const seen = (uint8_t*)calloc(count, 1);
 
     uint32_t reachable = 0;
+    const bool ok = stack != NULL && seen != NULL;
 
-    if (stack != NULL && seen != NULL)
+    if (ok)
     {
         size_t depth = 0;
         uint32_t position = count;    /* 后序倒着填：先离开的块名次靠后 */
@@ -299,7 +304,7 @@ static uint32_t _reverse_postorder(
 
     free(stack);
     free(seen);
-    return reachable;
+    return ok ? reachable : UINT32_MAX;
 }
 
 /*
@@ -993,7 +998,8 @@ static bool _in_loop(
 
     const uint32_t reachable = _reverse_postorder(f, reach, order, rpo);
 
-    if (!_dominators(f, order, rpo, reachable, idom))
+    /* OOM：这里只用来算挡位 2 的循环加成，当作不在循环里 */
+    if (reachable == UINT32_MAX || !_dominators(f, order, rpo, reachable, idom))
         return false;
 
     for (uint32_t rank = 0; rank < reachable; ++rank)
@@ -3045,7 +3051,7 @@ static bool _prune_params(
     bool ok = true;
 
     const uint32_t reachable = _reverse_postorder(f, reach, order, rpo);
-    ok = _dominators(f, order, rpo, reachable, idom);
+    ok = reachable != UINT32_MAX && _dominators(f, order, rpo, reachable, idom);
 
     for (uint32_t i = 1; ok && i < blocks; ++i)
     {
@@ -3441,7 +3447,10 @@ WOORT_NODISCARD bool _woort_IRv2_inline_all(woort_IRv2Compiler* c)
 
     _Graph g;
     if (!_build_graph(&g, c))
+    {
+        _destroy_graph(&g);
         return false;
+    }
 
     /* 缓冲区按最大的函数分配；内联会让调用方长大，按上限留 */
     size_t max_blocks = 1;

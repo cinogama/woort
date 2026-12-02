@@ -275,20 +275,33 @@ WOORT_NODISCARD bool woort_vfs_exists(const char* filepath)
     return entry != NULL;
 }
 
+typedef struct _woort_vfs_get_all_paths_context
+{
+    char** m_paths;
+    size_t m_count;
+    bool m_ok;
+
+} _woort_vfs_get_all_paths_context;
+
 static bool _woort_vfs_get_all_paths_foreach(
     const void* key,
     void* value,
     /* OPTIONAL */ void* user_data)
 {
     (void)value;
-    char** paths = (char**)user_data;
+    _woort_vfs_get_all_paths_context* const ctx =
+        (_woort_vfs_get_all_paths_context*)user_data;
     const char* filepath = *(const char**)key;
-    size_t index = 0;
-    while (paths[index] != NULL)
-        index++;
-    paths[index] = (char*)malloc(strlen(filepath) + 1);
-    if (paths[index] != NULL)
-        strcpy(paths[index], filepath);
+
+    char* const path = (char*)malloc(strlen(filepath) + 1);
+    if (path == NULL)
+    {
+        ctx->m_ok = false;
+        return false;   /* 中断遍历，由调用方统一清理 */
+    }
+
+    strcpy(path, filepath);
+    ctx->m_paths[ctx->m_count++] = path;
     return true;
 }
 
@@ -305,19 +318,33 @@ WOORT_NODISCARD size_t woort_vfs_get_all_paths(
         return count;
     }
 
-    char** paths = (char**)calloc(count, sizeof(char*));
+    /* 多留一格放结尾的 NULL */
+    char** paths = (char**)calloc(count + 1, sizeof(char*));
     if (paths == NULL)
     {
         woort_rwspinlock_read_unlock(&g_vfs_lock);
         return 0;
     }
 
-    (void)woort_hashmap_foreach(&g_vfs_entries, _woort_vfs_get_all_paths_foreach, paths);
+    _woort_vfs_get_all_paths_context ctx;
+    ctx.m_paths = paths;
+    ctx.m_count = 0;
+    ctx.m_ok = true;
+    (void)woort_hashmap_foreach(&g_vfs_entries, _woort_vfs_get_all_paths_foreach, &ctx);
 
     woort_rwspinlock_read_unlock(&g_vfs_lock);
 
+    if (!ctx.m_ok)
+    {
+        for (size_t i = 0; i < ctx.m_count; ++i)
+            free(paths[i]);
+
+        free(paths);
+        return 0;
+    }
+
     *out_paths = paths;
-    return count;
+    return ctx.m_count;
 }
 
 WOORT_NODISCARD bool woort_fs_is_file_readable(const char* path)
@@ -473,17 +500,16 @@ WOORT_NODISCARD bool woort_vfs_resolve_path(
     /* 4) Try: filepath as-is */
     if (woort_fs_is_file_readable(filepath))
     {
-        char* copy = (char*)malloc(strlen(filepath) + 1);
-        if (copy != NULL)
-        {
-            strcpy(copy, filepath);
-            woort_normalize_path(copy);
+        if (out_resolved_path == NULL)
+            return true;
 
-            if (out_resolved_path != NULL)
-                *out_resolved_path = copy;
-            else
-                free(copy);
-        }
+        char* copy = (char*)malloc(strlen(filepath) + 1);
+        if (copy == NULL)
+            return false;   /* OOM：不能报告成功却留下未设置的输出 */
+
+        strcpy(copy, filepath);
+        woort_normalize_path(copy);
+        *out_resolved_path = copy;
         return true;
     }
 
