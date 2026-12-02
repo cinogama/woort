@@ -148,14 +148,32 @@ WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_sized_for_vm(size_t kv_count)
         sizeof(woort_GCMap));
 
     gcmap->m_gc_unit.m_proxy = &WOORT_GCMAP_UNIT_PROXY;
-    gcmap->m_entries = NULL;
-    gcmap->m_buckets = NULL;
-    gcmap->m_mask = 0;
     gcmap->m_size = 0;
 
-    // NOTE: 预留容量可能因内存不足让出 GC 作用域，此情况是安全的，
-    //      因为我们尚未给 MAP 实例分配属性，GC 不会将其回收。
-    woort_GCMap_reserve(gcmap, kv_count);
+    /* kv_count 为 0 时不分配数据区，与 woort_GCMap_new() 创建的映射相同 */
+    if (kv_count == 0)
+    {
+        gcmap->m_entries = NULL;
+        gcmap->m_buckets = NULL;
+        gcmap->m_mask = 0;
+    }
+    else
+    {
+        /* 计算合适的容量，确保是 2 的幂 */
+        const size_t capacity = _woort_next_power_of_two(kv_count);
+
+        // NOTE: 此处分配可能发生失败而让出 GC 作用域，此情况是安全的，
+        //      因为我们尚未给 MAP 实例分配属性，GC 不会将其回收。
+        gcmap->m_buckets = woort_GCUnit_alloc_delay_init(
+            capacity * (sizeof(woort_GCMap_Bucket) + sizeof(uint32_t)));
+        woort_GCUnit_init_delay_alloc(A, gcmap->m_buckets);
+
+        gcmap->m_entries = (uint32_t*)(gcmap->m_buckets + capacity);
+        gcmap->m_mask = capacity - 1;
+
+        /* 新映射还没有键值，这一步只用 NULL_BUCKET_INDEX 填满 entries */
+        _woort_GCMap_rehash(gcmap);
+    }
 
     // 完成分配，标注容器实例就绪
     woort_GCUnit_init_delay_alloc(A, gcmap);
@@ -166,6 +184,10 @@ WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_sized_for_vm(size_t kv_count)
 WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_copy_for_vm(const woort_GCMap* src)
 {
     woort_GCMap* const dst = woort_GCMap_new_with_sized_for_vm(src->m_size);
+
+    /* 空映射没有可拷贝的键值，woort_GCMap_copy 里的 reserve(0) 反而会分配桶 */
+    if (src->m_size == 0)
+        return dst;
 
     /* dst 是空的、src 的键互不相同：正好 m_size 次插入都落在预留的容量里，不会再分配 */
     void* const buckets = dst->m_buckets;

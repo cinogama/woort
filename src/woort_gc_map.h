@@ -18,11 +18,12 @@ extern const woort_GCUnitProxy WOORT_GCMAP_UNIT_PROXY;
 WOORT_NODISCARD woort_GCMap* woort_GCMap_new(void);
 
 /*
- * 创建映射并为 kv_count 对键值预留好容量，等价于 woort_GCMap_new() 之后
- * woort_GCMap_reserve(map, kv_count)。用于构造期间没有地方安放实例的调用方
- * （VM 的 MKMAP*、装箱值的副本），约定同 woort_GCVec_new_with_sized_for_vm：
- * 预留发生在实例标注为就绪之前，分配失败让出 GC 作用域时实例不会被回收，
- * 调用方不必先把实例写进栈里。容量一次到位，之后插入不超过 kv_count 个不同的键时不再分配。
+ * 创建映射并为 kv_count 对键值预留好容量（容量的计算同 woort_GCMap_reserve；
+ * kv_count 为 0 时不分配数据区，与 woort_GCMap_new() 创建的映射相同）。
+ * 用于构造期间没有地方安放实例的调用方（VM 的 MKMAP*、装箱值的副本），
+ * 约定同 woort_GCVec_new_with_sized_for_vm：分配在实例标注为就绪之前完成，
+ * 分配失败让出 GC 作用域时实例不会被回收，调用方不必先把实例写进栈里。
+ * 容量一次到位，之后插入不超过 kv_count 个不同的键时不再分配。
  */
 WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_sized_for_vm(size_t kv_count);
 
