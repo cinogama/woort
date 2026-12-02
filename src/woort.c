@@ -262,7 +262,7 @@ void woort_CodeEnv_set_const_buffer(
     assert(buf != NULL);
 
     const woort_GCString* str =
-        woort_GCString_make_string_for_env_constant(code_env, buf, buflen);
+        woort_GCString_make_string(buf, buflen);
 
     assert(str != NULL);
 
@@ -320,8 +320,7 @@ void woort_CodeEnv_set_const_script_closure(
     _woort_CodeEnv_assert_gc_scope();
 
     woort_GCClosure* const closure =
-        woort_GCClosure_new_script_func_for_env_constant(
-            code_env, val);
+        woort_GCClosure_new_script_func(val);
 
     assert(closure != NULL);
 
@@ -345,8 +344,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_const_extern_closure(
     _woort_CodeEnv_assert_gc_scope();
 
     woort_GCClosure* const closure =
-        woort_GCClosure_new_native_func_for_env_constant(
-            code_env, val);
+        woort_GCClosure_new_native_func(val);
 
     assert(closure != NULL);
 
@@ -367,7 +365,7 @@ void woort_CodeEnv_set_const_box_int(
     assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
     _woort_CodeEnv_assert_gc_scope();
 
-    woort_DynBox boxed = woort_DynBox_box_int_for_env_constant(code_env, val);
+    woort_DynBox boxed = woort_DynBox_box_int(val);
     woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
     (void)woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_BOX_INT, NULL, NULL);
@@ -382,7 +380,7 @@ void woort_CodeEnv_set_const_box_real(
     assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
     _woort_CodeEnv_assert_gc_scope();
 
-    woort_DynBox boxed = woort_DynBox_box_real_for_env_constant(code_env, val);
+    woort_DynBox boxed = woort_DynBox_box_real(val);
     woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
     (void)woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_BOX_REAL, NULL, NULL);
@@ -415,7 +413,7 @@ void woort_CodeEnv_set_const_struct(
     assert(member_count == 0 || members != NULL);
 
     woort_GCStruct* const s = 
-        woort_GCStruct_new_for_env_constant(code_env, member_count);
+        woort_GCStruct_new(member_count);
 
     assert(s != NULL);
 

@@ -117,10 +117,6 @@ woort_DynBox woort_DynBox_box_real(woort_Real val);
 woort_DynBox woort_DynBox_box_bool(bool val);
 woort_DynBox woort_DynBox_box(woort_Value val, woort_BoxValueType type);
 
-/* 用于常量池（带 GC 写屏障） */
-woort_DynBox woort_DynBox_box_int_for_env_constant(woort_CodeEnv* cenv, woort_Int val);
-woort_DynBox woort_DynBox_box_real_for_env_constant(woort_CodeEnv* cenv, woort_Real val);
-
 /* 带写屏障的装箱（写入 GC 可观测位置时用，见 gc.md） */
 void woort_DynBox_box_int_with_barrier(woort_DynBox* dst, woort_Int val);
 void woort_DynBox_box_real_with_barrier(woort_DynBox* dst, woort_Real val);

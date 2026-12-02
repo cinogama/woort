@@ -20,23 +20,6 @@ const woort_GCUnitProxy WOORT_GCSTRING_UNIT_PROXY = {
     .m_marker = NULL,
 };
 
-WOORT_NODISCARD const woort_GCString* woort_GCString_make_string_for_env_constant(
-    woort_CodeEnv* cenv, const char* str, size_t len)
-{
-    woort_GCString* const gcstr = _woort_GCUnit_alloc_for_env_constant(
-        cenv, sizeof(woort_GCString) + len + 1);
-
-    gcstr->m_gc_unit.m_proxy = &WOORT_GCSTRING_UNIT_PROXY;
-    gcstr->m_length = len;
-
-    memcpy(gcstr->m_content, str, len);
-    gcstr->m_content[len] = '\0';
-
-    woort_GCUnit_init_delay_alloc(O, gcstr);
-
-    return gcstr;
-}
-
 WOORT_NODISCARD const woort_GCString* woort_GCString_make_string(const char* str, size_t len)
 {
     woort_GCString* const gcstr =

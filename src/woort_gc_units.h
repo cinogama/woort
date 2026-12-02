@@ -28,17 +28,6 @@ woort_gc_units.h
 
 void _woort_GCUnit_alloc_failed(void);
 
-/*
- * Allocate a GC unit for use as a CodeEnv constant. The caller is inside the
- * GC scope (see the woort_CodeEnv_set_const_* notes in woort.h). Retries on
- * OOM through _woort_GCUnit_alloc_failed(), which drops the marking sync
- * lock for the duration of the synchronous round. cenv is not used any more
- * and is only kept for the *_for_env_constant() wrappers. Returns a non-NULL
- * pointer.
- */
-WOORT_NODISCARD void* _woort_GCUnit_alloc_for_env_constant(
-    woort_CodeEnv* cenv, size_t size);
-
 WOORT_NODISCARD bool woort_GCUnit_bootup(void);
 void woort_GCUnit_shutdown(void);
 

@@ -155,46 +155,6 @@ WOORT_NODISCARD woort_DynBox woort_DynBox_box_bool(bool val)
     return result;
 }
 
-WOORT_NODISCARD woort_DynBox woort_DynBox_box_real_for_env_constant(woort_CodeEnv* cenv, woort_Real val)
-{
-    woort_DynBox result;
-    if (!_woort_try_box_float63(val, &result.m_boxed))
-    {
-        woort_BoxedExValue* const ex_box = _woort_GCUnit_alloc_for_env_constant(
-            cenv, sizeof(woort_BoxedExValue));
-
-        ex_box->m_unit.m_proxy = &WOORT_EX_BOX_PROXY;
-
-        ex_box->m_is_int = false;
-        ex_box->m_real = val;
-
-        woort_GCUnit_init_delay_alloc(O, ex_box);
-
-        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
-    }
-    return result;
-}
-
-WOORT_NODISCARD woort_DynBox woort_DynBox_box_int_for_env_constant(woort_CodeEnv* cenv, woort_Int val)
-{
-    woort_DynBox result;
-    if (!_woort_try_box_int62(val, &result.m_boxed))
-    {
-        woort_BoxedExValue* const ex_box = _woort_GCUnit_alloc_for_env_constant(
-            cenv, sizeof(woort_BoxedExValue));
-
-        ex_box->m_unit.m_proxy = &WOORT_EX_BOX_PROXY;
-
-        ex_box->m_is_int = true;
-        ex_box->m_int = val;
-
-        woort_GCUnit_init_delay_alloc(O, ex_box);
-
-        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
-    }
-    return result;
-}
-
 WOORT_NODISCARD woort_DynBox woort_DynBox_box(woort_Value val, woort_BoxValueType type)
 {
     switch (type)

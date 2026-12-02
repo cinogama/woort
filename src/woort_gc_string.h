@@ -14,8 +14,6 @@ woort_gc_string.h
 
 extern const woort_GCUnitProxy WOORT_GCSTRING_UNIT_PROXY;
 
-WOORT_NODISCARD const woort_GCString* woort_GCString_make_string_for_env_constant(
-    woort_CodeEnv* cenv, const char* str, size_t len);
 WOORT_NODISCARD const woort_GCString* woort_GCString_make_string(
     const char* str, size_t len);
 WOORT_NODISCARD const woort_GCString* woort_GCString_make_format_va(

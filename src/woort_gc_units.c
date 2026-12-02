@@ -1,7 +1,6 @@
 #include "woort.h"
 
 #include "woort_gc_units.h"
-#include "woort_codeenv.h"
 #include "woort_gc.h"
 #include "woort_vm.h"
 #include "woort_diagnosis.h"
@@ -21,31 +20,6 @@ WOORT_NODISCARD bool woort_GCUnit_bootup(void)
 void woort_GCUnit_shutdown(void)
 {
     woort_mutex_destroy(g_gcunit_alloc_failed_log_mx);
-}
-
-/*
- * 常量都在调用方处于 GC 作用域时分配（见 woort_CodeEnv_set_const_* 的说明）。
- * cenv 在这里已经用不上：以前分配失败时要靠它放开 CodeEnv 的锁，现在由 _woort_GCUnit_alloc_failed()
- * 放掉当前线程可能持有的标记同步锁。
- */
-WOORT_NODISCARD void* _woort_GCUnit_alloc_for_env_constant(
-    woort_CodeEnv* cenv, size_t size)
-{
-    (void)cenv;
-
-    void* ptr;
-    do
-    {
-        ptr = woort_mem_allocate_begin(size);
-
-        if (ptr != NULL)
-            break;
-
-        _woort_GCUnit_alloc_failed();
-
-    } while (true);
-
-    return ptr;
 }
 
 void _woort_GCUnit_alloc_failed(void)
