@@ -340,6 +340,8 @@ struct woort_IRv2Global
     /* OPTIONAL */ const char* m_name;
 };
 
+/* 函数的内联标注 woort_IRv2InlineMode 在公共头里（include/woort_irv2.h） */
+
 struct woort_IRv2Native
 {
     woort_IRv2Compiler* m_compiler;
@@ -359,8 +361,13 @@ struct woort_IRv2Function
     uint8_t m_return_type;   /* woort_IRv2Type */
     uint8_t m_exported;
     uint8_t m_used_as_template;   /* 被 mkclosure 当作模板：finish 时要给它分配闭包常量 */
+    uint8_t m_inline;             /* woort_IRv2InlineMode：调用方对它的内联标注 */
+    uint8_t m_inlined;            /* finish 时有调用被内联进了这个函数 */
     uint32_t m_param_count;
     uint32_t m_captured_count;
+
+    /* 在编译器函数表里的下标 */
+    uint32_t m_index;
 
     /* 参数与捕获值的类型数组（长度分别是 m_param_count、m_captured_count） */
     /* OPTIONAL */ woort_IRv2Type* m_param_types;
@@ -475,6 +482,14 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_alias(
     uint8_t type);
 
 /*
+ * 在 f 里声明一个变量（不带名字）。finish 之后（m_finished == 1）公共接口不再允许建变量，
+ * 内联器用这个给克隆进来的指令建变量。
+ */
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* _woort_IRv2_new_variable(
+    woort_IRv2Function* f,
+    uint8_t type);
+
+/*
  * 把一个操作数的使用记在它的根上。value 属于另一个函数、类型为 VOID、
  * 或在实参 / 元素列表之外使用展开值，都是误用。
  */
@@ -523,3 +538,15 @@ WOORT_NODISCARD bool _woort_IRv2_is_consumer(uint8_t kind);
  * 调用的先后不能变，陷入之前已经发生的副作用也不能变。
  */
 WOORT_NODISCARD bool _woort_IRv2_is_barrier(uint8_t kind);
+
+/* ========================================================================
+ * finish 期间的内联（woort_irv2_inline.c）
+ * ======================================================================== */
+
+/*
+ * 把模块里的直接调用（WOORT_IRV2_OP_CALL）按 g_woort_settings.m_optimize_inline_call 的挡位内联进调用方，
+ * 再对内联过的函数折叠常量、剪掉常量条件分支、合并直线块。在 lowering 之前调用；
+ * 挡位为 0、调试变量模式或者一个调用也没内联时什么都不改。返回 false 表示 OOM。
+ */
+WOORT_NODISCARD bool _woort_IRv2_inline_all(
+    woort_IRv2Compiler* c);

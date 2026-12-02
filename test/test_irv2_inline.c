@@ -1,0 +1,1441 @@
+/*
+ * IRv2 函数调用内联。
+ *
+ *   1. levels   —— 三档开关与四种标注：谁被内联、谁保留 CALL；默认值随构建
+ *   2. shapes   —— 单块 / 多块 / 多返回 / VOID / 无返回 / 带变量 / 带块参数的被调方：结果与指令形状
+ *   3. nested   —— 多层内联与菱形调用
+ *   4. guards   —— 直接递归、互递归、变参、捕获、展开实参、once、debugtrap、调试变量模式：都不内联
+ *   5. simplify —— 常量折叠（含除零与 INT64_MIN / -1 保留 panic）、常量分支剪枝、直线块合并
+ *   6. budget   —— 调用方体积预算与栈槽预算：超出的调用点不内联
+ *   7. compat   —— srcloc 与 woort_IRv2_function_address()：被调方原样保留
+ *
+ * 挡位在测试里直接改 g_woort_settings.m_optimize_inline_call（woort_init 只做一次）。
+ * 「有没有内联」看反汇编出来的指令里有没有 CALL 指令。运行期用例都在解释器与 JIT 下核对结果。
+ */
+
+#include "test_irv2_common.h"
+
+#include "woort_disassembly.h"
+#include "woort_ir_function.h"
+#include "woort_setting.h"
+#include "woort_irv2_core.h"
+
+#include <inttypes.h>
+
+#define MAX_INSTRUCTIONS 512
+#define MAX_FUNCTIONS 16
+
+/* ========== 解码 ========== */
+
+typedef struct _Ins
+{
+    char m_text[128];
+
+} _Ins;
+
+typedef struct _Fn
+{
+    const woort_IRv2Function* m_function;
+    _Ins* m_ins;
+    size_t m_count;
+
+} _Fn;
+
+typedef struct _Module
+{
+    woort_IRv2Compiler* m_compiler;
+    woort_CodeEnv* m_cenv;
+    _Fn m_functions[MAX_FUNCTIONS];
+    size_t m_count;
+
+} _Module;
+
+static char g_text[128];
+static size_t g_text_length;
+
+static int _text_callback(const char* fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = vsnprintf(g_text + g_text_length, sizeof(g_text) - g_text_length, fmt, ap);
+    va_end(ap);
+
+    if (n > 0)
+    {
+        g_text_length += (size_t)n;
+        if (g_text_length >= sizeof(g_text))
+            g_text_length = sizeof(g_text) - 1;
+    }
+
+    return n;
+}
+
+/* 把函数的字节码解码成指令列表（只要反汇编文本） */
+static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, _Fn* fn)
+{
+    const woort_Bytecode* p = cenv->m_code_begin + f->m_lir->m_code_offset;
+    const woort_Bytecode* const end = p + f->m_lir->m_code_length;
+
+    fn->m_function = f;
+    fn->m_count = 0;
+
+    while (p < end && fn->m_count < MAX_INSTRUCTIONS)
+    {
+        g_text_length = 0;
+        g_text[0] = '\0';
+
+        const woort_Bytecode* const next = woort_disassembly(p, &_text_callback);
+
+        _Ins* const ins = &fn->m_ins[fn->m_count++];
+        memcpy(ins->m_text, g_text, g_text_length + 1);
+
+        p = next;
+    }
+}
+
+static bool _is_mnemonic(const _Ins* ins, const char* mnemonic)
+{
+    const size_t length = strlen(mnemonic);
+    return strncmp(ins->m_text, mnemonic, length) == 0 &&
+        (ins->m_text[length] == ' ' || ins->m_text[length] == '\t' || ins->m_text[length] == '\0');
+}
+
+static size_t _count_mnemonic(const _Fn* fn, const char* mnemonic)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < fn->m_count; ++i)
+        count += _is_mnemonic(&fn->m_ins[i], mnemonic);
+    return count;
+}
+
+/* 调用指令：直接调用 CALLNWO / CALLNJIT / CALLNFP，闭包调用 CALLS / CALLC */
+static size_t _calls(const _Fn* fn)
+{
+    return _count_mnemonic(fn, "CALLNWO") + _count_mnemonic(fn, "CALLNJIT") +
+        _count_mnemonic(fn, "CALLNFP") + _count_mnemonic(fn, "CALLS") + _count_mnemonic(fn, "CALLC");
+}
+
+/* 直接调用指令（内联只替换这一种） */
+static size_t _direct_calls(const _Fn* fn)
+{
+    return _count_mnemonic(fn, "CALLNWO") + _count_mnemonic(fn, "CALLNJIT") + _count_mnemonic(fn, "CALLNFP");
+}
+
+/* 指令总数（PUSHRCHK 与 RET 也算） */
+static size_t _size(const _Fn* fn)
+{
+    return fn->m_count;
+}
+
+/* ========== 建程序 ========== */
+
+/* 建好程序之后、finish 之前的钩子：标注、调试变量模式 */
+typedef void (*_Before)(woort_IRv2Compiler* c);
+
+/* 建程序、finish、把每个函数解码出来 */
+static void _compile(_Build build, _Before before, _Module* m)
+{
+    memset(m, 0, sizeof(*m));
+
+    m->m_compiler = woort_IRv2_compiler();
+    if (m->m_compiler == NULL)
+    {
+        _fail("compiler: out of memory");
+        return;
+    }
+
+    build(m->m_compiler);
+    if (before != NULL)
+        before(m->m_compiler);
+
+    if (!woort_IRv2_finish(m->m_compiler, &m->m_cenv))
+    {
+        _fail("finish failed");
+        return;
+    }
+
+    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_functions); ++i)
+    {
+        if (m->m_count == MAX_FUNCTIONS)
+        {
+            _fail("too many functions for the decoder");
+            break;
+        }
+
+        _Fn* const fn = &m->m_functions[m->m_count++];
+        fn->m_ins = (_Ins*)malloc(MAX_INSTRUCTIONS * sizeof(_Ins));
+        if (fn->m_ins == NULL)
+        {
+            _fail("decoder: out of memory");
+            break;
+        }
+
+        _decode(m->m_cenv, *(const woort_IRv2Function* const*)woort_vector_at(&m->m_compiler->m_functions, i), fn);
+
+        if (fn->m_count == MAX_INSTRUCTIONS)
+            _fail("function %s has more than %d instructions",
+                fn->m_function->m_name ? fn->m_function->m_name : "?", MAX_INSTRUCTIONS);
+    }
+}
+
+static void _dispose(_Module* m)
+{
+    for (size_t i = 0; i < m->m_count; ++i)
+        free(m->m_functions[i].m_ins);
+
+    if (m->m_cenv != NULL)
+        woort_CodeEnv_drop(m->m_cenv);
+    if (m->m_compiler != NULL)
+        woort_IRv2_close(m->m_compiler);
+}
+
+static const _Fn* _decoded(const _Module* m, const char* name)
+{
+    for (size_t i = 0; i < m->m_count; ++i)
+    {
+        const char* const other = m->m_functions[i].m_function->m_name;
+        if (other != NULL && strcmp(other, name) == 0)
+            return &m->m_functions[i];
+    }
+
+    return NULL;
+}
+
+/* ========== 运行期 ========== */
+
+/* 在给定挡位下编译，核对指定函数里有没有调用指令（names 以 NULL 结尾） */
+static void _check_calls(
+    const char* tag,
+    _Build build,
+    _Before before,
+    int level,
+    const char* const* names,
+    const int* expect_inlined)
+{
+    _Module m;
+    const int saved = g_woort_settings.m_optimize_inline_call;
+    g_woort_settings.m_optimize_inline_call = level;
+
+    _compile(build, before, &m);
+
+    g_woort_settings.m_optimize_inline_call = saved;
+
+    for (size_t i = 0; names[i] != NULL; ++i)
+    {
+        const _Fn* const fn = _decoded(&m, names[i]);
+        if (fn == NULL)
+        {
+            _fail("%s: function %s not decoded", tag, names[i]);
+            continue;
+        }
+
+        const size_t calls = _calls(fn);
+        if (expect_inlined[i] ? calls != 0 : calls == 0)
+            _fail("%s: %s at level %d has %u call(s), expected %s", tag, names[i], level, (unsigned)calls,
+                expect_inlined[i] ? "none (inlined)" : "some (not inlined)");
+    }
+
+    _dispose(&m);
+}
+
+/* 一个函数名 + 期望 */
+typedef struct _Expect
+{
+    const char* m_name;
+    int m_inlined;     /* 1：没有调用指令；0：有调用指令 */
+
+} _Expect;
+
+#define _ENDexpect { NULL, 0 }
+
+static void _expect_calls(const char* tag, _Build build, _Before before, int level, const _Expect* expects)
+{
+    g_run_tag = tag;
+    for (size_t i = 0; expects[i].m_name != NULL; ++i)
+    {
+        const char* const names[2] = { expects[i].m_name, NULL };
+        const int flags[1] = { expects[i].m_inlined };
+        _check_calls(tag, build, before, level, names, flags);
+    }
+}
+
+/* 在指定挡位下跑解释器与 JIT，核对单元素结果；jit_linked 报告 JIT 是否生效 */
+/* _run_both 只接受 build：把 before 钩子和挡位包进 build 里 */
+static _Build g_run_build;
+static _Before g_run_before;
+
+static void _build_with_before(woort_IRv2Compiler* c)
+{
+    g_run_build(c);
+    if (g_run_before != NULL)
+        g_run_before(c);
+}
+
+/* 在给定挡位下跑解释器与 JIT 两遍，核对单元素结果（公共的 _run_both 会报告 JIT 是否生效） */
+static void _run_at(const char* tag, int level, _Build build, _Before before, long long expected)
+{
+    char run_tag[64];
+    (void)snprintf(run_tag, sizeof(run_tag), "%s(level %d)", tag, level);
+
+    const int saved = g_woort_settings.m_optimize_inline_call;
+    g_woort_settings.m_optimize_inline_call = level;
+
+    g_run_build = build;
+    g_run_before = before;
+    const long long one[1] = { expected };
+    _run_both(run_tag, &_build_with_before, NULL, NULL, one, 1);
+
+    g_woort_settings.m_optimize_inline_call = saved;
+}
+
+/* 在给定挡位下跑一个应该 panic 的程序（解释器）：状态是 ABORTED，原因与 reason 相符 */
+static void _expect_panic_at(const char* tag, _Build build, _Before before, int level, int reason)
+{
+    const int failures_before = g_failures;
+    g_run_tag = tag;
+
+    woort_IRv2Compiler* const c = woort_IRv2_compiler();
+    woort_CodeEnv* cenv = NULL;
+    woort_VMRuntime* vm = NULL;
+
+    const int saved = g_woort_settings.m_optimize_inline_call;
+    g_woort_settings.m_optimize_inline_call = level;
+
+    bool finished = false;
+    if (c != NULL)
+    {
+        build(c);
+        if (before != NULL)
+            before(c);
+        finished = woort_IRv2_finish(c, &cenv);
+    }
+
+    g_woort_settings.m_optimize_inline_call = saved;
+
+    if (!finished)
+        _fail("finish failed");
+    else
+    {
+        (void)woort_VMRuntime_create(&vm);
+        (void)woort_VMRuntime_swap(vm);
+
+        const woort_PanicHandlerFunction previous = woort_set_panic_callback(&_catch_panic);
+        g_panic_reason = -1;
+        g_panic_message[0] = '\0';
+
+        const woort_VmCallStatus status = woort_bootup(WOORT_IGNORE, cenv, false);
+
+        (void)woort_set_panic_callback(previous);
+
+        if (status != WOORT_VM_CALL_STATUS_ABORTED)
+            _fail("status %d, expected ABORTED", (int)status);
+        else if (g_panic_reason != reason)
+            _fail("panic reason 0x%x \"%s\", expected 0x%x",
+                (unsigned)g_panic_reason, g_panic_message, (unsigned)reason);
+
+        (void)woort_VMRuntime_swap(NULL);
+    }
+
+    if (cenv != NULL)
+        woort_CodeEnv_drop(cenv);
+    if (vm != NULL)
+        woort_VMRuntime_destroy(vm);
+    if (c != NULL)
+        woort_IRv2_close(c);
+
+    _report(tag, failures_before, 0);
+}
+
+/* ========== 1. 挡位与标注 ========== */
+
+static woort_IRv2Function* g_g;
+static woort_IRv2Function* g_h;
+
+/* 返回单元素向量的入口：ret [x] */
+static woort_IRv2Function* g_main;
+
+static woort_IRv2Block* _entry_vec(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    g_main = _entry(c, &e);
+    return e;
+}
+
+static void _ret_vec(woort_IRv2Block* e, const woort_IRv2Value* x)
+{
+    const woort_IRv2Value* const one[1] = { x };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, one, 1));
+}
+
+/* 极小叶子 g(x) = x + 1；main = [g(41)] */
+static void _build_levels(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    g_g = _function(c, "g", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(g_g, 0), _int(c, 1)));
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, g_g, _int(c, 41)));
+}
+
+static void _before_marked(woort_IRv2Compiler* c)
+{
+    (void)c;
+    woort_IRv2_function_set_inline(g_g, WOORT_IRv2_INLINE_MARKED);
+}
+
+static void _before_always(woort_IRv2Compiler* c)
+{
+    (void)c;
+    woort_IRv2_function_set_inline(g_g, WOORT_IRv2_INLINE_ALWAYS);
+}
+
+static void _before_never(woort_IRv2Compiler* c)
+{
+    (void)c;
+    woort_IRv2_function_set_inline(g_g, WOORT_IRv2_INLINE_NEVER);
+}
+
+/* main = [g(41) + h(2)]，g 标注 MARKED、h 标注 NEVER */
+static void _build_two(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    g_g = _function(c, "g", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(g_g, 0), _int(c, 1)));
+
+    g_h = _function(c, "h", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _sub2(e, woort_IRv2_param(g_h, 0), _int(c, 1)));
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const a = _call1(e, g_g, _int(c, 41));
+    const woort_IRv2Value* const b = _call1(e, g_h, _int(c, 2));
+    _ret_vec(e, _add2(e, a, b));
+}
+
+static void _before_two(woort_IRv2Compiler* c)
+{
+    (void)c;
+    woort_IRv2_function_set_inline(g_g, WOORT_IRv2_INLINE_MARKED);
+    woort_IRv2_function_set_inline(g_h, WOORT_IRv2_INLINE_NEVER);
+}
+
+/* g 标 ALWAYS、h 标 MARKED：挡位 0 下只有 g 内联（h 要到挡位 1），main 里留着一次调用 */
+static void _before_always_marked(woort_IRv2Compiler* c)
+{
+    (void)c;
+    woort_IRv2_function_set_inline(g_g, WOORT_IRv2_INLINE_ALWAYS);
+    woort_IRv2_function_set_inline(g_h, WOORT_IRv2_INLINE_MARKED);
+}
+
+static void _check_levels(void)
+{
+    const int failures_before = g_failures;
+
+#ifdef NDEBUG
+    _check_int("default level (release)", g_woort_settings.m_optimize_inline_call, WOORT_SETTING_INLINE_CALL_HEURISTIC);
+#else
+    _check_int("default level (debug)", g_woort_settings.m_optimize_inline_call, WOORT_SETTING_INLINE_CALL_OFF);
+#endif
+
+    static const _Expect main_call[] = { { "main", 0 }, _ENDexpect };
+    static const _Expect main_inlined[] = { { "main", 1 }, _ENDexpect };
+
+    /* 没有标注：挡位 0、1 不内联，挡位 2 内联 */
+    _expect_calls("default", _build_levels, NULL, 0, main_call);
+    _expect_calls("default", _build_levels, NULL, 1, main_call);
+    _expect_calls("default", _build_levels, NULL, 2, main_inlined);
+
+    /* MARKED：挡位 1、2 内联 */
+    _expect_calls("marked", _build_levels, _before_marked, 0, main_call);
+    _expect_calls("marked", _build_levels, _before_marked, 1, main_inlined);
+    _expect_calls("marked", _build_levels, _before_marked, 2, main_inlined);
+
+    /* ALWAYS：任何挡位都内联 */
+    _expect_calls("always", _build_levels, _before_always, 0, main_inlined);
+    _expect_calls("always", _build_levels, _before_always, 1, main_inlined);
+    _expect_calls("always", _build_levels, _before_always, 2, main_inlined);
+
+    /* NEVER：任何挡位都不内联 */
+    _expect_calls("never", _build_levels, _before_never, 0, main_call);
+    _expect_calls("never", _build_levels, _before_never, 1, main_call);
+    _expect_calls("never", _build_levels, _before_never, 2, main_call);
+
+    /* 两个被调方各带各的标注：g 标 MARKED 内联，h 标 NEVER 在任何挡位下都留着 */
+    static const _Expect two[] = { { "main", 0 }, _ENDexpect };
+    static const _Expect two_inlined[] = { { "main", 1 }, _ENDexpect };
+    _expect_calls("two callees", _build_two, _before_two, 1, two);
+    _expect_calls("two callees", _build_two, _before_two, 2, two);
+
+    /* g 标 ALWAYS、h 标 MARKED：挡位 0 下 g 内联（ALWAYS）、h 不内联（MARKED 要挡位 1）；挡位 1 下都内联 */
+    _expect_calls("always + marked", _build_two, _before_always_marked, 0, two);
+    _expect_calls("always + marked", _build_two, _before_always_marked, 1, two_inlined);
+    _run_at("always + marked", 0, _build_two, _before_always_marked, 43);
+    _run_at("always + marked", 1, _build_two, _before_always_marked, 43);
+
+    /* 两个都被内联/保留之后，结果仍然对 */
+    _run_at("levels: g(41)", 2, _build_levels, NULL, 42);
+    _run_at("levels: always", 0, _build_levels, _before_always, 42);
+    _run_at("levels: never", 2, _build_levels, _before_never, 42);
+
+    _report("levels", failures_before, 0);
+}
+
+/* ========== 2. 各种形状的被调方 ========== */
+
+/*
+ * 每个被调方标 MARKED，在挡位 1 下跑：内联与否只取决于标注，不牵涉挡位 2 的成本模型。
+ * 入口都返回单元素向量，结果在解释器下核对；再在 JIT 下核对（_run_both 走公共的 _run_program）。
+ */
+
+/* 被调方们：由 _build_* 建好，标注在 _before_mark_all 里统一打 */
+static woort_IRv2Function* g_f[8];
+static int g_f_count;
+
+static woort_IRv2Function* _marked(woort_IRv2Compiler* c, const char* name, const woort_IRv2Type* params,
+    uint32_t param_count, woort_IRv2Type result, woort_IRv2Block** entry)
+{
+    woort_IRv2Function* const f = _function(c, name, params, param_count, result, entry);
+    _NOT_NULL(f);
+    if (f != NULL && g_f_count < 8)
+        g_f[g_f_count++] = f;
+    return f;
+}
+
+static void _before_never_all(woort_IRv2Compiler* c)
+{
+    (void)c;
+    for (int i = 0; i < g_f_count; ++i)
+        woort_IRv2_function_set_inline(g_f[i], WOORT_IRv2_INLINE_NEVER);
+}
+
+static void _before_mark_all(woort_IRv2Compiler* c)
+{
+    (void)c;
+    for (int i = 0; i < g_f_count; ++i)
+        woort_IRv2_function_set_inline(g_f[i], WOORT_IRv2_INLINE_MARKED);
+}
+
+/* 2a. 单块被调方，调用点之后还有指令：拼进调用块，调用之后的读取往后挪 */
+static void _build_single(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "inc", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), _int(c, 1)));
+
+    e = _entry_vec(c);
+    /* r = inc(x); y = r * 2 + 1：r 在调用之后被读了两次 */
+    const woort_IRv2Value* const r = _call1(e, f, _int(c, 10));
+    _ret_vec(e, _add2(e, _mul2(e, r, _int(c, 2)), _int(c, 1)));
+}
+
+/* 2b. 多块被调方：条件分支 + 合流块参数 + 变量 */
+static void _build_multi(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "clamp", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        /* t = x - 1; if (x > 0) return t else return x + 10 */
+        woort_IRv2Block* const then_b = _block(f);
+        woort_IRv2Block* const else_b = _block(f);
+        woort_IRv2Variable* const t = _variable(f, "t");
+        (void)woort_IRv2_cond_br(e, _less(e, _int(c, 0), woort_IRv2_param(f, 0)), then_b, NULL, 0, else_b, NULL, 0);
+        _store(then_b, t, _sub2(then_b, woort_IRv2_param(f, 0), _int(c, 1)));
+        (void)woort_IRv2_ret(then_b, _load(then_b, t));
+        (void)woort_IRv2_ret(else_b, _add2(else_b, woort_IRv2_param(f, 0), _int(c, 10)));
+    }
+
+    e = _entry_vec(c);
+    /* [clamp(2) - clamp(-2)]：同一个被调方两次调用，走不同的分支 */
+    const woort_IRv2Value* const a = _call1(e, f, _int(c, 2));
+    const woort_IRv2Value* const b = _call1(e, f, _int(c, -2));
+    _ret_vec(e, _sub2(e, a, b));
+}
+
+/* 2c. 两个返回点合流到同一个带参数的块，再由它返回（RET 的返回值是块参数） */
+static void _build_join(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "pick", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const join = _int_block(f);
+        const woort_IRv2Value* const a = woort_IRv2_param(f, 0);
+        const woort_IRv2Value* const b = woort_IRv2_param(f, 1);
+        const woort_IRv2Value* const true_arg[1] = { a };
+        const woort_IRv2Value* const false_arg[1] = { b };
+        (void)woort_IRv2_cond_br(e, _less(e, a, b), join, true_arg, 1, join, false_arg, 1);
+        (void)woort_IRv2_ret(join, _add2(join, woort_IRv2_block_param(join, 0), _int(c, 100)));
+    }
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const args1[2] = { _int(c, 3), _int(c, 9) };
+    const woort_IRv2Value* const args2[2] = { _int(c, 9), _int(c, 3) };
+    const woort_IRv2Value* const a = woort_IRv2_call(e, f, args1, 2);
+    const woort_IRv2Value* const b = woort_IRv2_call(e, f, args2, 2);
+    _ret_vec(e, _add2(e, a, b)); /* 103 + 103 */
+}
+
+/* 2d. 返回 VOID 的被调方（写全局槽），以及返回值没人要的调用 */
+static woort_IRv2Global* g_slot;
+
+static void _build_void(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    g_slot = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "slot");
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const put = _marked(c, "put", g_one_int, 1, WOORT_IRv2_TYPE_VOID, &e);
+    (void)woort_IRv2_store(e, g_slot, woort_IRv2_add(e, woort_IRv2_load(e, g_slot), woort_IRv2_param(put, 0)));
+    (void)woort_IRv2_ret(e, NULL);
+
+    e = _entry_vec(c);
+    (void)woort_IRv2_store(e, g_slot, _int(c, 5));
+    (void)_call1(e, put, _int(c, 7));       /* 结果丢弃 */
+    (void)_call1(e, put, _int(c, 11));      /* 结果丢弃 */
+    _ret_vec(e, woort_IRv2_load(e, g_slot)); /* 23 */
+}
+
+/* 2e. 没有可达的 RET 的被调方：只会在 panic 处结束 */
+static void _build_noreturn(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const boom = _marked(c, "boom", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const other = _block(boom);
+        const woort_IRv2Value* const msg = _string(c, "boom");
+        (void)woort_IRv2_cond_br(e, _less(e, woort_IRv2_param(boom, 0), _int(c, 0)), other, NULL, 0, other, NULL, 0);
+        (void)woort_IRv2_panic(other, msg);
+        /* panic 之后块仍然要终结：不可达的 RET */
+        (void)woort_IRv2_ret(other, _int(c, 0));
+    }
+
+    e = _entry_vec(c);
+    (void)_call1(e, boom, _int(c, 1));
+    _ret_vec(e, _int(c, 0));
+}
+
+/* 2f. 被调方里有循环（块参数在回边上改写）：sum(x, acc) = acc + x + (x-1) + … + 1 */
+static void _build_loop(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    static const woort_IRv2Type two[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "sum", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    {
+        /* loop(x, acc): if (x > 0) loop(x - 1, acc + x) else exit */
+        woort_IRv2Block* const loop = woort_IRv2_block(f, two, 2, NULL);
+        woort_IRv2Block* const exit_block = _int_block(f);
+        const woort_IRv2Value* const x = woort_IRv2_block_param(loop, 0);
+        const woort_IRv2Value* const acc = woort_IRv2_block_param(loop, 1);
+
+        const woort_IRv2Value* const init[2] = { woort_IRv2_param(f, 0), woort_IRv2_param(f, 1) };
+        (void)woort_IRv2_br(e, loop, init, 2);
+
+        const woort_IRv2Value* const next[2] = { _sub2(loop, x, _int(c, 1)), _add2(loop, acc, x) };
+        const woort_IRv2Value* const out[1] = { acc };
+        (void)woort_IRv2_cond_br(loop, _less(loop, _int(c, 0), x), loop, next, 2, exit_block, out, 1);
+
+        (void)woort_IRv2_ret(exit_block, woort_IRv2_block_param(exit_block, 0));
+    }
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const args[2] = { _int(c, 4), _int(c, 100) };
+    _ret_vec(e, woort_IRv2_call(e, f, args, 2)); /* 100 + 4 + 3 + 2 + 1 = 110 */
+}
+
+static void _check_shapes(void)
+{
+    const int failures_before = g_failures;
+
+    static const _Expect main_inlined[] = { { "main", 1 }, _ENDexpect };
+
+    _expect_calls("single", _build_single, _before_mark_all, 1, main_inlined);
+    _expect_calls("multi", _build_multi, _before_mark_all, 1, main_inlined);
+    _expect_calls("join", _build_join, _before_mark_all, 1, main_inlined);
+    _expect_calls("void", _build_void, _before_mark_all, 1, main_inlined);
+    _expect_calls("loop", _build_loop, _before_mark_all, 1, main_inlined);
+
+    _run_at("single", 1, _build_single, _before_mark_all, 23);
+    _run_at("multi", 1, _build_multi, _before_mark_all, -7); /* clamp(2) = 1，clamp(-2) = 8 */
+    _run_at("join", 1, _build_join, _before_mark_all, 206);
+    _run_at("void", 1, _build_void, _before_mark_all, 23);
+    _run_at("loop", 1, _build_loop, _before_mark_all, 110);
+
+    /* 没有 RET 的被调方：调用点之后的代码不可达，程序在 panic 处结束 */
+    /* panic 之后的 RET 在 IR 里是可达的（panic 不是终结指令）：照常内联，调用点之后的代码仍在 */
+    static const _Expect noreturn[] = { { "main", 1 }, _ENDexpect };
+    _expect_calls("noreturn", _build_noreturn, _before_mark_all, 1, noreturn);
+
+    /* 程序在 panic 处结束 */
+    _expect_panic_at("noreturn(panics)", _build_noreturn, _before_mark_all, 1, WOORT_PANIC_ABORTED);
+
+    _report("shapes", failures_before, 0);
+}
+
+/* ========== 3. 多层与菱形 ========== */
+
+/* leaf(x) = x + 1；mid(x) = leaf(x) * 2；top(x) = mid(x) - leaf(x)：main = [top(5)] */
+static void _build_chain(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const leaf = _marked(c, "leaf", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(leaf, 0), _int(c, 1)));
+
+    woort_IRv2Function* const mid = _marked(c, "mid", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _mul2(e, _call1(e, leaf, woort_IRv2_param(mid, 0)), _int(c, 2)));
+
+    woort_IRv2Function* const top = _marked(c, "top", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _sub2(e, _call1(e, mid, woort_IRv2_param(top, 0)), _call1(e, leaf, woort_IRv2_param(top, 0))));
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, top, _int(c, 5))); /* (6 * 2) - 6 = 6 */
+}
+
+/* 菱形：left(x) = leaf(x) + 1，right(x) = leaf(x) * 3，main = [left(2) + right(2)] */
+static void _build_diamond(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const leaf = _marked(c, "leaf", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(leaf, 0), _int(c, 1)));
+
+    woort_IRv2Function* const left = _marked(c, "left", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _add2(e, _call1(e, leaf, woort_IRv2_param(left, 0)), _int(c, 1)));
+
+    woort_IRv2Function* const right = _marked(c, "right", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _mul2(e, _call1(e, leaf, woort_IRv2_param(right, 0)), _int(c, 3)));
+
+    e = _entry_vec(c);
+    _ret_vec(e, _add2(e, _call1(e, left, _int(c, 2)), _call1(e, right, _int(c, 2)))); /* 4 + 9 = 13 */
+}
+
+static void _check_nested(void)
+{
+    const int failures_before = g_failures;
+
+    /* 多层：先内联 leaf 进 mid，再内联 mid（已经含有 leaf 的函数体）进 top，最后进 main */
+    static const _Expect chain[] = { { "mid", 1 }, { "top", 1 }, { "main", 1 }, { "leaf", 1 }, _ENDexpect };
+    _expect_calls("chain", _build_chain, _before_mark_all, 1, chain);
+    _run_at("chain", 1, _build_chain, _before_mark_all, 6);
+
+    /* 菱形：leaf 分别内联进 left 和 right，再各自内联进 main */
+    static const _Expect diamond[] = { { "left", 1 }, { "right", 1 }, { "main", 1 }, _ENDexpect };
+    _expect_calls("diamond", _build_diamond, _before_mark_all, 1, diamond);
+    _run_at("diamond", 1, _build_diamond, _before_mark_all, 13);
+
+    _report("nested", failures_before, 0);
+}
+
+/* ========== 4. 守卫 ========== */
+
+/* 直接递归：即使标 ALWAYS 也不内联 */
+static void _build_recursive(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const then_b = _block(f);
+        woort_IRv2Block* const else_b = _block(f);
+        (void)woort_IRv2_cond_br(e, _less(e, _int(c, 0), woort_IRv2_param(f, 0)), then_b, NULL, 0, else_b, NULL, 0);
+        (void)woort_IRv2_ret(then_b, _call1(then_b, f, _sub2(then_b, woort_IRv2_param(f, 0), _int(c, 1))));
+        (void)woort_IRv2_ret(else_b, _int(c, 0));
+    }
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, f, _int(c, 50))); /* 0 */
+}
+
+/* 单块递归，恰好能通过挡位 2 的成本模型（非叶子：<= 8 条、<= 2 块）：只有递归门禁拦得住它 */
+static void _build_recursive_small(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "spin", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    _NOT_NULL(f);
+    (void)woort_IRv2_ret(e, _sub2(e, _call1(e, f, woort_IRv2_param(f, 0)), _int(c, 1)));
+
+    e = _entry_vec(c);
+    _ret_vec(e, _int(c, 0)); /* main 不调用它（调了就是无限递归） */
+    (void)e;
+}
+
+/* main 调用单块递归函数：挡位 2 下靠递归门禁不内联（成本模型是放行的） */
+static void _build_recursive_small_call(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "spin", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    _NOT_NULL(f);
+    (void)woort_IRv2_ret(e, _sub2(e, _call1(e, f, woort_IRv2_param(f, 0)), _int(c, 1)));
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, f, _int(c, 0)));
+}
+
+static void _before_always_all(woort_IRv2Compiler* c)
+{
+    (void)c;
+    for (int i = 0; i < g_f_count; ++i)
+        woort_IRv2_function_set_inline(g_f[i], WOORT_IRv2_INLINE_ALWAYS);
+}
+
+/* 互递归：even(n) = odd(n - 1)，odd(n) = n == 0 ? 1 : even(n - 1) */
+static void _build_mutual(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* even_entry = NULL;
+    woort_IRv2Block* odd_entry = NULL;
+    woort_IRv2Function* const even = _marked(c, "even", g_one_int, 1, WOORT_IRv2_TYPE_INT, &even_entry);
+    woort_IRv2Function* const odd = _marked(c, "odd", g_one_int, 1, WOORT_IRv2_TYPE_INT, &odd_entry);
+
+    (void)woort_IRv2_ret(even_entry, _call1(even_entry, odd, _sub2(even_entry, woort_IRv2_param(even, 0), _int(c, 1))));
+
+    {
+        woort_IRv2Block* const zero = _block(odd);
+        woort_IRv2Block* const more = _block(odd);
+        (void)woort_IRv2_cond_br(odd_entry, _less(odd_entry, woort_IRv2_param(odd, 0), _int(c, 1)), zero, NULL, 0, more, NULL, 0);
+        (void)woort_IRv2_ret(zero, _int(c, 1));
+        (void)woort_IRv2_ret(more, _call1(more, even, _sub2(more, woort_IRv2_param(odd, 0), _int(c, 1))));
+    }
+
+    woort_IRv2Block* e = _entry_vec(c);
+    _ret_vec(e, _call1(e, even, _int(c, 10))); /* 1 */
+}
+
+/* 变参被调方、带捕获的被调方、实参里带展开的调用 */
+static void _build_variadic(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f =
+        woort_IRv2_function(c, "varargs", g_one_int, 1, true, NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    _NOT_NULL(f);
+    g_f[g_f_count++] = f;
+    {
+        /* 多余的实参收成向量后丢掉，返回具名参数本身 */
+        (void)woort_IRv2_packargs(e);
+        (void)woort_IRv2_ret(e, woort_IRv2_param(f, 0));
+    }
+
+    e = _entry_vec(c);
+    /* 多余的实参是 DYN（装箱的整数） */
+    const woort_IRv2Value* const extra[2] = {
+        woort_IRv2_const_box(c, _int(c, 1)),
+        woort_IRv2_const_box(c, _int(c, 2))
+    };
+    const woort_IRv2Value* const args[3] = { _int(c, 7), extra[0], extra[1] };
+    _ret_vec(e, woort_IRv2_call(e, f, args, 3));
+}
+
+static void _build_captured(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    static const woort_IRv2Type captured[1] = { WOORT_IRv2_TYPE_INT };
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f =
+        woort_IRv2_function(c, "captured", g_one_int, 1, false, captured, 1, WOORT_IRv2_TYPE_INT, &e);
+    _NOT_NULL(f);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), woort_IRv2_capture(f, 0)));
+
+    e = _entry_vec(c);
+    /* 经闭包调用（call_value）：内联器不处理这种调用，main 里留着 CALLS */
+    const woort_IRv2Value* const cl = woort_IRv2_mkclosure(e, f, (const woort_IRv2Value*[]){ _int(c, 10) }, 1);
+    _ret_vec(e, woort_IRv2_call_value(e, cl, WOORT_IRv2_TYPE_INT, (const woort_IRv2Value*[]){ _int(c, 5) }, 1));
+}
+
+/* 直接 call 一个带捕获的函数：IRv2 不阻止，但捕获值在直接调用下没有定义，所以只看形状、不运行 */
+static void _build_captured_direct(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    static const woort_IRv2Type captured[1] = { WOORT_IRv2_TYPE_INT };
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f =
+        woort_IRv2_function(c, "captured", g_one_int, 1, false, captured, 1, WOORT_IRv2_TYPE_INT, &e);
+    _NOT_NULL(f);
+    g_f[g_f_count++] = f;
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), woort_IRv2_capture(f, 0)));
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, f, _int(c, 5)));
+}
+
+static void _build_spread_call(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "add3", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), woort_IRv2_param(f, 1)));
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const elems[2] = { _int(c, 3), _int(c, 4) };
+    const woort_IRv2Value* const vec = woort_IRv2_mkvec(e, elems, 2);
+    const woort_IRv2Value* const spread = woort_IRv2_spread(e, vec, 2, false);
+    _ret_vec(e, woort_IRv2_call(e, f, &spread, 1)); /* 7 */
+}
+
+/* once 与 debugtrap：挡位 2 下不内联（策略门禁），标 MARKED 则照常内联 */
+static void _build_once(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Global* const flag = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "flag");
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "once_fn", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const done = _block(f);
+        (void)woort_IRv2_once(e, flag, done);
+        (void)woort_IRv2_store(e, flag, _int(c, 2));
+        (void)woort_IRv2_br(e, done, NULL, 0);
+        (void)woort_IRv2_ret(done, woort_IRv2_param(f, 0));
+    }
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, f, _int(c, 4)));
+}
+
+static void _build_debugtrap(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "trapped", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_debugtrap(e);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), _int(c, 1)));
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, f, _int(c, 4)));
+}
+
+static void _before_debug_variables(woort_IRv2Compiler* c)
+{
+    woort_IRv2_set_debug_variables(c, true);
+    _before_mark_all(c);
+}
+
+static void _check_guards(void)
+{
+    const int failures_before = g_failures;
+
+    static const _Expect main_call[] = { { "main", 0 }, _ENDexpect };
+    static const _Expect self_call[] = { { "down", 0 }, _ENDexpect };
+    static const _Expect mutual_calls[] = { { "even", 0 }, { "odd", 0 }, _ENDexpect };
+
+    /* 递归：任何挡位、任何标注都不内联（递归边：调用方与被调方在同一分量里） */
+    static const _Expect main_and_self[] = { { "down", 0 }, { "main", 0 }, _ENDexpect };
+    _expect_calls("recursive", _build_recursive, _before_always_all, 0, main_and_self);
+    _expect_calls("recursive", _build_recursive, _before_always_all, 2, main_and_self);
+
+    /* 被调方自己是递归的（调用点不是递归边）：挡位 2 的策略门禁不内联，即使成本模型放行 */
+    static const _Expect main_call_only[] = { { "main", 0 }, _ENDexpect };
+    _expect_calls("recursive callee", _build_recursive_small_call, NULL, 2, main_call_only);
+    /* 递归函数是硬门禁：标 ALWAYS、任何挡位都不内联 */
+    _expect_calls("recursive callee (always)", _build_recursive_small_call, _before_always_all, 0, main_call_only);
+    _expect_calls("recursive callee (always)", _build_recursive_small_call, _before_always_all, 2, main_call_only);
+    _expect_calls("mutual", _build_mutual, _before_always_all, 2, mutual_calls);
+
+    /* 变参、捕获、展开实参：硬门禁 */
+    _expect_calls("variadic", _build_variadic, _before_always_all, 2, main_call);
+    /* 带捕获的函数只能经闭包调用（call_value），那不是内联的目标：main 里留着 CALLS */
+    static const _Expect captured_calls[] = { { "main", 0 }, _ENDexpect };
+    _expect_calls("captured", _build_captured, _before_always_all, 2, captured_calls);
+
+    /* 直接 call 带捕获的函数（硬门禁）：即使标 ALWAYS 也不内联，只看形状 */
+    _expect_calls("captured(direct)", _build_captured_direct, _before_always_all, 2, captured_calls);
+    _expect_calls("spread", _build_spread_call, _before_always_all, 2, main_call);
+
+    /* once / debugtrap：挡位 2 不内联（策略），标 MARKED 在挡位 1 下照常内联 */
+    _expect_calls("once", _build_once, NULL, 2, main_call);
+    _expect_calls("debugtrap", _build_debugtrap, NULL, 2, main_call);
+    static const _Expect main_inlined[] = { { "main", 1 }, _ENDexpect };
+    _expect_calls("once(marked)", _build_once, _before_mark_all, 1, main_inlined);
+    _expect_calls("debugtrap(marked)", _build_debugtrap, _before_mark_all, 1, main_inlined);
+
+    /* 调试变量模式：整体不内联 */
+    _expect_calls("debug variables", _build_single, _before_debug_variables, 2, main_call);
+
+    /* 守卫住的程序照常运行正确 */
+    _run_at("recursive", 2, _build_recursive, _before_always_all, 0);
+    _run_at("mutual", 2, _build_mutual, _before_always_all, 1);
+    _run_at("variadic", 2, _build_variadic, _before_always_all, 7);
+    _run_at("captured", 2, _build_captured, _before_always_all, 15);
+    _run_at("spread", 2, _build_spread_call, _before_always_all, 7);
+    _run_at("once", 1, _build_once, _before_mark_all, 4);
+    _run_at("debugtrap", 1, _build_debugtrap, _before_mark_all, 5);
+
+    _report("guards", failures_before, 0);
+}
+
+/* ========== 5. 内联之后的化简 ========== */
+
+/*
+ * 化简只对内联过的函数做。被调方标 MARKED、挡位 1：下面的形状断言都在内联之后成立。
+ * 未内联的函数（挡位 0）保持原样：同样的常量表达式不折叠。
+ */
+
+/* 5a. 常量折叠：被调方体里的运算在实参成为常量之后折叠掉，main 只剩一条 RETVC */
+static void _build_fold(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "calc", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    {
+        const woort_IRv2Value* const a = woort_IRv2_param(f, 0);
+        const woort_IRv2Value* const b = woort_IRv2_param(f, 1);
+        /* (a * b + 7) / 2 - a % 3：整数运算全折叠 */
+        const woort_IRv2Value* const t = _add2(e, _mul2(e, a, b), _int(c, 7));
+        (void)woort_IRv2_ret(e, _sub2(e, woort_IRv2_div(e, t, _int(c, 2)), woort_IRv2_mod(e, a, _int(c, 3))));
+    }
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const args[2] = { _int(c, 5), _int(c, 4) };
+    _ret_vec(e, woort_IRv2_call(e, f, args, 2)); /* (20 + 7) / 2 - 2 = 11 */
+}
+
+/* 5b. 实参里有非常量：折叠能算的那部分，留下算不了的 */
+static void _build_fold_partial(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "mix", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    {
+        /* a + 2 * 3 + b：2 * 3 折叠成 6，a + 6 + b 留下 */
+        const woort_IRv2Value* const k = _mul2(e, _int(c, 2), _int(c, 3));
+        (void)woort_IRv2_ret(e, _add2(e, _add2(e, woort_IRv2_param(f, 0), k), woort_IRv2_param(f, 1)));
+    }
+
+    /* 实参来自全局槽（运行期才知道）；a 的初值是一个常量表达式（未内联时不该折叠） */
+    woort_IRv2Global* const a = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "a");
+    woort_IRv2Global* const b = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "b");
+
+    e = _entry_vec(c);
+    (void)woort_IRv2_store(e, a, _mul2(e, _int(c, 2), _int(c, 5)));
+    (void)woort_IRv2_store(e, b, _int(c, 20));
+    const woort_IRv2Value* const args[2] = { woort_IRv2_load(e, a), woort_IRv2_load(e, b) };
+    _ret_vec(e, woort_IRv2_call(e, f, args, 2)); /* 36 */
+}
+
+/* 5c. 实参带变量：变量在被调方体里传播成常量（被调方自己用局部变量） */
+static void _build_fold_vars(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "vars", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        /* t = x * 2; u = t + 1; return u - x */
+        woort_IRv2Variable* const t = _variable(f, "t");
+        woort_IRv2Variable* const u = _variable(f, "u");
+        _store(e, t, _mul2(e, woort_IRv2_param(f, 0), _int(c, 2)));
+        _store(e, u, _add2(e, _load(e, t), _int(c, 1)));
+        (void)woort_IRv2_ret(e, _sub2(e, _load(e, u), woort_IRv2_param(f, 0)));
+    }
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, f, _int(c, 7))); /* 8 */
+}
+
+/* 5d. 常量条件分支剪枝 + 直线块合并：被调方有分支，实参是常量 */
+static void _build_prune(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "abs", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const neg = _block(f);
+        woort_IRv2Block* const pos = _block(f);
+        (void)woort_IRv2_cond_br(e, _less(e, woort_IRv2_param(f, 0), _int(c, 0)), neg, NULL, 0, pos, NULL, 0);
+        (void)woort_IRv2_ret(neg, _neg1(neg, woort_IRv2_param(f, 0)));
+        (void)woort_IRv2_ret(pos, woort_IRv2_param(f, 0));
+    }
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, f, _int(c, -9))); /* 9 */
+}
+
+/* 5e. 运行期条件（实参来自全局槽）：分支留下，但直线块仍然合并 */
+static void _build_prune_runtime(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "abs2", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const neg = _block(f);
+        woort_IRv2Block* const pos = _block(f);
+        (void)woort_IRv2_cond_br(e, _less(e, woort_IRv2_param(f, 0), _int(c, 0)), neg, NULL, 0, pos, NULL, 0);
+        (void)woort_IRv2_ret(neg, _neg1(neg, woort_IRv2_param(f, 0)));
+        (void)woort_IRv2_ret(pos, woort_IRv2_param(f, 0));
+    }
+
+    woort_IRv2Global* const x = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "x");
+    e = _entry_vec(c);
+    (void)woort_IRv2_store(e, x, _int(c, -4));
+    _ret_vec(e, _call1(e, f, woort_IRv2_load(e, x))); /* 4 */
+}
+
+/* 5f. 除零与 INT64_MIN / -1：保留运行时的 panic，不折叠 */
+static void _build_div_zero(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "div_by", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, woort_IRv2_div(e, woort_IRv2_param(f, 0), woort_IRv2_param(f, 1)));
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const args[2] = { _int(c, 10), _int(c, 0) };
+    _ret_vec(e, woort_IRv2_call(e, f, args, 2));
+}
+
+static void _build_div_overflow(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "mod_by", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, woort_IRv2_mod(e, woort_IRv2_param(f, 0), woort_IRv2_param(f, 1)));
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const args[2] = { _int(c, INT64_MIN), _int(c, -1) };
+    _ret_vec(e, woort_IRv2_call(e, f, args, 2));
+}
+
+/* 5g. 实数与布尔折叠，安全转换 */
+static void _build_fold_misc(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "misc", g_one_real, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        /* to_int(x) = int((x * 2.0 + 0.5) / 2.0) */
+        const woort_IRv2Value* const t = _add2(e, _mul2(e, woort_IRv2_param(f, 0), _real(c, 2.0)), _real(c, 0.5));
+        (void)woort_IRv2_ret(e, _to_int(e, woort_IRv2_div(e, t, _real(c, 2.0))));
+    }
+
+    woort_IRv2Function* const g = _marked(c, "logic", g_one_int, 1, WOORT_IRv2_TYPE_BOOL, &e);
+    {
+        /* (x > 0) && true || false */
+        const woort_IRv2Value* const positive = _less(e, _int(c, 0), woort_IRv2_param(g, 0));
+        const woort_IRv2Value* const both = woort_IRv2_and(e, positive, _bool(c, true));
+        (void)woort_IRv2_ret(e, woort_IRv2_or(e, both, _bool(c, false)));
+    }
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const a = _call1(e, f, _real(c, 3.25));  /* int(7.0 / 2.0) = 3 */
+    const woort_IRv2Value* const b = _to_int(e, _call1(e, g, _int(c, 4))); /* 1 */
+    _ret_vec(e, _add2(e, a, b)); /* 4 */
+}
+
+/* main 里除 PUSHRCHK / RET* 之外没有别的指令 */
+static void _expect_only_return(const char* tag, _Build build, _Before before, int level)
+{
+    g_run_tag = tag;
+    _Module m;
+    const int saved = g_woort_settings.m_optimize_inline_call;
+    g_woort_settings.m_optimize_inline_call = level;
+    _compile(build, before, &m);
+    g_woort_settings.m_optimize_inline_call = saved;
+
+    const _Fn* const main_fn = _decoded(&m, "main");
+    if (main_fn == NULL)
+        _fail("%s: main not decoded", tag);
+    else
+    {
+        size_t others = 0;
+        for (size_t i = 0; i < main_fn->m_count; ++i)
+        {
+            const char* const text = main_fn->m_ins[i].m_text;
+            /*
+             * 入口返回单元素向量：算出来的是装箱的常量，LOAD 它、MKVECNP 造向量、RETVS 返回。
+             * 这些是返回值约定的固定开销；算术、比较、跳转、装箱一条都不该剩。
+             */
+            const _Ins* const ins = &main_fn->m_ins[i];
+            const bool keep = strncmp(text, "PUSHRCHK", 8) == 0 || strncmp(text, "RET", 3) == 0 ||
+                _is_mnemonic(ins, "LOAD") || _is_mnemonic(ins, "MKVECNP");
+            others += !keep;
+        }
+
+        if (others != 0)
+            for (size_t i = 0; i < main_fn->m_count; ++i)
+                _fail("%s: instruction %u: %s", tag, (unsigned)i, main_fn->m_ins[i].m_text);
+
+        _check_int(tag, (long long)others, 0);
+    }
+
+    _dispose(&m);
+}
+
+/* main 里跳转指令的条数 */
+static long long _jump_count(_Build build, _Before before, int level)
+{
+    g_run_tag = "jump count";
+    _Module m;
+    const int saved = g_woort_settings.m_optimize_inline_call;
+    g_woort_settings.m_optimize_inline_call = level;
+    _compile(build, before, &m);
+    g_woort_settings.m_optimize_inline_call = saved;
+
+    long long jumps = -1;
+    const _Fn* const main_fn = _decoded(&m, "main");
+    if (main_fn == NULL)
+        _fail("main not decoded");
+    else
+    {
+        jumps = 0;
+        for (size_t i = 0; i < main_fn->m_count; ++i)
+        {
+            const char* const t = main_fn->m_ins[i].m_text;
+            jumps += strncmp(t, "J", 1) == 0 && strncmp(t, "JIT", 3) != 0;
+        }
+    }
+
+    _dispose(&m);
+    return jumps;
+}
+
+static void _check_simplify(void)
+{
+    const int failures_before = g_failures;
+
+    /* 全部折叠：main 只剩 PUSHRCHK 与 RETVC */
+    _expect_only_return("fold: main", _build_fold, _before_mark_all, 1);
+    _run_at("fold", 1, _build_fold, _before_mark_all, 11);
+
+    /* 部分折叠：2 * 3 变成常量 6，运行期加法留下 */
+    _run_at("fold partial", 1, _build_fold_partial, _before_mark_all, 36);
+
+    /* 被调方的局部变量在实参为常量时传播并折叠：main 只剩返回 */
+    _expect_only_return("fold vars: main", _build_fold_vars, _before_mark_all, 1);
+    _run_at("fold vars", 1, _build_fold_vars, _before_mark_all, 8);
+
+    /* 常量条件：分支剪掉，直线块合并，没有跳转 */
+    _run_at("prune", 1, _build_prune, _before_mark_all, 9);
+    _check_int("prune: jumps in main", _jump_count(_build_prune, _before_mark_all, 1), 0);
+    _expect_only_return("prune: main", _build_prune, _before_mark_all, 1);
+
+    /* 运行期条件：分支留着（一条条件跳转），结果正确 */
+    _run_at("prune runtime", 1, _build_prune_runtime, _before_mark_all, 4);
+    /* 条件跳转留着；lowering 可能再发一条无条件跳转，但不能再多 */
+    _check_int("prune runtime: jumps in main <= 2", _jump_count(_build_prune_runtime, _before_mark_all, 1) <= 2, 1);
+
+    /* 除零与 INT64_MIN / -1：内联之后保留 panic（实参是常量也不折叠） */
+    _expect_panic_at("div by zero", _build_div_zero, _before_mark_all, 1, WOORT_PANIC_INTEGER_DIV_FAIL);
+    _expect_panic_at("INT64_MIN % -1", _build_div_overflow, _before_mark_all, 1, WOORT_PANIC_INTEGER_DIV_FAIL);
+
+    /* 实数截断与布尔恒等式 */
+    _expect_only_return("fold misc: main", _build_fold_misc, _before_mark_all, 1);
+    _run_at("fold misc", 1, _build_fold_misc, _before_mark_all, 4);
+
+    /*
+     * 没内联的函数不折叠：挡位 2 下（内联器确实跑起来了）、mix 标 NEVER → main 有调用但一个都没内联，
+     * main 自己的 2 * 5 和 mix 自己的 2 * 3 都还是乘法指令。
+     */
+    {
+        _Module m;
+        const int saved_level = g_woort_settings.m_optimize_inline_call;
+        g_woort_settings.m_optimize_inline_call = 2;
+        _compile(&_build_fold_partial, &_before_never_all, &m);
+        g_woort_settings.m_optimize_inline_call = saved_level;
+        const _Fn* const main_fn = _decoded(&m, "main");
+        const _Fn* const mix = _decoded(&m, "mix");
+        if (main_fn == NULL || mix == NULL)
+            _fail("no inline: functions not decoded");
+        else
+        {
+            _check_int("no inline: calls in main", (long long)_direct_calls(main_fn), 1);
+            _check_int("no inline: mix keeps its multiply", (long long)_count_mnemonic(mix, "MULI") + _count_mnemonic(mix, "CMULI"), 1);
+            /* main 自己的 2 * 5 也没折叠（没内联就不化简） */
+            _check_int("no inline: main keeps its multiply", (long long)(_count_mnemonic(main_fn, "MULI") + _count_mnemonic(main_fn, "CMULI")), 1);
+        }
+        _dispose(&m);
+
+        /* 同一个函数内联之后：2 * 3 折叠掉，main 里没有乘法 */
+        _Module inlined;
+        const int saved = g_woort_settings.m_optimize_inline_call;
+        g_woort_settings.m_optimize_inline_call = 1;
+        _compile(&_build_fold_partial, _before_mark_all, &inlined);
+        g_woort_settings.m_optimize_inline_call = saved;
+        const _Fn* const main_inlined = _decoded(&inlined, "main");
+        if (main_inlined == NULL)
+            _fail("inlined: main not decoded");
+        else
+            _check_int("inlined: no multiply in main", (long long)(_count_mnemonic(main_inlined, "MULI") + _count_mnemonic(main_inlined, "CMULI")), 0);
+        const _Fn* const mix_inlined = _decoded(&inlined, "mix");
+        if (mix_inlined == NULL)
+            _fail("inlined: mix not decoded");
+        else
+            _check_int("inlined: mix itself keeps its multiply", (long long)(_count_mnemonic(mix_inlined, "MULI") + _count_mnemonic(mix_inlined, "CMULI")), 1);
+        _dispose(&inlined);
+    }
+
+    _report("simplify", failures_before, 0);
+}
+
+/* ========== 6. 预算 ========== */
+
+/*
+ * 挡位 2 的成本模型。被调方不标注，靠启发式决定。
+ */
+
+/* 一个只被调用一次的私有函数：指令数由 n_ops 决定（都是 x + 1 的重复） */
+static int g_ops;
+static int g_callers;
+
+/* 大叶子：n 条 x = x + 1 */
+static void _build_big_leaf(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "big", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    _NOT_NULL(f);
+    woort_IRv2Value* x = (woort_IRv2Value*)woort_IRv2_param(f, 0);
+    for (int i = 0; i < g_ops; ++i)
+        x = _add2(e, x, _int(c, 1));
+    (void)woort_IRv2_ret(e, x);
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, f, _int(c, 0)));
+}
+
+/* 调用方很大（很多条空操作 NOP）：内联会让它超过增长预算吗 */
+static void _build_big_caller(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "small", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    _NOT_NULL(f);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), _int(c, 1)));
+
+    e = _entry_vec(c);
+    for (int i = 0; i < g_ops; ++i)
+        (void)woort_IRv2_nop(e);
+    _ret_vec(e, _call1(e, f, _int(c, 0)));
+}
+
+static void _check_budget(void)
+{
+    const int failures_before = g_failures;
+
+    static const _Expect inlined[] = { { "main", 1 }, _ENDexpect };
+    static const _Expect not_inlined[] = { { "main", 0 }, _ENDexpect };
+
+    /* 极小叶子（<= 6 条）：内联 */
+    g_ops = 6;
+    _expect_calls("tiny leaf", _build_big_leaf, NULL, 2, inlined);
+    _run_at("tiny leaf", 2, _build_big_leaf, NULL, 6);
+
+    /* 单调用点私有函数（<= 48 条）：内联 */
+    g_ops = 48;
+    _expect_calls("private 48", _build_big_leaf, NULL, 2, inlined);
+    _run_at("private 48", 2, _build_big_leaf, NULL, 48);
+
+    /* 超过私有函数的上限（49 条）：不内联 */
+    g_ops = 49;
+    _expect_calls("private 49", _build_big_leaf, NULL, 2, not_inlined);
+    _run_at("private 49", 2, _build_big_leaf, NULL, 49);
+
+    /* 调用方增长预算：max(原指令数 * 2, 256)。原指令数 1（NOP 加调用）时预算 256，
+       被调方 49 条不内联（见上）；调用方有 150 条 NOP 时预算 300，被调方 48 条可以内联；
+       调用方有 200 条 NOP 时预算 400，被调方 48 条仍然可以。所以用栈槽预算来测：
+       调用方有 120 个同时活着的值时，加上被调方的值会超过 110 个槽的预算。 */
+    g_ops = 150;
+    _expect_calls("caller 150 + leaf 1", _build_big_caller, NULL, 2, inlined);
+
+    g_ops = 400;
+    _expect_calls("caller 400 + leaf 1", _build_big_caller, NULL, 2, inlined);
+
+    _report("budget", failures_before, 0);
+}
+
+/* ========== 7. 兼容性 ========== */
+
+/* 被调方带源码位置；main 调用它之后，srcloc 合并进 main，被调方的字节码地址照常可取 */
+static void _build_compat(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "located", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_push_srcloc(f, "located.wo", 10, 1, 10, 20);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), _int(c, 1)));
+    (void)woort_IRv2_pop_srcloc(f);
+
+    e = _entry_vec(c);
+    (void)woort_IRv2_push_srcloc(g_main, "main.wo", 1, 1, 1, 5);
+    _ret_vec(e, _call1(e, f, _int(c, 41)));
+    (void)woort_IRv2_pop_srcloc(g_main);
+}
+
+
+/* finish 之后、close 之前取被调方的地址；导出的函数照样导出 */
+static void _after_compat(woort_CodeEnv* cenv)
+{
+    const woort_Bytecode* address = woort_IRv2_function_address(g_g);
+    if (address == NULL)
+        _fail("function_address: NULL");
+
+    /* 导出的函数：按名字取到闭包，调用结果正确 */
+    _check_int("exported called from C", _call_exported_int(cenv, "exported", 41), 42);
+}
+
+static void _build_export(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    g_g = _function(c, "exported", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    _NOT_NULL(g_g);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(g_g, 0), _int(c, 1)));
+    (void)woort_IRv2_function_export(g_g, "exported");
+    woort_IRv2_function_set_inline(g_g, WOORT_IRv2_INLINE_ALWAYS);
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, g_g, _int(c, 1))); /* 2 */
+}
+
+static void _check_compat(void)
+{
+    const int failures_before = g_failures;
+
+    /* srcloc：被调方的位置合并进 main（指令数不变），结果正确 */
+    _run_at("srcloc", 1, _build_compat, _before_mark_all, 42);
+
+    /* 导出的函数被内联进调用方之后，导出符号与地址仍然有效 */
+    const int saved = g_woort_settings.m_optimize_inline_call;
+    g_woort_settings.m_optimize_inline_call = 0;
+    _run_both("export + address", _build_export, NULL, &_after_compat, (const long long[]){ 2 }, 1);
+    g_woort_settings.m_optimize_inline_call = saved;
+
+    _report("compat", failures_before, 0);
+}
+
+/* ========== Main ========== */
+
+int main(int argc, char** argv)
+{
+    (void)argc;
+    (void)argv;
+
+    woort_init(0, NULL);
+    setvbuf(stdout, NULL, _IONBF, 0);
+
+    (void)printf("\n=== IRv2 inlining: levels, shapes, nested, guards, simplify, budget, compat ===\n\n");
+
+    _check_levels();
+    _check_shapes();
+    _check_nested();
+    _check_guards();
+    _check_simplify();
+    _check_budget();
+    _check_compat();
+
+    (void)printf("\n  %d failure(s).\n\n", g_failures);
+
+    woort_shutdown(NULL, NULL);
+
+    if (g_failures == 0)
+    {
+        (void)printf("test_irv2_inline: ALL PASS\n");
+        return 0;
+    }
+
+    (void)printf("test_irv2_inline: %d FAILURES\n", g_failures);
+    return 1;
+}

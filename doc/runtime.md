@@ -47,6 +47,20 @@ int main(int argc, char** argv) {
 2. 注册内置伪库 `"woolang"`（含 `print`、`panic` 等）；
 3. 设置平台 locale（UTF-8）。
 
+### 命令行选项
+
+传给 `woort_init` 的参数里，以 `--woort-` 开头的由运行时解释（`argv[0]` 不算在内），其余的留给程序自己。`woort_print_runtime_help()` 打印下表。
+
+| 选项 | 取值 | 默认 | 含义 |
+|------|------|------|------|
+| `--woort-enable-ctrlc-debug <0\|1>` | | `1` | 挂上 Ctrl+C，按下时进入交互式调试器 |
+| `--woort-enable-jit <0\|1>` | | Release 构建为 `1`，Debug 构建为 `0` | 启用 JIT 编译器 |
+| `--woort-optimize-inline-call <0\|1\|2>` | 越界的值钳位到 `[0, 2]` | Release 构建为 `2`，Debug 构建为 `0` | IRv2 直接调用的内联挡位，见 [irv2.md · 调用内联](./irv2.md#调用内联)：`0` 不内联（强制内联的函数除外），`1` 再加上标注为要内联的函数，`2` 再加上 IRv2 按成本模型选出来的调用 |
+| `--woort-gc-max-reserved-memory <MB>` | | `1024` | GC 最多预留的内存 |
+| `--woort-halt-panic-vm <0\|1\|2\|3>` | | `0` | VM panic 时的行为：`0` 交互式提示，`1` 只中止出错的 VM，`2` `abort()` 整个进程，`3` `raise(SIGABRT)` |
+
+未知的 `--woort-` 选项打印一条日志后忽略。
+
 ## 完整使用流程
 
 下面展示从 IR 编译到执行的完整流程（IR 部分详见 [ir.md](./ir.md)）：

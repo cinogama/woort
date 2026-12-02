@@ -936,6 +936,8 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
         if (!woort_vector_push_back(&c->m_functions, 1, &f))
             break;
 
+        f->m_index = (uint32_t)(woort_vector_size(&c->m_functions) - 1);
+
         *out_entry_block = entry;
         return f;
     } while (0);
@@ -1005,6 +1007,18 @@ WOORT_NODISCARD const woort_Bytecode* woort_IRv2_function_address(
     const woort_Bytecode* address = NULL;
     (void)woort_CodeEnv_query_function(f->m_compiler->m_cenv, f->m_lir, &address);
     return address;
+}
+
+void woort_IRv2_function_set_inline(
+    woort_IRv2Function* f,
+    woort_IRv2InlineMode mode)
+{
+    assert(f != NULL);
+    assert(!f->m_compiler->m_finished);
+    assert(mode == WOORT_IRv2_INLINE_DEFAULT || mode == WOORT_IRv2_INLINE_MARKED ||
+        mode == WOORT_IRv2_INLINE_ALWAYS || mode == WOORT_IRv2_INLINE_NEVER);
+
+    f->m_inline = (uint8_t)mode;
 }
 
 /* ========================================================================
@@ -1288,6 +1302,21 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* woort_IRv2_variable(
             return NULL;
     }
 
+    return v;
+}
+
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* _woort_IRv2_new_variable(
+    woort_IRv2Function* f,
+    uint8_t type)
+{
+    woort_IRv2Variable* v;
+    if (!woort_linklist_emplace_back(&f->m_variable_pool, (void**)&v))
+        return NULL;
+
+    memset(v, 0, sizeof(*v));
+    v->m_function = f;
+    v->m_type = type;
+    v->m_index = f->m_variable_count++;
     return v;
 }
 

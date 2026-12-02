@@ -105,6 +105,15 @@ void woort_init(int argc, char** argv)
                 g_woort_settings.m_max_reserved_memory_in_mb = (size_t)atoi(argv[++command_idx]);
             else if (strcmp(setting, "woort-halt-panic-vm") == 0)
                 g_woort_settings.m_halt_panic_vm_mode = (_woort_HaltPanicVMMode)atoi(argv[++command_idx]);
+            else if (strcmp(setting, "woort-optimize-inline-call") == 0)
+            {
+                const int level = atoi(argv[++command_idx]);
+
+                g_woort_settings.m_optimize_inline_call =
+                    level < WOORT_SETTING_INLINE_CALL_OFF ? WOORT_SETTING_INLINE_CALL_OFF :
+                    level > WOORT_SETTING_INLINE_CALL_HEURISTIC ? WOORT_SETTING_INLINE_CALL_HEURISTIC :
+                    level;
+            }
             else
                 woort_log("WOORT: Unknown command line option named: `%s`.\n", current_arg);
         }
@@ -160,6 +169,10 @@ void woort_print_runtime_help(void)
     printf("        1 = abort only the panicking VM.\n");
     printf("        2 = abort() the whole process.\n");
     printf("        3 = raise(SIGABRT).\n");
+    printf("    --woort-optimize-inline-call <0|1|2>\n");
+    printf("        IRv2 inlining of direct calls. Default: build-dependent.\n");
+    printf("        0 = off, 1 = only functions marked for inlining, 2 = plus heuristics.\n");
+    printf("        2 in Release builds (NDEBUG), 0 in Debug builds.\n");
 }
 void woort_shutdown(woort_ShutdownPostCallback do_after_shutdown, void* custom_data)
 {

@@ -2903,7 +2903,12 @@ int main(int argc, char** argv)
     (void)argc;
     (void)argv;
 
-    woort_init(0, NULL);
+    /*
+     * 这里的断言钉住未内联时的指令序列（调用的操作数窗口、RESULTNP 的位置）：
+     * 显式关掉内联，Release 构建下的默认挡位 2 才不会把被调方拼进调用方。
+     */
+    char* settings[] = { "--woort-optimize-inline-call", "0" };
+    woort_init(2, settings);
     setvbuf(stdout, NULL, _IONBF, 0);
 
     (void)printf("\n=== IRv2 lowering: sp, instruction counts, nested constructors, window layout, limits, fusion, debug, ssa exit ===\n\n");

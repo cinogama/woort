@@ -105,6 +105,18 @@ typedef struct woort_IRv2Global woort_IRv2Global;
 /** @brief Opaque handle to a native function used as a call target. */
 typedef struct woort_IRv2Native woort_IRv2Native;
 
+/**
+ * @brief How a function responds to inlining. See woort_IRv2_function_set_inline().
+ */
+typedef enum woort_IRv2InlineMode
+{
+    WOORT_IRv2_INLINE_DEFAULT, /**< @brief No annotation: the runtime setting decides. */
+    WOORT_IRv2_INLINE_MARKED,   /**< @brief Inline calls to it at levels 1 and 2. */
+    WOORT_IRv2_INLINE_ALWAYS,   /**< @brief Inline calls to it at every level, 0 included. */
+    WOORT_IRv2_INLINE_NEVER,    /**< @brief Never inline calls to it. */
+
+} woort_IRv2InlineMode;
+
 /** @brief What woort_IRv2_add_constant() returns on out-of-memory. */
 #define WOORT_IRV2_INVALID_INDEX UINT32_MAX
 
@@ -505,6 +517,42 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_function_export(
  */
 WOORT_NODISCARD WOORT_LIB_API const woort_Bytecode* woort_IRv2_function_address(
     const woort_IRv2Function* f);
+
+/**
+ * @brief Annotate how calls to a function are inlined.
+ *
+ * finish() may replace a direct call (woort_IRv2_call()) by the body of the
+ * callee, which removes the call's frame, its entry stack check and the
+ * returns, and lets the caller's other optimizations see through the call.
+ * The runtime option `--woort-optimize-inline-call <0|1|2>` selects the
+ * level: 0 never inlines, 1 inlines only functions marked with this function,
+ * 2 additionally lets IRv2 decide by a size heuristic. The default is 2 in
+ * Release builds and 0 in Debug builds.
+ *
+ * @p mode overrides the level per function:
+ *
+ * - WOORT_IRv2_INLINE_ALWAYS inlines at every level, 0 included.
+ * - WOORT_IRv2_INLINE_MARKED inlines at levels 1 and 2.
+ * - WOORT_IRv2_INLINE_NEVER keeps every call to the function.
+ * - WOORT_IRv2_INLINE_DEFAULT (the initial state) leaves the decision to the
+ *   level: not inlined at 0 and 1, decided by the heuristic at 2.
+ *
+ * The annotation is a wish, not a guarantee. A call is never inlined when
+ * doing so would change behaviour or could not stop: calls to a recursive
+ * function (directly or mutually recursive, whatever the annotation), variadic
+ * callees, callees with captures, calls with spread arguments, and calls in a
+ * compiler built in debug-variable mode. At level 2 a callee that contains a
+ * once guard or a debug trap is left alone as well. The callee itself always
+ * stays in the module, so its address (woort_IRv2_function_address()), its
+ * closure constant and its export are not affected.
+ *
+ * @param f     The function. Must not be NULL.
+ * @param mode  The annotation.
+ * @note Call it before woort_IRv2_finish(). The last call wins.
+ */
+WOORT_LIB_API void woort_IRv2_function_set_inline(
+    woort_IRv2Function* f,
+    woort_IRv2InlineMode mode);
 
 /* ========== Variables ========== */
 
