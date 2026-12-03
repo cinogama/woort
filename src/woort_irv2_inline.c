@@ -1881,13 +1881,33 @@ static void _dispose_block_contents(woort_IRv2Block* b, bool keep_args)
  * ======================================================================== */
 
 /*
+ * 一个操作数对常量的使用次数加一（count 非零）或减一（count 为零）。常量在函数之间共用，
+ * 它的次数跟着指令走：指令被克隆、被删除、实参被移走时在这里加减。本函数的值由 _recompute
+ * 按可达块重算，这里不管。
+ *
+ * 减到 0 就不再减，这个保护是必要的：化简把一个值改成指向常量的别名时不记账（被替换掉的值
+ * 不是常量，没有来源可退），之后读它的指令再被删除，就会在这里退一次从未记过的使用，账面偏低。
+ * _recount_constants 最后按实际引用重算，偏低由此修正；若没有这里的保护，账面会下溢。
+ */
+static void _touch_operand(const woort_IRv2Value* value, bool count)
+{
+    woort_IRv2Value* const root = (woort_IRv2Value*)value;
+    if (root->m_function != NULL)
+        return;
+
+    if (count)
+        ++root->m_use_count;
+    else if (root->m_use_count != 0)
+        --root->m_use_count;
+}
+
+/*
  * 一条指令（或终结指令）对它的操作数里常量的使用次数加一（count 非零）或减一（count 为零）。
  * 常量在函数之间共用，它的次数跟着指令走：指令被克隆、被删除时在这里加减。
  * 本函数的值在 _recompute 里按可达块重算，这里不管。
  */
 static bool _touch_operands(const woort_IRv2Op* op, uint8_t terminator, bool count, woort_Vector* operands)
 {
-
     woort_vector_clear(operands);
     if (!_woort_IRv2_operands(op, terminator, operands))
         return false;
@@ -1897,17 +1917,11 @@ static bool _touch_operands(const woort_IRv2Op* op, uint8_t terminator, bool cou
         woort_IRv2Value* const root =
             (woort_IRv2Value*)*(const woort_IRv2Value* const*)woort_vector_at(operands, n);
 
-        if (root->m_function != NULL)
-            continue;
-
-        if (count)
-            ++root->m_use_count;
-        else if (root->m_use_count != 0)
-            --root->m_use_count;
+        _touch_operand(root, count);
 
         /* 条件跳转的条件：第一个操作数 */
         const bool condition = terminator == WOORT_IRv2_TERM_COND_BR && n == 0;
-        if (condition)
+        if (condition && root->m_function == NULL)
         {
             if (count)
                 ++root->m_cond_use_count;
@@ -2052,6 +2066,9 @@ static bool _recount_block(const woort_IRv2Block* b, bool count, woort_Vector* o
  * 所以所有函数处理完之后按实际引用重算一遍：先把块列表里（含不可达块）的指令记在常量身上的使用退掉
  * ——每条还在的指令克隆或构建时都记过一次——再按可达块里的指令加回来。不可达块里的使用由此去掉，
  * 它们不会再被发射。本函数的值不在其列：每个函数的 _recompute 只管自己的。
+ *
+ * 这里能修正的只有偏低的账面：中途少记的使用让计数低于块列表里的实际引用数，退到 0 就停
+ * （_touch_operand 的保护），再加回实际引用数。账面若偏高，退完还剩多出来的那部分，这里修正不了。
  */
 static bool _recount_constants(const woort_IRv2Compiler* c, bool* reach, const woort_IRv2Block** scratch)
 {
@@ -3114,7 +3131,6 @@ static bool _prune_params(
     uint32_t* order,
     uint32_t* rpo,
     int32_t* idom,
-    woort_Vector* operands,
     bool* changed)
 {
     const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
@@ -3191,10 +3207,10 @@ static bool _prune_params(
 
                     uint32_t* const count = e == 0 ? &pred->m_term.m_argc : &pred->m_term.m_argc2;
 
-                    /* 这次使用退掉（实参就是这个参数自己时不算使用）：常量的次数要跟着走；
+                    /* 只退被移除的这个实参（实参就是参数自己时不算使用）：常量的次数要跟着走；
                        本函数的值由 _recompute 重算，这里不动，后面转移使用时还要靠它身上的次数 */
                     if (_woort_IRv2_root(args[k]) != param)
-                        _touch_operands(&pred->m_term, pred->m_terminator, false, operands);
+                        _touch_operand(_woort_IRv2_root(args[k]), false);
 
                     memmove(args + k, args + k + 1, (argc - k - 1) * sizeof(const woort_IRv2Value*));
                     --*count;
@@ -3329,7 +3345,7 @@ static bool _simplify(
 
         /* 顺序：先削减参数、合并直线块（内联出来的接续块这样融进前驱），再折叠、剪枝 */
         bool stage = false;
-        ok = ok && _prune_params(f, reach, order, rpo, idom, &operands, &stage);
+        ok = ok && _prune_params(f, reach, order, rpo, idom, &stage);
         changed = changed || stage; stage = false;
 
         /* 合并会删块：后面的步骤要用 reach，先按新的块列表重标 */
