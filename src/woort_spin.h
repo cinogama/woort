@@ -17,7 +17,7 @@ typedef struct woort_Spinlock
 
 /* Initialize a spinlock. */
 void woort_spinlock_init(woort_Spinlock* lock);
-void woort_spinlock_deinit(woort_Spinlock* lock);
+void woort_spinlock_deinit(const woort_Spinlock* lock);
 
 /* Acquire the spinlock (blocking). */
 void woort_spinlock_lock(woort_Spinlock* lock);
@@ -43,7 +43,7 @@ typedef struct woort_RWSpinlock
 
 /* Initialize a read-write spinlock. */
 void woort_rwspinlock_init(woort_RWSpinlock* lock);
-void woort_rwspinlock_deinit(woort_RWSpinlock* lock);
+void woort_rwspinlock_deinit(const woort_RWSpinlock* lock);
 
 /* Acquire read lock (blocking).
    Multiple readers can hold the lock simultaneously. */

@@ -437,7 +437,7 @@ WOORT_NODISCARD int32_t _woort_captured_relocate_tail_base(uint32_t captured_cou
         : -129;
 }
 
-static void _remap_captured_window(woort_IRFunction* f)
+static void _remap_captured_window(const woort_IRFunction* f)
 {
     const uint32_t captured_count = f->m_captured_count;
     if (captured_count <= 126)
@@ -502,7 +502,7 @@ static void _remap_captured_window(woort_IRFunction* f)
  * 对所有跳转类型（JMP、JCC、JCCZ、JCC_*、JIFINITED）均适用。
  * =================================================================== */
 
-static void _phase0_jump_chaining(woort_IRFunction* f)
+static void _phase0_jump_chaining(const woort_IRFunction* f)
 {
     const size_t instr_count = woort_vector_size(&f->m_instructions);
     if (instr_count == 0)
@@ -587,7 +587,7 @@ static void _phase0_jump_chaining(woort_IRFunction* f)
  * 到达同一条实际指令，则该跳转无意义，替换为 EMPTY。
  * =================================================================== */
 
-static size_t _skip_labels(woort_IROp* instrs, size_t instr_count, size_t idx)
+static size_t _skip_labels(const woort_IROp* instrs, size_t instr_count, size_t idx)
 {
     while (idx < instr_count)
     {
@@ -606,17 +606,17 @@ static size_t _skip_labels(woort_IROp* instrs, size_t instr_count, size_t idx)
 }
 
 static bool _is_noop_jump(
-    woort_IROp* instrs,
+    const woort_IROp* instrs,
     size_t instr_count,
     size_t jump_idx,
-    woort_IRLabel* target)
+    const woort_IRLabel* target)
 {
     size_t fallthrough = _skip_labels(instrs, instr_count, jump_idx + 1);
     size_t target_real = _skip_labels(instrs, instr_count, target->m_bind_index);
     return fallthrough < instr_count && fallthrough == target_real;
 }
 
-static void _phase2b_remove_noop_jumps(woort_IRFunction* f)
+static void _phase2b_remove_noop_jumps(const woort_IRFunction* f)
 {
     const size_t instr_count = woort_vector_size(&f->m_instructions);
     if (instr_count == 0)
@@ -851,7 +851,7 @@ static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction* f)
  * 将不可达块中的非 LABEL 指令替换为 NOP（清除 dst/src）。
  * =================================================================== */
 
-static void _phase1b_eliminate_dead_blocks(woort_IRFunction* f)
+static void _phase1b_eliminate_dead_blocks(const woort_IRFunction* f)
 {
     const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
     if (block_count <= 1)
@@ -930,7 +930,7 @@ static void _record_use(
 
 static void _record_def(
     woort_Bitset* def_set,
-    /* OPTIONAL */ woort_IRValue* val)
+    /* OPTIONAL */ const woort_IRValue* val)
 {
     if (val == NULL)
         return;
@@ -938,7 +938,7 @@ static void _record_def(
 }
 
 static bool _phase2_liveness_analysis(
-    woort_IRFunction* f, 
+    const woort_IRFunction* f,
     /* OPTIONAL */ const uint32_t* const_placement_block)
 {
     const uint32_t vreg_count = f->m_next_vreg_id;
@@ -1048,7 +1048,7 @@ static bool _phase2_liveness_analysis(
  * 它们只作为其他指令的 m_src[] 出现。
  * =================================================================== */
 
-static bool _phase3b_const_optimization(woort_IRFunction* f)
+static bool _phase3b_const_optimization(const woort_IRFunction* f)
 {
     const uint32_t vreg_count = f->m_next_vreg_id;
     const size_t instr_count = woort_vector_size(&f->m_instructions);
@@ -1167,7 +1167,7 @@ static bool _phase3b_const_optimization(woort_IRFunction* f)
  *     时一样，预留量再加 3。
  */
 static void _woort_compute_frame(
-    woort_IRFunction* f,
+    const woort_IRFunction* f,
     size_t max_slots,
     size_t* out_stack_space)
 {
@@ -1528,7 +1528,7 @@ static bool _phase3_stack_allocation(
  * Phase 4a: Dominator tree (Cooper-Harvey-Kennedy)
  * =================================================================== */
 
-static bool _phase4a_build_dominator_tree(woort_IRFunction* f)
+static bool _phase4a_build_dominator_tree(const woort_IRFunction* f)
 {
     const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
     if (block_count == 0)
@@ -1727,7 +1727,7 @@ static bool _phase4a_build_dominator_tree(woort_IRFunction* f)
  * Phase 4b: 循环检测
  * =================================================================== */
 
-static bool _phase4b_detect_loops(woort_IRFunction* f)
+static bool _phase4b_detect_loops(const woort_IRFunction* f)
 {
     const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
     if (block_count == 0)
@@ -1834,7 +1834,7 @@ static bool _phase4b_detect_loops(woort_IRFunction* f)
  /*
   * 求两个 block 的最近公共支配者
   */
-static int32_t _find_common_dominator(woort_IRFunction* f, int32_t a, int32_t b)
+static int32_t _find_common_dominator(const woort_IRFunction* f, int32_t a, int32_t b)
 {
     if (a < 0) return b;
     if (b < 0) return a;
@@ -1872,7 +1872,7 @@ static int32_t _find_common_dominator(woort_IRFunction* f, int32_t a, int32_t b)
 }
 
 static bool _phase4c_determine_const_load_placement(
-    woort_IRFunction* f,
+    const woort_IRFunction* f,
     uint32_t** out_const_placement_block)
 {
     const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
@@ -2044,7 +2044,7 @@ static bool _phase4c_determine_const_load_placement(
  * Phase 4c_part2: 更新常量加载的实际栈偏移
  * =================================================================== */
 
-static bool _phase4c_update_const_load_offsets(woort_IRFunction* f)
+static bool _phase4c_update_const_load_offsets(const woort_IRFunction* f)
 {
     const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
 
@@ -2626,7 +2626,7 @@ static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move_block, uint32_t
     return true;
 }
 
-static void _phase5_fold_result_moves(woort_IRFunction* f)
+static void _phase5_fold_result_moves(const woort_IRFunction* f)
 {
     const uint32_t vreg_count = f->m_next_vreg_id;
     const size_t instr_count = woort_vector_size(&f->m_instructions);

@@ -69,16 +69,16 @@ WOORT_NODISCARD woort_hashmap_Result woort_hashmap_insert(
     /* OPTIONAL if value size is 0 */ const void* value);
 
 WOORT_NODISCARD bool woort_hashmap_find(
-    woort_HashMap* map,
+    const woort_HashMap* map,
     const void* key,
     void** out_value_addr);
 
 WOORT_NODISCARD void* woort_hashmap_at(
-    woort_HashMap* map,
+    const woort_HashMap* map,
     const void* key);
 
 WOORT_NODISCARD bool woort_hashmap_contains(
-    woort_HashMap* map,
+    const woort_HashMap* map,
     const void* key);
 
 WOORT_NODISCARD bool woort_hashmap_remove(
@@ -93,9 +93,9 @@ typedef bool /* false if break loop. */ (*woort_HashMapForEachCallback)(
     void* user_data);
 
 WOORT_NODISCARD bool /* foreach complete */ woort_hashmap_foreach(
-    woort_HashMap* map,
+    const woort_HashMap* map,
     woort_HashMapForEachCallback callback,
     void* user_data);
 
-WOORT_NODISCARD bool woort_hashmap_is_empty(woort_HashMap* map);
+WOORT_NODISCARD bool woort_hashmap_is_empty(const woort_HashMap* map);
 WOORT_NODISCARD size_t woort_hashmap_size(const woort_HashMap* map);

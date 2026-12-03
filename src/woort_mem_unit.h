@@ -187,7 +187,7 @@ woort_mem_unit_get_available_size(const woort_mem_UnitHead* self)
 }
 
 WOORT_NODISCARD static inline woort_mem_UnitHead*
-woort_mem_pick_unit_from_page_without_init(woort_mem_PageHead* page)
+woort_mem_pick_unit_from_page_without_init(const woort_mem_PageHead* page)
 {
     const uint16_t UNIT_PAGE_HEAD_SIZE = (uint16_t)(
         sizeof(woort_mem_PageHead) + sizeof(woort_mem_PageUnitAlloc));
@@ -245,7 +245,7 @@ woort_mem_pick_unit_from_page_without_init(woort_mem_PageHead* page)
 
 static inline void
 woort_mem_drop_freed_unit_into_page(
-    woort_mem_PageHead* page, woort_mem_UnitHead* unit)
+    const woort_mem_PageHead* page, woort_mem_UnitHead* unit)
 {
     woort_mem_PageUnitAlloc* const page_alloc_head =
         (woort_mem_PageUnitAlloc*)(page + 1);

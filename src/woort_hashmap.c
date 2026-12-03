@@ -165,7 +165,7 @@ WOORT_NODISCARD static bool _woort_hashmap_rehash_to_externed(woort_HashMap* map
     return true;
 }
 
-WOORT_NODISCARD bool woort_hashmap_is_empty(woort_HashMap* map)
+WOORT_NODISCARD bool woort_hashmap_is_empty(const woort_HashMap* map)
 {
     return map->m_size == 0;
 }
@@ -192,7 +192,7 @@ WOORT_NODISCARD woort_hashmap_Result woort_hashmap_insert(
 }
 
 WOORT_NODISCARD bool woort_hashmap_find(
-    woort_HashMap* map,
+    const woort_HashMap* map,
     const void* key,
     void** out_value_addr)
 {
@@ -219,7 +219,7 @@ WOORT_NODISCARD bool woort_hashmap_find(
 }
 
 WOORT_NODISCARD void* woort_hashmap_at(
-    woort_HashMap* map,
+    const woort_HashMap* map,
     const void* key)
 {
     void* val_storage;
@@ -275,7 +275,7 @@ WOORT_NODISCARD woort_hashmap_Result woort_hashmap_get_or_emplace(
 }
 
 WOORT_NODISCARD bool woort_hashmap_contains(
-    woort_HashMap* map,
+    const woort_HashMap* map,
     const void* key)
 {
     void* _value;
@@ -340,7 +340,7 @@ void woort_hashmap_clear(woort_HashMap* map)
 }
 
 WOORT_NODISCARD bool woort_hashmap_foreach(
-    woort_HashMap* map,
+    const woort_HashMap* map,
     woort_HashMapForEachCallback callback,
     void* user_data)
 {

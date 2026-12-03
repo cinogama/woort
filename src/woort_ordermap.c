@@ -223,7 +223,7 @@ static void _woort_ordermap_insert_fixup(
 /* 查找键对应的节点。找到返回节点指针，否则返回 NULL。 */
 WOORT_NODISCARD /* OPTIONAL */
 static woort_OrderMapNode* _woort_ordermap_find_node(
-    woort_OrderMap* map, const void* key)
+    const woort_OrderMap* map, const void* key)
 {
     woort_OrderMapNode* x = map->m_root;
 
@@ -244,7 +244,7 @@ static woort_OrderMapNode* _woort_ordermap_find_node(
 /* 查找第一个键 >= key 的节点。没找到返回 NULL。 */
 WOORT_NODISCARD /* OPTIONAL */
 static woort_OrderMapNode* _woort_ordermap_lower_bound_node(
-    woort_OrderMap* map, const void* key)
+    const woort_OrderMap* map, const void* key)
 {
     woort_OrderMapNode* x = map->m_root;
     woort_OrderMapNode* result = NULL;
@@ -267,7 +267,7 @@ static woort_OrderMapNode* _woort_ordermap_lower_bound_node(
 /* 查找第一个键 > key 的节点。没找到返回 NULL。 */
 WOORT_NODISCARD /* OPTIONAL */
 static woort_OrderMapNode* _woort_ordermap_upper_bound_node(
-    woort_OrderMap* map, const void* key)
+    const woort_OrderMap* map, const void* key)
 {
     woort_OrderMapNode* x = map->m_root;
     woort_OrderMapNode* result = NULL;
@@ -290,7 +290,7 @@ static woort_OrderMapNode* _woort_ordermap_upper_bound_node(
 /* 查找最后一个键 <= key 的节点。没找到返回 NULL。 */
 WOORT_NODISCARD /* OPTIONAL */
 static woort_OrderMapNode* _woort_ordermap_find_le_node(
-    woort_OrderMap* map, const void* key)
+    const woort_OrderMap* map, const void* key)
 {
     woort_OrderMapNode* x = map->m_root;
     woort_OrderMapNode* result = NULL;
@@ -315,7 +315,7 @@ static woort_OrderMapNode* _woort_ordermap_find_le_node(
 /* 获取子树中的最小节点 */
 WOORT_NODISCARD
 static woort_OrderMapNode* _woort_ordermap_subtree_min(
-    woort_OrderMap* map, woort_OrderMapNode* x)
+    const woort_OrderMap* map, woort_OrderMapNode* x)
 {
     while (x->m_left != map->m_nil)
         x = x->m_left;
@@ -425,7 +425,7 @@ static void _woort_ordermap_delete_fixup(
 
 /* 递归释放子树中的所有节点 */
 static void _woort_ordermap_free_subtree(
-    woort_OrderMap* map, woort_OrderMapNode* node)
+    const woort_OrderMap* map, woort_OrderMapNode* node)
 {
     if (node == map->m_nil)
         return;
@@ -451,7 +451,7 @@ static void _woort_ordermap_clear_subtree(
 
 /* 中序遍历 */
 static bool _woort_ordermap_inorder_foreach(
-    woort_OrderMap* map,
+    const woort_OrderMap* map,
     woort_OrderMapNode* node,
     woort_OrderMapForEachCallback callback,
     void* user_data)
@@ -477,7 +477,7 @@ static bool _woort_ordermap_inorder_foreach(
    *out_last_cmp 为最后一次与 *out_parent 比较的结果（< 0 挂左，> 0 挂右）。 */
 WOORT_NODISCARD /* OPTIONAL */
 static inline woort_OrderMapNode* _woort_ordermap_find_insert_pos(
-    woort_OrderMap* map,
+    const woort_OrderMap* map,
     const void* key,
     woort_OrderMapNode** out_parent,
     int* out_last_cmp)
@@ -661,7 +661,7 @@ WOORT_NODISCARD woort_ordermap_Result woort_ordermap_insert(
 }
 
 WOORT_NODISCARD bool woort_ordermap_find(
-    woort_OrderMap* map,
+    const woort_OrderMap* map,
     const void* key,
     void** out_value_addr)
 {
@@ -674,7 +674,7 @@ WOORT_NODISCARD bool woort_ordermap_find(
 }
 
 WOORT_NODISCARD bool woort_ordermap_contains(
-    woort_OrderMap* map,
+    const woort_OrderMap* map,
     const void* key)
 {
     return _woort_ordermap_find_node(map, key) != NULL;
@@ -753,7 +753,7 @@ WOORT_NODISCARD bool woort_ordermap_foreach(
         map, map->m_root, callback, user_data);
 }
 
-WOORT_NODISCARD bool woort_ordermap_is_empty(woort_OrderMap* map)
+WOORT_NODISCARD bool woort_ordermap_is_empty(const woort_OrderMap* map)
 {
     return map->m_size == 0;
 }
@@ -777,7 +777,7 @@ WOORT_NODISCARD bool woort_ordermap_min(
 }
 
 WOORT_NODISCARD bool woort_ordermap_max(
-    woort_OrderMap* map,
+    const woort_OrderMap* map,
     /* OPTIONAL */ void* out_key,
     void** out_value_addr)
 {

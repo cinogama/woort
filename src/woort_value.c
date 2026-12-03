@@ -787,7 +787,7 @@ WOORT_NODISCARD bool woort_DynBox_equal_bool(woort_DynBox boxed_key, bool bool_k
     return false;
 }
 
-WOORT_NODISCARD bool woort_DynBox_equal_gcunit(woort_DynBox boxed_key, /* OPTIONAL */ woort_GCUnit* gcunit_key)
+WOORT_NODISCARD bool woort_DynBox_equal_gcunit(woort_DynBox boxed_key, /* OPTIONAL */ const woort_GCUnit* gcunit_key)
 {
     if (boxed_key.m_boxed & 0b0111)
         return false;

@@ -221,7 +221,7 @@ void woort_mem_remove_from_root_set(void* p)
     return NULL;
 }
 
-size_t woort_mem_get_capacity_of_addr_head(void* ptr)
+size_t woort_mem_get_capacity_of_addr_head(const void* ptr)
 {
     return woort_mem_unit_get_available_size((woort_mem_UnitHead*)ptr - 1);
 }

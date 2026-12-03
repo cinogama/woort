@@ -181,7 +181,7 @@ static bool _visit(
     _woort_IRv2LowerFunc* L,
     woort_Vector* stack,
     uint32_t stamp,
-    woort_IRv2Block* b)
+    const woort_IRv2Block* b)
 {
     _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
 
@@ -330,7 +330,7 @@ static bool _build_cfg(_woort_IRv2LowerFunc* L)
     return true;
 }
 
-static void _destroy_infos(_woort_IRv2LowerFunc* L)
+static void _destroy_infos(const _woort_IRv2LowerFunc* L)
 {
     for (uint32_t i = 0; i < L->m_block_count; ++i)
     {
@@ -540,7 +540,7 @@ static const woort_IRv2Op* _last_store(
 
 /* 一趟扫出块里对各变量的最后一次写 */
 static void _scan_stores(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* b)
 {
     _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
@@ -916,7 +916,7 @@ WOORT_NODISCARD const woort_IRv2Value* _woort_IRv2_edge_arg(
  * 各条边上以它为实参的用途随参数一起去掉。
  */
 static void _remove_promoted_param(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     woort_IRv2Block* b,
     uint32_t k,
     /* OPTIONAL */ const woort_IRv2Value* replacement)
@@ -1022,7 +1022,7 @@ static void _remove_promoted_param(
  * 生成的参数就是这种。参数可能链在一起（外层循环头的参数以内层循环头的参数为实参），
  * 所以前一层去掉之后，后一层才变得平凡。
  */
-static bool _prune_trivial_params(_woort_IRv2LowerFunc* L)
+static bool _prune_trivial_params(const _woort_IRv2LowerFunc* L)
 {
     bool again = true;
 
@@ -1081,7 +1081,7 @@ static bool _prune_trivial_params(_woort_IRv2LowerFunc* L)
 }
 
 /* SSA 模式下写变量不产生代码：这些指令对操作数的使用在这里一次性去掉 */
-static void _forget_stores(_woort_IRv2LowerFunc* L)
+static void _forget_stores(const _woort_IRv2LowerFunc* L)
 {
     for (uint32_t i = 0; i < L->m_block_count; ++i)
     {
@@ -1151,7 +1151,7 @@ static bool _alloc_liveness(_woort_IRv2LowerFunc* L)
 }
 
 /* 块自己的参数的掩码 */
-static uint64_t* _own_mask(_woort_IRv2LowerFunc* L, uint32_t block)
+static uint64_t* _own_mask(const _woort_IRv2LowerFunc* L, uint32_t block)
 {
     return L->m_liveness + ((size_t)L->m_block_count * 2 + block) * L->m_param_words;
 }
@@ -1225,7 +1225,7 @@ static bool _collect_uses(_woort_IRv2LowerFunc* L)
  * 旧值还活着当且仅当：目标块读了它、或者目标块末还活着，并且它不是目标块的参数。
  * 返回 false 表示 OOM（位图没有算完，不能拿去规划直接写）。
  */
-static bool _fixpoint(_woort_IRv2LowerFunc* L)
+static bool _fixpoint(const _woort_IRv2LowerFunc* L)
 {
     const uint32_t words = L->m_param_words;
     uint64_t* const scratch = (uint64_t*)malloc(words * sizeof(uint64_t));

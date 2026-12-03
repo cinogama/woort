@@ -11,7 +11,7 @@
 
 #include <assert.h>
 
-static void _woort_GCPin_mark_callback(woort_GCUnit* p)
+static void _woort_GCPin_mark_callback(const woort_GCUnit* p)
 {
     woort_GCPin* const pin = (woort_GCPin*)p;
 
@@ -137,7 +137,7 @@ void woort_GCPin_set_internal(woort_GCPin* pin, size_t idx, const woort_Value* v
 
     woort_GC_mixed_write_barrier_value(&pin->m_datas[idx], *val);
 }
-void woort_GCPin_get_internal(woort_Value* dst, woort_GCPin* pin, size_t idx)
+void woort_GCPin_get_internal(woort_Value* dst, const woort_GCPin* pin, size_t idx)
 {
     assert(_woort_GC_Debug_current_thread_in_scope());
     assert(pin != NULL);

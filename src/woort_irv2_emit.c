@@ -189,7 +189,7 @@ static uint8_t _t8(uint8_t type)
 
 /* 展开缓冲区里当前消费者的第 pos 个值 */
 static const _woort_IRv2Item* _item(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     uint32_t pos)
 {
     return (_woort_IRv2Item*)L->m_items.m_data + L->m_item_base + pos;
@@ -456,7 +456,7 @@ static bool _emit_div_check(
 }
 
 static bool _emit_get(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     woort_IRValue* dst,
     const woort_IRv2Op* op)
 {
@@ -612,7 +612,7 @@ static bool _stid_map(
 }
 
 static bool _emit_set(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     bool insert)
 {
@@ -645,7 +645,7 @@ static bool _emit_set(
 }
 
 static bool _emit_cast(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     woort_IRValue* dst,
     const woort_IRv2Op* op)
 {
@@ -760,7 +760,7 @@ static bool _emit_def(
 
 /* 展开出来的一个元素 / 字段直接读进 dst */
 static bool _emit_spread_item(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     const _woort_IRv2Item* item,
     woort_IRValue* dst)
 {
@@ -1250,7 +1250,7 @@ static bool _collect_edge(
  * 全都互相等着（成环，例如两个参数互换）时，先把一个来源存进临时寄存器。
  */
 static bool _emit_copies(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     size_t begin,
     size_t count)
 {
@@ -1907,7 +1907,7 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L)
 }
 /* 块的第 n 条终结边（COND_BR 的两条按真、假的顺序） */
 static const _woort_IRv2Edge* _terminator_edge(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     uint32_t n)
 {
     const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, L->m_block);
@@ -1997,7 +1997,7 @@ static bool _jump(
 
 /* 比较跳转：a predicate b 时跳到 label */
 static bool _cond_jump(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     uint8_t predicate,
     const woort_IRValue* a,
     const woort_IRValue* b,

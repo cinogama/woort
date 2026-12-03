@@ -36,7 +36,7 @@ void woort_spinlock_init(woort_Spinlock* lock)
 {
     woort_atomic_flag_clear(&lock->m_flag);
 }
-void woort_spinlock_deinit(woort_Spinlock* lock)
+void woort_spinlock_deinit(const woort_Spinlock* lock)
 {
     /* Nothing to do for deinitialization. */
     (void)lock;
@@ -75,7 +75,7 @@ void woort_rwspinlock_init(woort_RWSpinlock* lock)
 {
     woort_atomic_init(&lock->m_state, 0);
 }
-void woort_rwspinlock_deinit(woort_RWSpinlock* lock)
+void woort_rwspinlock_deinit(const woort_RWSpinlock* lock)
 {
       /* Nothing to do for deinitialization. */
     (void)lock;

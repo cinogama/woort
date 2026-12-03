@@ -110,8 +110,8 @@ WOORT_LIB_API void woort_CodeEnv_drop(
  * @return true if the function was found, false otherwise.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_CodeEnv_query_function(
-    woort_CodeEnv* code_env,
-    woort_IRFunction* f,
+    const woort_CodeEnv* code_env,
+    const woort_IRFunction* f,
     const woort_Bytecode** out_f_addr);
 
 /**
@@ -134,14 +134,14 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_CodeEnv_query_function(
  * @param code_env  Ignored.
  */
 WOORT_DEPRECATED WOORT_LIB_API void woort_CodeEnv_lock(
-    woort_CodeEnv* code_env);
+    const woort_CodeEnv* code_env);
 
 /**
  * @brief Deprecated. Leaves the GC scope entered by woort_CodeEnv_lock().
  * @param code_env  Ignored.
  */
 WOORT_DEPRECATED WOORT_LIB_API void woort_CodeEnv_unlock(
-    woort_CodeEnv* code_env);
+    const woort_CodeEnv* code_env);
 
 /**
  * @brief Look up the source location by given bytecode offset.

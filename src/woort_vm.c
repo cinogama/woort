@@ -4202,7 +4202,7 @@ WOORT_NODISCARD bool woort_VMRuntime_request_set(
 }
 
 WOORT_NODISCARD bool woort_VMRuntime_request_check(
-    woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
+    const woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
 {
     return 0 != (check_mask & woort_atomic_load_explicit(
         &vm->m_check_request_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE));
@@ -4360,7 +4360,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_VMRuntime* woort_VMRuntime_current(void)
 }
 
 WOORT_NODISCARD /* OPTIONAL */ const char* woort_VMRuntime_get_runtime_error_msg(
-    woort_VMRuntime* vm)
+    const woort_VMRuntime* vm)
 {
     if (woort_VMRuntime_request_check(vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT))
     {
@@ -4551,7 +4551,7 @@ WOORT_NODISCARD bool woort_VMRuntime_trace_next(
  * 只输出这一帧的信息：脚本是「函数名 (文件:行:列)」，native 是「函数名 (库名)」，查不到的
  * 为 <unknown>。缩进、at、换行一概不带，版式由调用方按各自的场合拼接。
  */
-void woort_VMRuntime_log_trace(woort_VMRuntime_TraceCallstack* trace)
+void woort_VMRuntime_log_trace(const woort_VMRuntime_TraceCallstack* trace)
 {
     const char* const func = trace->m_function_name;
     const char* const file = trace->m_file_or_lib_name;

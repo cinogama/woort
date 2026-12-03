@@ -12,7 +12,7 @@ woort_mem_global_context.c
 woort_mem_GlobalContext g_woort_mem_global_context;
 
 void woort_mem_global_context_thread_entries_insert(
-    woort_mem_ThreadContext* ctx)
+    const woort_mem_ThreadContext* ctx)
 {
     woort_spinlock_lock(
         &g_woort_mem_global_context.m_thread_entries_mx);
@@ -26,7 +26,7 @@ void woort_mem_global_context_thread_entries_insert(
 }
 
 void woort_mem_global_context_thread_entries_remove(
-    woort_mem_ThreadContext* ctx)
+    const woort_mem_ThreadContext* ctx)
 {
     woort_spinlock_lock(
         &g_woort_mem_global_context.m_thread_entries_mx);

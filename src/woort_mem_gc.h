@@ -100,9 +100,9 @@ void woort_mem_gc_destroy(woort_mem_GC* self);
 void woort_mem_gc_trigger_gc(woort_mem_GC* self, bool async);
 
 void woort_mem_gc_register_root_unit_head(
-    woort_mem_GC* self, woort_mem_UnitHead* unit_head);
+    woort_mem_GC* self, const woort_mem_UnitHead* unit_head);
 void woort_mem_gc_unregister_root_unit_head(
-    woort_mem_GC* self, woort_mem_UnitHead* unit_head);
+    woort_mem_GC* self, const woort_mem_UnitHead* unit_head);
 
 void woort_mem_gc_mark_root_unit_to_gray(
     woort_mem_GC* self, woort_mem_UnitHead* unit_head);

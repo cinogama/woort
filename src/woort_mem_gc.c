@@ -151,7 +151,7 @@ static void woort_mem_gc_worker_done_and_notify(woort_mem_GC* self)
 /* ============================================================ */
 
 void woort_mem_gc_register_root_unit_head(
-    woort_mem_GC* self, woort_mem_UnitHead* unit_head)
+    woort_mem_GC* self, const woort_mem_UnitHead* unit_head)
 {
     woort_spinlock_lock(&self->m_root_gc_unit_set_mx);
     (void)woort_hashmap_insert(&self->m_root_gc_unit_set, &unit_head, NULL);
@@ -159,7 +159,7 @@ void woort_mem_gc_register_root_unit_head(
 }
 
 void woort_mem_gc_unregister_root_unit_head(
-    woort_mem_GC* self, woort_mem_UnitHead* unit_head)
+    woort_mem_GC* self, const woort_mem_UnitHead* unit_head)
 {
     woort_spinlock_lock(&self->m_root_gc_unit_set_mx);
     (void)woort_hashmap_remove(&self->m_root_gc_unit_set, &unit_head);
@@ -304,7 +304,7 @@ void woort_mem_gcworker_mark_unit_to_gray(
 
 WOORT_NODISCARD static bool woort_mem_gcworker_check_and_free_unmarked_unit(
     woort_mem_GCWorker* self,
-    woort_mem_UnitHead* unit, woort_mem_PageHead* page_may_null)
+    woort_mem_UnitHead* unit, const woort_mem_PageHead* page_may_null)
 {
     const uint8_t life = woort_atomic_load_explicit(
         &unit->m_life, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);

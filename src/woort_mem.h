@@ -57,7 +57,7 @@ void woort_mem_remove_from_root_set(void* p);
 
 /* OPTIONAL */ void* woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid);
 /* OPTIONAL */ void* woort_mem_validate_addr_head(/* OPTIONAL */ void* ptr_may_invalid);
-size_t woort_mem_get_capacity_of_addr_head(void* ptr);
+size_t woort_mem_get_capacity_of_addr_head(const void* ptr);
 
 void woort_mem_mark_unit_head(/* OPTIONAL */ void* ptr_head_may_null);
 void woort_mem_mark_fuzzy_unit(/* OPTIONAL */ void* ptr_may_invalid_or_null);

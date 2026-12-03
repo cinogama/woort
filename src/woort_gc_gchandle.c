@@ -17,14 +17,14 @@ static void _woort_GCHandle_close_impl(woort_GCHandle* gchandle)
     if (gchandle->m_dylib != NULL)
         woort_dylib_unload(gchandle->m_dylib, WOORT_DYLIB_UNREF);
 }
-static void _woort_GCHandle_marker(woort_GCUnit* unit)
+static void _woort_GCHandle_marker(const woort_GCUnit* unit)
 {
     woort_GCHandle* const gchandle = (woort_GCHandle*)unit;
 
     if (gchandle->m_user_handle != NULL)
         gchandle->m_user_mark_callback(gchandle->m_user_handle);
 }
-static void _woort_GCHandle_destructor(woort_GCUnit* unit)
+static void _woort_GCHandle_destructor(const woort_GCUnit* unit)
 {
     woort_GCHandle* const gchandle = (woort_GCHandle*)unit;
 

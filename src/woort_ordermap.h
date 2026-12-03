@@ -53,12 +53,12 @@ WOORT_NODISCARD woort_ordermap_Result woort_ordermap_insert(
     /* OPTIONAL if value size is 0 */ const void* value);
 
 WOORT_NODISCARD bool woort_ordermap_find(
-    woort_OrderMap* map,
+    const woort_OrderMap* map,
     const void* key,
     void** out_value_addr);
 
 WOORT_NODISCARD bool woort_ordermap_contains(
-    woort_OrderMap* map,
+    const woort_OrderMap* map,
     const void* key);
 
 WOORT_NODISCARD bool woort_ordermap_remove(
@@ -78,7 +78,7 @@ WOORT_NODISCARD bool /* foreach complete */ woort_ordermap_foreach(
     woort_OrderMapForEachCallback callback,
     void* user_data);
 
-WOORT_NODISCARD bool woort_ordermap_is_empty(woort_OrderMap* map);
+WOORT_NODISCARD bool woort_ordermap_is_empty(const woort_OrderMap* map);
 
 /* 获取最小键及其值。如果 map 为空，返回 false。 */
 WOORT_NODISCARD bool woort_ordermap_min(
@@ -88,7 +88,7 @@ WOORT_NODISCARD bool woort_ordermap_min(
 
 /* 获取最大键及其值。如果 map 为空，返回 false。 */
 WOORT_NODISCARD bool woort_ordermap_max(
-    woort_OrderMap* map,
+    const woort_OrderMap* map,
     /* OPTIONAL */ void* out_key,
     void** out_value_addr);
 

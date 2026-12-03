@@ -701,7 +701,7 @@ WOORT_LIB_API void woort_GCPin_set_internal(woort_GCPin* pin, size_t idx, const 
  * @param pin  The GC pin. Must not be NULL.
  * @param idx  Index within the pin. Must be < count from create.
  */
-WOORT_LIB_API void woort_GCPin_get_internal(woort_Value* dst, woort_GCPin* pin, size_t idx);
+WOORT_LIB_API void woort_GCPin_get_internal(woort_Value* dst, const woort_GCPin* pin, size_t idx);
 
 /**
  * @brief Copy a value from the GC pin into a woort_Value, without write barrier.
@@ -783,7 +783,7 @@ WOORT_NODISCARD WOORT_LIB_API  /* OPTIONAL */ woort_VMRuntime* woort_VMRuntime_c
  * @return The error message string, or NULL if the VM has not aborted.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const char* woort_VMRuntime_get_runtime_error_msg(
-    woort_VMRuntime* vm);
+    const woort_VMRuntime* vm);
 
 /**
  * @brief How a call frame was entered.
@@ -874,7 +874,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_VMRuntime_trace_next(
  * framing the context calls for around this call.
  * @param trace  The trace callstack info to log. Must not be NULL.
  */
-WOORT_LIB_API void woort_VMRuntime_log_trace(woort_VMRuntime_TraceCallstack* trace);
+WOORT_LIB_API void woort_VMRuntime_log_trace(const woort_VMRuntime_TraceCallstack* trace);
 
 /**
  * @brief Print the full callstack backtrace of a VM.
@@ -2818,7 +2818,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ void* woort_dylib_load_func(
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const char* woort_dylib_get_func_name(
     woort_Dylib* lib,
-    /* OPTIONAL */ void* func_addr);
+    /* OPTIONAL */ const void* func_addr);
 
 /**
  * @brief Unload a dynamic library.
@@ -3076,7 +3076,7 @@ typedef bool (*woort_WAIPO_Debugger_QueryBreakpointCallback)(
  * @return The trapped VM, or NULL when the debugger is not handling a stop.
  */
 WOORT_NODISCARD WOORT_LIB_API woort_VMRuntime* woort_WAIPO_Debugger_do_get_current_vm(
-    woort_WAIPO_Debugger* debugger);
+    const woort_WAIPO_Debugger* debugger);
 
 /**
  * @brief Get the callstack frame currently selected for inspection.
@@ -3088,7 +3088,7 @@ WOORT_NODISCARD WOORT_LIB_API woort_VMRuntime* woort_WAIPO_Debugger_do_get_curre
  */
 WOORT_NODISCARD WOORT_LIB_API
 woort_WAIPO_Debugger_FrameId woort_WAIPO_Debugger_do_get_current_frame(
-    woort_WAIPO_Debugger* debugger);
+    const woort_WAIPO_Debugger* debugger);
 
 /**
  * @brief Select the callstack frame inspected by the other do_ queries.
@@ -3385,7 +3385,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_VMRuntime_Debugger_try_terminate_vm(
  *                                  out_value_content is NULL.
  */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_VMRuntime_Debugger_serialize_value(
-    woort_Value* value,
+    const woort_Value* value,
     /* OPTIONAL */ char* out_value_content,
     size_t value_content_buf_len);
 

@@ -55,7 +55,7 @@ static size_t _woort_next_power_of_two(size_t n)
 /* 查找 key 对应的 bucket 索引，未找到返回 NULL_BUCKET_INDEX。
    若 out_entry_idx 非 NULL，写入 key 对应的 entry 槽位索引。 */
 static uint32_t _woort_GCMap_find_bucket(
-    woort_GCMap* gcmap,
+    const woort_GCMap* gcmap,
     woort_DynBox key,
     /* OPTIONAL */ size_t* out_entry_idx)
 {
@@ -340,7 +340,7 @@ WOORT_NODISCARD bool woort_GCMap_get(woort_GCMap* gcmap, woort_DynBox key, woort
     return true;
 }
 
-WOORT_NODISCARD bool woort_GCMap_contains(woort_GCMap* gcmap, woort_DynBox key)
+WOORT_NODISCARD bool woort_GCMap_contains(const woort_GCMap* gcmap, woort_DynBox key)
 {
     const uint32_t idx = _woort_GCMap_find_bucket(gcmap, key, NULL);
     return idx != NULL_BUCKET_INDEX;
@@ -374,7 +374,7 @@ WOORT_NODISCARD bool woort_GCMap_set(woort_GCMap* gcmap, woort_DynBox key, woort
  * ====================================================================== */
 
 WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_GCMap_get_bucket_val_by_int(
-    woort_GCMap* gcmap, woort_Int key)
+    const woort_GCMap* gcmap, woort_Int key)
 {
     if (gcmap->m_size == 0)
         return NULL;
@@ -395,7 +395,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_GCMap_get_bucket_val_by_int(
 }
 
 WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_GCMap_get_bucket_val_by_real(
-    woort_GCMap* gcmap, woort_Real key)
+    const woort_GCMap* gcmap, woort_Real key)
 {
     if (gcmap->m_size == 0)
         return NULL;
@@ -416,7 +416,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_GCMap_get_bucket_val_by_real(
 }
 
 WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_GCMap_get_bucket_val_by_bool(
-    woort_GCMap* gcmap, bool key)
+    const woort_GCMap* gcmap, bool key)
 {
     if (gcmap->m_size == 0)
         return NULL;
@@ -437,7 +437,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_GCMap_get_bucket_val_by_bool(
 }
 
 WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_GCMap_get_bucket_val_by_dynbox(
-    woort_GCMap* gcmap, woort_DynBox key)
+    const woort_GCMap* gcmap, woort_DynBox key)
 {
     if (gcmap->m_size == 0)
         return NULL;
@@ -566,7 +566,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_GCMap_get_or_create_bucket_va
  * ====================================================================== */
 
 WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_GCMap_get_bucket_val_by_string(
-    woort_GCMap* gcmap, const char* key, size_t len)
+    const woort_GCMap* gcmap, const char* key, size_t len)
 {
     if (gcmap->m_size == 0)
         return NULL;

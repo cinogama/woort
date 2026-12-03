@@ -317,7 +317,7 @@ WOORT_NODISCARD bool _woort_WAIPO_BreakpointCollection_contains_debug_break_at(
  */
 WOORT_NODISCARD static const woort_WAIPO_UserBreakpoint*
 _woort_WAIPO_BreakpointCollection_get_user_breakpoint_at_without_lock(
-    woort_WAIPO_BreakpointCollection* collection, size_t index)
+    const woort_WAIPO_BreakpointCollection* collection, size_t index)
 {
     assert(index < woort_vector_size(&collection->m_user_breakpoints));
 
@@ -667,7 +667,7 @@ static void _woort_WAIPO_VMLocalContext_deinit(woort_WAIPO_VMLocalContext* vmcon
 }
 
 static bool _woort_WAIPO_VMLocalContext_meet_step_breakdown(
-    woort_WAIPO_VMLocalContext* vmcontext, const woort_Bytecode* ip)
+    const woort_WAIPO_VMLocalContext* vmcontext, const woort_Bytecode* ip)
 {
     return vmcontext->m_step_breakpoints[0] == ip
         || vmcontext->m_step_breakpoints[1] == ip;
@@ -715,7 +715,7 @@ WOORT_NODISCARD bool _woort_WAIPO_trace_to_depth(
 
 WOORT_NODISCARD bool _woort_WAIPO_VMLocalContext_set_stepin_breakpoint(
     woort_WAIPO_VMLocalContext* vmcontext,
-    woort_VMRuntime* vm,
+    const woort_VMRuntime* vm,
     const woort_Bytecode* breakdown_ip)
 {
     const uint32_t code_offset = (uint32_t)(vm->m_ip - vm->m_env->m_code_begin);
@@ -778,7 +778,7 @@ WOORT_NODISCARD bool _woort_WAIPO_VMLocalContext_set_stepout_breakpoint(
 
 WOORT_NODISCARD static bool _woort_WAIPO_Debugger_focus_on(
     woort_WAIPO_Debugger* debugger_instance,
-    woort_VMRuntime* vm,
+    const woort_VMRuntime* vm,
     woort_WAIPO_VMLocalContext** out_local_context)
 {
     woort_WAIPO_VMLocalContext* vmcontext;
@@ -799,7 +799,7 @@ WOORT_NODISCARD static bool _woort_WAIPO_Debugger_focus_on(
 }
 
 static void _woort_WAIPO_Debugger_out_of_focus(
-    woort_WAIPO_Debugger* debugger_instance, woort_VMRuntime* vm)
+    woort_WAIPO_Debugger* debugger_instance, const woort_VMRuntime* vm)
 {
     woort_WAIPO_VMLocalContext* vmcontext;
     if (woort_hashmap_find(&debugger_instance->m_focusing_vms, &vm, (void**)&vmcontext))
@@ -1137,7 +1137,7 @@ WOORT_NODISCARD static bool _woort_WAIPO_get_next_ip(
 }
 
 static bool _woort_WAIPO_Debugger_is_focus_vm(
-    woort_WAIPO_Debugger* debugger_instance, woort_VMRuntime* vm)
+    const woort_WAIPO_Debugger* debugger_instance, const woort_VMRuntime* vm)
 {
     return woort_hashmap_contains(&debugger_instance->m_focusing_vms, &vm);
 }
@@ -1527,14 +1527,14 @@ WOORT_NODISCARD woort_DebuggerAttachResult woort_WAIPO_Debugger_attach(
 /* ========================================================== */
 
 WOORT_NODISCARD woort_VMRuntime* woort_WAIPO_Debugger_do_get_current_vm(
-    woort_WAIPO_Debugger* debugger)
+    const woort_WAIPO_Debugger* debugger)
 {
     return debugger->m_current_vm;
 }
 
 WOORT_NODISCARD
 woort_WAIPO_Debugger_FrameId woort_WAIPO_Debugger_do_get_current_frame(
-    woort_WAIPO_Debugger* debugger)
+    const woort_WAIPO_Debugger* debugger)
 {
     return debugger->m_current_frame_depth;
 }

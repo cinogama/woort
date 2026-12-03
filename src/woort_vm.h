@@ -310,7 +310,7 @@ WOORT_NODISCARD bool woort_VMRuntime_request_set(
     woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask);
 
 WOORT_NODISCARD bool woort_VMRuntime_request_check(
-    woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask);
+    const woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask);
 
 WOORT_NODISCARD bool woort_VMRuntime_request_accept(
     woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask);

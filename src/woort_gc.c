@@ -508,7 +508,7 @@ void woort_GC_shutdown(void)
     woort_hashmap_deinit(&g_gc_context.m_not_been_marked_weak_vm);
 }
 
-WOORT_NODISCARD bool woort_GC_register_root_vm(struct woort_VMRuntime* vmruntime)
+WOORT_NODISCARD bool woort_GC_register_root_vm(const struct woort_VMRuntime* vmruntime)
 {
     bool result = true;
     woort_rwspinlock_write_lock(&g_gc_context.m_root_vms_to_mark_mx);
@@ -530,7 +530,7 @@ WOORT_NODISCARD bool woort_GC_register_root_vm(struct woort_VMRuntime* vmruntime
     woort_rwspinlock_write_unlock(&g_gc_context.m_root_vms_to_mark_mx);
     return result;
 }
-void woort_GC_unregister_root_vm(struct woort_VMRuntime* vmruntime)
+void woort_GC_unregister_root_vm(const struct woort_VMRuntime* vmruntime)
 {
     woort_rwspinlock_write_lock(&g_gc_context.m_root_vms_to_mark_mx);
     {

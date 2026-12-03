@@ -66,13 +66,13 @@ extern "C" {
     WOORT_NODISCARD woort_Value woort_JIT_unbox_dyn_no_check(woort_DynBox val);
 
     WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_int(
-        woort_GCMap* map, woort_Int key);
+        const woort_GCMap* map, woort_Int key);
     WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_real(
         woort_GCMap* map, woort_BoxedValue real_bits);
     WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_bool(
-        woort_GCMap* map, woort_Int key);
+        const woort_GCMap* map, woort_Int key);
     WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_dyn(
-        woort_GCMap* map, woort_DynBox key);
+        const woort_GCMap* map, woort_DynBox key);
 
     WOORT_NODISCARD bool woort_JIT_ldidstring(
         const woort_GCString* str, woort_Int idx, woort_Value* out);

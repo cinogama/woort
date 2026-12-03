@@ -80,7 +80,7 @@ static const woort_IRv2Op* _op_at(const woort_IRv2Block* b, size_t i)
     return (const woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
 }
 
-static woort_IRv2Op* _op_at_mutable(woort_IRv2Block* b, size_t i)
+static woort_IRv2Op* _op_at_mutable(const woort_IRv2Block* b, size_t i)
 {
     return (woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
 }
@@ -128,7 +128,7 @@ static bool _map_put(woort_HashMap* map, const void* key, const void* value)
 }
 
 /* key 对应的值；没有则 NULL（值不会是 NULL） */
-static const void* _map_get(woort_HashMap* map, const void* key)
+static const void* _map_get(const woort_HashMap* map, const void* key)
 {
     void* slot;
     return woort_hashmap_find(map, &key, &slot) ? *(const void* const*)slot : NULL;
@@ -182,7 +182,7 @@ static void _free_array(const void* array)
  * scratch 是块数大小的缓冲区，当遍历栈用。新插入的块下标还是 0，先重编。
  */
 static uint32_t _mark_reachable(
-    woort_IRv2Function* f,
+    const woort_IRv2Function* f,
     bool* reach,
     const woort_IRv2Block** scratch)
 {
@@ -1268,7 +1268,7 @@ static const woort_IRv2Value* _map_read(_Clone* k, const woort_IRv2Value* read)
  * 指令的结果、块参数、展开值、别名查表；变量读取换成对克隆变量的另一次读取，读取的时刻
  * 照原样换算（见 _map_read）。返回 NULL 表示 OOM。
  */
-static const woort_IRv2Value* _mapped(_Clone* k, const woort_IRv2Value* value, woort_IRv2Block* into)
+static const woort_IRv2Value* _mapped(_Clone* k, const woort_IRv2Value* value, const woort_IRv2Block* into)
 {
     (void)into;
 
@@ -1860,7 +1860,7 @@ static bool _touch_operands(const woort_IRv2Op* op, uint8_t terminator, bool cou
  * 操作数改成指向常量（折叠、传播、削减参数、调用的结果）时由改指向的地方把使用次数转过去。
  * 不可达块不在这里删（见 _remove_unreachable），但它们的使用不计。
  */
-static bool _recompute(woort_IRv2Function* f, const bool* reach)
+static bool _recompute(const woort_IRv2Function* f, const bool* reach)
 {
     /* 块的下标 */
     for (size_t i = 0; i < woort_vector_size(&f->m_blocks); ++i)
@@ -1985,7 +1985,7 @@ static bool _recount_block(const woort_IRv2Block* b, bool count, woort_Vector* o
  * ——每条还在的指令克隆或构建时都记过一次——再按可达块里的指令加回来。不可达块里的使用由此去掉，
  * 它们不会再被发射。本函数的值不在其列：每个函数的 _recompute 只管自己的。
  */
-static bool _recount_constants(woort_IRv2Compiler* c, bool* reach, const woort_IRv2Block** scratch)
+static bool _recount_constants(const woort_IRv2Compiler* c, bool* reach, const woort_IRv2Block** scratch)
 {
     const size_t count = woort_vector_size(&c->m_functions);
     woort_Vector operands;
@@ -2384,7 +2384,7 @@ static bool _remove_unreachable(woort_IRv2Function* f, const bool* reach, woort_
  * 压缩块里要删掉的指令（delete_flags 按指令下标）。留下的指令挪到前面，
  * 本块里的定义点与读取时刻按前面的删除数往前挪，被删指令对操作数的使用退掉。
  */
-static bool _erase_ops(woort_IRv2Function* f, woort_IRv2Block* b, const uint8_t* delete_flags, woort_Vector* operands)
+static bool _erase_ops(const woort_IRv2Function* f, woort_IRv2Block* b, const uint8_t* delete_flags, woort_Vector* operands)
 {
     const uint32_t count = (uint32_t)woort_vector_size(&b->m_ops);
     if (count == 0)
@@ -2516,7 +2516,7 @@ static const woort_IRv2Op* _last_store(const woort_IRv2Block* b, const woort_IRv
  *   - 同一块里读取之前有写，写进去的是常量；
  *   - 否则，这个变量在整个函数里所有的写写进去的都是同一个常量（那就一定是它）。
  */
-static bool _propagate_constants(woort_IRv2Function* f, const bool* reach, bool* changed)
+static bool _propagate_constants(const woort_IRv2Function* f, const bool* reach, bool* changed)
 {
     const uint32_t variables = f->m_variable_count;
     const woort_IRv2Value** const constant = (const woort_IRv2Value**)calloc(variables + 1, sizeof(const woort_IRv2Value*));
@@ -2599,7 +2599,7 @@ static bool _propagate_constants(woort_IRv2Function* f, const bool* reach, bool*
 }
 
 /* 值的常量：是常量（或常量的别名）时返回常量表里的条目；NULL 或者不是常量时返回 NULL */
-static const woort_IRv2Constant* _constant_of(woort_IRv2Compiler* c, const woort_IRv2Value* v)
+static const woort_IRv2Constant* _constant_of(const woort_IRv2Compiler* c, const woort_IRv2Value* v)
 {
     (void)c;
     if (v == NULL)
@@ -2877,7 +2877,7 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
  * 常量折叠：操作数都是常量的运算、比较、逻辑与转换在编译时算出，结果改成指向常量的别名，
  * 指令本身删掉。布尔运算单侧是常量的恒等式（true && x 就是 x）也在这里。
  */
-static bool _fold_constants(woort_IRv2Function* f, const bool* reach, woort_Vector* operands, bool* changed)
+static bool _fold_constants(const woort_IRv2Function* f, const bool* reach, woort_Vector* operands, bool* changed)
 {
     woort_IRv2Compiler* const c = f->m_compiler;
     const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
@@ -2926,7 +2926,7 @@ static bool _fold_constants(woort_IRv2Function* f, const bool* reach, woort_Vect
  * 常量条件分支：COND_BR 的条件是常量时换成那条一定走的 BR，另一条边上的实参放掉。
  * 走不到的块由随后的 _remove_unreachable 清理。
  */
-static bool _prune_branches(woort_IRv2Function* f, const bool* reach, woort_Vector* operands, bool* changed)
+static bool _prune_branches(const woort_IRv2Function* f, const bool* reach, woort_Vector* operands, bool* changed)
 {
     const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
     bool ok = true;

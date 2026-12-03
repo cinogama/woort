@@ -92,7 +92,7 @@ WOORT_NODISCARD static inline woort_mem_PageHead* woort_mem_free_page_list_pick(
 }
 
 static inline void woort_mem_free_page_list_return(
-    woort_mem_FreePageList* self, woort_mem_PageHead* page)
+    woort_mem_FreePageList* self, const woort_mem_PageHead* page)
 {
     woort_spinlock_lock(&self->m_spin);
     {
@@ -132,7 +132,7 @@ WOORT_NODISCARD static inline woort_mem_PageHead* woort_mem_gpc_require_normal_p
 
 static inline void woort_mem_gpc_return_page(
     woort_mem_GlobalPageCollection* self,
-    woort_mem_PageHead* page, woort_mem_UnitAllocGroup group)
+    const woort_mem_PageHead* page, woort_mem_UnitAllocGroup group)
 {
     woort_mem_free_page_list_return(&self->m_free_pages[group], page);
 }

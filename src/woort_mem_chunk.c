@@ -11,7 +11,7 @@ woort_mem_chunk.c
 #include <assert.h>
 
 WOORT_NODISCARD static size_t woort_mem_chunk_page_to_index(
-    const woort_mem_Chunk* self, woort_mem_PageHead* page)
+    const woort_mem_Chunk* self, const woort_mem_PageHead* page)
 {
     return (size_t)(
         ((uintptr_t)page - (uintptr_t)self->base)

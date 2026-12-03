@@ -487,7 +487,7 @@ void _woort_CodeEnv_unlock_state(woort_CodeEnv* code_env)
 static WOORT_THREAD_LOCAL uint32_t g_codeenv_scope_depth;
 static WOORT_THREAD_LOCAL bool g_codeenv_scope_acquired;
 
-void woort_CodeEnv_lock(woort_CodeEnv* code_env)
+void woort_CodeEnv_lock(const woort_CodeEnv* code_env)
 {
     (void)code_env;
 
@@ -497,7 +497,7 @@ void woort_CodeEnv_lock(woort_CodeEnv* code_env)
     ++g_codeenv_scope_depth;
 }
 
-void woort_CodeEnv_unlock(woort_CodeEnv* code_env)
+void woort_CodeEnv_unlock(const woort_CodeEnv* code_env)
 {
     (void)code_env;
 
@@ -531,8 +531,8 @@ void woort_CodeEnv_drop_all(void)
 }
 
 WOORT_NODISCARD bool woort_CodeEnv_query_function(
-    woort_CodeEnv* code_env,
-    woort_IRFunction* f,
+    const woort_CodeEnv* code_env,
+    const woort_IRFunction* f,
     const woort_Bytecode** out_f_addr)
 {
     assert(code_env != NULL);

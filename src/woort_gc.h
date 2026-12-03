@@ -20,9 +20,9 @@ void woort_GC_shutdown(void);
 WOORT_NODISCARD bool woort_GC_sync_marking_held(void);
 
 WOORT_NODISCARD bool woort_GC_register_root_vm(
-    struct woort_VMRuntime* vmruntime);
+    const struct woort_VMRuntime* vmruntime);
 void woort_GC_unregister_root_vm(
-    struct woort_VMRuntime* vmruntime);
+    const struct woort_VMRuntime* vmruntime);
 
 typedef bool (*woort_GC_ForeachRootVMCallback)(woort_VMRuntime* vm, void* user_data);
 typedef void (*woort_GC_SuspendVMJobCallback)(void* user_data);

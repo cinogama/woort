@@ -331,7 +331,7 @@ static bool _bin_write_f64(_BinWriter* w, double v)
  * 分离出最终 buffer。malloc(0) 行为未定义，对空 buffer 显式返回非 NULL 的零长度分配。
  * 调用方负责 free()。
  */
-static /* OPTIONAL */ void* _bin_writer_detach(_BinWriter* w, size_t* out_len)
+static /* OPTIONAL */ void* _bin_writer_detach(const _BinWriter* w, size_t* out_len)
 {
     const size_t sz = woort_vector_size(&w->m_buf);
     *out_len = sz;

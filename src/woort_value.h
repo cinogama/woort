@@ -12,7 +12,7 @@ woort_value.h
 #include <stdbool.h>
 
 static inline woort_BoxedValue _woort_gcunit_to_boxed(
-    /* OPTIONAL */ woort_GCUnit* ptr)
+    /* OPTIONAL */ const woort_GCUnit* ptr)
 {
     return (woort_BoxedValue)(uintptr_t)ptr;
 }
@@ -88,7 +88,7 @@ extern const woort_GCUnitProxy WOORT_EX_BOX_PROXY;
 WOORT_NODISCARD bool woort_DynBox_equal_int(woort_DynBox boxed_key, woort_Int int_key);
 WOORT_NODISCARD bool woort_DynBox_equal_real(woort_DynBox boxed_key, woort_Real real_key);
 WOORT_NODISCARD bool woort_DynBox_equal_bool(woort_DynBox boxed_key, bool bool_key);
-WOORT_NODISCARD bool woort_DynBox_equal_gcunit(woort_DynBox boxed_key, /* OPTIONAL */ woort_GCUnit* gcunit_key);
+WOORT_NODISCARD bool woort_DynBox_equal_gcunit(woort_DynBox boxed_key, /* OPTIONAL */ const woort_GCUnit* gcunit_key);
 WOORT_NODISCARD bool woort_DynBox_equal_string(woort_DynBox boxed_key, const char* str, size_t len);
 
 WOORT_NODISCARD bool woort_DynBox_debug_check_is_valid(woort_DynBox may_not_a_valid_box);

@@ -215,7 +215,7 @@ WOORT_NODISCARD woort_Value woort_JIT_unbox_dyn_no_check(woort_DynBox val)
     return out;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_int(woort_GCMap* map, woort_Int key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_int(const woort_GCMap* map, woort_Int key)
 {
     return woort_GCMap_get_bucket_val_by_int(map, key);
 }
@@ -227,12 +227,12 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_real(woort_GCMap*
     return woort_GCMap_get_bucket_val_by_real(map, key);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_bool(woort_GCMap* map, woort_Int key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_bool(const woort_GCMap* map, woort_Int key)
 {
     return woort_GCMap_get_bucket_val_by_bool(map, key != 0);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_dyn(woort_GCMap* map, woort_DynBox key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_dyn(const woort_GCMap* map, woort_DynBox key)
 {
     return woort_GCMap_get_bucket_val_by_dynbox(map, key);
 }

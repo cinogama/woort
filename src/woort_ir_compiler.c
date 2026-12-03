@@ -465,7 +465,7 @@ static bool _emit_static_store(
 static bool _emit_op(
     woort_IRBlock* blk,
     woort_IROp* op,
-    woort_IRCompiler* c,
+    const woort_IRCompiler* c,
     woort_Vector* jump_patches,
     uint32_t block_idx)
 {
@@ -1759,7 +1759,7 @@ _handle_call_result:
 
 static bool _emit_function(
     woort_IRFunction* f,
-    woort_IRCompiler* c,
+    const woort_IRCompiler* c,
     size_t stack_space,
     woort_Vector* jump_patches,
     woort_Vector* source_map_entries)

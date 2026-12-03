@@ -164,7 +164,7 @@ WOORT_NODISCARD bool _woort_dylib_bootup(void)
     return true;
 }
 
-static void _woort_dylib_registry_remove(woort_Dylib* dylib);
+static void _woort_dylib_registry_remove(const woort_Dylib* dylib);
 
 static void _woort_dylib_free_fake_function_list(woort_ExternLibFunc* fake_libs)
 {
@@ -192,7 +192,7 @@ static bool _woort_dylib_resolved_funcs_foreach_free(
 static void _woort_dylib_try_record_resolved(
     woort_Dylib* lib,
     const char* funcname,
-    /* OPTIONAL */ void* func_addr)
+    /* OPTIONAL */ const void* func_addr)
 {
     if (func_addr == NULL)
         return;
@@ -367,7 +367,7 @@ static void _woort_dylib_registry_insert(woort_Dylib* dylib)
     } while (0);
 }
 
-static void _woort_dylib_registry_remove(woort_Dylib* dylib)
+static void _woort_dylib_registry_remove(const woort_Dylib* dylib)
 {
     (void)woort_hashmap_remove(
         &g_named_libs, (const void*)&dylib->m_name);
@@ -723,7 +723,7 @@ WOORT_NODISCARD /* OPTIONAL */ void* woort_dylib_load_func(
 
 WOORT_NODISCARD /* OPTIONAL */ const char* woort_dylib_get_func_name(
     woort_Dylib* lib,
-    void* func_addr)
+    const void* func_addr)
 {
     assert(lib != NULL);
     if (func_addr == NULL)
