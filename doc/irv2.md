@@ -156,7 +156,7 @@ woort_IRv2Function* f = woort_IRv2_function(c, "fib",
 
 变参函数的计数槽由 IRv2 管理：调用方只管多传 `DYN` 类型的实参，被调方用 `woort_IRv2_packargs()` 把多余的实参收成一个 `VEC`。
 
-`woort_IRv2_function_export()` 把函数以给定的名字登记成 CodeEnv 的 extern 常量，`finish` 之后其它代码可以用 `woort_load_extern_const()` 按名字取到它的闭包。入口函数由 `woort_IRv2_set_entry()` 以 `WOORT_DEFAULT_ENTRY` 之名登记，不需要再导出。一个函数只导出一次，名字在编译器内唯一。
+`woort_IRv2_function_export()` 把函数以给定的名字登记成 CodeEnv 的 extern 常量，`finish` 之后其它代码可以用 `woort_load_extern_const()` 按名字取到它的闭包。入口函数由 `woort_IRv2_set_entry()` 以 `WOORT_DEFAULT_ENTRY` 之名登记，不需要再导出。一个函数只导出一次，名字在编译器内唯一。导出函数和入口函数都不能有捕获；需要捕获值的函数只能通过 `mkclosure` 在调用方显式建闭包。
 
 `finish` 成功之后、`close` 之前，`woort_IRv2_function_address()` 给出函数在 CodeEnv 里的字节码地址：别的 CodeEnv 要调用这个函数时，把它交给 `woort_CodeEnv_set_const_script_function()` 或 `woort_CodeEnv_set_const_script_closure()`，REPL 就是这样引用前一次求值的函数的。
 
@@ -595,6 +595,7 @@ H 里的指令在 L 末尾再算一遍，比较融进回边的跳转。每轮迭
 
 * `call` 的实参个数少于参数个数，或者非变参函数的实参个数多于参数个数；多出的实参不是 `DYN`。
 * `mkclosure` 的捕获个数或类型与模板函数不符；`const_closure` 的函数有捕获。
+* 导出函数或入口函数有捕获（`woort_IRv2_function_export` / `woort_IRv2_set_entry` 返回 `false`）。
 * 在非变参函数里使用 `packargs`。
 
 ## 性能

@@ -657,6 +657,54 @@ static void _build_closures(woort_IRv2Compiler* c)
 
 static const long long g_expected_closures[10] = { 5127, 5793, 18, 21, 9, 4, 25, 42, 18, 42 };
 
+/* 带捕获的函数不能直接作为导出函数或入口，但仍可作为 mkclosure 模板。 */
+static void _build_publication_guards(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type captures[1] = { WOORT_IRv2_TYPE_INT };
+
+    woort_IRv2Block* captured_entry = NULL;
+    woort_IRv2Function* const captured = woort_IRv2_function(c, "captured", NULL, 0, false,
+        captures, 1, WOORT_IRv2_TYPE_INT, &captured_entry);
+    _NOT_NULL(captured);
+
+    if (captured != NULL)
+    {
+        (void)woort_IRv2_ret(captured_entry, woort_IRv2_capture(captured, 0));
+        if (woort_IRv2_function_export(captured, "guarded"))
+            _fail("captured function was exported");
+        if (woort_IRv2_set_entry(c, captured))
+            _fail("captured function was set as entry");
+    }
+
+    woort_IRv2Block* exported_entry = NULL;
+    woort_IRv2Function* const exported = _function(c, "guarded_export", g_one_int, 1,
+        WOORT_IRv2_TYPE_INT, &exported_entry);
+    if (exported != NULL)
+    {
+        (void)woort_IRv2_ret(exported_entry, woort_IRv2_param(exported, 0));
+        if (!woort_IRv2_function_export(exported, "guarded"))
+            _fail("capture-free export was rejected");
+    }
+
+    woort_IRv2Block* main_entry = NULL;
+    woort_IRv2Function* const main = _function(c, "guarded_main", NULL, 0,
+        WOORT_IRv2_TYPE_VEC, &main_entry);
+    if (main != NULL)
+    {
+        const woort_IRv2Value* const result = woort_IRv2_const_int(c, 7);
+        (void)woort_IRv2_ret(main_entry, woort_IRv2_mkvec(main_entry, &result, 1));
+        if (!woort_IRv2_set_entry(c, main))
+            _fail("capture-free entry was rejected");
+    }
+}
+
+static void _check_publication_guards(woort_CodeEnv* cenv)
+{
+    _check_int("guarded export(37)", _call_exported_int(cenv, "guarded", 37), 37);
+}
+
+static const long long g_expected_publication_guards[1] = { 7 };
+
 /* ========== 5b. 循环变量在寄存器上就地更新 ========== */
 
 /* func bump(x: int) { g = g + x; } */
@@ -2347,6 +2395,8 @@ int main(int argc, char** argv)
     _run_both("blocks", _build_ssa, NULL, NULL, g_expected_ssa, 7);
     _run_both("variadic", _build_variadic, &_fill_variadic, NULL, g_expected_variadic, 8);
     _run_both("closures", _build_closures, NULL, &_check_exported, g_expected_closures, 10);
+    _run_both("publication guards", _build_publication_guards, NULL,
+        &_check_publication_guards, g_expected_publication_guards, 1);
     _run_both("increment", _build_increment, NULL, NULL, g_expected_increment, 5);
     _run_both("gc", _build_gc, &_fill_gc, &_after_gc, g_expected_gc, 2);
     _run_both("recursion", _build_recursion, NULL, NULL, g_expected_recursion, 6);

@@ -168,8 +168,8 @@ WOORT_LIB_API void woort_IRv2_set_debug_variables(
  * WOORT_DEFAULT_ENTRY, which is what woort_bootup() invokes.
  *
  * @param c  The compiler. Must not be NULL.
- * @param f  The entry function. Must not be NULL.
- * @return true on success, false on out-of-memory.
+ * @param f  The entry function. Must not be NULL and must not have captures.
+ * @return true on success, false if @p f has captures or on out-of-memory.
  * @note Call it at most once per compiler, before woort_IRv2_finish().
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_entry(
@@ -492,10 +492,10 @@ WOORT_NODISCARD WOORT_LIB_API const woort_IRv2Value* woort_IRv2_capture(
  * symbol, where other code can load it with woort_load_extern_const() or call
  * it through a constant of its own. The name is copied.
  *
- * @param f       The function. Must not be NULL.
+ * @param f       The function. Must not be NULL and must not have captures.
  * @param symbol  The extern name. Must not be NULL and must be unique within
  *                the compiler.
- * @return true on success, false on out-of-memory.
+ * @return true on success, false if @p f has captures or on out-of-memory.
  * @note Call it at most once per function, before woort_IRv2_finish().
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_function_export(

@@ -454,6 +454,9 @@ WOORT_NODISCARD bool woort_IRv2_set_entry(
     assert(f->m_compiler == c);
     assert(!c->m_finished);
 
+    if (f->m_captured_count != 0)
+        return false;
+
     assert(c->m_entry == NULL);
     c->m_entry = f;
     return true;
@@ -978,6 +981,9 @@ WOORT_NODISCARD bool woort_IRv2_function_export(
     assert(f != NULL && symbol != NULL);
     assert(!f->m_compiler->m_finished);
     assert(!f->m_exported);
+
+    if (f->m_captured_count != 0)
+        return false;
 
     woort_IRv2Compiler* const c = f->m_compiler;
 
