@@ -1,6 +1,6 @@
 # IRv2（带类型的 SSA 中间表示）
 
-> **状态**：IRv2 已实现。接口声明在 [`include/woort_irv2.h`](../include/woort_irv2.h)，实现在 `src/woort_irv2*.c`：`woort_IRv2_finish()` 把每个函数变换到 LIR，再由 LIR 完成寄存器分配和字节码发射。行为由五组测试覆盖：`test/test_irv2.c`（调用、循环、块参数、变参、闭包、调试模式、回收、深层递归、出 SSA）、`test/test_irv2_values.c`（容器、展开、转换、静态存储槽、前端直接用到的接口、运行时错误）、`test/test_irv2_lower.c`（lowering 的产物：sp、指令数、内层构造直接写进实参槽、单用途结果的 MOV 并进生产者、窗口槽的布局、上限、融合、调试模式、出 SSA）、`test/test_irv2_random.c`（随机程序：同一棵语法树一边经 IRv2 编译后运行，一边用 C 求值，按变量、调试模式的变量、手工维护的块参数三种方式发射，结果必须一致）、`test/test_irv2_inline.c`（[调用内联](#调用内联)：挡位与标注、各种形状的被调方、多层与菱形调用、守卫、递归与互递归只展开一层、内联之后的化简、成本模型、兼容性）。「性能」一节的指令数由 `test_irv2_lower.c` 逐条对照字节码核对。
+> **状态**：IRv2 已实现。接口声明在 [`include/woort_irv2.h`](../include/woort_irv2.h)，实现在 `src/woort_irv2*.c`：`woort_IRv2_finish()` 把每个函数变换到 LIR，再由 LIR 完成寄存器分配和字节码发射。行为由五组测试覆盖：`test/test_irv2.c`（调用、循环、块参数、变参、闭包、调试模式、回收、深层递归、出 SSA）、`test/test_irv2_values.c`（容器、展开、转换、静态存储槽、前端直接用到的接口、运行时错误）、`test/test_irv2_lower.c`（lowering 的产物：sp、指令数、内层构造直接写进实参槽、单用途结果的 MOV 并进生产者、窗口槽的布局、上限、融合、调试模式、出 SSA）、`test/test_irv2_random.c`（随机程序：同一棵语法树一边经 IRv2 编译后运行，一边用 C 求值，按变量、调试模式的变量、手工维护的块参数、库函数全部内联四种方式发射，结果必须一致）、`test/test_irv2_inline.c`（[调用内联](#调用内联)：挡位与标注、各种形状的被调方、多层与菱形调用、守卫、递归与互递归只展开一层、内联之后的化简、成本模型、兼容性）。「性能」一节的指令数由 `test_irv2_lower.c` 逐条对照字节码核对。
 
 ## 概述
 

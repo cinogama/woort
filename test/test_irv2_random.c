@@ -9,8 +9,11 @@
  * 发射方一样先左操作数后右操作数，and / or 也不短路（IRv2 的两个操作数都会算）。
  * 宽度特意越过了操作数窗口（参数、向量元素、捕获最多 40 个），参数、向量元素、捕获里还会嵌套调用。
  *
- * 每个程序按三种方式发射：用 IRv2 的变量、调试模式下的变量、手工维护的块参数（所有变量在每条边上
- * 都作为块参数传递）。变量和块参数的取值都由取余约束在 ±10^6 之内，乘法的上界在生成时核算，
+ * 每个程序按四种方式发射：用 IRv2 的变量、调试模式下的变量、手工维护的块参数（所有变量在每条边上
+ * 都作为块参数传递）、把库函数全部内联进调用方（库函数标注为强制内联，其余与用变量的方式相同；
+ * 调用图无环，硬门禁里只剩变参、捕获与膨胀保护会留下调用）。内联挡位在 Debug 构建下默认是 0，
+ * 强制内联在任何挡位下都生效，所以这种方式在两种构建下都在跑内联器与内联之后的化简。
+ * 变量和块参数的取值都由取余约束在 ±10^6 之内，乘法的上界在生成时核算，
  * 所以整数运算不会溢出，除数只会是非零常量：两边求值都不依赖未定义的行为。
  *
  * 固定跑 IRV2_RANDOM_SEEDS 个种子（默认 200 个）；设置 IRV2_RANDOM_SEED 可以只跑一个种子并打印程序，
@@ -1808,7 +1811,7 @@ static woort_IRv2Block* _emit_range(_State* s, woort_IRv2Block* b, int32_t begin
     return b;
 }
 
-enum { MODE_VARIABLES, MODE_DEBUG_VARIABLES, MODE_BLOCK_PARAMS, MODE_COUNT };
+enum { MODE_VARIABLES, MODE_DEBUG_VARIABLES, MODE_BLOCK_PARAMS, MODE_INLINED, MODE_COUNT };
 
 static int g_mode;
 
@@ -1816,6 +1819,7 @@ static void _build_random(woort_IRv2Compiler* c)
 {
     _Program* const p = &g_program;
     woort_IRv2Type types[MAX_WIDE];
+    const bool inline_always = g_mode == MODE_INLINED;
 
     for (int32_t k = 0; k < MAX_WIDE; ++k)
         types[k] = WOORT_IRv2_TYPE_INT;
@@ -1848,6 +1852,11 @@ static void _build_random(woort_IRv2Compiler* c)
 
         if (entry)
             (void)woort_IRv2_set_entry(c, f->m_function);
+        else if (inline_always)
+        {
+            /* 强制内联在任何挡位下都生效，所以 Debug 构建下（挡位 0）也在跑内联器 */
+            (void)woort_IRv2_function_set_inline(f->m_function, WOORT_IRv2_INLINE_ALWAYS);
+        }
 
         if (g_mode == MODE_BLOCK_PARAMS)
             continue;
@@ -2055,7 +2064,8 @@ static bool _reduce(void)
 
 /* ========== 运行 ========== */
 
-static const char* const g_mode_names[MODE_COUNT] = { "variables", "debug variables", "block params" };
+static const char* const g_mode_names[MODE_COUNT] =
+    { "variables", "debug variables", "block params", "inlined" };
 
 static bool g_trace;   /* IRV2_RANDOM_TRACE：每个种子、每次运行打印一行 */
 static bool g_list;    /* 同时打印程序清单 */
