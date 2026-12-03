@@ -2,7 +2,8 @@
  * IRv2 函数调用内联。
  *
  *   1. levels   —— 三档开关与四种标注：谁被内联、谁保留 CALL；默认值随构建
- *   2. shapes   —— 单块 / 多块 / 多返回 / VOID / 无返回 / 带变量 / 带块参数的被调方：结果与指令形状
+ *   2. shapes   —— 单块 / 多块 / 多返回 / VOID / 无返回 / 带变量 / 带块参数的被调方，以及被调方的变量读取换算到调用点、
+ *                  调用方自己的变量跨过调用点、调用在调用方的循环里：结果与指令形状
  *   3. nested   —— 多层内联与菱形调用
  *   4. guards   —— 递归只展开一层（正在内联自身就停；调用方自己写的调用不受影响）、变参、捕获、展开实参、once、debugtrap、调试变量模式：不内联
  *   5. simplify —— 常量折叠（含除零与 INT64_MIN / -1 保留 panic）、常量分支剪枝、直线块合并
@@ -689,6 +690,113 @@ static void _build_loop(woort_IRv2Compiler* c)
     _ret_vec(e, woort_IRv2_call(e, f, args, 2)); /* 100 + 4 + 3 + 2 + 1 = 110 */
 }
 
+/*
+ * 2g. 被调方的变量在入口块里写了两遍、又读了两遍，两个分支的返回值也都是对它的读取；main 在调用点之前
+ *     还有指令。
+ *     step(x): var t; t = x + 1; t = t * 2; if (t > 3) return t else return 0 - t
+ *     main: var m = 1000; a = step(5); b = step(-3); [m + a * 10 + b]   -> m = 1000, a = 12, b = 4
+ *     入口块里的两次读取（t = t * 2、条件）拼进调用块时整体后移到调用点（m = 1000 在调用之前），读的是
+ *     克隆变量在那个位置的值：t 的第二次写之后。读取时刻不换算，就会读成调用点之前那个位置的值。
+ *     两个分支的返回值也都是对 t 的读取（写在入口块、读在别的块）。
+ */
+static void _build_var_entry(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "step", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Variable* const t = _variable(f, "t");
+        woort_IRv2Block* const then_b = _block(f);
+        woort_IRv2Block* const else_b = _block(f);
+
+        _store(e, t, _add2(e, woort_IRv2_param(f, 0), _int(c, 1)));
+        _store(e, t, _mul2(e, _load(e, t), _int(c, 2)));
+        (void)woort_IRv2_cond_br(e, _less(e, _int(c, 3), _load(e, t)), then_b, NULL, 0, else_b, NULL, 0);
+        (void)woort_IRv2_ret(then_b, _load(then_b, t));
+        (void)woort_IRv2_ret(else_b, _sub2(else_b, _int(c, 0), _load(else_b, t)));
+    }
+
+    e = _entry_vec(c);
+    woort_IRv2Variable* const m = _variable(c->m_entry, "m");
+    _store(e, m, _int(c, 1000));
+    const woort_IRv2Value* const a = _call1(e, f, _int(c, 5));
+    const woort_IRv2Value* const b = _call1(e, f, _int(c, -3));
+    _ret_vec(e, _add2(e, _load(e, m), _add2(e, _mul2(e, a, _int(c, 10)), b))); /* 1000 + 120 + 4 */
+}
+
+/*
+ * 2h. 被调方里有用变量计数的循环；调用方自己的变量在调用点之前读、之后写。
+ *     count(x): var i = 0; while (i < x) i = i + 1; return i
+ *     main: var a = 7; r = count(a + 1); a = a + r; [a * 100 + r]   -> a = 15, r = 8
+ *     调用点之后的指令（读 a）搬进接续块，读取时刻要跟着搬。
+ */
+static void _build_var_loop(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "count", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Variable* const i = _variable(f, "i");
+        woort_IRv2Block* const head = _block(f);
+        woort_IRv2Block* const body = _block(f);
+        woort_IRv2Block* const exit_block = _block(f);
+
+        _store(e, i, _int(c, 0));
+        (void)woort_IRv2_br(e, head, NULL, 0);
+        (void)woort_IRv2_cond_br(head, _less(head, _load(head, i), woort_IRv2_param(f, 0)),
+            body, NULL, 0, exit_block, NULL, 0);
+        _store(body, i, _add2(body, _load(body, i), _int(c, 1)));
+        (void)woort_IRv2_br(body, head, NULL, 0);
+        (void)woort_IRv2_ret(exit_block, _load(exit_block, i));
+    }
+
+    e = _entry_vec(c);
+    woort_IRv2Variable* const a = _variable(c->m_entry, "a");
+    _store(e, a, _int(c, 7));
+    const woort_IRv2Value* const r = _call1(e, f, _add2(e, _load(e, a), _int(c, 1)));
+    _store(e, a, _add2(e, _load(e, a), r));
+    _ret_vec(e, _add2(e, _mul2(e, _load(e, a), _int(c, 100)), r)); /* 1500 + 8 */
+}
+
+/*
+ * 2i. 调用在调用方自己的循环体里，被调方是单块（两条指令）、返回的是变量的读取；调用点之后紧跟一次
+ *     对调用方变量的「写完再读」。
+ *     twice(x): var t = x * 2; return t
+ *     main: var s = 0; var i = 0; while (i < 4) { s = s + twice(i); s = s + 1; i = i + 1 }; [s]
+ *     -> (0 + 0 + 1) + 2 + 1 + 4 + 1 + 6 + 1 = 16
+ *     调用点之后的指令随单块内联整体后移两条指令的位置：s = s + 1 里的读取必须落在它前面那条写之后，
+ *     读取时刻不跟着挪，读到的就是加上 twice(i) 之前的 s（那样结果是 4）。
+ */
+static void _build_call_in_loop(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "twice", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Variable* const t = _variable(f, "t");
+        _store(e, t, _mul2(e, woort_IRv2_param(f, 0), _int(c, 2)));
+        (void)woort_IRv2_ret(e, _load(e, t));
+    }
+
+    e = _entry_vec(c);
+    woort_IRv2Function* const main = c->m_entry;
+    woort_IRv2Variable* const s = _variable(main, "s");
+    woort_IRv2Variable* const i = _variable(main, "i");
+    woort_IRv2Block* const head = _block(main);
+    woort_IRv2Block* const body = _block(main);
+    woort_IRv2Block* const exit_block = _block(main);
+
+    _store(e, s, _int(c, 0));
+    _store(e, i, _int(c, 0));
+    (void)woort_IRv2_br(e, head, NULL, 0);
+    (void)woort_IRv2_cond_br(head, _less(head, _load(head, i), _int(c, 4)), body, NULL, 0, exit_block, NULL, 0);
+    _store(body, s, _add2(body, _load(body, s), _call1(body, f, _load(body, i))));
+    _store(body, s, _add2(body, _load(body, s), _int(c, 1)));
+    _store(body, i, _add2(body, _load(body, i), _int(c, 1)));
+    (void)woort_IRv2_br(body, head, NULL, 0);
+    _ret_vec(exit_block, _load(exit_block, s));
+}
+
 static void _check_shapes(void)
 {
     const int failures_before = g_failures;
@@ -700,12 +808,18 @@ static void _check_shapes(void)
     _expect_calls("join", _build_join, _before_mark_all, 1, main_inlined);
     _expect_calls("void", _build_void, _before_mark_all, 1, main_inlined);
     _expect_calls("loop", _build_loop, _before_mark_all, 1, main_inlined);
+    _expect_calls("var entry", _build_var_entry, _before_mark_all, 1, main_inlined);
+    _expect_calls("var loop", _build_var_loop, _before_mark_all, 1, main_inlined);
+    _expect_calls("call in loop", _build_call_in_loop, _before_mark_all, 1, main_inlined);
 
     _run_at("single", 1, _build_single, _before_mark_all, 23);
     _run_at("multi", 1, _build_multi, _before_mark_all, -7); /* clamp(2) = 1，clamp(-2) = 8 */
     _run_at("join", 1, _build_join, _before_mark_all, 206);
     _run_at("void", 1, _build_void, _before_mark_all, 23);
     _run_at("loop", 1, _build_loop, _before_mark_all, 110);
+    _run_at("var entry", 1, _build_var_entry, _before_mark_all, 1124);
+    _run_at("var loop", 1, _build_var_loop, _before_mark_all, 1508);
+    _run_at("call in loop", 1, _build_call_in_loop, _before_mark_all, 16);
 
     /* 没有 RET 的被调方：调用点之后的代码不可达，程序在 panic 处结束 */
     /* panic 之后的 RET 在 IR 里是可达的（panic 不是终结指令）：照常内联，调用点之后的代码仍在 */
