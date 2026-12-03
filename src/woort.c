@@ -114,6 +114,8 @@ void woort_init(int argc, char** argv)
                     level > WOORT_SETTING_INLINE_CALL_HEURISTIC ? WOORT_SETTING_INLINE_CALL_HEURISTIC :
                     level;
             }
+            else if (strcmp(setting, "woort-optimize-tail-recursion") == 0)
+                g_woort_settings.m_optimize_tail_recursion = (bool)atoi(argv[++command_idx]);
             else
                 woort_log("WOORT: Unknown command line option named: `%s`.\n", current_arg);
         }
@@ -173,6 +175,9 @@ void woort_print_runtime_help(void)
     printf("        IRv2 inlining of direct calls. Default: build-dependent.\n");
     printf("        0 = off, 1 = only functions marked for inlining, 2 = plus heuristics.\n");
     printf("        2 in Release builds (NDEBUG), 0 in Debug builds.\n");
+    printf("    --woort-optimize-tail-recursion <0|1>\n");
+    printf("        Turn direct IRv2 self-tail calls into loop backedges.\n");
+    printf("        1 in Release builds (NDEBUG), 0 in Debug builds.\n");
 }
 void woort_shutdown(woort_ShutdownPostCallback do_after_shutdown, void* custom_data)
 {

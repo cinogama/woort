@@ -36,6 +36,7 @@ typedef struct woort_Settings
     _woort_HaltPanicVMMode  m_halt_panic_vm_mode;
     size_t                  m_max_reserved_memory_in_mb;
     int                     m_optimize_inline_call;
+    bool                    m_optimize_tail_recursion;
 } woort_Settings;
 
 extern woort_Settings g_woort_settings;

@@ -533,7 +533,7 @@ WOORT_NODISCARD WOORT_LIB_API const woort_Bytecode* woort_IRv2_function_address(
  *
  * - WOORT_IRv2_INLINE_ALWAYS inlines at every level, 0 included.
  * - WOORT_IRv2_INLINE_MARKED inlines at levels 1 and 2.
- * - WOORT_IRv2_INLINE_NEVER keeps every call to the function.
+ * - WOORT_IRv2_INLINE_NEVER prevents inlining calls to the function.
  * - WOORT_IRv2_INLINE_DEFAULT (the initial state) leaves the decision to the
  *   level: not inlined at 0 and 1, decided by the heuristic at 2.
  *
@@ -542,10 +542,11 @@ WOORT_NODISCARD WOORT_LIB_API const woort_Bytecode* woort_IRv2_function_address(
  * inline a function into itself. The inliner keeps a chain on every call it
  * carries into a caller (the chain names the functions whose bodies were
  * expanded to produce that call); a call is left alone when the callee is
- * the caller itself or is already on the call's chain. A recursive function
- * is therefore expanded one level whatever the annotation (main calling
- * down(50) leaves a call to down(49)), while two ordinary calls to the same
- * callee in one function are both inlined. Calls to variadic callees, to
+ * the caller itself or is already on the call's chain. For example, inlining
+ * a call to down(50) into main can leave a call to down(49), while two
+ * ordinary calls to the same callee can both be inlined. Turning a direct
+ * self-tail call into a loop is a separate pass, controlled by
+ * `--woort-optimize-tail-recursion <0|1>`. Calls to variadic callees, to
  * callees with captures, calls with spread arguments, and calls in a
  * compiler built in debug-variable mode are never inlined either. At level 2
  * a callee that contains a once guard or a debug trap is left alone as well.

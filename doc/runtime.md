@@ -56,6 +56,7 @@ int main(int argc, char** argv) {
 | `--woort-enable-ctrlc-debug <0\|1>` | | `1` | 挂上 Ctrl+C，按下时进入交互式调试器 |
 | `--woort-enable-jit <0\|1>` | | Release 构建为 `1`，Debug 构建为 `0` | 启用 JIT 编译器 |
 | `--woort-optimize-inline-call <0\|1\|2>` | 越界的值钳位到 `[0, 2]` | Release 构建为 `2`，Debug 构建为 `0` | IRv2 直接调用的内联挡位，见 [irv2.md · 调用内联](./irv2.md#调用内联)：`0` 不内联（强制内联的函数除外），`1` 再加上标注为要内联的函数，`2` 再加上 IRv2 按成本模型选出来的调用 |
+| `--woort-optimize-tail-recursion <0\|1>` | `0` 关闭，`1` 开启 | Release 构建为 `1`，Debug 构建为 `0` | IRv2 [直接自尾递归消除](./irv2.md#尾递归消除)，与内联挡位独立 |
 | `--woort-gc-max-reserved-memory <MB>` | | `1024` | GC 最多预留的内存 |
 | `--woort-halt-panic-vm <0\|1\|2\|3>` | | `0` | VM panic 时的行为：`0` 交互式提示，`1` 只中止出错的 VM，`2` `abort()` 整个进程，`3` `raise(SIGABRT)` |
 

@@ -2604,8 +2604,8 @@ WOORT_NODISCARD bool woort_IRv2_finish(
     if (c->m_lir == NULL)
         return false;
 
-    /* 内联直接调用，并化简内联过的函数；都在 lowering 之前 */
-    if (!_woort_IRv2_inline_all(c))
+    /* 内联并化简，再消除尾递归；都在 lowering 之前 */
+    if (!_woort_IRv2_inline_all(c) || !_woort_IRv2_tailrec_all(c))
         return false;
 
     /* lowering 之前先把已有的常量和静态槽报给 LIR，之后再把 lowering 补出来的常量补上 */

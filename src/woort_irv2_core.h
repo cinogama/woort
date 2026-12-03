@@ -550,3 +550,7 @@ WOORT_NODISCARD bool _woort_IRv2_is_barrier(uint8_t kind);
  */
 WOORT_NODISCARD bool _woort_IRv2_inline_all(
     woort_IRv2Compiler* c);
+
+/* 内联之后、lowering 之前，把满足条件的直接自尾调用换成回边。OOM 返回 false。 */
+WOORT_NODISCARD bool _woort_IRv2_tailrec_all(
+    woort_IRv2Compiler* c);

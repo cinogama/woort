@@ -1787,7 +1787,9 @@ int main(int argc, char** argv)
     (void)argc;
     (void)argv;
 
-    woort_init(0, NULL);
+    /* 这里检查内联留下的 CALL；不要让接着运行的尾递归消除改掉它。 */
+    char* settings[] = { "--woort-optimize-tail-recursion", "0" };
+    woort_init(2, settings);
     setvbuf(stdout, NULL, _IONBF, 0);
 
     (void)printf("\n=== IRv2 inlining: levels, shapes, nested, guards, simplify, budget, compat ===\n\n");
