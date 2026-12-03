@@ -241,22 +241,27 @@ static void _expect_calls(const char* tag, _Build build, _Before before, int lev
 }
 
 /*
- * fn 的第一条直接调用之前最近一次 LOAD 的整型常量（按编译器的常量表反查 G[n]），没有则 INT64_MIN。
+ * fn 的第 which 条直接调用（从 0 数）之前最近一次 LOAD 的整型常量（按编译器的常量表反查 G[n]），没有则 INT64_MIN。
  * 用来认出内联带进来的那次调用：down(50) 展开一层之后，main 里剩下的是 down(50 - 1)。
  */
-static woort_Int _loaded_const(const _Module* m, const _Fn* fn)
+static woort_Int _loaded_const(const _Module* m, const _Fn* fn, size_t which)
 {
     static const char load[] = "LOAD";
     static const char from[] = "= G[";
 
     long long loaded = -1;
+    size_t calls = 0;
     for (size_t i = 0; i < fn->m_count; ++i)
     {
         const char* const text = fn->m_ins[i].m_text;
         if (_is_mnemonic(&fn->m_ins[i], "CALLNWO") || _is_mnemonic(&fn->m_ins[i], "CALLNJIT") ||
             _is_mnemonic(&fn->m_ins[i], "CALLNFP"))
         {
-            break;
+            if (calls == which)
+                break;
+
+            ++calls;
+            loaded = -1;
         }
 
         if (_is_mnemonic(&fn->m_ins[i], load))
@@ -275,8 +280,8 @@ static woort_Int _loaded_const(const _Module* m, const _Fn* fn)
     return k->m_kind == WOORT_IRV2_CONST_INT ? k->m_int : INT64_MIN;
 }
 
-/* 在给定挡位下编译，返回 name 里第一条直接调用之前最近一次 LOAD 的整型常量 */
-static woort_Int _call_arg_of(const char* name, _Build build, _Before before, int level)
+/* 在给定挡位下编译，返回 name 里第 which 条（从 0 数）直接调用之前最近一次 LOAD 的整型常量 */
+static woort_Int _call_arg_of(const char* name, _Build build, _Before before, int level, size_t which)
 {
     _Module m;
     const int saved = g_woort_settings.m_optimize_inline_call;
@@ -291,7 +296,7 @@ static woort_Int _call_arg_of(const char* name, _Build build, _Before before, in
     if (fn == NULL)
         _fail("%s not decoded", name);
     else
-        value = _loaded_const(&m, fn);
+        value = _loaded_const(&m, fn, which);
 
     _dispose(&m);
     return value;
@@ -831,6 +836,168 @@ static void _build_mutual(woort_IRv2Compiler* c)
     _ret_vec(e, _call1(e, even, _int(c, 10))); /* 1 */
 }
 
+/*
+ * 递归函数之上有两层调用方：main → mid → down(50)，down 同上。
+ * 链有两节：mid 里那条 down(49) 是随 down 的函数体进来的（链 {down}），main 内联 mid 之后它再随 mid 的函数体进来
+ * （链 {down, mid}）。被调方 down 只在链的深处，不在最外一节——链的父指针接错了，这里就会再展开一层。
+ */
+static void _build_recursive_nested(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const then_b = _block(f);
+        woort_IRv2Block* const else_b = _block(f);
+        (void)woort_IRv2_cond_br(e, _less(e, _int(c, 0), woort_IRv2_param(f, 0)), then_b, NULL, 0, else_b, NULL, 0);
+        (void)woort_IRv2_ret(then_b, _call1(then_b, f, _sub2(then_b, woort_IRv2_param(f, 0), _int(c, 1))));
+        (void)woort_IRv2_ret(else_b, _int(c, 0));
+    }
+
+    woort_IRv2Block* mid_e = NULL;
+    woort_IRv2Function* const mid = _marked(c, "mid", NULL, 0, WOORT_IRv2_TYPE_INT, &mid_e);
+    (void)woort_IRv2_ret(mid_e, _call1(mid_e, f, _int(c, 50)));
+
+    e = _entry_vec(c);
+    _ret_vec(e, woort_IRv2_call(e, mid, NULL, 0)); /* 0 */
+}
+
+/* 三个函数的环：a(n) = n == 0 ? 1 : b(n - 1)，b(n) = n == 0 ? 2 : c(n - 1)，c(n) = n == 0 ? 3 : a(n - 1) */
+static void _build_cycle3(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* a_e = NULL;
+    woort_IRv2Block* b_e = NULL;
+    woort_IRv2Block* c_e = NULL;
+    woort_IRv2Function* const a = _marked(c, "a", g_one_int, 1, WOORT_IRv2_TYPE_INT, &a_e);
+    woort_IRv2Function* const b = _marked(c, "b", g_one_int, 1, WOORT_IRv2_TYPE_INT, &b_e);
+    woort_IRv2Function* const cc = _marked(c, "c", g_one_int, 1, WOORT_IRv2_TYPE_INT, &c_e);
+
+    /* a */
+    {
+        woort_IRv2Block* const base = _block(a);
+        woort_IRv2Block* const more = _block(a);
+        (void)woort_IRv2_cond_br(a_e, _less(a_e, woort_IRv2_param(a, 0), _int(c, 1)), base, NULL, 0, more, NULL, 0);
+        (void)woort_IRv2_ret(base, _int(c, 1));
+        (void)woort_IRv2_ret(more, _call1(more, b, _sub2(more, woort_IRv2_param(a, 0), _int(c, 1))));
+    }
+
+    /* b */
+    {
+        woort_IRv2Block* const base = _block(b);
+        woort_IRv2Block* const more = _block(b);
+        (void)woort_IRv2_cond_br(b_e, _less(b_e, woort_IRv2_param(b, 0), _int(c, 1)), base, NULL, 0, more, NULL, 0);
+        (void)woort_IRv2_ret(base, _int(c, 2));
+        (void)woort_IRv2_ret(more, _call1(more, cc, _sub2(more, woort_IRv2_param(b, 0), _int(c, 1))));
+    }
+
+    /* c */
+    {
+        woort_IRv2Block* const base = _block(cc);
+        woort_IRv2Block* const more = _block(cc);
+        (void)woort_IRv2_cond_br(c_e, _less(c_e, woort_IRv2_param(cc, 0), _int(c, 1)), base, NULL, 0, more, NULL, 0);
+        (void)woort_IRv2_ret(base, _int(c, 3));
+        (void)woort_IRv2_ret(more, _call1(more, a, _sub2(more, woort_IRv2_param(cc, 0), _int(c, 1))));
+    }
+
+    woort_IRv2Block* e = _entry_vec(c);
+    _ret_vec(e, _call1(e, a, _int(c, 7))); /* a(7) → b(6) → c(5) → a(4) → b(3) → c(2) → a(1) → b(0) = 2 */
+}
+
+/*
+ * 递归函数体里既有对自己的调用，也有对普通叶子的调用：down(n) = leaf(down(n - 1))，leaf(x) = x + 1。
+ * 展开一层之后，带进来的 leaf 调用不在任何环上，照常内联；带进来的 down 调用停。
+ */
+static void _build_recursive_mixed(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const leaf = _marked(c, "leaf", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(leaf, 0), _int(c, 1)));
+
+    woort_IRv2Block* down_e = NULL;
+    woort_IRv2Function* const down = _marked(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &down_e);
+    {
+        woort_IRv2Block* const base = _block(down);
+        woort_IRv2Block* const more = _block(down);
+        (void)woort_IRv2_cond_br(down_e, _less(down_e, woort_IRv2_param(down, 0), _int(c, 1)), base, NULL, 0, more, NULL, 0);
+        (void)woort_IRv2_ret(base, _int(c, 0));
+        (void)woort_IRv2_ret(more, _call1(more, leaf,
+            _call1(more, down, _sub2(more, woort_IRv2_param(down, 0), _int(c, 1)))));
+    }
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, down, _int(c, 3))); /* leaf(leaf(leaf(0))) = 3 */
+}
+
+/*
+ * 同一个函数体里两个自调用点：fib(n) = n < 2 ? n : fib(n - 1) + fib(n - 2)。
+ * 展开一层之后 main 里有两条 fib 调用，链都是 {fib}，都停；两条各自带着自己的实参。
+ */
+static void _build_fib(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "fib", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const base = _block(f);
+        woort_IRv2Block* const more = _block(f);
+        const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+        (void)woort_IRv2_cond_br(e, _less(e, n, _int(c, 2)), base, NULL, 0, more, NULL, 0);
+        (void)woort_IRv2_ret(base, n);
+        (void)woort_IRv2_ret(more, _add2(more,
+            _call1(more, f, _sub2(more, n, _int(c, 1))),
+            _call1(more, f, _sub2(more, n, _int(c, 2)))));
+    }
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, f, _int(c, 10))); /* 55 */
+}
+
+/* 同一个递归函数被两个调用方各调一次：p(x) = down(x) + 1，q(x) = down(x) * 2；main = p(50) + q(70) = 1 */
+static void _build_two_callers(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const down = _marked(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const base = _block(down);
+        woort_IRv2Block* const more = _block(down);
+        (void)woort_IRv2_cond_br(e, _less(e, woort_IRv2_param(down, 0), _int(c, 1)), base, NULL, 0, more, NULL, 0);
+        (void)woort_IRv2_ret(base, _int(c, 0));
+        (void)woort_IRv2_ret(more, _call1(more, down, _sub2(more, woort_IRv2_param(down, 0), _int(c, 1))));
+    }
+
+    woort_IRv2Block* pe = NULL;
+    woort_IRv2Function* const p = _marked(c, "p", g_one_int, 1, WOORT_IRv2_TYPE_INT, &pe);
+    (void)woort_IRv2_ret(pe, _add2(pe, _call1(pe, down, woort_IRv2_param(p, 0)), _int(c, 1)));
+
+    woort_IRv2Block* qe = NULL;
+    woort_IRv2Function* const q = _marked(c, "q", g_one_int, 1, WOORT_IRv2_TYPE_INT, &qe);
+    (void)woort_IRv2_ret(qe, _mul2(qe, _call1(qe, down, woort_IRv2_param(q, 0)), _int(c, 2)));
+
+    e = _entry_vec(c);
+    _ret_vec(e, _add2(e, _call1(e, p, _int(c, 50)), _call1(e, q, _int(c, 70)))); /* 1 + 0 = 1 */
+}
+
+/* main 自己写了两次对同一个递归函数的调用：down(3) + down(5)，两次都展开，各留一次 */
+static void _build_recursive_twice(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const down = _marked(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const base = _block(down);
+        woort_IRv2Block* const more = _block(down);
+        (void)woort_IRv2_cond_br(e, _less(e, woort_IRv2_param(down, 0), _int(c, 1)), base, NULL, 0, more, NULL, 0);
+        (void)woort_IRv2_ret(base, _int(c, 0));
+        (void)woort_IRv2_ret(more, _call1(more, down, _sub2(more, woort_IRv2_param(down, 0), _int(c, 1))));
+    }
+
+    e = _entry_vec(c);
+    _ret_vec(e, _add2(e, _call1(e, down, _int(c, 3)), _call1(e, down, _int(c, 5)))); /* 0 */
+}
+
 /* 变参被调方、带捕获的被调方、实参里带展开的调用 */
 static void _build_variadic(woort_IRv2Compiler* c)
 {
@@ -964,8 +1131,8 @@ static void _check_guards(void)
      * main 里剩下的是 down(50 - 1)；标 NEVER 不展开时还是 down(50)。
      */
     _check_int("recursive: main's call is the one expanded out of down(50)",
-        _call_arg_of("main", _build_recursive, _before_always_all, 0), 49);
-    _check_int("recursive: never inlined keeps down(50)", _call_arg_of("main", _build_recursive, _before_never_all, 0), 50);
+        _call_arg_of("main", _build_recursive, _before_always_all, 0, 0), 49);
+    _check_int("recursive: never inlined keeps down(50)", _call_arg_of("main", _build_recursive, _before_never_all, 0, 0), 50);
 
     /* 挡位 2 下无标注的递归函数（成本模型放行）：同样展开一层后停 */
     _expect_calls("recursive callee", _build_recursive_small_call, NULL, 2, main_one_call);
@@ -975,6 +1142,53 @@ static void _check_guards(void)
     /* 互递归：even 里的 odd 展开、odd 里的 even 展开，各自展开出来的那个自己不再展开 */
     _expect_calls("mutual", _build_mutual, _before_always_all, 2, mutual_calls);
     _expect_calls("mutual", _build_mutual, _before_always_all, 2, main_one_call);
+
+    /*
+     * 递归函数之上有两层调用方：main → mid → down(50)。
+     * mid 内联 down 一层，留 down(49)；main 内联 mid，带进来的 down(49) 的链是 {down, mid}，被调方 down 在链的深处，停。
+     * 链的父指针接错了（只剩最外一节 mid），main 里就会再展开一层，留 down(48)。
+     */
+    _expect_calls("recursive nested", _build_recursive_nested, _before_always_all, 0, main_one_call);
+    _check_int("recursive nested: main's call is still down(49), two levels up",
+        _call_arg_of("main", _build_recursive_nested, _before_always_all, 0, 0), 49);
+
+    /* 三个函数的环：每个函数各留下有限次调用，不会一直展开 */
+    static const _Expect cycle3_calls[] = { { "a", 1 }, { "b", 1 }, { "c", 1 }, { "main", 1 }, _ENDexpect };
+    _expect_calls("cycle3", _build_cycle3, _before_always_all, 0, cycle3_calls);
+
+    /* 递归体里的普通叶子照常内联，带进来的 down 调用停：main 里只剩 down(3 - 1) */
+    _expect_calls("recursive mixed", _build_recursive_mixed, _before_always_all, 0, main_one_call);
+    _check_int("recursive mixed: main's call is down(2)",
+        _call_arg_of("main", _build_recursive_mixed, _before_always_all, 0, 0), 2);
+
+    /*
+     * 斐波那契：fib(10) 展开一层，main 里是 fib(9) + fib(8) 两条调用，链都是 {fib}，都停。
+     * 两条调用在指令流里的先后由 lowering 定，只核对两条实参合起来是 {9, 8}。
+     */
+    static const _Expect main_two_calls[] = { { "main", 2 }, _ENDexpect };
+    _expect_calls("fib", _build_fib, _before_always_all, 0, main_two_calls);
+    {
+        const long long first = _call_arg_of("main", _build_fib, _before_always_all, 0, 0);
+        const long long second = _call_arg_of("main", _build_fib, _before_always_all, 0, 1);
+        _check_int("fib: main's two calls are fib(9) + fib(8)", (first == 9 && second == 8) || (first == 8 && second == 9), 1);
+    }
+
+    /*
+     * 同一个递归函数被 p、q 各调一次：p 与 q 各展开一层 down（各留一次调用），链按调用点各记各的，互不干扰。
+     * 处理顺序 down → p → q → main：main 内联 p、q 之后，带进来的 down 调用链是 {down, p} 与 {down, q}，都停。
+     * 实参是 p、q 自己的参数减一，不是常量，这里只核对调用次数。
+     */
+    static const _Expect two_callers_calls[] = { { "p", 1 }, { "q", 1 }, { "main", 2 }, _ENDexpect };
+    _expect_calls("two callers", _build_two_callers, _before_always_all, 0, two_callers_calls);
+
+    /* main 自己写了两次 down：两次都展开，留 down(2) 与 down(4) */
+    _expect_calls("recursive twice", _build_recursive_twice, _before_always_all, 0, main_two_calls);
+    {
+        const long long first = _call_arg_of("main", _build_recursive_twice, _before_always_all, 0, 0);
+        const long long second = _call_arg_of("main", _build_recursive_twice, _before_always_all, 0, 1);
+        _check_int("recursive twice: main's two calls are down(2) + down(4)",
+            (first == 2 && second == 4) || (first == 4 && second == 2), 1);
+    }
 
     /* 变参、捕获、展开实参：硬门禁 */
     _expect_calls("variadic", _build_variadic, _before_always_all, 2, main_call);
@@ -999,6 +1213,12 @@ static void _check_guards(void)
     /* 守卫住的程序照常运行正确 */
     _run_at("recursive", 2, _build_recursive, _before_always_all, 0);
     _run_at("mutual", 2, _build_mutual, _before_always_all, 1);
+    _run_at("recursive nested", 2, _build_recursive_nested, _before_always_all, 0);
+    _run_at("cycle3", 2, _build_cycle3, _before_always_all, 2);
+    _run_at("recursive mixed", 2, _build_recursive_mixed, _before_always_all, 3);
+    _run_at("fib", 2, _build_fib, _before_always_all, 55);
+    _run_at("two callers", 2, _build_two_callers, _before_always_all, 1);
+    _run_at("recursive twice", 2, _build_recursive_twice, _before_always_all, 0);
     _run_at("variadic", 2, _build_variadic, _before_always_all, 7);
     _run_at("captured", 2, _build_captured, _before_always_all, 15);
     _run_at("spread", 2, _build_spread_call, _before_always_all, 7);
