@@ -162,9 +162,9 @@ void woort_CodeEnv_PDB_deinit(woort_CodeEnv_PDB* pdb)
     woort_vector_deinit(&pdb->m_static_var_debug_info);
 }
 
-static void _woort_CodeEnv_GC_mark_code(woort_GCUnit* unit)
+static void _woort_CodeEnv_GC_mark_code(const woort_GCUnit* unit)
 {
-    woort_CodeEnv_Code* const code = (woort_CodeEnv_Code*)unit;
+    const woort_CodeEnv_Code* const code = (const woort_CodeEnv_Code*)unit;
     assert(code->m_gc_unit.m_proxy == &g_codeenv_global_ctx->m_code_proxy);
 
     woort_mem_mark_unit_head(code->m_code_env);

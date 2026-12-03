@@ -8,7 +8,7 @@ woort_gc_units_types.h
 
 typedef struct woort_GCUnit woort_GCUnit;
 
-typedef void(*woort_GCUnitProxy_MarkCallback)(woort_GCUnit*);
+typedef void(*woort_GCUnitProxy_MarkCallback)(const woort_GCUnit*);
 typedef void(*woort_GCUnitProxy_DestructCallback)(woort_GCUnit*);
 
 typedef struct woort_GCUnitProxy
