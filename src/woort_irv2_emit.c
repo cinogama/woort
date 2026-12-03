@@ -405,7 +405,8 @@ static uint32_t _consumer_count(const woort_IRv2Op* op)
 
 /*
  * cast 到 DYN 的操作数是一个只在这里使用的结构体字段读取时，两者合成一条
- * LDIDSTBOX{I,R,B}。返回那条 get；没有这样的 get 时返回 NULL。
+ * LDIDSTBOX{I,R,B}。读取会移到 cast 的位置，不能跨过写入、调用或其它屏障。
+ * 返回那条 get；没有这样的 get 时返回 NULL。
  */
 static const woort_IRv2Op* _fused_field_box(
     const _woort_IRv2LowerFunc* L,
@@ -431,6 +432,14 @@ static const woort_IRv2Op* _fused_field_box(
     {
         return NULL;
     }
+
+    /* GET 本身是屏障；若它不是 cast 前的最后一个屏障，就不能把读取推迟。 */
+    if (cast->m_prev_effect != field->m_def_op)
+        return NULL;
+
+    /* 调试变量的寄存器可被 STORE_VAR 改写，而 STORE_VAR 不记作屏障。 */
+    if (_woort_IRv2_root(get->m_a)->m_kind == WOORT_IRv2_VALUE_VAR_REF)
+        return NULL;
 
     return get;
 }
@@ -1860,8 +1869,8 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L)
             const uint8_t kind = ops[def].m_kind;
             bool sink;
 
-            if (_is_pure(kind) ||
-                (kind == WOORT_IRV2_OP_CAST && _fused_field_box(L, &ops[def]) != NULL))
+            /* 融合字段读取的 CAST 仍然读内存，留在 CAST 的位置发射。 */
+            if (_is_pure(kind))
             {
                 sink = true;
             }

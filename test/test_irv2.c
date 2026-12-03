@@ -858,6 +858,87 @@ static void _build_increment(woort_IRv2Compiler* c)
 
 static const long long g_expected_increment[5] = { 26, 52, 30, 55, 3 };
 
+/* ========== 字段读取与装箱的顺序 ========== */
+
+typedef enum _FieldWrite
+{
+    _FIELD_SET,
+    _FIELD_CALL_BEFORE_BOX,
+    _FIELD_CALL_AFTER_BOX,
+    _FIELD_REBIND,
+} _FieldWrite;
+
+/* 字段读取只被 cast 使用，但必须保留改写之前读到的 10。 */
+static void _build_field_order(woort_IRv2Compiler* c, _FieldWrite write)
+{
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const ten = _int(c, 10);
+    const woort_IRv2Value* const twenty = _int(c, 20);
+
+    if (write == _FIELD_REBIND)
+        woort_IRv2_set_debug_variables(c, true);
+
+    woort_IRv2Function* mutate = NULL;
+    if (write == _FIELD_CALL_BEFORE_BOX || write == _FIELD_CALL_AFTER_BOX)
+    {
+        static const woort_IRv2Type params[] = { WOORT_IRv2_TYPE_STRUCT };
+        woort_IRv2Block* body = NULL;
+        mutate = _function(c, "mutate_field", params, 1, WOORT_IRv2_TYPE_VOID, &body);
+        if (mutate == NULL)
+            return;
+        woort_IRv2_function_set_inline(mutate, WOORT_IRv2_INLINE_NEVER);
+        (void)woort_IRv2_set(body, woort_IRv2_param(mutate, 0), zero, twenty);
+        (void)woort_IRv2_ret(body, NULL);
+    }
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    const woort_IRv2Value* s = woort_IRv2_mkstruct(e, &ten, 1);
+    woort_IRv2Variable* var = NULL;
+    const woort_IRv2Value* replacement = NULL;
+    if (write == _FIELD_REBIND)
+    {
+        var = woort_IRv2_variable(main, WOORT_IRv2_TYPE_STRUCT, "s");
+        _NOT_NULL(var);
+        _store(e, var, s);
+        replacement = woort_IRv2_mkstruct(e, &twenty, 1);
+        s = _load(e, var);
+    }
+
+    const woort_IRv2Value* const field = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, s, zero);
+    const woort_IRv2Value* boxed = NULL;
+    if (write == _FIELD_CALL_AFTER_BOX)
+        boxed = woort_IRv2_cast(e, field, WOORT_IRv2_TYPE_DYN);
+
+    if (write == _FIELD_REBIND)
+        _store(e, var, replacement);
+    else if (write == _FIELD_SET)
+        (void)woort_IRv2_set(e, s, zero, twenty);
+    else
+        (void)woort_IRv2_call(e, mutate, &s, 1);
+
+    if (write != _FIELD_CALL_AFTER_BOX)
+        boxed = woort_IRv2_cast(e, field, WOORT_IRv2_TYPE_DYN);
+
+    /* 先消费装箱结果，让 CALL_AFTER_BOX 中只有调用隔在 cast 和消费者之间。 */
+    const woort_IRv2Value* const vec = woort_IRv2_mkvec(e, &boxed, 1);
+    const woort_IRv2Value* const saved = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, vec, zero);
+    const woort_IRv2Value* const current = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT,
+        var != NULL ? _load(e, var) : s, zero);
+    const woort_IRv2Value* const results[] = { saved, current };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+}
+
+static void _build_field_set(woort_IRv2Compiler* c) { _build_field_order(c, _FIELD_SET); }
+static void _build_field_call_before_box(woort_IRv2Compiler* c) { _build_field_order(c, _FIELD_CALL_BEFORE_BOX); }
+static void _build_field_call_after_box(woort_IRv2Compiler* c) { _build_field_order(c, _FIELD_CALL_AFTER_BOX); }
+static void _build_field_rebind(woort_IRv2Compiler* c) { _build_field_order(c, _FIELD_REBIND); }
+
+static const long long g_expected_field_order[2] = { 10, 20 };
+
 /* ========== 6. 调试模式 ========== */
 
 static void _build_debug(woort_IRv2Compiler* c)
@@ -2398,6 +2479,10 @@ int main(int argc, char** argv)
     _run_both("publication guards", _build_publication_guards, NULL,
         &_check_publication_guards, g_expected_publication_guards, 1);
     _run_both("increment", _build_increment, NULL, NULL, g_expected_increment, 5);
+    _run_both("field/set", _build_field_set, NULL, NULL, g_expected_field_order, 2);
+    _run_both("field/call before box", _build_field_call_before_box, NULL, NULL, g_expected_field_order, 2);
+    _run_both("field/call after box", _build_field_call_after_box, NULL, NULL, g_expected_field_order, 2);
+    _run_both("field/debug variable rebind", _build_field_rebind, NULL, NULL, g_expected_field_order, 2);
     _run_both("gc", _build_gc, &_fill_gc, &_after_gc, g_expected_gc, 2);
     _run_both("recursion", _build_recursion, NULL, NULL, g_expected_recursion, 6);
     _run_both("unreachable", _build_unreachable, NULL, NULL, g_expected_unreachable, 2);
