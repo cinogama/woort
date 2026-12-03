@@ -1921,7 +1921,9 @@ static void _plan_window(_woort_IRv2LowerFunc* L)
  * 每轮迭代少一条无条件的回边跳转；woolang 的 for / while 循环（条件在循环头）由此与手写 LIR 的
  * 循环（条件在底部）每轮指令数相同。H 里的指令必须可以重算（运算与比较，不会陷入、没有副作用），
  * 结果只在 H 里用（后面的指令、条件、H 出边上的实参）：回边不再经过 H，别处读到的会是上一轮的值。
- * H 读变量、读自己声明的参数，在 L 里换成读 L 末尾的变量、读回边上的实参——那正是下一轮进 H 时的值。
+ * 在 H 里创建的变量读取、H 自己声明的参数，在 L 里换成读 L 末尾的变量、读回边上的实参——那正是
+ * 下一轮进 H 时的值；H 用的是在之前块里创建的值（比如循环前读出一次的变量）时照用那个值，
+ * 那次读取发生在循环之前，不是每轮重读。
  */
 
 /* 可以搬到最后再算一遍的指令：运算、比较与逻辑，不会陷入、没有副作用 */
@@ -1944,6 +1946,8 @@ typedef struct _woort_IRv2Rotation
 
 /*
  * head 里用的值，在 latch 里对应什么。别名换成同样类型的别名。NULL 表示出错（不认识的值或 OOM）。
+ * 变量读取按读取位置区分：在 head 里创建的是每轮进 head 时的重读，换成 latch 末尾的读取；
+ * 在别的块（循环之前）创建的读取只发生过一次，照用那个值。
  */
 static const woort_IRv2Value* _at_latch(const _woort_IRv2Rotation* r, const woort_IRv2Value* value)
 {
@@ -1965,7 +1969,10 @@ static const woort_IRv2Value* _at_latch(const _woort_IRv2Rotation* r, const woor
         break;
 
     case WOORT_IRv2_VALUE_VAR_REF:
-        mapped = woort_IRv2_load_var(r->m_latch, (const woort_IRv2Variable*)root->m_extra);
+        /* 读取位置在 head 里才是下一轮进 head 时的重读 */
+        mapped = root->m_def_block == r->m_head
+                     ? woort_IRv2_load_var(r->m_latch, (const woort_IRv2Variable*)root->m_extra)
+                     : value;
         break;
 
     default:
