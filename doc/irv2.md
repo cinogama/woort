@@ -33,7 +33,7 @@ IRv2 不替代 LIR。`woort_IRv2_finish()` 把每个函数变换到 LIR，再交
 | 值 | `woort_IRv2Value` | 一个 SSA 值：指令的结果、常量、函数参数、捕获值或块参数 |
 | 变量 | `woort_IRv2Variable` | 可变的局部变量，`finish` 时提升为 SSA |
 | 静态存储槽 | `woort_IRv2Global` | CodeEnv 静态存储区里的一个槽 |
-| 原生函数 | `woort_IRv2Native` | 调用方自己填入常量池的 native 函数 |
+| 原生函数 | `woort_IRv2Native` | `woort_IRv2_native()` 声明的 native 函数，`call_native` 的目标 |
 
 ```text
 woort_IRv2_compiler()
@@ -117,12 +117,15 @@ woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影
 | `woort_IRv2_const_real` | `REAL` | `woort_CodeEnv_set_const_real` |
 | `woort_IRv2_const_string` | `STRING` | `woort_CodeEnv_set_const_buffer` |
 | `woort_IRv2_const_box` | 标量常量的 `DYN` 装箱 | `woort_CodeEnv_set_const_box_*` |
-| `woort_IRv2_const_struct` | 字段都是 IRv2 自己填写的常量的 `STRUCT` | `woort_CodeEnv_set_const_struct` |
+| `woort_IRv2_const_struct` | `STRUCT`，字段是表里的常量 | `woort_CodeEnv_set_const_struct` |
 | `woort_IRv2_const_closure` | 不捕获的函数的 `CLOSURE` | `woort_CodeEnv_set_const_script_closure` |
+| `woort_IRv2_const_extern_closure` | 原生函数的 `CLOSURE`，`call_value` 可调 | `woort_CodeEnv_set_const_extern_closure` |
+| `woort_IRv2_const_closure_at` | 别的 CodeEnv 里函数的 `CLOSURE` | `woort_CodeEnv_set_const_script_closure` |
+| `woort_IRv2_native` | 原生函数，`call_native` 的目标（不是值） | `woort_CodeEnv_set_const_extern_function` |
 
-`woort_IRv2_const_struct()` 的字段可以是表里的任何常量（包括闭包）或嵌套的结构常量，不能是自管的槽：自管的槽在 `finish` 之后才写，而结构常量在 `finish` 里就要读它的字段。
+`woort_IRv2_const_struct()` 的字段可以是表里的任何常量（包括闭包）或嵌套的结构常量。
 
-`woort_IRv2_add_constant()` 留出一个 IRv2 不管理的常量池槽，调用方在 `finish` 之后自己填写，再用 `woort_IRv2_const_raw()`（作为值使用）或 `woort_IRv2_native()`（作为调用目标）把它引进 IR。外部 native 函数目前走这条路。
+外部目标也是常量。`woort_IRv2_native()` 与 `woort_IRv2_const_extern_closure()` 带着函数指针、库名和符号名声明一个原生函数：同一个函数带着同样的名字只占一个常量池槽，库名与符号名随常量记录下来，保存成二进制的 CodeEnv 加载时按名字重新解析它。`woort_IRv2_const_closure_at()` 按字节码地址引用别的 CodeEnv 里的函数。它们都与其余常量一样在 `finish` 里由 IRv2 填好，调用方不需要在 `finish` 之后自己写常量池。
 
 ### 变量
 
@@ -158,7 +161,7 @@ woort_IRv2Function* f = woort_IRv2_function(c, "fib",
 
 `woort_IRv2_function_export()` 把函数以给定的名字登记成 CodeEnv 的 extern 常量，`finish` 之后其它代码可以用 `woort_load_extern_const()` 按名字取到它的闭包。入口函数由 `woort_IRv2_set_entry()` 以 `WOORT_DEFAULT_ENTRY` 之名登记，不需要再导出。一个函数只导出一次，名字在编译器内唯一。导出函数和入口函数都不能有捕获；需要捕获值的函数只能通过 `mkclosure` 在调用方显式建闭包。
 
-`finish` 成功之后、`close` 之前，`woort_IRv2_function_address()` 给出函数在 CodeEnv 里的字节码地址：别的 CodeEnv 要调用这个函数时，把它交给 `woort_CodeEnv_set_const_script_function()` 或 `woort_CodeEnv_set_const_script_closure()`，REPL 就是这样引用前一次求值的函数的。
+`finish` 成功之后、`close` 之前，`woort_IRv2_function_address()` 给出函数在 CodeEnv 里的字节码地址：别的编译器要调用这个函数时，把它交给 `woort_IRv2_const_closure_at()`，REPL 就是这样引用前一次求值的函数的。
 
 ### 块与终结指令
 

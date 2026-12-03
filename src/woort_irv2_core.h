@@ -27,7 +27,8 @@
  * 常量的种类，同时决定 finish 时填写常量池的接口：
  * 整数族 → set_const_int，REAL → set_const_real，STRING → set_const_buffer，
  * 装箱的标量 → set_const_box_*，STRUCT → set_const_struct，
- * 函数与闭包 → set_const_script_function / set_const_script_closure。
+ * 函数与闭包 → set_const_script_function / set_const_script_closure，
+ * 原生函数 → set_const_extern_function / set_const_extern_closure。
  */
 typedef enum woort_IRv2ConstKind
 {
@@ -44,7 +45,9 @@ typedef enum woort_IRv2ConstKind
     WOORT_IRV2_CONST_STRUCT,    /* 成员是常量表里的下标 */
     WOORT_IRV2_CONST_FUNCTION,  /* 脚本函数的入口地址：近调用的目标 */
     WOORT_IRV2_CONST_CLOSURE,   /* 脚本函数的闭包：作为值、模板与导出使用 */
-    WOORT_IRV2_CONST_RAW,       /* 调用方自己填写，IRv2 不去动 */
+    WOORT_IRV2_CONST_NATIVE,        /* 原生函数：近调用的目标，不是值 */
+    WOORT_IRV2_CONST_EXTERN_CLOSURE, /* 原生函数的闭包：作为值 */
+    WOORT_IRV2_CONST_CLOSURE_AT,     /* 别的 CodeEnv 里函数的闭包：按字节码地址 */
 
 } woort_IRv2ConstKind;
 
@@ -71,6 +74,13 @@ typedef struct woort_IRv2Constant
             /* OPTIONAL if m_count == 0 */ uint32_t* m_members;
         } m_struct;
         const woort_IRv2Function* m_function;
+        struct
+        {
+            woort_NativeFunction m_function;            /* NATIVE / EXTERN_CLOSURE */
+            /* OPTIONAL */ const char* m_library_name;  /* 字符串池里的 */
+            /* OPTIONAL */ const char* m_symbol_name;
+        } m_extern;
+        const woort_Bytecode* m_address;                /* CLOSURE_AT */
     };
 
     /* 交给调用方的值；常量由编译器独占，在所有函数里通用 */
@@ -346,7 +356,7 @@ struct woort_IRv2Native
 {
     woort_IRv2Compiler* m_compiler;
     uint8_t m_return_type; /* woort_IRv2Type */
-    uint32_t m_pool_index; /* 调用方自己填写的常量池槽 */
+    uint32_t m_pool_index; /* 原生函数常量在常量池里的下标 */
 };
 
 /* ========== 函数 ========== */
@@ -423,8 +433,7 @@ struct woort_IRv2Compiler
     /* 常量表里参与去重的条数 */
     uint32_t m_interned_count;
 
-    /* 去重表之外单独分配的对象：woort_IRv2_const_raw() 的值、woort_IRv2_native() */
-    woort_Vector /* woort_IRv2Value* */ m_extra_values;
+    /* 去重表之外单独分配的对象：woort_IRv2_native() 的句柄 */
     woort_Vector /* woort_IRv2Native* */ m_natives;
 
     /* 常量去重：开放寻址，存常量表下标 + 1，0 为空；容量是 2 的幂 */

@@ -246,7 +246,6 @@
     WOODYN_WRAP(woort_IRv2_close)                                           \
     WOODYN_WRAP(woort_IRv2_set_debug_variables)                             \
     WOODYN_WRAP(woort_IRv2_set_entry)                                       \
-    WOODYN_WRAP(woort_IRv2_add_constant)                                    \
     WOODYN_WRAP(woort_IRv2_const_int)                                       \
     WOODYN_WRAP(woort_IRv2_const_handle)                                    \
     WOODYN_WRAP(woort_IRv2_const_real)                                      \
@@ -257,7 +256,8 @@
     WOODYN_WRAP(woort_IRv2_const_box)                                       \
     WOODYN_WRAP(woort_IRv2_const_struct)                                    \
     WOODYN_WRAP(woort_IRv2_const_closure)                                   \
-    WOODYN_WRAP(woort_IRv2_const_raw)                                       \
+    WOODYN_WRAP(woort_IRv2_const_extern_closure)                            \
+    WOODYN_WRAP(woort_IRv2_const_closure_at)                                \
     WOODYN_WRAP(woort_IRv2_native)                                          \
     WOODYN_WRAP(woort_IRv2_global)                                          \
     WOODYN_WRAP(woort_IRv2_global_index)                                    \

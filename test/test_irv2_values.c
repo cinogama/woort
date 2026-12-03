@@ -9,8 +9,8 @@
  *                    nop / debugtrap、type_of
  *   6. srcloc     —— push_srcloc / pop_srcloc 与源码映射
  *   7. large      —— 超过 255 个值的向量、结构体、map、闭包：会弹栈的 MK* 与重新预留的窗口
- *   8. frontend   —— 前端直接用到的接口：自管的常量槽（add_constant + const_raw）、各种返回类型的
- *                    原生函数（native + call_native）、global_index 与 set / get_static_value
+ *   8. frontend   —— 前端直接用到的接口：原生函数与它们的闭包常量（native、const_extern_closure）、
+ *                    global_index 与 set / get_static_value
  *   9. panics     —— 各种运行时错误的原因码（只在解释器下）
  */
 
@@ -656,24 +656,17 @@ static const long long g_expected_large[5] = { 300, 1, 256, 1299, 300 };
 /* ========== 4e. 前端直接用到的接口 ========== */
 
 /*
- * 自管的常量槽（add_constant + const_raw，finish 之后由 C 这边填）与各种返回类型的原生函数
- * （native + call_native）；global_index 给出的下标与 woort_CodeEnv_set_static_value /
- * get_static_value 配合，可以在运行之前从 C 这边给全局槽赋初值、运行之后再读回来；
- * function_address 给出的地址填进另一个 CodeEnv 的常量槽之后，那边就可以调用这个 CodeEnv 里的函数
- * （下面的 address 用例）。
+ * 原生函数与它们的闭包都是 IRv2 的常量，由 finish 填进常量池：native + call_native 调用原生函数，
+ * const_extern_closure 得到的闭包经 call_value 调用，放进常量元组也行。库名与符号名随常量记录下来
+ * （after 里核对）。global_index 给出的下标与 woort_CodeEnv_set_static_value / get_static_value 配合，
+ * 可以在运行之前从 C 这边给全局槽赋初值、运行之后再读回来；function_address 给出的地址交给另一个
+ * 编译器的 const_closure_at 之后，那边就可以调用这个 CodeEnv 里的函数（下面的 address 用例）。
  *
- *   raw int 100、raw real 2.5、raw dyn（装箱的 300）、raw closure（原生闭包：实参的 2 倍）
+ *   原生闭包（实参的 2 倍）直接调用，再从常量元组 (闭包, 7) 的字段 0 里取出来调用；字段 1 是 7
  *   real(7) -> real 3.5、vec() -> [1, 2, 3]、dyn(5) -> 装箱的 10、void(4)、void(5)（VOID 原生函数）
  *   全局槽 r（real，初值 2.5）：r + 1.5；全局槽 i（int，初值 20）：i * 3
  */
-static woort_IRConstantIndex g_raw_int_slot;
-static woort_IRConstantIndex g_raw_real_slot;
-static woort_IRConstantIndex g_raw_dyn_slot;
-static woort_IRConstantIndex g_raw_closure_slot;
-static woort_IRConstantIndex g_native_real_slot;
-static woort_IRConstantIndex g_native_vec_slot;
-static woort_IRConstantIndex g_native_dyn_slot;
-static woort_IRConstantIndex g_native_void_slot;
+static const char* const g_frontend_library = "test_irv2_values";
 
 static woort_IRv2Global* g_frontend_real_global;
 static woort_IRv2Global* g_frontend_int_global;
@@ -735,23 +728,36 @@ static void _build_frontend(woort_IRv2Compiler* c)
     g_void_sum = 0;
     g_closure_hits = 0;
 
-    g_raw_int_slot = woort_IRv2_add_constant(c);
-    g_raw_real_slot = woort_IRv2_add_constant(c);
-    g_raw_dyn_slot = woort_IRv2_add_constant(c);
-    g_raw_closure_slot = woort_IRv2_add_constant(c);
-    g_native_real_slot = woort_IRv2_add_constant(c);
-    g_native_vec_slot = woort_IRv2_add_constant(c);
-    g_native_dyn_slot = woort_IRv2_add_constant(c);
-    g_native_void_slot = woort_IRv2_add_constant(c);
-
-    woort_IRv2Native* const real_fn = woort_IRv2_native(c, g_native_real_slot, WOORT_IRv2_TYPE_REAL);
-    woort_IRv2Native* const vec_fn = woort_IRv2_native(c, g_native_vec_slot, WOORT_IRv2_TYPE_VEC);
-    woort_IRv2Native* const dyn_fn = woort_IRv2_native(c, g_native_dyn_slot, WOORT_IRv2_TYPE_DYN);
-    woort_IRv2Native* const void_fn = woort_IRv2_native(c, g_native_void_slot, WOORT_IRv2_TYPE_VOID);
+    /* 库名与符号名随常量记录下来，保存成二进制时按名字重新解析 */
+    woort_IRv2Native* const real_fn = woort_IRv2_native(c, &_real_native, WOORT_IRv2_TYPE_REAL,
+        g_frontend_library, "real_native");
+    woort_IRv2Native* const vec_fn = woort_IRv2_native(c, &_vec_native, WOORT_IRv2_TYPE_VEC,
+        g_frontend_library, "vec_native");
+    woort_IRv2Native* const dyn_fn = woort_IRv2_native(c, &_dyn_native, WOORT_IRv2_TYPE_DYN,
+        g_frontend_library, "dyn_native");
+    woort_IRv2Native* const void_fn = woort_IRv2_native(c, &_void_native, WOORT_IRv2_TYPE_VOID,
+        g_frontend_library, "void_native");
+    const woort_IRv2Value* const closure = woort_IRv2_const_extern_closure(c, &_closure_native,
+        g_frontend_library, "closure_native");
     _NOT_NULL(real_fn);
     _NOT_NULL(vec_fn);
     _NOT_NULL(dyn_fn);
     _NOT_NULL(void_fn);
+    _NOT_NULL(closure);
+
+    /* 同样的函数带着同样的名字是同一个常量：闭包是同一个值，原生函数共用常量池槽
+       （after 里按记录的条数核对）；名字不同就是另一个常量 */
+    const woort_IRv2Value* const closure_again = woort_IRv2_const_extern_closure(c, &_closure_native,
+        g_frontend_library, "closure_native");
+    const woort_IRv2Value* const closure_anonymous =
+        closure != NULL ? woort_IRv2_const_extern_closure(c, &_closure_native, NULL, NULL) : NULL;
+    woort_IRv2Native* const void_again =
+        woort_IRv2_native(c, &_void_native, WOORT_IRv2_TYPE_VOID, g_frontend_library, "void_native");
+    _NOT_NULL(closure_again);
+    _NOT_NULL(void_again);
+    _check_int("const_extern_closure: same constant", closure != NULL && closure == closure_again, 1);
+    _check_int("const_extern_closure: other names, other constant",
+        closure != NULL && closure_anonymous != NULL && closure_anonymous != closure, 1);
 
     /* 下标是创建顺序 */
     g_frontend_real_global = woort_IRv2_global(c, WOORT_IRv2_TYPE_REAL, "r");
@@ -769,16 +775,21 @@ static void _build_frontend(woort_IRv2Compiler* c)
     const woort_IRv2Value* const five = _int(c, 5);
     const woort_IRv2Value* const seven = _int(c, 7);
 
-    const woort_IRv2Value* const closure =
-        woort_IRv2_const_raw(c, g_raw_closure_slot, WOORT_IRv2_TYPE_CLOSURE);
+    /* 原生闭包是常量：放进常量元组 */
+    const woort_IRv2Value* const pair_items[2] = { closure, seven };
+    const woort_IRv2Value* const pair =
+        closure != NULL ? woort_IRv2_const_struct(c, pair_items, 2) : NULL;
+    _NOT_NULL(pair);
 
-    const woort_IRv2Value* const results[9] = {
-        _add2(e, woort_IRv2_const_raw(c, g_raw_int_slot, WOORT_IRv2_TYPE_INT), _int(c, 1)),               /* 101 */
-        _to_int(e, woort_IRv2_const_raw(c, g_raw_real_slot, WOORT_IRv2_TYPE_REAL)),                      /* 2 */
-        woort_IRv2_unbox(e, woort_IRv2_const_raw(c, g_raw_dyn_slot, WOORT_IRv2_TYPE_DYN),
-            WOORT_IRv2_TYPE_INT),                                                                       /* 300 */
+    const woort_IRv2Value* const results[8] = {
         closure != NULL
             ? woort_IRv2_call_value(e, closure, WOORT_IRv2_TYPE_INT, &five, 1) : NULL,                  /* 10 */
+        pair != NULL
+            ? woort_IRv2_call_value(e,
+                woort_IRv2_get(e, WOORT_IRv2_TYPE_CLOSURE, pair, _int(c, 0)),
+                WOORT_IRv2_TYPE_INT, &five, 1)                                                         /* 10 */
+            : NULL,
+        pair != NULL ? woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, pair, _int(c, 1)) : NULL,                /* 7 */
         _to_int(e, woort_IRv2_call_native(e, real_fn, &seven, 1)),                                      /* 3 */
         woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, woort_IRv2_call_native(e, vec_fn, NULL, 0), _int(c, 2)), /* 3 */
         woort_IRv2_unbox(e, woort_IRv2_call_native(e, dyn_fn, &five, 1), WOORT_IRv2_TYPE_INT),          /* 10 */
@@ -787,7 +798,7 @@ static void _build_frontend(woort_IRv2Compiler* c)
     };
 
     (void)woort_IRv2_call_native(e, void_fn, &four, 1);
-    (void)woort_IRv2_call_native(e, void_fn, &five, 1);
+    (void)woort_IRv2_call_native(e, void_again, &five, 1);
 
     if (g_frontend_real_global != NULL && g_frontend_int_global != NULL)
     {
@@ -797,33 +808,23 @@ static void _build_frontend(woort_IRv2Compiler* c)
             woort_IRv2_mul(e, woort_IRv2_load(e, g_frontend_int_global), _int(c, 3)));
 
         /* 两个全局槽在程序里的终值：4.0 与 60 */
-        const woort_IRv2Value* const final[9] = {
-            results[0], results[1], results[2], results[3], results[4], results[5], results[6],
+        const woort_IRv2Value* const final[8] = {
+            results[0], results[1], results[2], results[3], results[4], results[5],
             _to_int(e, woort_IRv2_load(e, g_frontend_real_global)),
             woort_IRv2_load(e, g_frontend_int_global),
         };
-        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, final, 9));
+        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, final, 8));
     }
     else
     {
-        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 7));
+        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 6));
     }
 }
 
-/* 运行之前：填常量槽，给两个全局槽初值 */
-static void _fill_frontend(woort_CodeEnv* cenv)
+/* 运行之前：给两个全局槽初值 */
+static void _fill_frontend_statics(woort_CodeEnv* cenv)
 {
     bool locked = woort_GC_sync_marking_lock();
-
-    woort_CodeEnv_set_const_int(cenv, g_raw_int_slot, 100);
-    woort_CodeEnv_set_const_real(cenv, g_raw_real_slot, 2.5);
-    woort_CodeEnv_set_const_box_int(cenv, g_raw_dyn_slot, 300);
-    (void)woort_CodeEnv_set_const_extern_closure(cenv, g_raw_closure_slot, &_closure_native, NULL, NULL);
-
-    (void)woort_CodeEnv_set_const_extern_function(cenv, g_native_real_slot, &_real_native, NULL, NULL);
-    (void)woort_CodeEnv_set_const_extern_function(cenv, g_native_vec_slot, &_vec_native, NULL, NULL);
-    (void)woort_CodeEnv_set_const_extern_function(cenv, g_native_dyn_slot, &_dyn_native, NULL, NULL);
-    (void)woort_CodeEnv_set_const_extern_function(cenv, g_native_void_slot, &_void_native, NULL, NULL);
 
     woort_Value value;
     value.m_real = 2.5;
@@ -834,11 +835,44 @@ static void _fill_frontend(woort_CodeEnv* cenv)
     if (locked) woort_GC_sync_marking_unlock();
 }
 
-/* 运行之后：VOID 原生函数与原生闭包的调用次数，全局槽的终值 */
+/*
+ * 运行之后：VOID 原生函数与原生闭包的调用次数，原生函数常量记下的库名、符号名与种类，全局槽的终值。
+ * 常量池里带着这个库名的记录恰好是五个：四个原生函数调用目标与一个原生闭包。
+ */
 static void _after_frontend(woort_CodeEnv* cenv)
 {
+    static const char* const expected_names[] = {
+        "closure_native", "dyn_native", "real_native", "vec_native", "void_native",
+    };
+    size_t hits[5] = { 0, 0, 0, 0, 0 };
+    size_t named = 0;
+    size_t closures = 0;
+
+    for (size_t i = 0; i < woort_vector_size(&cenv->m_const_records); ++i)
+    {
+        const woort_ConstRecord* const record =
+            (const woort_ConstRecord*)woort_vector_at(&cenv->m_const_records, i);
+
+        if (record->m_lib_name == NULL || strcmp(record->m_lib_name, g_frontend_library) != 0)
+            continue;
+
+        ++named;
+        closures += record->m_type == WOORT_CONST_TYPE_EXTERN_CLOSURE;
+
+        for (size_t k = 0; k < 5; ++k)
+        {
+            if (record->m_func_name != NULL && strcmp(record->m_func_name, expected_names[k]) == 0)
+                ++hits[k];
+        }
+    }
+
+    _check_int("native constants of the library", (long long)named, 5);
+    _check_int("native closures of the library", (long long)closures, 1);
+    for (size_t k = 0; k < 5; ++k)
+        _check_int(expected_names[k], (long long)hits[k], 1);
+
     _check_int("void native: sum of arguments", g_void_sum, 9);
-    _check_int("native closure: calls", g_closure_hits, 1);
+    _check_int("native closure: calls", g_closure_hits, 2);
 
     woort_Value value;
     woort_CodeEnv_get_static_value(cenv, woort_IRv2_global_index(g_frontend_real_global), &value);
@@ -851,16 +885,15 @@ static void _after_frontend(woort_CodeEnv* cenv)
     _check_int("static i", (long long)integer, 60);
 }
 
-static const long long g_expected_frontend[9] = { 101, 2, 300, 10, 3, 3, 10, 4, 60 };
+static const long long g_expected_frontend[8] = { 10, 10, 7, 3, 3, 10, 4, 60 };
 
 /* ========== 4f. 跨 CodeEnv 的调用：woort_IRv2_function_address ========== */
 
 /*
- * REPL 的用法：前一个 CodeEnv 里的函数，在后一个 CodeEnv 里经自管的常量槽调用。
+ * REPL 的用法：前一个 CodeEnv 里的函数，在后一个 CodeEnv 里经 const_closure_at 调用。
  *   A：double(x: int) -> int { return x * 2; }，入口返回 0
- *   B：自管的常量槽里放 A 中 double 的闭包，入口经 call_value 调用它：double(21) = 42
+ *   B：以 A 中 double 的字节码地址建闭包常量，入口经 call_value 调用它：double(21) = 42
  */
-static woort_IRConstantIndex g_address_slot;
 
 static woort_IRv2Function* _build_library(woort_IRv2Compiler* c)
 {
@@ -880,17 +913,20 @@ static woort_IRv2Function* _build_library(woort_IRv2Compiler* c)
     return f;
 }
 
-static void _build_caller(woort_IRv2Compiler* c)
+/* address：A 里 double 的字节码地址，A finish 之后才取得到 */
+static void _build_caller(woort_IRv2Compiler* c, const woort_Bytecode* address)
 {
     woort_IRv2Block* e = NULL;
     (void)_entry(c, &e);
     if (e == NULL)
         return;
 
-    g_address_slot = woort_IRv2_add_constant(c);
-    const woort_IRv2Value* const closure =
-        woort_IRv2_const_raw(c, g_address_slot, WOORT_IRv2_TYPE_CLOSURE);
+    const woort_IRv2Value* const closure = woort_IRv2_const_closure_at(c, address);
     _NOT_NULL(closure);
+
+    /* 同样的地址是同一个常量 */
+    _check_int("const_closure_at: same constant",
+        closure != NULL && closure == woort_IRv2_const_closure_at(c, address), 1);
 
     const woort_IRv2Value* const argument = _int(c, 21);
     const woort_IRv2Value* const results[1] = {
@@ -936,18 +972,12 @@ static void _run_address(int jit)
             goto done;
         }
 
-        _build_caller(caller);
+        _build_caller(caller, address);
         if (!woort_IRv2_finish(caller, &caller_cenv))
         {
             _fail("caller: finish failed");
             goto done;
         }
-
-        /* B 的常量槽：A 里 double 的闭包。写常量池要在 GC 作用域里 */
-        const bool locked = woort_GC_sync_marking_lock();
-        (void)woort_CodeEnv_set_const_script_closure(caller_cenv, g_address_slot, address);
-        if (locked)
-            woort_GC_sync_marking_unlock();
     }
 
     (void)woort_VMRuntime_create(&vm);
@@ -1101,8 +1131,6 @@ static void _build_panic_short_spread(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
 }
 
-static woort_IRConstantIndex g_rest_native_slot;
-
 /* 运行期展开的向量比 fixed_count 短：UNPACKVECALL 在调用之前就 panic，原生函数不会被调到 */
 static void _build_panic_short_rest(woort_IRv2Compiler* c)
 {
@@ -1111,8 +1139,7 @@ static void _build_panic_short_rest(woort_IRv2Compiler* c)
     if (e == NULL)
         return;
 
-    g_rest_native_slot = woort_IRv2_add_constant(c);
-    woort_IRv2Native* const native = woort_IRv2_native(c, g_rest_native_slot, WOORT_IRv2_TYPE_INT);
+    woort_IRv2Native* const native = woort_IRv2_native(c, &_void_native, WOORT_IRv2_TYPE_INT, NULL, NULL);
     _NOT_NULL(native);
     if (native == NULL)
         return;
@@ -1189,7 +1216,7 @@ int main(int argc, char** argv)
     _run_both("misc", _build_misc, NULL, NULL, g_expected_misc, 24);
     _run_both("srcloc", _build_srcloc, NULL, &_check_srcloc, g_expected_srcloc, 2);
     _run_both("large", _build_large, NULL, NULL, g_expected_large, 5);
-    _run_both("frontend", _build_frontend, &_fill_frontend, &_after_frontend, g_expected_frontend, 9);
+    _run_both("frontend", _build_frontend, &_fill_frontend_statics, &_after_frontend, g_expected_frontend, 8);
     for (int jit = 0; jit < 2; ++jit)
         _run_address(jit);
 

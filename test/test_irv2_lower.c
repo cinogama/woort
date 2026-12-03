@@ -1606,8 +1606,6 @@ static woort_api _sink_native(void)
     return woort_ret_int(total);
 }
 
-static woort_IRConstantIndex g_sink_native_slot;
-
 /*
  * main 里按顺序放着 lowering 的各种情形。块按创建顺序：
  *   e → w → w_body → w_exit → c1 → f → f_body → f_even → f_merge → f_exit → c2 → pick → c3 → after
@@ -1754,8 +1752,7 @@ static void _build_sink(woort_IRv2Compiler* c)
         woort_IRv2_get(c3, WOORT_IRv2_TYPE_INT, big, _int(c, (woort_Int)N40 - 1));           /* 40 */
 
     /* 运行期展开：元素个数、计数槽都到运行时才知道 */
-    g_sink_native_slot = woort_IRv2_add_constant(c);
-    woort_IRv2Native* const native = woort_IRv2_native(c, g_sink_native_slot, WOORT_IRv2_TYPE_INT);
+    woort_IRv2Native* const native = woort_IRv2_native(c, &_sink_native, WOORT_IRv2_TYPE_INT, NULL, NULL);
     _NOT_NULL(native);
 
     const woort_IRv2Value* const rest_args[1] = { woort_IRv2_spread_rest(c3, v, 0) };
@@ -1804,13 +1801,6 @@ static void _build_sink(woort_IRv2Compiler* c)
 }
 
 /* ===== 第二段（续）：大程序的检查 ===== */
-
-static void _fill_sink(woort_CodeEnv* cenv)
-{
-    bool locked = woort_GC_sync_marking_lock();
-    (void)woort_CodeEnv_set_const_extern_function(cenv, g_sink_native_slot, &_sink_native, NULL, NULL);
-    if (locked) woort_GC_sync_marking_unlock();
-}
 
 static const long long g_expected_sink[16] = {
     6, 3, 20, 10, 20, 5, 21, 3, 40, 6, 8485, 820, 9035, 10, 20, 7
@@ -1921,7 +1911,7 @@ static void _check_limits(void)
     _report("limits", failures_before, 0);
     _dispose(&module);
 
-    _run_both("sink", &_build_sink, &_fill_sink, NULL, g_expected_sink, 16);
+    _run_both("sink", &_build_sink, NULL, NULL, g_expected_sink, 16);
 }
 
 /* ===== 第二段（续）：融合与调试模式 ===== */

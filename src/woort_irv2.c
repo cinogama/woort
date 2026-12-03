@@ -30,6 +30,15 @@ static uint64_t _hash_bytes(uint64_t h, const void* data, size_t size)
     return h;
 }
 
+/* 名字的全部字节，连结尾的 0 一起；NULL 记一个 0 字节，与空串分得开 */
+static uint64_t _hash_name(uint64_t h, /* OPTIONAL */ const char* name)
+{
+    static const char none = 0;
+    return name != NULL
+        ? _hash_bytes(h, name, strlen(name) + 1)
+        : _hash_bytes(h, &none, 1);
+}
+
 #define WOORT_IRV2_FNV_OFFSET 1469598103934665603ULL
 
 static uint64_t _hash_constant(const woort_IRv2Constant* e)
@@ -58,6 +67,16 @@ static uint64_t _hash_constant(const woort_IRv2Constant* e)
         return _hash_bytes(
             h, e->m_struct.m_members,
             (size_t)e->m_struct.m_count * sizeof(uint32_t));
+
+    case WOORT_IRV2_CONST_NATIVE:
+    case WOORT_IRV2_CONST_EXTERN_CLOSURE:
+        /* 函数指针加上库名与符号名 */
+        h = _hash_bytes(h, &e->m_extern.m_function, sizeof(e->m_extern.m_function));
+        h = _hash_name(h, e->m_extern.m_library_name);
+        return _hash_name(h, e->m_extern.m_symbol_name);
+
+    case WOORT_IRV2_CONST_CLOSURE_AT:
+        return _hash_bytes(h, &e->m_address, sizeof(e->m_address));
 
     default:
         return h;
@@ -92,12 +111,22 @@ static bool _same_constant(const woort_IRv2Constant* a, const woort_IRv2Constant
                 memcmp(a->m_struct.m_members, b->m_struct.m_members,
                     (size_t)a->m_struct.m_count * sizeof(uint32_t)) == 0);
 
+    case WOORT_IRV2_CONST_NATIVE:
+    case WOORT_IRV2_CONST_EXTERN_CLOSURE:
+        /* 名字都在字符串池里，指针相同就是内容相同 */
+        return a->m_extern.m_function == b->m_extern.m_function &&
+            a->m_extern.m_library_name == b->m_extern.m_library_name &&
+            a->m_extern.m_symbol_name == b->m_extern.m_symbol_name;
+
+    case WOORT_IRV2_CONST_CLOSURE_AT:
+        return a->m_address == b->m_address;
+
     default:
         return true;
     }
 }
 
-/* 去重表扩容并重填。表里只放参与去重的常量：自管、函数、闭包常量各不相同，不需要查重 */
+/* 去重表扩容并重填。表里只放参与去重的常量：函数、闭包常量各不相同，不需要查重 */
 static bool _grow_const_slots(woort_IRv2Compiler* c)
 {
     const size_t capacity =
@@ -113,8 +142,7 @@ static bool _grow_const_slots(woort_IRv2Compiler* c)
         const woort_IRv2Constant* const e =
             (const woort_IRv2Constant*)woort_vector_at(&c->m_constants, i);
 
-        if (e->m_kind == WOORT_IRV2_CONST_RAW ||
-            e->m_kind == WOORT_IRV2_CONST_FUNCTION ||
+        if (e->m_kind == WOORT_IRV2_CONST_FUNCTION ||
             e->m_kind == WOORT_IRV2_CONST_CLOSURE)
             continue;
 
@@ -131,14 +159,13 @@ static bool _grow_const_slots(woort_IRv2Compiler* c)
 /*
  * 把常量登记进编译器：内容相同的常量共用一个常量池槽。
  * *io_entry 带着种类与值进来；新建时填好 m_pool_index、m_hash、m_value 与 m_type。
- * 只有数据常量走这里；闭包常量（woort_IRv2_const_closure）、自管的槽（woort_IRv2_add_constant）
- * 与近调用的目标常量（lowering 期间按需创建，排在最后）各占各的槽，不查重。
+ * 只有数据常量走这里；闭包常量（woort_IRv2_const_closure）与近调用的目标常量
+ * （lowering 期间按需创建，排在最后）各占各的槽，不查重。
  */
 static const woort_IRv2Value* _intern_constant(
     woort_IRv2Compiler* c,
     woort_IRv2Constant* io_entry)
 {
-    assert(io_entry->m_kind != WOORT_IRV2_CONST_RAW);
     assert(io_entry->m_kind != WOORT_IRV2_CONST_FUNCTION);
 
     io_entry->m_hash = _hash_constant(io_entry);
@@ -339,7 +366,6 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Compiler* woort_IRv2_compiler(void)
     woort_vector_init(&c->m_functions, sizeof(woort_IRv2Function*));
     woort_vector_init(&c->m_globals, sizeof(woort_IRv2Global*));
     woort_vector_init(&c->m_constants, sizeof(woort_IRv2Constant));
-    woort_vector_init(&c->m_extra_values, sizeof(woort_IRv2Value*));
     woort_vector_init(&c->m_natives, sizeof(woort_IRv2Native*));
     woort_vector_init(&c->m_const_slots, sizeof(uint32_t));
     woort_StringPool_init(&c->m_strings);
@@ -416,16 +442,12 @@ void woort_IRv2_close(
         free((void*)e->m_value);
     }
 
-    for (size_t i = 0; i < woort_vector_size(&c->m_extra_values); ++i)
-        free(*(woort_IRv2Value**)woort_vector_at(&c->m_extra_values, i));
-
     for (size_t i = 0; i < woort_vector_size(&c->m_natives); ++i)
         free(*(woort_IRv2Native**)woort_vector_at(&c->m_natives, i));
 
     woort_vector_deinit(&c->m_functions);
     woort_vector_deinit(&c->m_globals);
     woort_vector_deinit(&c->m_constants);
-    woort_vector_deinit(&c->m_extra_values);
     woort_vector_deinit(&c->m_natives);
     woort_vector_deinit(&c->m_const_slots);
     woort_StringPool_deinit(&c->m_strings);
@@ -631,8 +653,6 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_struct(
     {
         const woort_IRv2Value* const root = _woort_IRv2_root(fields[i]);
         assert(root->m_kind == WOORT_IRv2_VALUE_CONST);
-        /* 自管的槽调用方要到 finish 之后才写，而结构常量在 finish 里就要读它的成员 */
-        assert(_woort_IRv2_constant_at(c, root->m_index)->m_kind != WOORT_IRV2_CONST_RAW);
         members[i] = root->m_index;
     }
 
@@ -664,7 +684,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure(
 
     /*
      * 常量池槽在建值时就分配：结构常量（woort_IRv2_const_struct）记的是成员的下标，
-     * 成员可以是闭包。数据常量与自管的槽之后还会继续入表，所以闭包不一定排在它们之后；
+     * 成员可以是闭包。数据常量之后还会继续入表，所以闭包不一定排在它们之后；
      * 只有近调用的目标常量一定在最后（lowering 期间才创建）。
      */
     woort_IRv2Constant e;
@@ -694,59 +714,52 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure(
     return value;
 }
 
-WOORT_NODISCARD woort_IRConstantIndex woort_IRv2_add_constant(
-    woort_IRv2Compiler* c)
+/*
+ * 原生函数的常量：kind 是 NATIVE（近调用的目标，没有值）或 EXTERN_CLOSURE（作为值的闭包）。
+ * 同一个函数带着同样的库名与符号名只占一个常量池槽；名字进字符串池。
+ * 返回常量的值，NULL 表示内存不足。
+ */
+static const woort_IRv2Value* _extern_constant(
+    woort_IRv2Compiler* c,
+    uint8_t kind,
+    woort_NativeFunction function,
+    /* OPTIONAL */ const char* library_name,
+    /* OPTIONAL */ const char* symbol_name)
 {
-    assert(c != NULL);
-    assert(!c->m_finished);
+    /* OPTIONAL */ const char* const library = _woort_IRv2_intern_string(c, library_name);
+    /* OPTIONAL */ const char* const symbol = _woort_IRv2_intern_string(c, symbol_name);
 
-    const uint32_t index = (uint32_t)woort_vector_size(&c->m_constants);
+    if ((library_name != NULL && library == NULL) ||
+        (symbol_name != NULL && symbol == NULL))
+        return NULL;
 
     woort_IRv2Constant e;
     memset(&e, 0, sizeof(e));
-    e.m_kind = WOORT_IRV2_CONST_RAW;
-    e.m_pool_index = index;
+    e.m_kind = kind;
+    e.m_type = kind == WOORT_IRV2_CONST_EXTERN_CLOSURE
+        ? WOORT_IRv2_TYPE_CLOSURE
+        : WOORT_IRv2_TYPE_VOID;
+    e.m_extern.m_function = function;
+    e.m_extern.m_library_name = library;
+    e.m_extern.m_symbol_name = symbol;
 
-    if (!woort_vector_push_back(&c->m_constants, 1, &e))
-        return WOORT_IRV2_INVALID_INDEX;
-
-    return index;
-}
-
-WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_raw(
-    woort_IRv2Compiler* c,
-    woort_IRConstantIndex index,
-    woort_IRv2Type type)
-{
-    assert(c != NULL);
-    assert(index < woort_vector_size(&c->m_constants));
-    assert(type != WOORT_IRv2_TYPE_VOID);
-
-    woort_IRv2Value* const value =
-        (woort_IRv2Value*)calloc(1, sizeof(woort_IRv2Value));
-    if (value == NULL)
-        return NULL;
-
-    value->m_kind = WOORT_IRv2_VALUE_CONST;
-    value->m_type = (uint8_t)type;
-    value->m_index = index;
-
-    if (!woort_vector_push_back(&c->m_extra_values, 1, &value))
-    {
-        free(value);
-        return NULL;
-    }
-
-    return value;
+    return _intern_constant(c, &e);
 }
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
     woort_IRv2Compiler* c,
-    woort_IRConstantIndex index,
-    woort_IRv2Type return_type)
+    woort_NativeFunction function,
+    woort_IRv2Type return_type,
+    /* OPTIONAL */ const char* library_name,
+    /* OPTIONAL */ const char* symbol_name)
 {
-    assert(c != NULL);
-    assert(index < woort_vector_size(&c->m_constants));
+    assert(c != NULL && function != NULL);
+
+    /* 同一个原生函数只占一个常量池槽；返回类型是这次调用声明的，句柄各带各的 */
+    const woort_IRv2Value* const constant =
+        _extern_constant(c, WOORT_IRV2_CONST_NATIVE, function, library_name, symbol_name);
+    if (constant == NULL)
+        return NULL;
 
     woort_IRv2Native* const n = (woort_IRv2Native*)calloc(1, sizeof(woort_IRv2Native));
     if (n == NULL)
@@ -754,7 +767,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
 
     n->m_compiler = c;
     n->m_return_type = (uint8_t)return_type;
-    n->m_pool_index = index;
+    n->m_pool_index = constant->m_index;
 
     if (!woort_vector_push_back(&c->m_natives, 1, &n))
     {
@@ -763,6 +776,30 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
     }
 
     return n;
+}
+
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_extern_closure(
+    woort_IRv2Compiler* c,
+    woort_NativeFunction function,
+    /* OPTIONAL */ const char* library_name,
+    /* OPTIONAL */ const char* symbol_name)
+{
+    assert(c != NULL && function != NULL);
+    return _extern_constant(c, WOORT_IRV2_CONST_EXTERN_CLOSURE, function, library_name, symbol_name);
+}
+
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure_at(
+    woort_IRv2Compiler* c,
+    const woort_Bytecode* address)
+{
+    assert(c != NULL && address != NULL);
+
+    woort_IRv2Constant e;
+    memset(&e, 0, sizeof(e));
+    e.m_kind = WOORT_IRV2_CONST_CLOSURE_AT;
+    e.m_type = WOORT_IRv2_TYPE_CLOSURE;
+    e.m_address = address;
+    return _intern_constant(c, &e);
 }
 
 /* ========================================================================

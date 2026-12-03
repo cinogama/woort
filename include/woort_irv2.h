@@ -117,9 +117,6 @@ typedef enum woort_IRv2InlineMode
 
 } woort_IRv2InlineMode;
 
-/** @brief What woort_IRv2_add_constant() returns on out-of-memory. */
-#define WOORT_IRV2_INVALID_INDEX UINT32_MAX
-
 /* ========== Compiler ========== */
 
 /**
@@ -182,8 +179,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_entry(
  * For every function the IR is verified, lowered onto the low-level IR of
  * woort_ir.h, and compiled by woort_IRCompiler_finish(). The constant pool
  * of the result is then filled in: every constant, script function, closure
- * and extern symbol referenced through this compiler. Slots allocated with
- * woort_IRv2_add_constant() are left untouched for the caller to fill.
+ * and extern symbol referenced through this compiler.
  *
  * Once this function returns, @p c is read-only: nothing more can be built
  * with it.
@@ -294,11 +290,8 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
 /**
  * @brief Get the STRUCT constant whose fields are @p fields, in order.
  *
- * A field is a constant that IRv2 fills into the pool itself: one of the
- * woort_IRv2_const_*() functions, closures included, or a nested STRUCT
- * constant. A value bound to a slot of woort_IRv2_add_constant() is not a
- * field: that slot is written after woort_IRv2_finish(), while the struct
- * is built from its fields during woort_IRv2_finish().
+ * A field is a constant: the result of one of the woort_IRv2_const_*()
+ * functions, closures included, or a nested STRUCT constant.
  *
  * @param c            The compiler. Must not be NULL.
  * @param fields       The field constants, field 0 first. May be NULL if
@@ -326,47 +319,67 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
     const woort_IRv2Function* function);
 
 /**
- * @brief Reserve a constant pool slot that IRv2 does not manage.
+ * @brief Declare a native function as a call target.
  *
- * The slot is written by the caller after woort_IRv2_finish(), with
- * the woort_CodeEnv_set_const_* functions. woort_IRv2_const_raw() and
- * woort_IRv2_native() bind such a slot into the IR.
+ * The function is put into the constant pool by woort_IRv2_finish(), as a
+ * native function: call it with woort_IRv2_call_native(). To use it as a
+ * value, see woort_IRv2_const_extern_closure().
  *
- * @param c  The compiler. Must not be NULL.
- * @return The index of the new slot, or WOORT_IRV2_INVALID_INDEX on out-of-memory.
- */
-WOORT_NODISCARD WOORT_LIB_API woort_IRConstantIndex woort_IRv2_add_constant(
-    woort_IRv2Compiler* c);
-
-/**
- * @brief Refer to the value of a caller-managed constant pool slot.
+ * @p library_name and @p symbol_name are recorded with the constant, so that
+ * a saved CodeEnv resolves the function by name again when it is loaded.
+ * Pass NULL to omit either.
  *
- * @param c      The compiler. Must not be NULL.
- * @param index  A slot allocated with woort_IRv2_add_constant() on @p c.
- * @param type   The type of the value the caller will store there. Must not be VOID.
- * @return The value, or NULL on out-of-memory.
- */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_raw(
-    woort_IRv2Compiler* c,
-    woort_IRConstantIndex index,
-    woort_IRv2Type type);
-
-/**
- * @brief Declare a caller-managed constant pool slot as a native function.
+ * Calls declaring the same function with the same names share one constant
+ * pool slot.
  *
- * The caller stores the function in the slot after
- * woort_IRv2_finish(), with woort_CodeEnv_set_const_extern_function().
- *
- * @param c            The compiler. Must not be NULL.
- * @param index        A slot allocated with woort_IRv2_add_constant() on @p c.
- * @param return_type  The type of the value the native function leaves in its
- *                     return slot, or VOID if it leaves none.
+ * @param c             The compiler. Must not be NULL.
+ * @param function      The native function. Must not be NULL.
+ * @param return_type   The type of the value the function leaves in its
+ *                      return slot, or VOID if it leaves none.
+ * @param library_name  Library name recorded for serialization. May be NULL.
+ * @param symbol_name   Function name recorded for serialization. May be NULL.
  * @return The handle, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
     woort_IRv2Compiler* c,
-    woort_IRConstantIndex index,
-    woort_IRv2Type return_type);
+    woort_NativeFunction function,
+    woort_IRv2Type return_type,
+    /* OPTIONAL */ const char* library_name,
+    /* OPTIONAL */ const char* symbol_name);
+
+/**
+ * @brief Get the CLOSURE constant that wraps the native function @p function.
+ *
+ * The constant can be called with woort_IRv2_call_value(). The names mean
+ * what they mean for woort_IRv2_native(), which calls the function directly.
+ *
+ * @param c             The compiler. Must not be NULL.
+ * @param function      The native function. Must not be NULL.
+ * @param library_name  Library name recorded for serialization. May be NULL.
+ * @param symbol_name   Function name recorded for serialization. May be NULL.
+ * @return The constant of type CLOSURE, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_extern_closure(
+    woort_IRv2Compiler* c,
+    woort_NativeFunction function,
+    /* OPTIONAL */ const char* library_name,
+    /* OPTIONAL */ const char* symbol_name);
+
+/**
+ * @brief Get the CLOSURE constant of a function that lives in another CodeEnv.
+ *
+ * @p address is the bytecode address of that function, as obtained from
+ * woort_IRv2_function_address() of the compiler that produced its CodeEnv;
+ * a REPL uses this to call the functions of an earlier evaluation. The
+ * closure belongs to that CodeEnv.
+ *
+ * @param c        The compiler. Must not be NULL.
+ * @param address  The bytecode address of the function. Must not be NULL.
+ * @return The constant of type CLOSURE, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure_at(
+    woort_IRv2Compiler* c,
+    const woort_Bytecode* address);
 
 /**@}*/
 
@@ -505,10 +518,9 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_function_export(
 /**
  * @brief Get the bytecode address of a lowered function.
  *
- * The address a constant of another CodeEnv needs to call @p f: pass it to
- * woort_CodeEnv_set_const_script_function() or
- * woort_CodeEnv_set_const_script_closure() there, as a REPL does for the
- * functions of an earlier evaluation.
+ * The address another compiler needs to call @p f: pass it to
+ * woort_IRv2_const_closure_at() there, as a REPL does for the functions of
+ * an earlier evaluation.
  *
  * @param f  The function. Must not be NULL.
  * @return The address of the function's first instruction in the CodeEnv.
@@ -1142,7 +1154,8 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call(
  * @brief Call a closure.
  *
  * The callee is a CLOSURE value, for example the result of
- * woort_IRv2_mkclosure(), woort_IRv2_const_closure() or woort_IRv2_const_raw().
+ * woort_IRv2_mkclosure(), woort_IRv2_const_closure() or
+ * woort_IRv2_const_extern_closure().
  * Its signature is not known here, so @p result_type is given by the caller
  * and the arguments are not checked.
  *

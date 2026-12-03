@@ -386,8 +386,6 @@ static woort_api _sum_native(void)
     return woort_ret_int(total);
 }
 
-static woort_IRConstantIndex g_sum_native_slot;
-
 /* func sum(n: int, ...rest) -> int：多余的实参收成向量，再把前 n 个加起来 */
 static void _build_variadic(woort_IRv2Compiler* c)
 {
@@ -431,8 +429,7 @@ static void _build_variadic(woort_IRv2Compiler* c)
     if (e == NULL)
         return;
 
-    g_sum_native_slot = woort_IRv2_add_constant(c);
-    woort_IRv2Native* const native = woort_IRv2_native(c, g_sum_native_slot, WOORT_IRv2_TYPE_INT);
+    woort_IRv2Native* const native = woort_IRv2_native(c, &_sum_native, WOORT_IRv2_TYPE_INT, NULL, NULL);
     _NOT_NULL(native);
 
     /* 装箱的常量直接是常量池里的 DYN；装箱的值由 cast 算出来 */
@@ -483,13 +480,6 @@ static void _build_variadic(woort_IRv2Compiler* c)
 
     const woort_IRv2Value* const results[8] = { a, b0, a2, n1, n2, count, a3, a4 };
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 8));
-}
-
-static void _fill_variadic(woort_CodeEnv* cenv)
-{
-    bool locked = woort_GC_sync_marking_lock();
-    (void)woort_CodeEnv_set_const_extern_function(cenv, g_sum_native_slot, &_sum_native, NULL, NULL);
-    if (locked) woort_GC_sync_marking_unlock();
 }
 
 static const long long g_expected_variadic[8] = { 114, 0, 14, 114, 114, 3, 114, 18 };
@@ -1017,21 +1007,12 @@ static woort_api _touch_native(void)
     return woort_ret_int(x);
 }
 
-static woort_IRConstantIndex g_touch_slot;
-
 static void _after_gc(woort_CodeEnv* cenv)
 {
     (void)cenv;
     const uint64_t cycles = _gc_cycles() - g_gc_cycles_before;
     if (cycles < 20)
         _fail("only %llu GC cycles during the program", (unsigned long long)cycles);
-}
-
-static void _fill_gc(woort_CodeEnv* cenv)
-{
-    bool locked = woort_GC_sync_marking_lock();
-    (void)woort_CodeEnv_set_const_extern_function(cenv, g_touch_slot, &_touch_native, NULL, NULL);
-    if (locked) woort_GC_sync_marking_unlock();
 }
 
 static woort_IRv2Function* _make_box(woort_IRv2Compiler* c)
@@ -1188,8 +1169,7 @@ static void _build_gc(woort_IRv2Compiler* c)
     woort_IRv2Variable* const keep = woort_IRv2_variable(main, WOORT_IRv2_TYPE_VEC, "keep");
     _NOT_NULL(keep);
 
-    g_touch_slot = woort_IRv2_add_constant(c);
-    woort_IRv2Native* const touch = woort_IRv2_native(c, g_touch_slot, WOORT_IRv2_TYPE_INT);
+    woort_IRv2Native* const touch = woort_IRv2_native(c, &_touch_native, WOORT_IRv2_TYPE_INT, NULL, NULL);
     _NOT_NULL(touch);
 
     woort_IRv2Function* const mktouch = _make_mktouch(c, box, touch);
@@ -2527,7 +2507,7 @@ int main(int argc, char** argv)
     _run_both("loops", _build_loops, NULL, NULL, g_expected_loops, 4);
     _run_both("loops(debug variables)", _build_debug, NULL, NULL, g_expected_loops, 4);
     _run_both("blocks", _build_ssa, NULL, NULL, g_expected_ssa, 7);
-    _run_both("variadic", _build_variadic, &_fill_variadic, NULL, g_expected_variadic, 8);
+    _run_both("variadic", _build_variadic, NULL, NULL, g_expected_variadic, 8);
     _run_both("closures", _build_closures, NULL, &_check_exported, g_expected_closures, 10);
     _run_both("publication guards", _build_publication_guards, NULL,
         &_check_publication_guards, g_expected_publication_guards, 1);
@@ -2536,7 +2516,7 @@ int main(int argc, char** argv)
     _run_both("field/call before box", _build_field_call_before_box, NULL, NULL, g_expected_field_order, 2);
     _run_both("field/call after box", _build_field_call_after_box, NULL, NULL, g_expected_field_order, 2);
     _run_both("field/debug variable rebind", _build_field_rebind, NULL, NULL, g_expected_field_order, 2);
-    _run_both("gc", _build_gc, &_fill_gc, &_after_gc, g_expected_gc, 2);
+    _run_both("gc", _build_gc, NULL, &_after_gc, g_expected_gc, 2);
     _run_both("recursion", _build_recursion, NULL, NULL, g_expected_recursion, 6);
     _run_both("unreachable", _build_unreachable, NULL, NULL, g_expected_unreachable, 2);
     _run_both("aliases", _build_aliases, NULL, NULL, g_expected_aliases, 4);
