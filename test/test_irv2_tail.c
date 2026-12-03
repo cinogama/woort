@@ -12,27 +12,51 @@ typedef struct _Shape
     const woort_IRv2Function* m_function;
     int m_calls_off;
     int m_calls_on;
+    const woort_IRv2Function* m_target; /* if set, all remaining calls must target this function */
 } _Shape;
 
 static _Shape g_shapes[8];
 static size_t g_shape_count;
 static int g_calls;
 static int g_backedges;
+static int g_wrong_target;
+static const woort_IRv2Function* g_target;
 
-static void _expect_shape(const woort_IRv2Function* f, int calls_off, int calls_on)
+static void _expect_calls_to(const woort_IRv2Function* f, int calls_off, int calls_on,
+    /* OPTIONAL */ const woort_IRv2Function* target)
 {
     if (g_shape_count == sizeof(g_shapes) / sizeof(g_shapes[0]))
     {
         _fail("too many functions to inspect");
         return;
     }
-    g_shapes[g_shape_count++] = (_Shape){ f, calls_off, calls_on };
+    g_shapes[g_shape_count++] = (_Shape){ f, calls_off, calls_on, target };
+}
+
+static void _expect_shape(const woort_IRv2Function* f, int calls_off, int calls_on)
+{
+    _expect_calls_to(f, calls_off, calls_on, NULL);
 }
 
 static int _count_opcode(const char* fmt, ...)
 {
     /* The disassembler starts each instruction with its mnemonic. */
-    g_calls += strncmp(fmt, "CALL", 4) == 0;
+    if (strncmp(fmt, "CALL", 4) == 0)
+    {
+        ++g_calls;
+        if (g_target != NULL)
+        {
+            if (strncmp(fmt, "CALLNWO ", 8) != 0)
+                ++g_wrong_target;
+            else
+            {
+                va_list ap;
+                va_start(ap, fmt);
+                g_wrong_target += va_arg(ap, uint32_t) != g_target->m_raw_const;
+                va_end(ap);
+            }
+        }
+    }
     g_backedges += strncmp(fmt, "JBCK", 4) == 0;
     return 0;
 }
@@ -55,6 +79,8 @@ static void _check_shapes(woort_CodeEnv* cenv)
         const woort_Bytecode* const end = p + f->m_lir->m_code_length;
         g_calls = 0;
         g_backedges = 0;
+        g_wrong_target = 0;
+        g_target = s->m_target;
         while (p < end)
         {
             const woort_Bytecode* const next = woort_disassembly(p, &_count_opcode);
@@ -71,7 +97,10 @@ static void _check_shapes(woort_CodeEnv* cenv)
         if (g_calls != calls || (g_backedges != 0) != want_backedge)
             _fail("%s: %d call(s), %d backedge(s); expected %d call(s) and %s backedge",
                 f->m_name, g_calls, g_backedges, calls, want_backedge ? "a" : "no");
+        if (g_wrong_target != 0)
+            _fail("%s: %d call(s) did not target %s", f->m_name, g_wrong_target, s->m_target->m_name);
     }
+    g_target = NULL;
     g_shape_count = 0;
     (void)cenv;
 }
@@ -111,7 +140,6 @@ static woort_IRv2Function* _make_swap(woort_IRv2Compiler* c)
     static const woort_IRv2Type params[] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const f = _function(c, "swap", params, 3, WOORT_IRv2_TYPE_INT, &e);
-    _expect_shape(f, 1, 0);
     woort_IRv2Block* const base = _block(f);
     woort_IRv2Block* const step = _block(f);
     const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
@@ -151,6 +179,7 @@ static woort_IRv2Function* _make_locals(woort_IRv2Compiler* c)
 static void _build_parameter_moves(woort_IRv2Compiler* c)
 {
     const woort_IRv2Function* const swap = _make_swap(c);
+    _expect_calls_to(swap, 1, 0, swap);
     const woort_IRv2Function* const locals = _make_locals(c);
     woort_IRv2Block* e = NULL;
     (void)_entry(c, &e);
@@ -275,6 +304,163 @@ static void _run_at(bool enabled)
     _run_both("debug variables", &_build_debug, &_check_shapes, NULL, mixed, 1);
 }
 
+/* A recursive body can be inlined into an outer caller once. The residual
+ * calls still target the original function, not the outer caller's entry. */
+static void _build_swap_calls(woort_IRv2Compiler* c, woort_IRv2InlineMode mode, bool inlined, bool debug)
+{
+    woort_IRv2_set_debug_variables(c, debug);
+    woort_IRv2Function* const f = _make_swap(c);
+    woort_IRv2_function_set_inline(f, mode);
+    _expect_calls_to(f, 1, debug ? 1 : 0, f);
+
+    woort_IRv2Block* e = NULL;
+    const woort_IRv2Function* const main = _entry(c, &e);
+    const int calls = inlined ? 2 : 3;
+    _expect_calls_to(main, calls, calls, f);
+
+    /* The zero-depth call disappears when the inliner folds the base case.
+     * The other two sites each leave a call to swap with updated arguments. */
+    const woort_IRv2Value* const a[3] = { _int(c, 7), _int(c, 2), _int(c, 3) };
+    const woort_IRv2Value* const b[3] = { _int(c, 8), _int(c, 5), _int(c, 6) };
+    const woort_IRv2Value* const z[3] = { _int(c, 0), _int(c, 4), _int(c, 9) };
+    const woort_IRv2Value* const results[] = {
+        woort_IRv2_call(e, f, a, 3), woort_IRv2_call(e, f, b, 3), woort_IRv2_call(e, f, z, 3),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 3));
+}
+
+static void _build_inlined_swap(woort_IRv2Compiler* c)
+{
+    const int level = g_woort_settings.m_optimize_inline_call;
+    _build_swap_calls(c, level == WOORT_SETTING_INLINE_CALL_HEURISTIC ? WOORT_IRv2_INLINE_DEFAULT :
+        WOORT_IRv2_INLINE_MARKED, level != WOORT_SETTING_INLINE_CALL_OFF, false);
+}
+
+static void _build_debug_swap(woort_IRv2Compiler* c)
+{
+    _build_swap_calls(c, WOORT_IRv2_INLINE_ALWAYS, false, true);
+}
+
+/* Inlining the forwarding half of a mutual cycle and simplifying its
+ * continuation exposes a direct self call. Running tail elimination before
+ * either step would miss it. */
+static void _build_inlined_cycle(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type relay_types[] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Block* relay_entry = NULL;
+    woort_IRv2Function* const f = _function(c, "count", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const relay = _function(c, "relay", relay_types, 3, WOORT_IRv2_TYPE_INT, &relay_entry);
+    woort_IRv2_function_set_inline(f, WOORT_IRv2_INLINE_NEVER);
+    woort_IRv2_function_set_inline(relay, WOORT_IRv2_INLINE_MARKED);
+    const bool inlined = g_woort_settings.m_optimize_inline_call != WOORT_SETTING_INLINE_CALL_OFF;
+    _expect_calls_to(f, 1, inlined ? 0 : 1, inlined ? f : relay);
+    _expect_calls_to(relay, 1, 1, f);
+
+    woort_IRv2Block* const relay_base = _block(relay);
+    woort_IRv2Block* const relay_step = _block(relay);
+    const woort_IRv2Value* const relay_acc = woort_IRv2_param(relay, 1);
+    _split_zero(c, relay_entry, woort_IRv2_param(relay, 2), relay_base, relay_step);
+    (void)woort_IRv2_ret(relay_base, relay_acc);
+    (void)woort_IRv2_ret(relay_step, _call2(relay_step, f, woort_IRv2_param(relay, 0), relay_acc));
+
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const acc = woort_IRv2_param(f, 1);
+    woort_IRv2Block* const base = _block(f);
+    woort_IRv2Block* const step = _block(f);
+    _split_zero(c, e, n, base, step);
+    (void)woort_IRv2_ret(base, acc);
+    const woort_IRv2Value* const args[] = { _sub2(step, n, _int(c, 1)), _add2(step, acc, n), _int(c, 1) };
+    (void)woort_IRv2_ret(step, woort_IRv2_call(step, relay, args, 3));
+
+    (void)_entry(c, &e);
+    const woort_IRv2Value* const result = _call2(e, f, _int(c, 100), _int(c, 7));
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, &result, 1));
+}
+
+/* An inlined identity leaves an alias of the recursive result. This exposes
+ * a tail site for the direct return, but not for the shared return block. */
+static woort_IRv2Function* _make_forwarded(woort_IRv2Compiler* c, woort_IRv2Function* identity,
+    bool shared, bool inlined)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, shared ? "shared_return" : "direct_return",
+        g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2_function_set_inline(f, WOORT_IRv2_INLINE_NEVER);
+    const int calls = inlined ? 1 : 2;
+    _expect_calls_to(f, calls, inlined && !shared ? 0 : calls, inlined ? f : NULL);
+
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    woort_IRv2Block* const base = _block(f);
+    woort_IRv2Block* const step = _block(f);
+    _split_zero(c, e, n, base, step);
+    const woort_IRv2Value* const zero_result = _int(c, 17);
+    const woort_IRv2Value* const recur = _call1(step, f, _sub2(step, n, _int(c, 1)));
+    const woort_IRv2Value* const result = _call1(step, identity, recur);
+    if (shared)
+    {
+        woort_IRv2Block* const join = woort_IRv2_block(f, g_one_int, 1, NULL);
+        (void)woort_IRv2_br(base, join, &zero_result, 1);
+        (void)woort_IRv2_br(step, join, &result, 1);
+        (void)woort_IRv2_ret(join, woort_IRv2_block_param(join, 0));
+    }
+    else
+    {
+        (void)woort_IRv2_ret(base, zero_result);
+        (void)woort_IRv2_ret(step, result);
+    }
+    return f;
+}
+
+static void _build_forwarded(woort_IRv2Compiler* c, woort_IRv2InlineMode mode, bool inlined)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const identity = _function(c, "identity", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2_function_set_inline(identity, mode);
+    (void)woort_IRv2_ret(e, woort_IRv2_param(identity, 0));
+    const woort_IRv2Function* const direct = _make_forwarded(c, identity, false, inlined);
+    const woort_IRv2Function* const shared = _make_forwarded(c, identity, true, inlined);
+    (void)_entry(c, &e);
+    const woort_IRv2Value* const results[] = { _call1(e, direct, _int(c, 9)), _call1(e, shared, _int(c, 9)) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+}
+
+static void _build_forwarded_returns(woort_IRv2Compiler* c)
+{
+    _build_forwarded(c, WOORT_IRv2_INLINE_MARKED,
+        g_woort_settings.m_optimize_inline_call != WOORT_SETTING_INLINE_CALL_OFF);
+}
+
+static void _build_forced_returns(woort_IRv2Compiler* c)
+{
+    _build_forwarded(c, WOORT_IRv2_INLINE_ALWAYS, true);
+}
+
+static void _run_inline_matrix(void)
+{
+    for (int level = WOORT_SETTING_INLINE_CALL_OFF; level <= WOORT_SETTING_INLINE_CALL_HEURISTIC; ++level)
+    {
+        g_woort_settings.m_optimize_inline_call = level;
+        for (int tail = 0; tail <= 1; ++tail)
+        {
+            g_woort_settings.m_optimize_tail_recursion = tail != 0;
+            (void)printf("\nInlining level %d, tail recursion %s:\n", level, tail ? "on" : "off");
+            _run_both("inlined recursive callee", &_build_inlined_swap, &_check_shapes, NULL,
+                (const long long[]){ 32, 56, 49 }, 3);
+            _run_both("inlining exposes self recursion", &_build_inlined_cycle, &_check_shapes, NULL,
+                (const long long[]){ 5057 }, 1);
+            _run_both("inlined direct and shared returns", &_build_forwarded_returns, &_check_shapes, NULL,
+                (const long long[]){ 17, 17 }, 2);
+            if (level == WOORT_SETTING_INLINE_CALL_OFF)
+                _run_both("forced inline at level 0", &_build_forced_returns, &_check_shapes, NULL,
+                    (const long long[]){ 17, 17 }, 2);
+            if (level == WOORT_SETTING_INLINE_CALL_HEURISTIC)
+                _run_both("debug variables block both optimizations", &_build_debug_swap,
+                    &_check_shapes, NULL, (const long long[]){ 32, 56, 49 }, 3);
+        }
+    }
+}
+
 int main(int argc, char** argv)
 {
     woort_init(argc, argv);
@@ -296,6 +482,7 @@ int main(int argc, char** argv)
     g_woort_settings.m_optimize_inline_call = WOORT_SETTING_INLINE_CALL_OFF;
     _run_at(configured);
     _run_at(!configured);
+    _run_inline_matrix();
 
     woort_shutdown(NULL, NULL);
     (void)printf("\ntest_irv2_tail: %d failure(s)\n", g_failures);
