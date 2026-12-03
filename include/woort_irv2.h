@@ -538,13 +538,20 @@ WOORT_NODISCARD WOORT_LIB_API const woort_Bytecode* woort_IRv2_function_address(
  *   level: not inlined at 0 and 1, decided by the heuristic at 2.
  *
  * The annotation is a wish, not a guarantee. A call is never inlined when
- * doing so would change behaviour or could not stop: calls to a recursive
- * function (directly or mutually recursive, whatever the annotation), variadic
- * callees, callees with captures, calls with spread arguments, and calls in a
- * compiler built in debug-variable mode. At level 2 a callee that contains a
- * once guard or a debug trap is left alone as well. The callee itself always
- * stays in the module, so its address (woort_IRv2_function_address()), its
- * closure constant and its export are not affected.
+ * doing so would change behaviour or could not stop: a call that would
+ * inline a function into itself. The inliner keeps a chain on every call it
+ * carries into a caller (the chain names the functions whose bodies were
+ * expanded to produce that call); a call is left alone when the callee is
+ * the caller itself or is already on the call's chain. A recursive function
+ * is therefore expanded one level whatever the annotation (main calling
+ * down(50) leaves a call to down(49)), while two ordinary calls to the same
+ * callee in one function are both inlined. Calls to variadic callees, to
+ * callees with captures, calls with spread arguments, and calls in a
+ * compiler built in debug-variable mode are never inlined either. At level 2
+ * a callee that contains a once guard or a debug trap is left alone as well.
+ * The callee itself always stays in the module, so its address
+ * (woort_IRv2_function_address()), its closure constant and its export are
+ * not affected.
  *
  * @param f     The function. Must not be NULL.
  * @param mode  The annotation.

@@ -4,8 +4,8 @@
  * IRv2 的函数调用内联，以及内联之后的化简。在 lowering 之前、finish 的开头运行
  * （_woort_IRv2_inline_all），只处理直接调用（WOORT_IRV2_OP_CALL）。
  *
- *   1. 建调用图，用 Tarjan 算法求强连通分量：被调方所在的分量有环就是递归，不内联；
- *      分量按逆拓扑序处理，先内联叶子函数，再内联调用它们的函数，多层内联自然成立；
+ *   1. 建调用图，用 Tarjan 算法求强连通分量的逆拓扑序：先内联被调用的函数，再内联调用它们的函数，
+ *      多层内联自然成立。递归的函数各展开一层：内联链上出现正在内联自身的调用就停（_inlining_self）；
  *   2. 对每个调用方，逐个调用点判断、克隆、拼接（见 _inline_calls / _inline_call）；
  *   3. 对内联过的函数迭代到不动点：削减平凡的块参数、合并直线块、常量折叠与传播、剪掉常量条件分支
  *      （见 _simplify）；
@@ -764,16 +764,33 @@ static bool _estimate(
  * 调用图与强连通分量
  * ======================================================================== */
 
+/* 内联链的一节：这段函数体是被 function 内联带进来的，再往外是 parent */
+typedef struct _Chain
+{
+    const woort_IRv2Function* m_function;
+    struct _Chain* m_parent;
+    struct _Chain* m_next;            /* 所有节点串在 _Graph::m_chains 上，统一释放 */
+
+} _Chain;
+
 typedef struct _Graph
 {
     woort_IRv2Compiler* m_compiler;
     uint32_t m_count;                 /* 函数个数 */
 
     /* 按函数下标 */
-    uint32_t* m_scc;                  /* 强连通分量的下标：逆拓扑序，被调用的在前 */
-    bool* m_recursive;                /* 所在的分量里有环：直接递归或互递归 */
+    uint32_t* m_scc;                  /* 强连通分量的下标：逆拓扑序，被调方的在前 */
     uint32_t* m_call_sites;           /* 模块里指向它的调用点总数 */
     bool* m_has_calls;                /* 可达块里有直接调用 */
+
+    /*
+     * 内联链：每条由内联带进来的调用指令各记一条——它所在的那段函数体是沿着哪些函数展开出来的。
+     * 链节点按需要分配、挂在 m_chains 上统一释放；m_call_chains 以调用指令的结果值为键给出它的链
+     * （前端写的调用不在表里，链是空的）。内联 F 时，F 的函数体里克隆出来的每条调用，链 = {F} + 原来的链。
+     * 要内联的函数已经在调用点的链里（或者就是调用方自己），就是「正在内联自身」，到此为止。
+     */
+    woort_HashMap m_call_chains;
+    _Chain* m_chains;
 
 } _Graph;
 
@@ -833,16 +850,16 @@ static bool _build_graph(_Graph* g, woort_IRv2Compiler* c)
     g->m_count = count;
 
     g->m_scc = (uint32_t*)malloc(count * sizeof(uint32_t));
-    g->m_recursive = (bool*)calloc(count, 1);
     g->m_call_sites = (uint32_t*)calloc(count, sizeof(uint32_t));
     g->m_has_calls = (bool*)calloc(count, 1);
+    _map_init(&g->m_call_chains);
+    g->m_chains = NULL;
 
     uint32_t* const index = (uint32_t*)calloc(count, sizeof(uint32_t));   /* 0 表示未访问 */
     uint32_t* const low = (uint32_t*)malloc(count * sizeof(uint32_t));
     uint8_t* const on_stack = (uint8_t*)calloc(count, 1);
     uint32_t* const stack = (uint32_t*)malloc(count * sizeof(uint32_t));
     _Frame* const frames = (_Frame*)malloc(count * sizeof(_Frame));
-    uint32_t* const size = (uint32_t*)calloc(count, sizeof(uint32_t));    /* 各分量的函数个数 */
     bool** const reach = (bool**)calloc(count, sizeof(bool*));
 
     /* 可达位图：各函数的依次排在一块存储里；scratch 是遍历栈（总块数大小，对所有函数都够用） */
@@ -855,9 +872,9 @@ static bool _build_graph(_Graph* g, woort_IRv2Compiler* c)
     const woort_IRv2Block** const scratch =
         (const woort_IRv2Block**)malloc(total_blocks * sizeof(woort_IRv2Block*));
 
-    bool ok = g->m_scc != NULL && g->m_recursive != NULL && g->m_call_sites != NULL &&
+    bool ok = g->m_scc != NULL && g->m_call_sites != NULL &&
         g->m_has_calls != NULL && index != NULL && low != NULL && on_stack != NULL &&
-        stack != NULL && frames != NULL && size != NULL && reach != NULL &&
+        stack != NULL && frames != NULL && reach != NULL &&
         storage != NULL && scratch != NULL;
 
     /* 各函数的可达块：算一次，建图期间函数体不变 */
@@ -907,8 +924,6 @@ static bool _build_graph(_Graph* g, woort_IRv2Compiler* c)
 
                     g->m_has_calls[a] = true;
                     ++g->m_call_sites[b];
-                    if (a == b)
-                        g->m_recursive[a] = true;
 
                     if (index[b] == 0)
                     {
@@ -940,7 +955,6 @@ static bool _build_graph(_Graph* g, woort_IRv2Compiler* c)
                             const uint32_t member = stack[--stacked];
                             on_stack[member] = 0;
                             g->m_scc[member] = component;
-                            ++size[component];
                             if (member == a)
                                 break;
                         }
@@ -949,15 +963,11 @@ static bool _build_graph(_Graph* g, woort_IRv2Compiler* c)
             }
         }
 
-        /* 一个分量里有几个函数：不止一个就是互递归 */
-        for (uint32_t i = 0; i < count; ++i)
-            g->m_recursive[i] = g->m_recursive[i] || size[g->m_scc[i]] > 1;
     }
 
     free(scratch);
     free(reach);
     free(storage_base);
-    free(size);
     free(frames);
     free(stack);
     free(on_stack);
@@ -969,16 +979,60 @@ static bool _build_graph(_Graph* g, woort_IRv2Compiler* c)
 static void _destroy_graph(_Graph* g)
 {
     free(g->m_scc);
-    free(g->m_recursive);
     free(g->m_call_sites);
     free(g->m_has_calls);
+    woort_hashmap_deinit(&g->m_call_chains);
+    while (g->m_chains != NULL)
+    {
+        _Chain* const next = g->m_chains->m_next;
+        free(g->m_chains);
+        g->m_chains = next;
+    }
+}
+
+/*
+ * 这个调用点是不是正在内联自身：要内联的函数就是调用方自己，或者已经在调用点的链上
+ * （这条调用是随那个函数的函数体一起被内联进来的）。
+ */
+static bool _inlining_self(const _Graph* g, const woort_IRv2Function* caller, const woort_IRv2Op* call,
+    const woort_IRv2Function* callee)
+{
+    if (callee == caller)
+        return true;
+
+    for (const _Chain* chain = (const _Chain*)_map_get(&g->m_call_chains, call->m_result); chain != NULL;
+         chain = chain->m_parent)
+    {
+        if (chain->m_function == callee)
+            return true;
+    }
+
+    return false;
+}
+
+/*
+ * 调用点所在的那段函数体正被 inlined 内联进调用方：克隆出来的调用（结果是 result）的链 = {inlined} + 原来的链。
+ * 原来的链是这条调用在被调方里的链，为空时（前端写的调用）新链只有 inlined 一节。OOM 返回 false。
+ */
+static bool _extend_chain(_Graph* g, const woort_IRv2Op* call, const woort_IRv2Function* inlined,
+    const woort_IRv2Value* result)
+{
+    _Chain* const chain = (_Chain*)malloc(sizeof(_Chain));
+    if (chain == NULL)
+        return false;
+
+    chain->m_function = inlined;
+    chain->m_parent = (_Chain*)_map_get(&g->m_call_chains, call->m_result);
+    chain->m_next = g->m_chains;
+    g->m_chains = chain;
+
+    return _map_put(&g->m_call_chains, result, chain);
 }
 
 static void _clear_graph(_Graph* g)
 {
     g->m_count = 0;
     g->m_scc = NULL;
-    g->m_recursive = NULL;
     g->m_call_sites = NULL;
     g->m_has_calls = NULL;
 }
@@ -1051,7 +1105,7 @@ static bool _has_const_arg(const woort_IRv2Op* call)
 }
 
 /*
- * 这个调用点要不要内联。硬门禁对任何挡位都成立：递归边、变参被调方、带捕获的被调方、
+ * 这个调用点要不要内联。硬门禁对任何挡位都成立：正在内联自身、变参被调方、带捕获的被调方、
  * 实参里有展开值、内联后调用方过大。然后看标注与挡位：
  *   - ALWAYS：内联；NEVER：不内联；
  *   - MARKED：挡位 1、2 下内联；
@@ -1078,11 +1132,12 @@ static bool _decide(
 
     /*
      * 硬门禁，对任何挡位、任何标注都成立。
-     * 递归函数不内联：直接递归（调用方就是被调方）、互递归（同在一个强连通分量里）和「调用方调一个
-     * 递归函数」都算——内联一层之后调用方里就出现了同一个函数的调用，再内联只会一直展开到膨胀上限。
-     * 被调方所在的分量有环，这三种情况就都包含了。
+     * 正在内联自身时停止：被调方就是调用方，或者这条调用是随被调方自己的函数体一起被内联进来的
+     * （_inlining_self）——再内联就又是同一个函数体，只会一直展开到膨胀上限。
+     * 自递归与互递归的函数因此各展开一层：main → down 展开，展开出来的 down 里的 down 不再展开；
+     * even → odd 展开，odd 里的 even 不再展开。调用方自己写的调用不在任何链上，同一个被调方调两次两次都展开。
      */
-    if (g->m_recursive[c])
+    if (_inlining_self(g, caller, call, callee))
         return false;
 
     if (callee->m_variadic || callee->m_captured_count != 0 || _has_spread_arg(call))
@@ -1169,6 +1224,9 @@ typedef struct _Clone
     woort_IRv2Compiler* m_compiler;
     woort_IRv2Function* m_caller;
     const woort_IRv2Function* m_callee;
+
+    /* 内联链（_Graph::m_call_chains）：克隆出来的调用要延链 */
+    _Graph* m_graph;
 
     /* 调用点的实参：被调方的函数参数换成它们 */
     const woort_IRv2Value* const* m_args;
@@ -1626,6 +1684,16 @@ static bool _clone_ops(_Clone* k, const woort_IRv2Block* source, uint32_t begin,
         if (op->m_kind == WOORT_IRV2_OP_STORE_VAR)
             copy.m_aux = k->m_variables[((const woort_IRv2Variable*)op->m_aux)->m_index];
 
+        /* 直接调用：克隆出来的那条记进内联链（它是随被调方的函数体进来的） */
+        else if (op->m_kind == WOORT_IRV2_OP_CALL)
+        {
+            if (!_extend_chain(k->m_graph, op, k->m_callee, copy.m_result))
+            {
+                _free_array(copy.m_args);
+                return false;
+            }
+        }
+
         /* once：目标块换成克隆的 */
         if (op->m_kind == WOORT_IRV2_OP_ONCE)
         {
@@ -2039,6 +2107,7 @@ static bool _recount_constants(const woort_IRv2Compiler* c, bool* reach, const w
  * 被调方的每个 RET 跳到接续块 C，返回值是那条边上的实参；调用的结果改成指向 C 的参数的别名。
  */
 static bool _inline_call(
+    _Graph* g,
     woort_IRv2Function* caller,
     woort_IRv2Block* call_block,
     uint32_t position,
@@ -2059,6 +2128,7 @@ static bool _inline_call(
     k.m_compiler = c;
     k.m_caller = caller;
     k.m_callee = callee;
+    k.m_graph = g;
 
     /* 调用的实参数组：被调方的函数参数换成它们，克隆期间归这里所有，最后放掉 */
     const woort_IRv2Value* const* const call_args = call->m_args;
@@ -3298,7 +3368,7 @@ static bool _simplify(
  * 所以每轮重新扫描：找到第一个要内联的调用点，内联，再来。没有了就结束。
  */
 static bool _inline_calls(
-    const _Graph* g,
+    _Graph* g,
     woort_IRv2Function* f,
     bool* reach,
     bool* callee_reach,
@@ -3393,7 +3463,8 @@ static bool _inline_calls(
                     chosen_size = callee_size;
 
                     /* 被调方的可达位图要保留到内联：它用的是 callee_reach，换一个被调方就会覆盖 */
-                    ok = _inline_call(f, chosen_block, chosen_position, callee, &chosen_size, callee_reach);
+                    ok = _inline_call(g, f, chosen_block, chosen_position, callee, &chosen_size, callee_reach);
+
                     chosen_callee = callee;
                     break;
                 }
