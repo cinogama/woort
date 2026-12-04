@@ -1254,7 +1254,7 @@ typedef struct _Clone
 static void _param_types(const woort_IRv2Block* b, woort_IRv2Type* types)
 {
     for (size_t i = 0; i < woort_vector_size(&b->m_params); ++i)
-        types[i] = (woort_IRv2Type)(*(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, i))->m_type;
+        types[i] = (*(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, i))->m_type;
 }
 
 /* 被调方的源码位置在调用方里的下标（去重；没有源码信息时原样） */
@@ -1521,12 +1521,14 @@ static bool _clone_prepare(
                 if (spread->m_kind == WOORT_IRv2_VALUE_SPREAD_STRUCT)
                 {
                     /* 字段类型数组归展开值自己所有（随函数的值池释放） */
-                    uint8_t* field_types = NULL;
+                    woort_IRv2Type* field_types = NULL;
                     if (spread->m_index != 0)
                     {
-                        field_types = (uint8_t*)malloc(spread->m_index);
+                        field_types = (woort_IRv2Type*)malloc(
+                            (size_t)spread->m_index * sizeof(woort_IRv2Type));
                         if (field_types != NULL)
-                            memcpy(field_types, spread->m_extra, spread->m_index);
+                            memcpy(field_types, spread->m_extra,
+                                (size_t)spread->m_index * sizeof(woort_IRv2Type));
                     }
 
                     if (spread->m_index != 0 && field_types == NULL)
@@ -1906,7 +1908,7 @@ static void _touch_operand(const woort_IRv2Value* value, bool count)
  * 常量在函数之间共用，它的次数跟着指令走：指令被克隆、被删除时在这里加减。
  * 本函数的值在 _recompute 里按可达块重算，这里不管。
  */
-static bool _touch_operands(const woort_IRv2Op* op, uint8_t terminator, bool count, woort_Vector* operands)
+static bool _touch_operands(const woort_IRv2Op* op, woort_IRv2Terminator terminator, bool count, woort_Vector* operands)
 {
     woort_vector_clear(operands);
     if (!_woort_IRv2_operands(op, terminator, operands))
@@ -2163,14 +2165,14 @@ static bool _inline_call(
     const uint32_t entry_ops = (uint32_t)woort_vector_size(&entry->m_ops);
     const uint32_t tail = old_size - position - 1;
     woort_IRv2Op saved_term;
-    uint8_t saved_terminator = WOORT_IRv2_TERM_NONE;
+    woort_IRv2Terminator saved_terminator = WOORT_IRv2_TERM_NONE;
 
     if (ok)
     {
         /* 接续块：返回值有人要时带一个参数 */
         if (!single)
         {
-            woort_IRv2Type return_type = (woort_IRv2Type)callee->m_return_type;
+            woort_IRv2Type return_type = callee->m_return_type;
             k.m_continue = _woort_IRv2_new_block(caller, returns ? &return_type : NULL, returns ? 1u : 0u);
             if (k.m_continue == NULL)
                 ok = false;
@@ -2720,7 +2722,7 @@ static bool _is_real_constant(const woort_IRv2Constant* e)
 }
 
 /* 有符号比较 */
-static bool _compare_int(woort_Int a, uint8_t predicate, woort_Int b)
+static bool _compare_int(woort_Int a, woort_IRv2Predicate predicate, woort_Int b)
 {
     switch (predicate)
     {
@@ -2733,7 +2735,7 @@ static bool _compare_int(woort_Int a, uint8_t predicate, woort_Int b)
     }
 }
 
-static bool _compare_real(woort_Real a, uint8_t predicate, woort_Real b)
+static bool _compare_real(woort_Real a, woort_IRv2Predicate predicate, woort_Real b)
 {
     switch (predicate)
     {
@@ -2749,7 +2751,7 @@ static bool _compare_real(woort_Real a, uint8_t predicate, woort_Real b)
 /* 整数（含句柄）常量：按结果自己的类型 */
 static const woort_IRv2Value* _int_constant(
     woort_IRv2Compiler* c,
-    uint8_t type,
+    woort_IRv2Type type,
     woort_Int value)
 {
     return type == WOORT_IRv2_TYPE_HANDLE
@@ -2772,8 +2774,8 @@ static bool _is_family_constant(const woort_IRv2Constant* e)
  */
 static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op* op)
 {
-    const uint8_t kind = op->m_kind;
-    const uint8_t type = op->m_result->m_type;
+    const woort_IRv2OpKind kind = op->m_kind;
+    const woort_IRv2Type type = op->m_result->m_type;
 
     const woort_IRv2Constant* const a = _constant_of(c, op->m_a);
     const woort_IRv2Constant* const b = op->m_b != NULL ? _constant_of(c, op->m_b) : NULL;
@@ -2903,7 +2905,7 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
 
     case WOORT_IRV2_OP_CAST:
     {
-        const uint8_t to = op->m_type;
+        const woort_IRv2Type to = op->m_type;
 
         /* 标量装箱：INT / HANDLE / REAL / BOOL / NIL 的常量各按自己的种类装箱 */
         if (to == WOORT_IRv2_TYPE_DYN)
@@ -3514,7 +3516,7 @@ WOORT_NODISCARD bool _woort_IRv2_inline_all(woort_IRv2Compiler* c)
 {
 
     /* 调试变量模式保留变量独占的帧槽与调用栈帧的结构，不内联 */
-    if (c->m_debug_variables != 0)
+    if (c->m_debug_variables)
         return true;
 
     const int level = g_woort_settings.m_optimize_inline_call;

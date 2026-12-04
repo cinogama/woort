@@ -40,7 +40,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRLabel* _woort_IRv2_label(
     return b->m_lir_label;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_type_needs_boxing(uint8_t type)
+WOORT_NODISCARD bool _woort_IRv2_type_needs_boxing(woort_IRv2Type type)
 {
     return type == WOORT_IRv2_TYPE_INT ||
         type == WOORT_IRv2_TYPE_HANDLE ||
@@ -87,7 +87,7 @@ static bool _push_roots(
 
 WOORT_NODISCARD bool _woort_IRv2_operands(
     const woort_IRv2Op* op,
-    uint8_t terminator,
+    woort_IRv2Terminator terminator,
     woort_Vector* out)
 {
     if (terminator != WOORT_IRv2_TERM_NONE)
@@ -1456,7 +1456,7 @@ static bool _coalesce_params(_woort_IRv2LowerFunc* L)
 /* 一条指令读 value 的次数（操作数里出现几次）；返回 -1 表示 OOM */
 static int _count_reads(
     const woort_IRv2Op* op,
-    uint8_t terminator,
+    woort_IRv2Terminator terminator,
     const woort_IRv2Value* value,
     woort_Vector* operands)
 {
@@ -1501,7 +1501,7 @@ static int _count_exit_reads(
 /* 与 param 共用寄存器的块参数被一条指令读的次数；返回 -1 表示 OOM */
 static int _count_register_reads(
     const woort_IRv2Op* op,
-    uint8_t terminator,
+    woort_IRv2Terminator terminator,
     const woort_IRv2Value* param,
     woort_Vector* operands)
 {
@@ -1927,7 +1927,7 @@ static void _plan_window(_woort_IRv2LowerFunc* L)
  */
 
 /* 可以搬到最后再算一遍的指令：运算、比较与逻辑，不会陷入、没有副作用 */
-static bool _recomputable(uint8_t kind)
+static bool _recomputable(woort_IRv2OpKind kind)
 {
     return kind == WOORT_IRV2_OP_ADD || kind == WOORT_IRV2_OP_SUB || kind == WOORT_IRV2_OP_MUL ||
         kind == WOORT_IRV2_OP_NEG || kind == WOORT_IRV2_OP_CMP || kind == WOORT_IRV2_OP_AND ||
@@ -2009,7 +2009,7 @@ static const woort_IRv2Value* _copy_op(
         return woort_IRv2_neg(latch, a);
 
     case WOORT_IRV2_OP_CMP:
-        return woort_IRv2_cmp(latch, (woort_IRv2Predicate)op->m_predicate, a, b);
+        return woort_IRv2_cmp(latch, op->m_predicate, a, b);
 
     case WOORT_IRV2_OP_AND:
         return woort_IRv2_and(latch, a, b);
@@ -2311,7 +2311,7 @@ static bool _lower_function(_woort_IRv2LowerFunc* L)
          * 再按寄存器重算活性，定下哪些定义直接写进目标参数的寄存器。
          * 都要在发射之前做完：一条链上前面的块先发射。
          */
-        if (L->m_compiler->m_debug_variables == 0)
+        if (!L->m_compiler->m_debug_variables)
         {
             if (!_prune_trivial_params(L) || !_woort_IRv2_verify(L))
                 break;
@@ -2615,7 +2615,7 @@ WOORT_NODISCARD bool woort_IRv2_finish(
     assert(c->m_entry != NULL);
 
     /* 返回之后编译器只读；中途失败也一样，只能 close */
-    c->m_finished = 1;
+    c->m_finished = true;
     *out_cenv = NULL;
 
     c->m_lir = woort_IRCompiler_create();

@@ -142,7 +142,7 @@ static /* OPTIONAL */ woort_IRValue* _slot(
 }
 
 /* IRv2 类型在 VM 指令的 T8 里的编码（装箱、拆箱、字符串转换） */
-static uint8_t _t8(uint8_t type)
+static uint8_t _t8(woort_IRv2Type type)
 {
     switch (type)
     {
@@ -275,7 +275,7 @@ static uint32_t _expand_items(
 
         case WOORT_IRv2_VALUE_SPREAD_STRUCT:
         {
-            const uint8_t* const types = (const uint8_t*)a->m_extra;
+            const woort_IRv2Type* const types = (const woort_IRv2Type*)a->m_extra;
             for (uint32_t j = 0; j < a->m_index; ++j, ++item)
             {
                 item->m_from_spread = true;
@@ -331,7 +331,7 @@ static uint32_t _expand_items(
 
 /* 值列表里第 pos 个值落在哪个读序槽（0 最靠近 sp） */
 static uint32_t _read_index(
-    uint8_t kind,
+    woort_IRv2OpKind kind,
     uint32_t pos,
     uint32_t count)
 {
@@ -354,7 +354,7 @@ static uint32_t _read_index(
 
 /* 读序槽 index 上是值列表里的第几个值（_read_index 的逆） */
 static uint32_t _pos_of_index(
-    uint8_t kind,
+    woort_IRv2OpKind kind,
     uint32_t index,
     uint32_t count)
 {
@@ -470,7 +470,7 @@ static bool _emit_get(
     const woort_IRv2Op* op)
 {
     woort_IRFunction* const lf = L->m_lir;
-    const uint8_t container_type = op->m_a->m_type;
+    const woort_IRv2Type container_type = op->m_a->m_type;
 
     /* 读出来的类型：整数族与 REAL 要拆箱，其余类型装箱就是它自己 */
     const bool unboxed = _woort_IRv2_type_needs_boxing(op->m_result->m_type);
@@ -544,7 +544,7 @@ static bool _stid_vec(
     const woort_IRValue* container,
     const woort_IRValue* index,
     const woort_IRValue* value,
-    uint8_t type)
+    woort_IRv2Type type)
 {
     switch (type)
     {
@@ -569,8 +569,8 @@ static bool _stid_map(
     const woort_IRValue* container,
     const woort_IRValue* key,
     const woort_IRValue* value,
-    uint8_t key_type,
-    uint8_t type,
+    woort_IRv2Type key_type,
+    woort_IRv2Type type,
     bool insert)
 {
 #define _STID(K)                                                                      \
@@ -688,8 +688,8 @@ static bool _emit_cast(
     if (src == NULL)
         return false;
 
-    const uint8_t from = op->m_a->m_type;
-    const uint8_t to = op->m_type;
+    const woort_IRv2Type from = op->m_a->m_type;
+    const woort_IRv2Type to = op->m_type;
 
     switch (to)
     {
@@ -809,7 +809,7 @@ static bool _emit_spread_item(
 /* 向量和 map 里放的都是装箱：整数族与 REAL 的值要装箱；其它容器与调用原样 */
 static bool _needs_boxing(
     const woort_IRv2Op* op,
-    uint8_t type)
+    woort_IRv2Type type)
 {
     return (op->m_kind == WOORT_IRV2_OP_MKVEC || op->m_kind == WOORT_IRV2_OP_MKMAP) &&
         _woort_IRv2_type_needs_boxing(type);
@@ -822,7 +822,7 @@ static bool _needs_boxing(
 static const woort_IRv2Value* _boxed_constant(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Value* root,
-    uint8_t type)
+    woort_IRv2Type type)
 {
     if (!_woort_IRv2_type_needs_boxing(type))
         return root;
@@ -868,7 +868,7 @@ static bool _write_item(
         return _emit_spread_item(L, item, slot);
 
     const woort_IRv2Value* const root = _woort_IRv2_root(item->m_value);
-    const uint8_t type = item->m_value->m_type;
+    const woort_IRv2Type type = item->m_value->m_type;
     const bool box = _needs_boxing(op, type);
 
     if (root->m_kind == WOORT_IRv2_VALUE_CONST)
@@ -912,7 +912,7 @@ static bool _push_item(
     }
 
     const woort_IRv2Value* const root = _woort_IRv2_root(item->m_value);
-    const uint8_t type = item->m_value->m_type;
+    const woort_IRv2Type type = item->m_value->m_type;
 
     if (root->m_kind == WOORT_IRv2_VALUE_CONST)
     {
@@ -953,7 +953,7 @@ static bool _emit_push_path(
     /* OPTIONAL */ woort_IRValue* dst)
 {
     woort_IRFunction* const lf = L->m_lir;
-    const uint8_t kind = op->m_kind;
+    const woort_IRv2OpKind kind = op->m_kind;
 
     if (L->m_rest.m_position != UINT32_MAX)
     {
@@ -1082,7 +1082,7 @@ static bool _emit_consumer(
     /* OPTIONAL */ woort_IRValue* into)
 {
     woort_IRFunction* const lf = L->m_lir;
-    const uint8_t kind = op->m_kind;
+    const woort_IRv2OpKind kind = op->m_kind;
     const size_t outer_base = L->m_item_base;
     const size_t outer_next = L->m_item_next;
     bool ok = false;
@@ -1529,7 +1529,7 @@ static bool _emit_def(
     case WOORT_IRV2_OP_DIV:
     case WOORT_IRV2_OP_MOD:
     {
-        const uint8_t type = op->m_a->m_type;
+        const woort_IRv2Type type = op->m_a->m_type;
 
         const woort_IRValue* const a = _lir(L, op->m_a);
         const woort_IRValue* const b = _lir(L, op->m_b);
@@ -1579,7 +1579,7 @@ static bool _emit_def(
 
     case WOORT_IRV2_OP_CMP:
     {
-        const uint8_t type = op->m_a->m_type;
+        const woort_IRv2Type type = op->m_a->m_type;
 
         const woort_IRValue* const a = _lir(L, op->m_a);
         const woort_IRValue* const b = _lir(L, op->m_b);
@@ -1692,7 +1692,7 @@ static bool _emit_def(
  * ======================================================================== */
 
 /* 结果没有人用时可以整条去掉的指令：不写内存、不会陷入 */
-static bool _is_removable(uint8_t kind)
+static bool _is_removable(woort_IRv2OpKind kind)
 {
     switch (kind)
     {
@@ -1720,7 +1720,7 @@ static bool _is_removable(uint8_t kind)
 }
 
 /* 纯粹且不会陷入的指令：结果可以推迟到使用它的地方再算 */
-static bool _is_pure(uint8_t kind)
+static bool _is_pure(woort_IRv2OpKind kind)
 {
     switch (kind)
     {
@@ -1750,7 +1750,7 @@ static bool _remove_dead(
     woort_Vector* operands)
 {
     const woort_IRv2Block* const b = L->m_block;
-    const bool debug_variables = L->m_compiler->m_debug_variables != 0;
+    const bool debug_variables = L->m_compiler->m_debug_variables;
 
     for (size_t i = woort_vector_size(&b->m_ops); i-- > 0;)
     {
@@ -1866,7 +1866,7 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L)
             if (L->m_op_state[def] != WOORT_IRV2_OP_STATE_NORMAL)
                 continue;
 
-            const uint8_t kind = ops[def].m_kind;
+            const woort_IRv2OpKind kind = ops[def].m_kind;
             bool sink;
 
             /* 融合字段读取的 CAST 仍然读内存，留在 CAST 的位置发射。 */
@@ -1967,7 +1967,7 @@ static void _mark_fused_cond(_woort_IRv2LowerFunc* L)
     if (cmp->m_kind != WOORT_IRV2_OP_CMP)
         return;
 
-    const uint8_t type = cmp->m_a->m_type;
+    const woort_IRv2Type type = cmp->m_a->m_type;
     if (type != WOORT_IRv2_TYPE_INT && type != WOORT_IRv2_TYPE_HANDLE)
         return;
 
@@ -2007,7 +2007,7 @@ static bool _jump(
 /* 比较跳转：a predicate b 时跳到 label */
 static bool _cond_jump(
     const _woort_IRv2LowerFunc* L,
-    uint8_t predicate,
+    woort_IRv2Predicate predicate,
     const woort_IRValue* a,
     const woort_IRValue* b,
     woort_IRLabel* label)
@@ -2037,7 +2037,7 @@ static bool _cond_jump(
 }
 
 /* 条件取反：真分支是下一个块时，改成条件为假才跳走 */
-static uint8_t _inverse(uint8_t predicate)
+static woort_IRv2Predicate _inverse(woort_IRv2Predicate predicate)
 {
     switch (predicate)
     {
@@ -2499,7 +2499,8 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
 
     if (count > L->m_op_capacity)
     {
-        uint8_t* const states = (uint8_t*)realloc(L->m_op_state, count);
+        _woort_IRv2OpState* const states =
+            (_woort_IRv2OpState*)realloc(L->m_op_state, count * sizeof(_woort_IRv2OpState));
         if (states == NULL)
             return false;
 
@@ -2515,7 +2516,7 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
     do
     {
         if (count != 0)
-            memset(L->m_op_state, WOORT_IRV2_OP_STATE_NORMAL, count);
+            memset(L->m_op_state, WOORT_IRV2_OP_STATE_NORMAL, count * sizeof(_woort_IRv2OpState));
 
         if (!_remove_dead(L, &operands))
             break;

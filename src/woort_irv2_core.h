@@ -53,8 +53,8 @@ typedef enum woort_IRv2ConstKind
 
 typedef struct woort_IRv2Constant
 {
-    uint8_t m_kind;         /* woort_IRv2ConstKind */
-    uint8_t m_type;         /* 值的 IRv2 类型 */
+    woort_IRv2ConstKind m_kind;
+    woort_IRv2Type m_type;  /* 值的 IRv2 类型 */
     uint32_t m_pool_index;  /* 常量池下标，即常量表里的下标 */
 
     /* 去重用的哈希：种类加上值的全部字节 */
@@ -113,9 +113,9 @@ typedef enum woort_IRv2ValueKind
 
 struct woort_IRv2Value
 {
-    uint8_t m_kind;      /* woort_IRv2ValueKind */
-    uint8_t m_type;      /* woort_IRv2Type */
-    uint8_t m_flags;
+    woort_IRv2ValueKind m_kind;
+    woort_IRv2Type m_type;
+    uint8_t m_flags;     /* 掩码：WOORT_IRV2_VALUE_* */
 
     /* 被用作操作数的次数。别名只计在根上：跟随 m_alias 到头的那一个 */
     uint32_t m_use_count;
@@ -251,9 +251,9 @@ typedef enum woort_IRv2OpKind
  */
 typedef struct woort_IRv2Op
 {
-    uint8_t m_kind;        /* woort_IRv2OpKind */
-    uint8_t m_type;        /* 需要一个类型参数的指令：woort_IRv2Type */
-    uint8_t m_predicate;   /* CMP：woort_IRv2Predicate */
+    woort_IRv2OpKind m_kind;
+    woort_IRv2Type m_type;              /* 需要一个类型参数的指令 */
+    woort_IRv2Predicate m_predicate;    /* CMP */
 
     /* 源码位置在所属函数 m_source_locations 里的下标，无源码信息时为 WOORT_SRCLOC_INVALID_INDEX */
     uint32_t m_srcloc;
@@ -316,7 +316,7 @@ struct woort_IRv2Block
      *   COND_BR   m_a = 条件，m_if_true 与 m_args / m_argc，m_if_false 与 m_args2 / m_argc2
      *   RET       m_a = 返回值（返回类型为 VOID 时为 NULL）
      */
-    uint8_t m_terminator;   /* woort_IRv2Terminator */
+    woort_IRv2Terminator m_terminator;
     woort_IRv2Op m_term;
 
     /* 最近一条调用 / 构造、最近一条可能写内存的指令在 m_ops 里的下标，没有则 UINT32_MAX */
@@ -332,7 +332,7 @@ struct woort_IRv2Block
 struct woort_IRv2Variable
 {
     woort_IRv2Function* m_function;
-    uint8_t m_type;   /* woort_IRv2Type */
+    woort_IRv2Type m_type;
     uint32_t m_index; /* 在函数变量表里的下标 */
 
     /* OPTIONAL */ const char* m_name;
@@ -344,7 +344,7 @@ struct woort_IRv2Variable
 struct woort_IRv2Global
 {
     woort_IRv2Compiler* m_compiler;
-    uint8_t m_type;   /* woort_IRv2Type */
+    woort_IRv2Type m_type;
     uint32_t m_index; /* 静态存储区的下标，即创建顺序 */
 
     /* OPTIONAL */ const char* m_name;
@@ -355,7 +355,7 @@ struct woort_IRv2Global
 struct woort_IRv2Native
 {
     woort_IRv2Compiler* m_compiler;
-    uint8_t m_return_type; /* woort_IRv2Type */
+    woort_IRv2Type m_return_type;
     uint32_t m_pool_index; /* 原生函数常量在常量池里的下标 */
 };
 
@@ -367,12 +367,12 @@ struct woort_IRv2Function
 
     /* OPTIONAL */ const char* m_name;
 
-    uint8_t m_variadic;
-    uint8_t m_return_type;   /* woort_IRv2Type */
-    uint8_t m_exported;
-    uint8_t m_used_as_template;   /* 被 mkclosure 当作模板：finish 时要给它分配闭包常量 */
-    uint8_t m_inline;             /* woort_IRv2InlineMode：调用方对它的内联标注 */
-    uint8_t m_inlined;            /* finish 时有调用被内联进了这个函数 */
+    bool m_variadic;
+    woort_IRv2Type m_return_type;
+    bool m_exported;
+    bool m_used_as_template;        /* 被 mkclosure 当作模板：finish 时要给它分配闭包常量 */
+    woort_IRv2InlineMode m_inline;  /* 调用方对它的内联标注 */
+    bool m_inlined;                 /* finish 时有调用被内联进了这个函数 */
     uint32_t m_param_count;
     uint32_t m_captured_count;
 
@@ -419,8 +419,8 @@ struct woort_IRv2Function
 
 struct woort_IRv2Compiler
 {
-    uint8_t m_debug_variables;
-    uint8_t m_finished;
+    bool m_debug_variables;
+    bool m_finished;
 
     /* OPTIONAL */ woort_IRv2Function* m_entry;
 
@@ -481,22 +481,22 @@ WOORT_NODISCARD /* OPTIONAL */ const char* _woort_IRv2_intern_string(
  */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_value(
     woort_IRv2Function* f,
-    uint8_t kind,
-    uint8_t type);
+    woort_IRv2ValueKind kind,
+    woort_IRv2Type type);
 
 /* 创建一个不产生指令的 cast：同一个根值换一个类型 */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_alias(
     woort_IRv2Function* f,
     const woort_IRv2Value* root,
-    uint8_t type);
+    woort_IRv2Type type);
 
 /*
- * 在 f 里声明一个变量（不带名字）。finish 之后（m_finished == 1）公共接口不再允许建变量，
+ * 在 f 里声明一个变量（不带名字）。finish 之后（m_finished 为真）公共接口不再允许建变量，
  * 内联器用这个给克隆进来的指令建变量。
  */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* _woort_IRv2_new_variable(
     woort_IRv2Function* f,
-    uint8_t type);
+    woort_IRv2Type type);
 
 /*
  * 把一个操作数的使用记在它的根上。value 属于另一个函数、类型为 VOID、
@@ -512,7 +512,7 @@ void _woort_IRv2_use(
  */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit(
     woort_IRv2Block* b,
-    uint8_t kind);
+    woort_IRv2OpKind kind);
 
 /*
  * 追加一条带结果的指令：结果值先于指令分配。调用方随后填写操作数。
@@ -520,8 +520,8 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit(
  */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit_result(
     woort_IRv2Block* b,
-    uint8_t kind,
-    uint8_t result_type);
+    woort_IRv2OpKind kind,
+    woort_IRv2Type result_type);
 
 /* 创建一个块但不放进函数的块列表；返回 NULL 表示 OOM */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Block* _woort_IRv2_new_block(
@@ -540,13 +540,13 @@ WOORT_NODISCARD uint32_t _woort_IRv2_current_srcloc(
     woort_IRv2Function* f);
 
 /* 指令是否是消费指令：从操作数窗口读值的调用与构造 */
-WOORT_NODISCARD bool _woort_IRv2_is_consumer(uint8_t kind);
+WOORT_NODISCARD bool _woort_IRv2_is_consumer(woort_IRv2OpKind kind);
 
 /*
  * 指令是否可能写内存或者陷入。下沉的定义不能跨过这样的指令：
  * 调用的先后不能变，陷入之前已经发生的副作用也不能变。
  */
-WOORT_NODISCARD bool _woort_IRv2_is_barrier(uint8_t kind);
+WOORT_NODISCARD bool _woort_IRv2_is_barrier(woort_IRv2OpKind kind);
 
 /* ========================================================================
  * finish 期间的内联（woort_irv2_inline.c）

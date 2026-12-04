@@ -66,7 +66,7 @@ static bool _check_op(
     const woort_IRv2Block* b,
     uint32_t position,
     const woort_IRv2Op* op,
-    uint8_t terminator,
+    woort_IRv2Terminator terminator,
     woort_Vector* operands)
 {
     if (!_woort_IRv2_operands(op, terminator, operands))

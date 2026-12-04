@@ -264,8 +264,8 @@ WOORT_NODISCARD const woort_IRv2Value* _woort_IRv2_root(const woort_IRv2Value* v
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_value(
     woort_IRv2Function* f,
-    uint8_t kind,
-    uint8_t type)
+    woort_IRv2ValueKind kind,
+    woort_IRv2Type type)
 {
     woort_IRv2Value* v;
     if (!woort_linklist_emplace_back(&f->m_values, (void**)&v))
@@ -281,7 +281,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_value(
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_alias(
     woort_IRv2Function* f,
     const woort_IRv2Value* root,
-    uint8_t type)
+    woort_IRv2Type type)
 {
     assert(root->m_alias == NULL);
 
@@ -488,7 +488,7 @@ WOORT_NODISCARD woort_IRv2Type woort_IRv2_type_of(
     const woort_IRv2Value* value)
 {
     assert(value != NULL);
-    return (woort_IRv2Type)value->m_type;
+    return value->m_type;
 }
 
 /* ========================================================================
@@ -721,7 +721,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure(
  */
 static const woort_IRv2Value* _extern_constant(
     woort_IRv2Compiler* c,
-    uint8_t kind,
+    woort_IRv2ConstKind kind,
     woort_NativeFunction function,
     /* OPTIONAL */ const char* library_name,
     /* OPTIONAL */ const char* symbol_name)
@@ -766,7 +766,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
         return NULL;
 
     n->m_compiler = c;
-    n->m_return_type = (uint8_t)return_type;
+    n->m_return_type = return_type;
     n->m_pool_index = constant->m_index;
 
     if (!woort_vector_push_back(&c->m_natives, 1, &n))
@@ -820,7 +820,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Global* woort_IRv2_global(
         return NULL;
 
     g->m_compiler = c;
-    g->m_type = (uint8_t)type;
+    g->m_type = type;
     g->m_index = (uint32_t)woort_vector_size(&c->m_globals);
 
     if (name != NULL)
@@ -866,7 +866,7 @@ static /* OPTIONAL */ woort_IRv2Type* _copy_types(
         return NULL;
 
     for (uint32_t i = 0; i < count; ++i)
-        copy[i] = (woort_IRv2Type)types[i];
+        copy[i] = types[i];
 
     return copy;
 }
@@ -874,7 +874,7 @@ static /* OPTIONAL */ woort_IRv2Type* _copy_types(
 /* 为函数入口可用的值（参数或捕获）建值 */
 static bool _new_inputs(
     woort_IRv2Function* f,
-    uint8_t kind,
+    woort_IRv2ValueKind kind,
     uint32_t count,
     const woort_IRv2Type* types,
     /* OPTIONAL */ woort_IRv2Value*** out_values)
@@ -890,7 +890,7 @@ static bool _new_inputs(
 
     for (uint32_t i = 0; i < count; ++i)
     {
-        woort_IRv2Value* const v = _woort_IRv2_new_value(f, kind, (uint8_t)types[i]);
+        woort_IRv2Value* const v = _woort_IRv2_new_value(f, kind, types[i]);
         if (v == NULL)
         {
             free(values);
@@ -932,7 +932,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
 
     f->m_compiler = c;
     f->m_variadic = variadic;
-    f->m_return_type = (uint8_t)return_type;
+    f->m_return_type = return_type;
     f->m_param_count = param_count;
     f->m_captured_count = captured_count;
     f->m_raw_const = UINT32_MAX;
@@ -1037,7 +1037,7 @@ WOORT_NODISCARD bool woort_IRv2_function_export(
     if (f->m_export_name == NULL)
         return false;
 
-    f->m_exported = 1;
+    f->m_exported = true;
     return true;
 }
 
@@ -1061,7 +1061,7 @@ void woort_IRv2_function_set_inline(
     assert(mode == WOORT_IRv2_INLINE_DEFAULT || mode == WOORT_IRv2_INLINE_MARKED ||
         mode == WOORT_IRv2_INLINE_ALWAYS || mode == WOORT_IRv2_INLINE_NEVER);
 
-    f->m_inline = (uint8_t)mode;
+    f->m_inline = mode;
 }
 
 /* ========================================================================
@@ -1093,7 +1093,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Block* _woort_IRv2_new_block(
         assert(param_types[i] != WOORT_IRv2_TYPE_VOID);
 
         woort_IRv2Value* const v =
-            _woort_IRv2_new_value(f, WOORT_IRv2_VALUE_BLOCK_PARAM, (uint8_t)param_types[i]);
+            _woort_IRv2_new_value(f, WOORT_IRv2_VALUE_BLOCK_PARAM, param_types[i]);
         if (v == NULL)
             return NULL;
 
@@ -1252,7 +1252,7 @@ WOORT_NODISCARD bool woort_IRv2_cond_br(
     assert(b->m_terminator == WOORT_IRv2_TERM_NONE);
 
     /* 条件只能是非零即真的整数族值 */
-    const uint8_t cond_type = _woort_IRv2_root(cond)->m_type;
+    const woort_IRv2Type cond_type = _woort_IRv2_root(cond)->m_type;
     assert(cond_type == WOORT_IRv2_TYPE_INT ||
         cond_type == WOORT_IRv2_TYPE_HANDLE ||
         cond_type == WOORT_IRv2_TYPE_BOOL);
@@ -1335,7 +1335,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* woort_IRv2_variable(
 
     memset(v, 0, sizeof(*v));
     v->m_function = f;
-    v->m_type = (uint8_t)type;
+    v->m_type = type;
     v->m_index = f->m_variable_count++;
 
     if (name != NULL)
@@ -1350,7 +1350,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* woort_IRv2_variable(
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* _woort_IRv2_new_variable(
     woort_IRv2Function* f,
-    uint8_t type)
+    woort_IRv2Type type)
 {
     woort_IRv2Variable* v;
     if (!woort_linklist_emplace_back(&f->m_variable_pool, (void**)&v))

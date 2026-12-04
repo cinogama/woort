@@ -91,7 +91,7 @@ typedef struct _woort_IRv2Item
     /* 静态展开：被展开的容器、元素下标、是否装箱、字段类型 */
     /* OPTIONAL if !m_from_spread */ const woort_IRv2Value* m_container;
     uint32_t m_element;
-    uint8_t m_field_type;
+    woort_IRv2Type m_field_type;
     bool m_from_spread;
     bool m_boxed;
     bool m_field_is_boxed;      /* SPREAD_STRUCT 的字段 */
@@ -172,7 +172,7 @@ typedef struct _woort_IRv2LowerFunc
     size_t m_op_capacity;
 
     /* 指令在当前块里的发射状态（按指令下标） */
-    /* OPTIONAL */ uint8_t* m_op_state;
+    /* OPTIONAL */ _woort_IRv2OpState* m_op_state;
 
     /* 块参数的个数，以及活性位图（各块的 m_uses、m_live_out 与参数掩码）的存储 */
     uint32_t m_param_count;
@@ -216,7 +216,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRLabel* _woort_IRv2_label(
  * 装进容器时需要装箱的类型：整数族与 REAL 以外的类型本身就是装箱
  * （NIL 是零字，GC 引用与 DYN 就是它自己）。
  */
-WOORT_NODISCARD bool _woort_IRv2_type_needs_boxing(uint8_t type);
+WOORT_NODISCARD bool _woort_IRv2_type_needs_boxing(woort_IRv2Type type);
 
 /*
  * 可达块的逆后序：m_order[名次] 是块的下标（名次 0 是入口块），m_rpo[块下标] 是名次，
@@ -229,7 +229,7 @@ WOORT_NODISCARD bool _woort_IRv2_type_needs_boxing(uint8_t type);
  */
 WOORT_NODISCARD bool _woort_IRv2_operands(
     const woort_IRv2Op* op,
-    uint8_t terminator,
+    woort_IRv2Terminator terminator,
     woort_Vector* out);
 
 /* 边上第 k 个参数的实参（声明的在前，变量提升追加的在后），已经是根 */
