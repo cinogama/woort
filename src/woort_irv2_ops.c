@@ -543,10 +543,15 @@ WOORT_NODISCARD bool woort_IRv2_assert_type(
  * ======================================================================== */
 
 /* 能放进向量或 map 的值 */
+static void _check_element_type(woort_IRv2Type type)
+{
+    assert(type != WOORT_IRv2_TYPE_VOID && type != WOORT_IRv2_TYPE_PVALUE);
+    (void)type;
+}
+
 static void _check_element(const woort_IRv2Value* v)
 {
-    const woort_IRv2Type t = _type_of(v);
-    assert(t != WOORT_IRv2_TYPE_VOID && t != WOORT_IRv2_TYPE_PVALUE);
+    _check_element_type(_type_of(v));
 }
 
 /* map 的键 */
@@ -590,22 +595,26 @@ static /* OPTIONAL */ woort_IRv2Value* _emit_get(
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_vec(
     woort_IRv2Block* b,
     const woort_IRv2Value* vec,
-    const woort_IRv2Value* index)
+    const woort_IRv2Value* index,
+    woort_IRv2Type value_type)
 {
     assert(b != NULL && vec != NULL && index != NULL);
     assert(_type_of(vec) == WOORT_IRv2_TYPE_VEC && _type_of(index) == WOORT_IRv2_TYPE_INT);
-    return _emit_get(b, vec, index, 0, WOORT_IRv2_TYPE_DYN);
+    _check_element_type(value_type);
+    return _emit_get(b, vec, index, 0, value_type);
 }
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_map(
     woort_IRv2Block* b,
     const woort_IRv2Value* map,
-    const woort_IRv2Value* key)
+    const woort_IRv2Value* key,
+    woort_IRv2Type value_type)
 {
     assert(b != NULL && map != NULL && key != NULL);
     assert(_type_of(map) == WOORT_IRv2_TYPE_MAP);
     _check_key(key);
-    return _emit_get(b, map, key, 0, WOORT_IRv2_TYPE_DYN);
+    _check_element_type(value_type);
+    return _emit_get(b, map, key, 0, value_type);
 }
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_string(

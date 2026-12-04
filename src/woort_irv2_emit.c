@@ -461,6 +461,7 @@ static bool _emit_get(
 {
     woort_IRFunction* const lf = L->m_lir;
     const woort_IRv2Type container_type = op->m_a->m_type;
+    const bool unbox = _woort_IRv2_type_needs_boxing(op->m_result->m_type);
 
     woort_IRValue* const container = _lir(L, op->m_a);
     if (container == NULL)
@@ -474,12 +475,14 @@ static bool _emit_get(
         if (index == NULL)
             return false;
 
-        return woort_IR_LDIDVECX(lf, dst, container, index);
+        return unbox
+            ? woort_IR_LDIDVEC(lf, dst, container, index)
+            : woort_IR_LDIDVECX(lf, dst, container, index);
     }
 
     case WOORT_IRv2_TYPE_MAP:
     {
-        /* 名字是 LDIDDICT{键}：键按类型选字母，带 X 的后缀表示结果是装箱的 */
+        /* 字母按键类型选；末尾的 X 表示直接复制存储位，不拆箱。 */
         woort_IRValue* const key = _lir(L, op->m_b);
         if (key == NULL)
             return false;
@@ -488,16 +491,20 @@ static bool _emit_get(
         {
         case WOORT_IRv2_TYPE_INT:
         case WOORT_IRv2_TYPE_HANDLE:
-            return woort_IR_LDIDDICTIX(lf, dst, container, key);
+            return unbox ? woort_IR_LDIDDICTI(lf, dst, container, key)
+                         : woort_IR_LDIDDICTIX(lf, dst, container, key);
 
         case WOORT_IRv2_TYPE_REAL:
-            return woort_IR_LDIDDICTRX(lf, dst, container, key);
+            return unbox ? woort_IR_LDIDDICTR(lf, dst, container, key)
+                         : woort_IR_LDIDDICTRX(lf, dst, container, key);
 
         case WOORT_IRv2_TYPE_BOOL:
-            return woort_IR_LDIDDICTBX(lf, dst, container, key);
+            return unbox ? woort_IR_LDIDDICTB(lf, dst, container, key)
+                         : woort_IR_LDIDDICTBX(lf, dst, container, key);
 
         default:
-            return woort_IR_LDIDDICTXX(lf, dst, container, key);
+            return unbox ? woort_IR_LDIDDICTX(lf, dst, container, key)
+                         : woort_IR_LDIDDICTXX(lf, dst, container, key);
         }
     }
 

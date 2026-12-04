@@ -1574,7 +1574,7 @@ static const woort_IRv2Value* _emit_int(_State* s, woort_IRv2Block* b, int32_t e
     {
         const woort_IRv2Value* const vector = _read_var(s, b, KIND_VEC, x->m_index);
         return vector != NULL
-            ? woort_IRv2_unbox(b, woort_IRv2_index_vec(b, vector, _int(c, x->m_value)), WOORT_IRv2_TYPE_INT) : NULL;
+            ? woort_IRv2_index_vec(b, vector, _int(c, x->m_value), WOORT_IRv2_TYPE_INT) : NULL;
     }
 
     case OP_CALL:

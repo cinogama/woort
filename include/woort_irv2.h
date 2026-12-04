@@ -974,28 +974,42 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_assert_type(
 /* ========== Indexing ========== */
 
 /**
- * @brief Read a vector element as DYN. An out-of-range index panics.
- * @param b     The block the instruction is appended to. Must not be NULL.
- * @param vec   The vector. Must be of type VEC. Must not be NULL.
- * @param index The index. Must be of type INT. Must not be NULL.
- * @return The DYN element, or NULL on out-of-memory.
+ * @brief Read a vector element. An out-of-range index panics.
+ *
+ * INT, HANDLE, REAL and BOOL are unboxed; all other types use the stored
+ * bits as-is. This does not convert the element or check its type at runtime.
+ *
+ * @param b          The block the instruction is appended to. Must not be NULL.
+ * @param vec        The vector. Must be of type VEC. Must not be NULL.
+ * @param index      The index. Must be of type INT. Must not be NULL.
+ * @param value_type The element type guaranteed by the caller, or DYN to
+ *                   read the box. Must not be VOID or PVALUE.
+ * @return The element as @p value_type, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_vec(
     woort_IRv2Block* b,
     const woort_IRv2Value* vec,
-    const woort_IRv2Value* index);
+    const woort_IRv2Value* index,
+    woort_IRv2Type value_type);
 
 /**
- * @brief Read a map value as DYN. A missing key panics (index out of range).
- * @param b   The block the instruction is appended to. Must not be NULL.
- * @param map The map. Must be of type MAP. Must not be NULL.
- * @param key The key. Any type but VOID and PVALUE. Must not be NULL.
- * @return The DYN value, or NULL on out-of-memory.
+ * @brief Read a map value. A missing key panics (index out of range).
+ *
+ * As with woort_IRv2_index_vec(), the value is not converted or type-checked
+ * at runtime. INT, HANDLE, REAL and BOOL are unboxed; other types are copied.
+ *
+ * @param b          The block the instruction is appended to. Must not be NULL.
+ * @param map        The map. Must be of type MAP. Must not be NULL.
+ * @param key        The key. Any type but VOID and PVALUE. Must not be NULL.
+ * @param value_type The value type guaranteed by the caller, or DYN to
+ *                   read the box. Must not be VOID or PVALUE.
+ * @return The value as @p value_type, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_map(
     woort_IRv2Block* b,
     const woort_IRv2Value* map,
-    const woort_IRv2Value* key);
+    const woort_IRv2Value* key,
+    woort_IRv2Type value_type);
 
 /**
  * @brief Read a string code point as INT. An out-of-range index panics.

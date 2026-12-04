@@ -415,7 +415,7 @@ static void _build_variadic(woort_IRv2Compiler* c)
 
         /* 向量的元素是装箱的：取出来再拆箱 */
         const woort_IRv2Value* const element =
-            woort_IRv2_index_vec(body, vector, _load(body, i));
+            woort_IRv2_index_vec(body, vector, _load(body, i), WOORT_IRv2_TYPE_DYN);
         _store(body, acc, _add2(body, _load(body, acc),
             woort_IRv2_unbox(body, element, WOORT_IRv2_TYPE_INT)));
         _store(body, i, _add2(body, _load(body, i), _int(c, 1)));
@@ -435,9 +435,11 @@ static void _build_variadic(woort_IRv2Compiler* c)
             woort_IRv2_unbox(named_entry, woort_IRv2_param(named, 0), WOORT_IRv2_TYPE_INT);
         const woort_IRv2Value* const extra = woort_IRv2_packargs(named_entry);
         const woort_IRv2Value* const first =
-            woort_IRv2_unbox(named_entry, woort_IRv2_index_vec(named_entry, extra, _int(c, 0)), WOORT_IRv2_TYPE_INT);
+            woort_IRv2_unbox(named_entry,
+                woort_IRv2_index_vec(named_entry, extra, _int(c, 0), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT);
         const woort_IRv2Value* const second =
-            woort_IRv2_unbox(named_entry, woort_IRv2_index_vec(named_entry, extra, _int(c, 1)), WOORT_IRv2_TYPE_INT);
+            woort_IRv2_unbox(named_entry,
+                woort_IRv2_index_vec(named_entry, extra, _int(c, 1), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT);
         (void)woort_IRv2_ret(named_entry,
             _add2(named_entry, _mul2(named_entry, head, _int(c, 100)), _add2(named_entry, first, second)));
     }
@@ -951,7 +953,8 @@ static void _build_field_order(woort_IRv2Compiler* c, _FieldWrite write)
 
     /* 先消费装箱结果，让 CALL_AFTER_BOX 中只有调用隔在 cast 和消费者之间。 */
     const woort_IRv2Value* const vec = woort_IRv2_mkvec(e, &boxed, 1);
-    const woort_IRv2Value* const saved = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, vec, zero), WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const saved =
+        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, vec, zero, WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT);
     const woort_IRv2Value* const current = woort_IRv2_index_struct(e, var != NULL ? _load(e, var) : s, 0, WOORT_IRv2_TYPE_INT);
     const woort_IRv2Value* const results[] = { saved, current };
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
@@ -1090,7 +1093,7 @@ static woort_IRv2Function* _make_use4(woort_IRv2Compiler* c)
         const woort_IRv2Value* const vector =
             woort_IRv2_call_value(entry, woort_IRv2_param(f, k), WOORT_IRv2_TYPE_VEC, NULL, 0);
         const woort_IRv2Value* const element =
-            woort_IRv2_unbox(entry, woort_IRv2_index_vec(entry, vector, zero), WOORT_IRv2_TYPE_INT);
+            woort_IRv2_index_vec(entry, vector, zero, WOORT_IRv2_TYPE_INT);
 
         sum = sum == NULL ? element : _add2(entry, sum, element);
     }
@@ -1246,12 +1249,12 @@ static void _build_gc(woort_IRv2Compiler* c)
     (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, k), _int(c, 33)), body, NULL, 0, exit, NULL, 0);
 
     const woort_IRv2Value* const closure =
-        woort_IRv2_unbox(body, woort_IRv2_index_vec(body, _load(body, keep), _load(body, k)), WOORT_IRv2_TYPE_CLOSURE);
+        woort_IRv2_index_vec(body, _load(body, keep), _load(body, k), WOORT_IRv2_TYPE_CLOSURE);
     const woort_IRv2Value* const vector =
         woort_IRv2_call_value(body, closure, WOORT_IRv2_TYPE_VEC, NULL, 0);
 
     _store(body, late, _add2(body, _load(body, late),
-        woort_IRv2_unbox(body, woort_IRv2_index_vec(body, vector, zero), WOORT_IRv2_TYPE_INT)));
+        woort_IRv2_index_vec(body, vector, zero, WOORT_IRv2_TYPE_INT)));
     _store(body, k, _add2(body, _load(body, k), one));
     (void)woort_IRv2_br(body, loop, NULL, 0);
 
@@ -1397,7 +1400,8 @@ static woort_IRv2Function* _make_pushed(woort_IRv2Compiler* c)
         elements[k] = _add2(step, n, _int(c, (woort_Int)k));
 
     const woort_IRv2Value* const element =
-        woort_IRv2_unbox(step, woort_IRv2_index_vec(step, woort_IRv2_mkvec(step, elements, 40), woort_IRv2_mod(step, n, _int(c, 40))), WOORT_IRv2_TYPE_INT);
+        woort_IRv2_index_vec(step, woort_IRv2_mkvec(step, elements, 40),
+            woort_IRv2_mod(step, n, _int(c, 40)), WOORT_IRv2_TYPE_INT);
 
     const woort_IRv2Value* const next[1] = { _sub2(step, n, _int(c, 1)) };
     (void)woort_IRv2_ret(step, _add2(step, element, woort_IRv2_call(step, f, next, 1)));
@@ -1907,7 +1911,7 @@ static woort_IRv2Function* _make_fk(woort_IRv2Compiler* c)
     (void)woort_IRv2_br(e, h0, NULL, 0);
 
     /* h0：q1 = p[1]；q1 != 1 时进 pre，否则去 join */
-    _store(h0, q1, woort_IRv2_unbox(h0, woort_IRv2_index_vec(h0, p, one), integer));
+    _store(h0, q1, woort_IRv2_index_vec(h0, p, one, integer));
     (void)woort_IRv2_cond_br(h0,
         woort_IRv2_cmp(h0, WOORT_IRv2_PRED_NE, _load(h0, q1), one), pre, NULL, 0, join, NULL, 0);
 
@@ -1916,14 +1920,15 @@ static woort_IRv2Function* _make_fk(woort_IRv2Compiler* c)
     (void)woort_IRv2_br(pre, h1, NULL, 0);
     (void)woort_IRv2_cond_br(h1, woort_IRv2_cmp(h1, WOORT_IRv2_PRED_LE, _load(h1, i), n),
         b1, NULL, 0, post1, NULL, 0);
-    (void)woort_IRv2_set(b1, q, _load(b1, i), woort_IRv2_index_vec(b1, p, _load(b1, i)));
+    (void)woort_IRv2_set(b1, q, _load(b1, i),
+        woort_IRv2_index_vec(b1, p, _load(b1, i), integer));
     _store(b1, i, _add2(b1, _load(b1, i), one));
     (void)woort_IRv2_br(b1, h1, NULL, 0);
 
     /* post1 → h2：flips = 0；for (;;) { qq = q[q1]; qq == 1 ? done : flip } */
     _store(post1, flips, _int(c, 0));
     (void)woort_IRv2_br(post1, h2, NULL, 0);
-    _store(h2, qq, woort_IRv2_unbox(h2, woort_IRv2_index_vec(h2, q, _load(h2, q1)), integer));
+    _store(h2, qq, woort_IRv2_index_vec(h2, q, _load(h2, q1), integer));
     (void)woort_IRv2_cond_br(h2, woort_IRv2_cmp(h2, WOORT_IRv2_PRED_EQ, _load(h2, qq), one),
         done, NULL, 0, flip, NULL, 0);
 
@@ -1944,8 +1949,8 @@ static woort_IRv2Function* _make_fk(woort_IRv2Compiler* c)
     _store(fbody, i, two);
     _store(fbody, j, _sub2(fbody, _load(fbody, q1), one));
     (void)woort_IRv2_br(fbody, h3, NULL, 0);
-    const woort_IRv2Value* const first = woort_IRv2_index_vec(h3, q, _load(h3, i));
-    const woort_IRv2Value* const second = woort_IRv2_index_vec(h3, q, _load(h3, j));
+    const woort_IRv2Value* const first = woort_IRv2_index_vec(h3, q, _load(h3, i), integer);
+    const woort_IRv2Value* const second = woort_IRv2_index_vec(h3, q, _load(h3, j), integer);
     (void)woort_IRv2_set(h3, q, _load(h3, i), second);
     (void)woort_IRv2_set(h3, q, _load(h3, j), first);
     _store(h3, i, _add2(h3, _load(h3, i), one));
@@ -1959,12 +1964,12 @@ static woort_IRv2Function* _make_fk(woort_IRv2Compiler* c)
     (void)woort_IRv2_br(post3, h2, NULL, 0);
 
     /* join → rh：t = p[1]; rj = 1; for (; rj < n; ++rj) p[rj] = p[rj + 1] */
-    _store(join, t, woort_IRv2_unbox(join, woort_IRv2_index_vec(join, p, one), integer));
+    _store(join, t, woort_IRv2_index_vec(join, p, one, integer));
     _store(join, rj, one);
     (void)woort_IRv2_br(join, rh, NULL, 0);
     (void)woort_IRv2_cond_br(rh, _less(rh, _load(rh, rj), n), rb, NULL, 0, rpost, NULL, 0);
     (void)woort_IRv2_set(rb, p, _load(rb, rj),
-        woort_IRv2_index_vec(rb, p, _add2(rb, _load(rb, rj), one)));
+        woort_IRv2_index_vec(rb, p, _add2(rb, _load(rb, rj), one), integer));
     _store(rb, rj, _add2(rb, _load(rb, rj), one));
     (void)woort_IRv2_br(rb, rh, NULL, 0);
 

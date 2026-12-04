@@ -36,16 +36,15 @@ static void _build_containers(woort_IRv2Compiler* c)
     (void)woort_IRv2_set(e, v, _int(c, 0), _int(c, 41));
     (void)woort_IRv2_set(e, v, _int(c, 2), _bool(c, false));
 
-    woort_IRv2Value* const a0 = _add2(e, woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, 0)), WOORT_IRv2_TYPE_INT), _int(c, 1)); /* 42 */
-    woort_IRv2Value* const a1 = _to_int(e, woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, 1)), WOORT_IRv2_TYPE_REAL)); /* 2 */
-    woort_IRv2Value* const a2 = _to_int(e, woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, 2)), WOORT_IRv2_TYPE_BOOL)); /* 0 */
-
-    /* 取 DYN：nil 的装箱就是它自己，check 认得出；字符串拆出来还能当字符串用 */
-    const woort_IRv2Value* const nil_box = woort_IRv2_index_vec(e, v, _int(c, 3));
-    woort_IRv2Value* const a3 = _to_int(e, woort_IRv2_check(e, nil_box, WOORT_IRv2_TYPE_NIL));                /* 1 */
+    /* The requested type selects the representation: scalar reads unbox, while
+       references, STRING and NIL copy the stored bits without a DYN check. */
+    woort_IRv2Value* const a0 = _add2(e, woort_IRv2_index_vec(e, v, _int(c, 0), WOORT_IRv2_TYPE_INT), _int(c, 1)); /* 42 */
+    woort_IRv2Value* const a1 = _to_int(e, woort_IRv2_index_vec(e, v, _int(c, 1), WOORT_IRv2_TYPE_REAL)); /* 2 */
+    woort_IRv2Value* const a2 = _to_int(e, woort_IRv2_index_vec(e, v, _int(c, 2), WOORT_IRv2_TYPE_BOOL)); /* 0 */
+    woort_IRv2Value* const a3 = _to_int(e, woort_IRv2_index_vec(e, v, _int(c, 3), WOORT_IRv2_TYPE_NIL)); /* 0 */
 
     const woort_IRv2Value* const text =
-        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, 4)), WOORT_IRv2_TYPE_STRING);
+        woort_IRv2_index_vec(e, v, _int(c, 4), WOORT_IRv2_TYPE_STRING);
     woort_IRv2Value* const a4 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, text, _string(c, "hi")));    /* 1 */
     woort_IRv2Value* const a5 = woort_IRv2_index_string(e, text, _int(c, 0)); /* 'h' */
     woort_IRv2Value* const a6 = woort_IRv2_index_string(e, text, _int(c, 1)); /* 'i' */
@@ -56,26 +55,47 @@ static void _build_containers(woort_IRv2Compiler* c)
     };
     woort_IRv2Value* const m = woort_IRv2_mkmap(e, m_items, 6);
 
-    woort_IRv2Value* const b0 = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, _int(c, 1)), WOORT_IRv2_TYPE_INT); /* 10 */
-    woort_IRv2Value* const b1 = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, _string(c, "k")), WOORT_IRv2_TYPE_INT); /* 20 */
-    woort_IRv2Value* const b2 = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, _real(c, 2.5)), WOORT_IRv2_TYPE_INT); /* 30 */
+    woort_IRv2Value* const b0 = woort_IRv2_index_map(e, m, _int(c, 1), WOORT_IRv2_TYPE_INT); /* 10 */
+    woort_IRv2Value* const b1 = woort_IRv2_index_map(e, m, _string(c, "k"), WOORT_IRv2_TYPE_INT); /* 20 */
+    woort_IRv2Value* const b2 = woort_IRv2_index_map(e, m, _real(c, 2.5), WOORT_IRv2_TYPE_INT); /* 30 */
 
     /* set 要求键已经存在；set_or_insert 不存在时插入 */
     (void)woort_IRv2_set(e, m, _int(c, 1), _int(c, 11));
-    woort_IRv2Value* const b3 = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, _int(c, 1)), WOORT_IRv2_TYPE_INT); /* 11 */
+    woort_IRv2Value* const b3 = woort_IRv2_index_map(e, m, _int(c, 1), WOORT_IRv2_TYPE_INT); /* 11 */
     (void)woort_IRv2_set_or_insert(e, m, _int(c, 2), _int(c, 22));
-    woort_IRv2Value* const b4 = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, _int(c, 2)), WOORT_IRv2_TYPE_INT); /* 22 */
+    woort_IRv2Value* const b4 = woort_IRv2_index_map(e, m, _int(c, 2), WOORT_IRv2_TYPE_INT); /* 22 */
     (void)woort_IRv2_set_or_insert(e, m, _int(c, 1), _int(c, 12));
-    woort_IRv2Value* const b5 = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, _int(c, 1)), WOORT_IRv2_TYPE_INT); /* 12 */
+    woort_IRv2Value* const b5 = woort_IRv2_index_map(e, m, _int(c, 1), WOORT_IRv2_TYPE_INT); /* 12 */
 
     /* 键与值是 DYN：同一个值既当键又当值 */
     const woort_IRv2Value* const dkey = woort_IRv2_cast(e, _int(c, 5), dyn);
     (void)woort_IRv2_set_or_insert(e, m, dkey, _int(c, 50));
-    woort_IRv2Value* const b6 = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, dkey), WOORT_IRv2_TYPE_INT); /* 50 */
+    woort_IRv2Value* const b6 = woort_IRv2_index_map(e, m, dkey, WOORT_IRv2_TYPE_INT); /* 50 */
     (void)woort_IRv2_set(e, m, _int(c, 1), woort_IRv2_cast(e, _int(c, 60), dyn));
-    woort_IRv2Value* const b7 = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, _int(c, 1)), WOORT_IRv2_TYPE_INT); /* 60 */
+    const woort_IRv2Value* const b7_dyn = woort_IRv2_index_map(e, m, _int(c, 1), dyn);
+    woort_IRv2Value* const b7 = woort_IRv2_unbox(e, b7_dyn, WOORT_IRv2_TYPE_INT); /* 60 */
     (void)woort_IRv2_set_or_insert(e, m, _bool(c, true), _int(c, 70));
-    woort_IRv2Value* const b8 = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, _bool(c, true)), WOORT_IRv2_TYPE_INT); /* 70 */
+    woort_IRv2Value* const b8 = woort_IRv2_index_map(e, m, _bool(c, true), WOORT_IRv2_TYPE_INT); /* 70 */
+
+    /* Every map key representation selects its own lookup path. */
+    const woort_IRv2Value* const typed_map_items[10] = {
+        _int(c, 10), _string(c, "map-string"),
+        _real(c, 2.5), v,
+        _bool(c, true), _nil(c),
+        _string(c, "map-handle"), woort_IRv2_const_handle(c, 88),
+        woort_IRv2_const_handle(c, 12), _int(c, 66),
+    };
+    woort_IRv2Value* const typed_map = woort_IRv2_mkmap(e, typed_map_items, 10);
+    woort_IRv2Value* const tm0 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
+        woort_IRv2_index_map(e, typed_map, _int(c, 10), WOORT_IRv2_TYPE_STRING), _string(c, "map-string")));
+    const woort_IRv2Value* const tm1_vec = woort_IRv2_index_map(e, typed_map, _real(c, 2.5), WOORT_IRv2_TYPE_VEC);
+    woort_IRv2Value* const tm1 = woort_IRv2_index_vec(e, tm1_vec, _int(c, 0), WOORT_IRv2_TYPE_INT);
+    woort_IRv2Value* const tm2 = _to_int(e, woort_IRv2_index_map(e, typed_map, _bool(c, true), WOORT_IRv2_TYPE_NIL));
+    woort_IRv2Value* const tm3 = woort_IRv2_cast(e,
+        woort_IRv2_index_map(e, typed_map, _string(c, "map-handle"), WOORT_IRv2_TYPE_HANDLE),
+        WOORT_IRv2_TYPE_INT);
+    woort_IRv2Value* const tm4 = woort_IRv2_index_map(e, typed_map,
+        woort_IRv2_const_handle(c, 12), WOORT_IRv2_TYPE_INT);
 
     /* s = (5, 6.5, true, v)：字段按给的样子存 */
     const woort_IRv2Value* const s_items[4] = { _int(c, 5), _real(c, 6.5), _bool(c, true), v };
@@ -87,7 +107,7 @@ static void _build_containers(woort_IRv2Compiler* c)
     woort_IRv2Value* const c2 = _to_int(e, woort_IRv2_index_struct(e, s, 1, WOORT_IRv2_TYPE_REAL)); /* 6 */
     woort_IRv2Value* const c3 = _to_int(e, woort_IRv2_index_struct(e, s, 2, WOORT_IRv2_TYPE_BOOL)); /* 1 */
     const woort_IRv2Value* const inner = woort_IRv2_index_struct(e, s, 3, WOORT_IRv2_TYPE_VEC);
-    woort_IRv2Value* const c4 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, inner, _int(c, 0)), WOORT_IRv2_TYPE_INT); /* 41 */
+    woort_IRv2Value* const c4 = woort_IRv2_index_vec(e, inner, _int(c, 0), WOORT_IRv2_TYPE_INT); /* 41 */
 
     /* union：两个字段，标签与负载；标签放不进 8 位时走扩展形式 */
     woort_IRv2Value* const u = woort_IRv2_mkunion(e, _int(c, 9), 3);
@@ -102,8 +122,21 @@ static void _build_containers(woort_IRv2Compiler* c)
     /* 嵌套的容器 */
     const woort_IRv2Value* const nested_items[2] = { v, m };
     woort_IRv2Value* const nested = woort_IRv2_mkvec(e, nested_items, 2);
-    const woort_IRv2Value* const nested_v = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, nested, _int(c, 0)), WOORT_IRv2_TYPE_VEC);
-    woort_IRv2Value* const n0 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, nested_v, _int(c, 0)), WOORT_IRv2_TYPE_INT); /* 41 */
+    const woort_IRv2Value* const nested_v = woort_IRv2_index_vec(e, nested, _int(c, 0), WOORT_IRv2_TYPE_VEC);
+    woort_IRv2Value* const n0 = woort_IRv2_index_vec(e, nested_v, _int(c, 0), WOORT_IRv2_TYPE_INT); /* 41 */
+
+    /* A vector also exercises STRING, GC references, NIL and HANDLE directly. */
+    const woort_IRv2Value* const typed_items[4] = {
+        _string(c, "typed-string"), v, _nil(c), woort_IRv2_const_handle(c, 77),
+    };
+    woort_IRv2Value* const typed = woort_IRv2_mkvec(e, typed_items, 4);
+    woort_IRv2Value* const tv0 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
+        woort_IRv2_index_vec(e, typed, _int(c, 0), WOORT_IRv2_TYPE_STRING), _string(c, "typed-string")));
+    const woort_IRv2Value* const tv1_vec = woort_IRv2_index_vec(e, typed, _int(c, 1), WOORT_IRv2_TYPE_VEC);
+    woort_IRv2Value* const tv1 = woort_IRv2_index_vec(e, tv1_vec, _int(c, 0), WOORT_IRv2_TYPE_INT);
+    woort_IRv2Value* const tv2 = _to_int(e, woort_IRv2_index_vec(e, typed, _int(c, 2), WOORT_IRv2_TYPE_NIL));
+    woort_IRv2Value* const tv3 = woort_IRv2_cast(e,
+        woort_IRv2_index_vec(e, typed, _int(c, 3), WOORT_IRv2_TYPE_HANDLE), WOORT_IRv2_TYPE_INT);
 
     /* 常量：结构体、装箱的标量、字符串 */
     const woort_IRv2Value* const pair[2] = { _int(c, 1), _int(c, 2) };
@@ -115,28 +148,32 @@ static void _build_containers(woort_IRv2Compiler* c)
         woort_IRv2_const_box(c, _int(c, 7)), woort_IRv2_const_box(c, _bool(c, true)),
     };
     woort_IRv2Value* const boxed = woort_IRv2_mkvec(e, boxed_items, 2);
-    woort_IRv2Value* const k1 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, boxed, _int(c, 0)), WOORT_IRv2_TYPE_INT); /* 7 */
-    woort_IRv2Value* const k2 = _to_int(e, woort_IRv2_unbox(e, woort_IRv2_index_vec(e, boxed, _int(c, 1)), WOORT_IRv2_TYPE_BOOL)); /* 1 */
+    woort_IRv2Value* const k1 = woort_IRv2_unbox(e,
+        woort_IRv2_index_vec(e, boxed, _int(c, 0), dyn), WOORT_IRv2_TYPE_INT); /* 7 */
+    woort_IRv2Value* const k2 = _to_int(e, woort_IRv2_unbox(e,
+        woort_IRv2_index_vec(e, boxed, _int(c, 1), dyn), WOORT_IRv2_TYPE_BOOL)); /* 1 */
 
     const woort_IRv2Value* const literal = _string(c, "abc");
     woort_IRv2Value* const k3 = woort_IRv2_index_string(e, literal, _int(c, 2)); /* 'c' */
 
-    const woort_IRv2Value* const results[30] = {
+    const woort_IRv2Value* const results[39] = {
         a0, a1, a2, a3, a4, a5, a6,
         b0, b1, b2, b3, b4, b5, b6, b7, b8,
+        tm0, tm1, tm2, tm3, tm4,
         c0, c1, c2, c3, c4,
         u0, u1, u2tag, u2same,
-        n0, k0, k1, k2, k3,
+        n0, tv0, tv1, tv2, tv3, k0, k1, k2, k3,
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 30));
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 39));
 }
 
-static const long long g_expected_containers[30] = {
-    42, 2, 0, 1, 1, 104, 105,
+static const long long g_expected_containers[39] = {
+    42, 2, 0, 0, 1, 104, 105,
     10, 20, 30, 11, 22, 12, 50, 60, 70,
+    1, 41, 0, 88, 66,
     5, 7, 6, 1, 41,
     3, 9, 300, 1,
-    41, 2, 7, 1, 99,
+    41, 1, 41, 0, 77, 2, 7, 1, 99,
 };
 
 /* ========== 2. 展开 ========== */
@@ -202,16 +239,16 @@ static void _build_spreads(woort_IRv2Compiler* c)
     /* 装箱的展开进向量，后面还跟着静态值 */
     const woort_IRv2Value* const w_items[2] = { woort_IRv2_spread(e, v, 3, true), _int(c, 7) };
     woort_IRv2Value* const w = woort_IRv2_mkvec(e, w_items, 2);
-    woort_IRv2Value* const w3 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, w, _int(c, 3)), WOORT_IRv2_TYPE_INT); /* 7 */
-    woort_IRv2Value* const w1 = _to_int(e, woort_IRv2_unbox(e, woort_IRv2_index_vec(e, w, _int(c, 1)), WOORT_IRv2_TYPE_REAL)); /* 2 */
-    woort_IRv2Value* const w2 = _to_int(e, woort_IRv2_unbox(e, woort_IRv2_index_vec(e, w, _int(c, 2)), WOORT_IRv2_TYPE_BOOL)); /* 1 */
+    woort_IRv2Value* const w3 = woort_IRv2_index_vec(e, w, _int(c, 3), WOORT_IRv2_TYPE_INT); /* 7 */
+    woort_IRv2Value* const w1 = _to_int(e, woort_IRv2_index_vec(e, w, _int(c, 1), WOORT_IRv2_TYPE_REAL)); /* 2 */
+    woort_IRv2Value* const w2 = _to_int(e, woort_IRv2_index_vec(e, w, _int(c, 2), WOORT_IRv2_TYPE_BOOL)); /* 1 */
 
     /* 结构体展开进向量：裸的整数族与 REAL 字段读出来就装箱 */
     const woort_IRv2Value* const boxed_items[1] = { woort_IRv2_spread_struct(e, s, boxed_three, 3) };
     woort_IRv2Value* const boxed = woort_IRv2_mkvec(e, boxed_items, 1);
-    woort_IRv2Value* const x0 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, boxed, _int(c, 0)), WOORT_IRv2_TYPE_INT); /* 5 */
-    woort_IRv2Value* const x1 = _to_int(e, woort_IRv2_unbox(e, woort_IRv2_index_vec(e, boxed, _int(c, 1)), WOORT_IRv2_TYPE_REAL)); /* 6 */
-    woort_IRv2Value* const x2 = _to_int(e, woort_IRv2_unbox(e, woort_IRv2_index_vec(e, boxed, _int(c, 2)), WOORT_IRv2_TYPE_BOOL)); /* 0 */
+    woort_IRv2Value* const x0 = woort_IRv2_index_vec(e, boxed, _int(c, 0), WOORT_IRv2_TYPE_INT); /* 5 */
+    woort_IRv2Value* const x1 = _to_int(e, woort_IRv2_index_vec(e, boxed, _int(c, 1), WOORT_IRv2_TYPE_REAL)); /* 6 */
+    woort_IRv2Value* const x2 = _to_int(e, woort_IRv2_index_vec(e, boxed, _int(c, 2), WOORT_IRv2_TYPE_BOOL)); /* 0 */
 
     /* 展开混在静态值之间 */
     const woort_IRv2Value* const pair_items[2] = { _int(c, 10), _int(c, 11) };
@@ -231,7 +268,7 @@ static void _build_spreads(woort_IRv2Compiler* c)
     woort_IRv2Value* const kv = woort_IRv2_mkvec(e, kv_items, 2);
     const woort_IRv2Value* const pairs[1] = { woort_IRv2_spread(e, kv, 2, true) };
     woort_IRv2Value* const m = woort_IRv2_mkmap(e, pairs, 1);
-    woort_IRv2Value* const m0 = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, _int(c, 1)), WOORT_IRv2_TYPE_INT); /* 10 */
+    woort_IRv2Value* const m0 = woort_IRv2_index_map(e, m, _int(c, 1), WOORT_IRv2_TYPE_INT); /* 10 */
 
     /* 展开后的 34 个元素超过窗口上限；压栈路径也要按字段模式装箱。 */
     const woort_IRv2Value* ten_items[10];
@@ -247,14 +284,14 @@ static void _build_spreads(woort_IRv2Compiler* c)
         _int(c, 99),
     };
     woort_IRv2Value* const joined_vector = woort_IRv2_mkvec(e, joined, 5);
-    const woort_IRv2Value* const j0 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, joined_vector, _int(c, 0)), WOORT_IRv2_TYPE_INT);
-    const woort_IRv2Value* const j29 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, joined_vector, _int(c, 29)), WOORT_IRv2_TYPE_INT);
-    const woort_IRv2Value* const j30 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, joined_vector, _int(c, 30)), WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const j0 = woort_IRv2_index_vec(e, joined_vector, _int(c, 0), WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const j29 = woort_IRv2_index_vec(e, joined_vector, _int(c, 29), WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const j30 = woort_IRv2_index_vec(e, joined_vector, _int(c, 30), WOORT_IRv2_TYPE_INT);
     const woort_IRv2Value* const j31 = _to_int(e,
-        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, joined_vector, _int(c, 31)), WOORT_IRv2_TYPE_REAL));
+        woort_IRv2_index_vec(e, joined_vector, _int(c, 31), WOORT_IRv2_TYPE_REAL));
     const woort_IRv2Value* const j32 = _to_int(e,
-        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, joined_vector, _int(c, 32)), WOORT_IRv2_TYPE_BOOL));
-    const woort_IRv2Value* const j33 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, joined_vector, _int(c, 33)), WOORT_IRv2_TYPE_INT);
+        woort_IRv2_index_vec(e, joined_vector, _int(c, 32), WOORT_IRv2_TYPE_BOOL));
+    const woort_IRv2Value* const j33 = woort_IRv2_index_vec(e, joined_vector, _int(c, 33), WOORT_IRv2_TYPE_INT);
 
     const woort_IRv2Value* const results[17] = {
         r1, r2, w3, w1, w2, x0, x1, x2, r3, r4, m0, j0, j29, j30, j31, j32, j33,
@@ -341,7 +378,7 @@ static void _build_casts(woort_IRv2Compiler* c)
     const woort_IRv2Value* const boxed_vector = woort_IRv2_cast(e, vector, t_dyn);
     woort_IRv2Value* const k29 = _to_int(e, woort_IRv2_check(e, boxed_vector, WOORT_IRv2_TYPE_VEC));     /* 1 */
     const woort_IRv2Value* const back_vector = woort_IRv2_cast(e, boxed_vector, WOORT_IRv2_TYPE_VEC);
-    woort_IRv2Value* const k30 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, back_vector, _int(c, 0)), t_int); /* 3 */
+    woort_IRv2Value* const k30 = woort_IRv2_index_vec(e, back_vector, _int(c, 0), t_int); /* 3 */
     (void)woort_IRv2_assert_type(e, boxed_vector, WOORT_IRv2_TYPE_VEC);
 
     /* NIL 转 DYN 是零字；装箱的常量 */
@@ -658,10 +695,10 @@ static void _build_large(woort_IRv2Compiler* c)
 
     const woort_IRv2Value* const no_args[1] = { _int(c, 0) };
     const woort_IRv2Value* const results[5] = {
-        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, (woort_Int)N300 - 1)), WOORT_IRv2_TYPE_INT), /* 300 */
-        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, 0)), WOORT_IRv2_TYPE_INT), /* 1 */
+        woort_IRv2_index_vec(e, v, _int(c, (woort_Int)N300 - 1), WOORT_IRv2_TYPE_INT), /* 300 */
+        woort_IRv2_index_vec(e, v, _int(c, 0), WOORT_IRv2_TYPE_INT), /* 1 */
         woort_IRv2_index_struct(e, s, 255, WOORT_IRv2_TYPE_INT), /* 256 */
-        woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, _int(c, (woort_Int)N300 - 1)), WOORT_IRv2_TYPE_INT), /* 1299 */
+        woort_IRv2_index_map(e, m, _int(c, (woort_Int)N300 - 1), WOORT_IRv2_TYPE_INT), /* 1299 */
         woort_IRv2_call_value(e, closure, WOORT_IRv2_TYPE_INT, no_args, 1),                     /* 300 */
     };
 
@@ -840,7 +877,7 @@ static void _build_frontend(woort_IRv2Compiler* c)
             : NULL,
         pair != NULL ? woort_IRv2_index_struct(e, pair, 1, WOORT_IRv2_TYPE_INT) : NULL, /* 7 */
         _to_int(e, woort_IRv2_call_native(e, real_fn, &seven, 1)),                                      /* 3 */
-        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, woort_IRv2_call_native(e, vec_fn, NULL, 0), _int(c, 2)), WOORT_IRv2_TYPE_INT), /* 3 */
+        woort_IRv2_index_vec(e, woort_IRv2_call_native(e, vec_fn, NULL, 0), _int(c, 2), WOORT_IRv2_TYPE_INT), /* 3 */
         woort_IRv2_unbox(e, woort_IRv2_call_native(e, dyn_fn, &five, 1), WOORT_IRv2_TYPE_INT),          /* 10 */
         NULL, /* 下面由全局槽填上 */
         NULL,
@@ -1112,12 +1149,12 @@ static void _build_panic_range(woort_IRv2Compiler* c)
 
     const woort_IRv2Value* const items[2] = { _int(c, 1), _int(c, 2) };
     woort_IRv2Value* const v = woort_IRv2_mkvec(e, items, 2);
-    const woort_IRv2Value* const result[1] = { woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, 5)), WOORT_IRv2_TYPE_INT) };
+    const woort_IRv2Value* const result[1] = { woort_IRv2_index_vec(e, v, _int(c, 5), WOORT_IRv2_TYPE_INT) };
 
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
 }
 
-/* set 写进一个不存在的键 */
+/* typed index of a missing key */
 static void _build_panic_missing_key(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
@@ -1126,9 +1163,9 @@ static void _build_panic_missing_key(woort_IRv2Compiler* c)
         return;
 
     woort_IRv2Value* const m = woort_IRv2_mkmap(e, NULL, 0);
-    (void)woort_IRv2_set(e, m, _int(c, 1), _int(c, 2));
-
-    const woort_IRv2Value* const result[1] = { m };
+    const woort_IRv2Value* const result[1] = {
+        woort_IRv2_index_map(e, m, _int(c, 1), WOORT_IRv2_TYPE_INT),
+    };
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
 }
 
@@ -1157,8 +1194,8 @@ static void _build_panic_bad_index_unbox(woort_IRv2Compiler* c, bool map)
     const woort_IRv2Value* const key = _int(c, 0);
     const woort_IRv2Value* const items[] = { key, _string(c, "value") };
     const woort_IRv2Value* const boxed = map
-        ? woort_IRv2_index_map(e, woort_IRv2_mkmap(e, items, 2), key)
-        : woort_IRv2_index_vec(e, woort_IRv2_mkvec(e, items + 1, 1), key);
+        ? woort_IRv2_index_map(e, woort_IRv2_mkmap(e, items, 2), key, WOORT_IRv2_TYPE_DYN)
+        : woort_IRv2_index_vec(e, woort_IRv2_mkvec(e, items + 1, 1), key, WOORT_IRv2_TYPE_DYN);
     _check_type("index result", woort_IRv2_type_of(boxed), WOORT_IRv2_TYPE_DYN);
     const woort_IRv2Value* const result[] = { woort_IRv2_unbox(e, boxed, WOORT_IRv2_TYPE_INT) };
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
@@ -1279,7 +1316,7 @@ int main(int argc, char** argv)
 
     (void)printf("\n=== IRv2 (high-level typed SSA IR): values ===\n\n");
 
-    _run_both("containers", _build_containers, NULL, NULL, g_expected_containers, 30);
+    _run_both("containers", _build_containers, NULL, NULL, g_expected_containers, 39);
     _run_both("spreads", _build_spreads, NULL, NULL, g_expected_spreads, 17);
     _run_both("casts", _build_casts, NULL, NULL, g_expected_casts, 34);
     _run_both("memory", _build_memory, NULL, &_after_memory, g_expected_memory, 9);

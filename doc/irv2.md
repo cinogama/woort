@@ -248,12 +248,14 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 
 | 指令 | 容器 | 下标 | 结果 |
 |------|------|------|------|
-| `woort_IRv2_index_vec(b, vec, i)` | `VEC` | `INT` 值 | `DYN` 元素 |
-| `woort_IRv2_index_map(b, map, key)` | `MAP` | 除 `VOID`、`PVALUE` 外任意类型的键 | 键对应的 `DYN` 值 |
+| `woort_IRv2_index_vec(b, vec, i, value_type)` | `VEC` | `INT` 值 | 类型为 `value_type` 的元素 |
+| `woort_IRv2_index_map(b, map, key, value_type)` | `MAP` | 除 `VOID`、`PVALUE` 外任意类型的键 | 键对应的值，类型为 `value_type` |
 | `woort_IRv2_index_string(b, string, i)` | `STRING` | `INT` 值 | 该位置的码点（`INT`） |
 | `woort_IRv2_index_struct(b, s, field, type)` | `STRUCT` | `uint32_t` 立即数，`0..INT24_MAX` | 原样读取字段；`type` 由调用方指定 |
 
-VEC、MAP 索引不拆箱。需要具体类型时，用 `woort_IRv2_unbox` 显式拆箱；类型不匹配时 panic（bad type）。
+`value_type` 由前端保证，不是转换目标，不能是 `VOID` 或 `PVALUE`。`INT`、`REAL`、`BOOL` 以及按 `INT` 装箱的 `HANDLE` 自动拆箱；其他类型直接复制存储位。`NIL`、字符串和容器等 GC 引用的装箱前后表示相同，结果仍是指定类型。
+
+**索引不会在运行时检查类型，也不会做类型转换。** 不能静态确定元素类型时，传 `DYN` 读出原始装箱值；需要验证其类型时，显式使用 `woort_IRv2_unbox` 等动态类型接口。
 
 | 指令 | 容器 | 下标 | 写入的值 |
 |------|------|------|----------|
@@ -420,7 +422,9 @@ sp ──────────────   函数体内 sp 停在这里（�
 | `add`、`sub`、`mul`、`div`、`mod`、`neg`、`cmp` | 由操作数类型选整数族、`REAL` 或 `STRING` 的指令 |
 | `div`、`mod`（`INT`） | 除数是 0 和 −1 以外的常量时不发 `CHKDIVILR` |
 | `cond_br` 的条件是一个没有其它用途的 `cmp`，操作数是 `INT` 或 `HANDLE`，并且不是两个目标块的参数 | 融合成 `JFWDLT`、`JFWDEL` 一类的比较跳转（`JFDCMP` / `JBCKCMP` 指令组），不再生成布尔值 |
-| `index_vec`、`index_map`、`index_string`、`index_struct` | 分别用 `LDIDVECX`、按键类型选出的 `LDIDDICT*X`、`LDIDSTRING` 和 `LDIDSTRUCT`；结构体字段号超过 255 时用 `LDIDSTRUCTEXT` |
+| `index_vec` | 需要拆箱时用 `LDIDVEC`，否则用 `LDIDVECX` 原样读取 |
+| `index_map` | 由键的表示选择 `LDIDDICT{I,R,B,X}`；不需要拆箱时再加结果后缀 `X` |
+| `index_string`、`index_struct` | 分别用 `LDIDSTRING` 和 `LDIDSTRUCT`；结构体字段号超过 255 时用 `LDIDSTRUCTEXT` |
 | `set`、`set_or_insert` | 由容器类型、下标类型和值类型选出 `STID*`；结构体字段号超过 1023 时用 `STIDSTRUCTEXT` |
 | `cast` 到 `DYN`，来源是同一块里只在这里使用的结构体字段读取，字段号不超过 255，且中间没有屏障、结构体不直接取自调试变量的寄存器 | 融合成 `LDIDSTBOX{I,R,B}`：在 `cast` 的位置读取并装箱，不再下沉到后续消费者；宽字段单独读取和装箱 |
 | `mkvec`、`mkmap` 的整数族和 `REAL` 元素 | `BOXDYN` 直接以窗口槽为目标 |
@@ -623,7 +627,7 @@ H 里的指令在 L 末尾再算一遍，比较融进回边的跳转。每轮迭
 | 循环里每轮调用 `f(i)` | 每轮 `PUSHSCHK`、`POPR`：2 / 1 | 每轮 `MOV`：1 / 0 |
 | `[a, b]`，`a`、`b` 是整数局部变量 | `BOXDYN` ×2、`PUSHSCHK` ×2、`MKVEC`：5 / 2 | `BOXDYN` ×2 直接写槽、`MKVECNP`：3 / 0 |
 | leibniz 的循环体 `x = -x; pi += x / (2 * i - 1); i += 1`（REAL，`i += 1` 在 for 的尾块里），每轮 | `NEGR`、`MULR`、`CSUBR`、`DIVR`、`CADDR` ×2、`LTR`、`JBCKNZ`：8 / 0 | 同左：8 / 0（`ssa exit` 用例逐条对照） |
-| fannkuch 的内层反转循环 `swap(q[i], q[j]); i = i + 1; j = j - 1; if (i >= j) break;`，每轮 | `LDIDVEC` ×2、`STIDVECI` ×2、`CADDI`、`CSUBI`、`JBCKLT`：7 / 0 | 用两组 `LDIDVECX` + `UNBOXDYN` 代替两条 `LDIDVEC`，其余相同：9 / 0（`ssa exit` 的 fk2） |
+| fannkuch 的内层反转循环 `swap(q[i], q[j]); i = i + 1; j = j - 1; if (i >= j) break;`，每轮 | `LDIDVEC` ×2、`STIDVECI` ×2、`CADDI`、`CSUBI`、`JBCKLT`：7 / 0 | 同左：7 / 0（`ssa exit` 的 fk2，元素类型为 `INT`） |
 
 要点：
 
