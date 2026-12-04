@@ -36,7 +36,8 @@ WOORT_NODISCARD bool _woort_IRv2_is_barrier(woort_IRv2OpKind kind)
      * 内存写与调用之外的几类：
      * - CAST / UNBOX / GET / LOADPVALUE 可能陷入；
      * - DIV / MOD 的整数形式带除法检查（REAL 形式一并算上，保守无害）；
-     * - ASSERT_TYPE / DEBUGTRAP 本身就是停下来的地方。
+     * - ASSERT_TYPE / DEBUGTRAP 本身就是停下来的地方；
+     * - ALOAD 是 acquire 读，不能让前面的读取或调用下沉越过它。
      */
     return kind == WOORT_IRV2_OP_STORE ||
         kind == WOORT_IRV2_OP_STOREPVALUE ||
@@ -52,6 +53,7 @@ WOORT_NODISCARD bool _woort_IRv2_is_barrier(woort_IRv2OpKind kind)
         kind == WOORT_IRV2_OP_CALL ||
         kind == WOORT_IRV2_OP_CALL_VALUE ||
         kind == WOORT_IRV2_OP_CALL_NATIVE ||
+        kind == WOORT_IRV2_OP_ALOAD ||
         kind == WOORT_IRV2_OP_ASTORE ||
         kind == WOORT_IRV2_OP_CAS ||
         kind == WOORT_IRV2_OP_ONCE ||

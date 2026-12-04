@@ -1863,16 +1863,14 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L)
             const woort_IRv2OpKind kind = ops[def].m_kind;
             bool sink;
 
-            /* 融合字段读取的 CAST 仍然读内存，留在 CAST 的位置发射。 */
+            /* 融合字段读取的 CAST 留在原位；ALOAD 也留在原位，必须先于后续的内存访问。 */
             if (_is_pure(kind))
             {
                 sink = true;
             }
-            else if (kind == WOORT_IRV2_OP_LOAD ||
-                kind == WOORT_IRV2_OP_ALOAD ||
-                _woort_IRv2_is_consumer(kind))
+            else if (kind == WOORT_IRV2_OP_LOAD || _woort_IRv2_is_consumer(kind))
             {
-                /* 消费者之前没有写内存或陷入的指令时 m_prev_effect 是 UINT32_MAX；内层的调用自己是屏障，下标不大于它即可 */
+                /* 没有屏障时 m_prev_effect 是 UINT32_MAX；内层调用自己是屏障，下标不大于它即可。 */
                 sink = op->m_prev_effect == UINT32_MAX || op->m_prev_effect <= def;
 
                 if (sink && _woort_IRv2_is_consumer(kind))

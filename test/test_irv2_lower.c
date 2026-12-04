@@ -12,6 +12,7 @@
  *                  并在解释器与 JIT 下核对结果
  *   2c. fold    —— IRv2 不下沉的指令（除法、下标读取、不重新发射的内层调用）的结果由 LIR 直接写进窗口槽：
  *                  逐条对照指令序列与目的槽，并在解释器与 JIT 下核对结果（边界情形在 test_ir_mov_fold.c）
+ *   2d. atomics —— ALOAD 不下沉到后续普通读取之后，前面的调用也不能下沉越过 ALOAD
  *   3. limits   —— 放不进窗口的消费者走压栈路径（超过 32 个值的、带运行期展开的）：每个值一条带栈检查的
  *                  压栈，消费指令自己弹栈，入口窗口仍是 32；130 个参数的函数、130 个捕获的闭包
  *                  （窗口落到 -129 之下）里再做调用
@@ -1832,6 +1833,66 @@ static size_t _find_text(const _Fn* fn, const char* mnemonic, const char* text)
     return SIZE_MAX;
 }
 
+/* acquire 读之后的普通读取即使留在原位，也不能跑到 acquire 前面。 */
+static void _build_acquire_then_load(woort_IRv2Compiler* c)
+{
+    const woort_IRv2Global* const flag = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "flag");
+    const woort_IRv2Global* const data = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "data");
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+
+    const woort_IRv2Value* const acquired = woort_IRv2_aload(e, flag);
+    const woort_IRv2Value* const loaded = woort_IRv2_load(e, data);
+    /* 普通 LOAD 用两次，排除它自己下沉对检查的影响。这里只检查字节码，不执行。 */
+    const woort_IRv2Value* const values[] = { acquired, loaded, loaded };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, values, 3));
+}
+
+/* 前面的调用改写同一个槽；若调用下沉越过 acquire，单线程就会读到旧值。 */
+static void _build_call_then_acquire(woort_IRv2Compiler* c)
+{
+    const woort_IRv2Global* const flag = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "flag");
+    const woort_IRv2Value* const ten = _int(c, 10);
+    const woort_IRv2Value* const twenty = _int(c, 20);
+    woort_IRv2Block* body = NULL;
+    woort_IRv2Function* const write = _function(c, "write_flag", NULL, 0, WOORT_IRv2_TYPE_INT, &body);
+    woort_IRv2_function_set_inline(write, WOORT_IRv2_INLINE_NEVER);
+    (void)woort_IRv2_astore(body, flag, twenty);
+    (void)woort_IRv2_ret(body, twenty);
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    (void)woort_IRv2_astore(e, flag, ten);
+    const woort_IRv2Value* const written = woort_IRv2_call(e, write, NULL, 0);
+    const woort_IRv2Value* const acquired = woort_IRv2_aload(e, flag);
+    /* 先填 acquire 的槽，再填调用结果；两个值都只用一次。 */
+    const woort_IRv2Value* const values[] = { acquired, written };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, values, 2));
+}
+
+static void _check_atomics(void)
+{
+    g_run_tag = "ALOAD before LOAD";
+    const int failures = g_failures;
+    _Module m;
+    _compile(&_build_acquire_then_load, &m);
+    const _Fn* const fn = _decoded(&m, "main");
+    if (fn == NULL)
+        _fail("ALOAD before LOAD: main not decoded");
+    else
+    {
+        const size_t acquire = _find_text(fn, "ALOAD", "");
+        const size_t load = _find_text(fn, "LOAD", "");
+        if (acquire == SIZE_MAX || load == SIZE_MAX || acquire >= load)
+            _fail("ALOAD before LOAD: the ordinary read must follow the acquire read");
+    }
+    _report("ALOAD before LOAD", failures, 0);
+    _dispose(&m);
+
+    static const long long expected[] = { 20, 20 };
+    _run_both("call before ALOAD", &_build_call_then_acquire, NULL, NULL, expected, 2);
+}
+
 /* 走压栈路径的消费者：紧挨在它前面的正好是 pushes 条带栈检查的压栈 */
 static void _check_push_consumer(const _Fn* fn, size_t consumer, size_t pushes)
 {
@@ -2906,6 +2967,7 @@ int main(int argc, char** argv)
     _check_counts();
     _check_nested_constructs();
     _check_fold();
+    _check_atomics();
     _check_limits();
     _check_fusion();
     _check_debug();
