@@ -766,8 +766,8 @@ static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
 }
 
 /*
- * 按位置检查值列表里前 prefix_count 个非展开的值：expected 给出每个位置期望的类型，
- * 之后的值必须是 extra_type。遇到展开之后位置就不再可知，此后的值不再检查。
+ * 按展开后的位置检查普通值：expected 给出前 prefix_count 个位置期望的类型，
+ * 之后的值必须是 extra_type。静态展开只跳过自身占据的位置。
  * 返回是否见到了运行期展开；*out_static_count 是静态值的总个数（展开值按它代表的个数算，
  * 运行期展开之后的部分到运行时才知道，不计入）。
  */
@@ -779,9 +779,7 @@ static bool _check_list(
     woort_IRv2Type extra_type,
     uint32_t* out_static_count)
 {
-    uint32_t position = 0;
     uint32_t static_count = 0;
-    bool positioned = true;
     bool has_rest = false;
 
     for (uint32_t i = 0; i < argc; ++i)
@@ -797,22 +795,16 @@ static bool _check_list(
             }
 
             static_count += a->m_index;
-            positioned = false;
             continue;
         }
 
-        ++static_count;
-
-        if (!positioned)
-            continue;
-
         const woort_IRv2Type t = _type_of(a);
-        if (position < prefix_count)
-            assert(t == expected[position]);
+        if (static_count < prefix_count)
+            assert(t == expected[static_count]);
         else
             assert(t == extra_type);
 
-        ++position;
+        ++static_count;
     }
 
     *out_static_count = static_count;
@@ -853,7 +845,15 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call(
 
     /* 实参个数按展开之后的个数算 */
     if (callee->m_variadic)
-        assert(has_rest || static_count >= callee->m_param_count);
+    {
+        if (has_rest)
+        {
+            assert(args[arg_count - 1]->m_kind == WOORT_IRv2_VALUE_SPREAD_REST);
+            assert(static_count + args[arg_count - 1]->m_index >= callee->m_param_count);
+        }
+        else
+            assert(static_count >= callee->m_param_count);
+    }
     else
         assert(!has_rest && static_count == callee->m_param_count);
 
@@ -920,7 +920,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkclosure(
     /* 捕获不可能多出来，extra_type 不会被用到；个数按展开之后的个数算 */
     uint32_t static_count = 0;
     const bool has_rest =
-        _check_list(captures, capture_count, capture_count, function->m_captured_types,
+        _check_list(captures, capture_count, function->m_captured_count, function->m_captured_types,
             WOORT_IRv2_TYPE_VOID, &static_count);
     assert(!has_rest && static_count == function->m_captured_count);
 
@@ -1061,7 +1061,8 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread(
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_rest(
     woort_IRv2Block* b,
     const woort_IRv2Value* vector,
-    uint32_t fixed_count)
+    uint32_t fixed_count,
+    bool boxed)
 {
     assert(b != NULL && vector != NULL);
     assert(_type_of(vector) == WOORT_IRv2_TYPE_VEC);
@@ -1074,42 +1075,44 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_rest(
 
     v->m_a = vector;
     v->m_index = fixed_count;
+    v->m_flags = boxed ? WOORT_IRV2_VALUE_SPREAD_BOXED : 0;
     return v;
 }
 
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_struct(
     woort_IRv2Block* b,
     const woort_IRv2Value* structure,
-    /* OPTIONAL */ const woort_IRv2Type* field_types,
+    /* OPTIONAL */ const woort_IRv2SpreadFieldMode* field_modes,
     uint32_t field_count)
 {
     assert(b != NULL && structure != NULL);
     assert(_type_of(structure) == WOORT_IRv2_TYPE_STRUCT);
-    assert(field_types != NULL || field_count == 0);
+    assert(field_modes != NULL || field_count == 0);
     assert(field_count <= 255);
 
-    woort_IRv2Type* const types =
-        field_count != 0 ? (woort_IRv2Type*)malloc((size_t)field_count * sizeof(woort_IRv2Type)) : NULL;
-    if (field_count != 0 && types == NULL)
+    woort_IRv2SpreadFieldMode* const modes =
+        field_count != 0 ? (woort_IRv2SpreadFieldMode*)malloc((size_t)field_count * sizeof(woort_IRv2SpreadFieldMode)) : NULL;
+    if (field_count != 0 && modes == NULL)
         return NULL;
 
     for (uint32_t i = 0; i < field_count; ++i)
     {
-        assert(field_types[i] != WOORT_IRv2_TYPE_VOID);
-        types[i] = field_types[i];
+        assert(field_modes[i] >= WOORT_IRv2_SPREAD_FIELD_COPY &&
+            field_modes[i] <= WOORT_IRv2_SPREAD_FIELD_BOX_BOOL);
+        modes[i] = field_modes[i];
     }
 
     woort_IRv2Value* const v =
         _woort_IRv2_new_value(b->m_function, WOORT_IRv2_VALUE_SPREAD_STRUCT, WOORT_IRv2_TYPE_VOID);
     if (v == NULL)
     {
-        free(types);
+        free(modes);
         return NULL;
     }
 
     v->m_a = structure;
     v->m_index = field_count;
-    v->m_extra = types;
+    v->m_extra = modes;
     return v;
 }
 

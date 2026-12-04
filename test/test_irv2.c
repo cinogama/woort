@@ -424,9 +424,27 @@ static void _build_variadic(woort_IRv2Compiler* c)
         (void)woort_IRv2_ret(exit_block, _load(exit_block, acc));
     }
 
+    static const woort_IRv2Type named_type[1] = { WOORT_IRv2_TYPE_DYN };
+    woort_IRv2Block* named_entry = NULL;
+    woort_IRv2Function* const named = woort_IRv2_function(c, "named_dyn", named_type, 1, true,
+        NULL, 0, WOORT_IRv2_TYPE_INT, &named_entry);
+    _NOT_NULL(named);
+    if (named != NULL)
+    {
+        const woort_IRv2Value* const head =
+            woort_IRv2_unbox(named_entry, woort_IRv2_param(named, 0), WOORT_IRv2_TYPE_INT);
+        const woort_IRv2Value* const extra = woort_IRv2_packargs(named_entry);
+        const woort_IRv2Value* const first =
+            woort_IRv2_get(named_entry, WOORT_IRv2_TYPE_INT, extra, _int(c, 0));
+        const woort_IRv2Value* const second =
+            woort_IRv2_get(named_entry, WOORT_IRv2_TYPE_INT, extra, _int(c, 1));
+        (void)woort_IRv2_ret(named_entry,
+            _add2(named_entry, _mul2(named_entry, head, _int(c, 100)), _add2(named_entry, first, second)));
+    }
+
     woort_IRv2Block* e = NULL;
     (void)_entry(c, &e);
-    if (e == NULL)
+    if (e == NULL || named == NULL)
         return;
 
     woort_IRv2Native* const native = woort_IRv2_native(c, &_sum_native, WOORT_IRv2_TYPE_INT, NULL, NULL);
@@ -457,7 +475,7 @@ static void _build_variadic(woort_IRv2Compiler* c)
     woort_IRv2Value* const n1 = woort_IRv2_call_native(e, native, native_args, 4);    /* 114 */
 
     /* 运行期展开：计数槽由 lowering 在运行时加出来 */
-    const woort_IRv2Value* const rest = woort_IRv2_spread_rest(e, vector, 0);
+    const woort_IRv2Value* const rest = woort_IRv2_spread_rest(e, vector, 0, true);
     const woort_IRv2Value* const rest_only[1] = { rest };
     woort_IRv2Value* const n2 = woort_IRv2_call_native(e, native, rest_only, 1);      /* 114 */
 
@@ -467,22 +485,33 @@ static void _build_variadic(woort_IRv2Compiler* c)
     _NOT_NULL(count);
 
     /* 调用脚本里的变参函数：计数槽由 lowering 在运行时加出来，具名参数照常排在展开值前面 */
-    const woort_IRv2Value* const rest2 = woort_IRv2_spread_rest(e, vector, 0);
+    const woort_IRv2Value* const rest2 = woort_IRv2_spread_rest(e, vector, 0, true);
     const woort_IRv2Value* const script_args[2] = { _int(c, 3), rest2 };
     woort_IRv2Value* const a3 = woort_IRv2_call(e, sum, script_args, 2);               /* 114 */
 
     /* 展开值前面还有静态的变参实参：计数是静态个数加上元素个数 */
-    const woort_IRv2Value* const rest3 = woort_IRv2_spread_rest(e, vector, 0);
+    const woort_IRv2Value* const rest3 = woort_IRv2_spread_rest(e, vector, 0, true);
     const woort_IRv2Value* const mixed_args[3] = { _int(c, 3), d1, rest3 };
     woort_IRv2Value* const a4 = woort_IRv2_call(e, sum, mixed_args, 3);               /* 4 + 4 + 10 */
     _NOT_NULL(rest2);
     _NOT_NULL(rest3);
 
-    const woort_IRv2Value* const results[8] = { a, b0, a2, n1, n2, count, a3, a4 };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 8));
+    /* 具名参数也接收 DYN；静态展开之后的普通变参仍按展开后的位置检查。 */
+    const woort_IRv2Value* const named_static[2] = { woort_IRv2_spread(e, vector, 2, true), d3 };
+    const woort_IRv2Value* const named_rest = woort_IRv2_spread_rest(e, vector, 1, true);
+    const woort_IRv2Value* const a5 = woort_IRv2_call(e, named, named_static, 2);     /* 4 * 100 + 10 + 100 */
+    const woort_IRv2Value* const a6 = woort_IRv2_call(e, named, &named_rest, 1);      /* 510 */
+
+    /* 非装箱模式只拆开具名 INT 参数，后面的变参保留装箱。 */
+    const woort_IRv2Value* const prefix_vector = woort_IRv2_mkvec(e, static_args, 4);
+    const woort_IRv2Value* const prefix_rest = woort_IRv2_spread_rest(e, prefix_vector, 1, false);
+    const woort_IRv2Value* const a7 = woort_IRv2_call(e, sum, &prefix_rest, 1);       /* 114 */
+
+    const woort_IRv2Value* const results[11] = { a, b0, a2, n1, n2, count, a3, a4, a5, a6, a7 };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 11));
 }
 
-static const long long g_expected_variadic[8] = { 114, 0, 14, 114, 114, 3, 114, 18 };
+static const long long g_expected_variadic[11] = { 114, 0, 14, 114, 114, 3, 114, 18, 510, 510, 114 };
 
 /* ========== 5. 闭包 ========== */
 
@@ -587,8 +616,15 @@ static void _build_closures(woort_IRv2Compiler* c)
     const woort_IRv2Value* const k789[3] = { _int(c, 7), _int(c, 8), _int(c, 9) };
     const woort_IRv2Value* const p45[2] = { _int(c, 4), _int(c, 5) };
 
+    /* 两个展开的捕获后跟一个普通捕获：按展开后的个数和顺序构造闭包。 */
+    static const woort_IRv2SpreadFieldMode copy_pair[2] = {
+        WOORT_IRv2_SPREAD_FIELD_COPY, WOORT_IRv2_SPREAD_FIELD_COPY
+    };
+    const woort_IRv2Value* const k789_args[2] = {
+        woort_IRv2_spread_struct(e, woort_IRv2_mkstruct(e, k789, 2), copy_pair, 2), k789[2],
+    };
     woort_IRv2Value* const c123 = woort_IRv2_mkclosure(e, caps, k123, 3);
-    woort_IRv2Value* const c789 = woort_IRv2_mkclosure(e, caps, k789, 3);
+    woort_IRv2Value* const c789 = woort_IRv2_mkclosure(e, caps, k789_args, 2);
     woort_IRv2Value* const r1 = woort_IRv2_call_value(e, c123, WOORT_IRv2_TYPE_INT, p45, 2);   /* 5127 */
     woort_IRv2Value* const r2 = woort_IRv2_call_value(e, c789, WOORT_IRv2_TYPE_INT, p45, 2);   /* 5793 */
 
@@ -2507,7 +2543,7 @@ int main(int argc, char** argv)
     _run_both("loops", _build_loops, NULL, NULL, g_expected_loops, 4);
     _run_both("loops(debug variables)", _build_debug, NULL, NULL, g_expected_loops, 4);
     _run_both("blocks", _build_ssa, NULL, NULL, g_expected_ssa, 7);
-    _run_both("variadic", _build_variadic, NULL, NULL, g_expected_variadic, 8);
+    _run_both("variadic", _build_variadic, NULL, NULL, g_expected_variadic, 11);
     _run_both("closures", _build_closures, NULL, &_check_exported, g_expected_closures, 10);
     _run_both("publication guards", _build_publication_guards, NULL,
         &_check_publication_guards, g_expected_publication_guards, 1);

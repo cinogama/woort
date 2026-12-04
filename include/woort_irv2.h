@@ -1127,10 +1127,11 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkunion
 /**
  * @brief Call a function of this compiler.
  *
- * @p args[i] is the argument for parameter @p i. Each argument must have the
- * type of its parameter and be available at the call. @p arg_count must equal
- * the parameter count of @p callee, or exceed it when @p callee is variadic,
- * in which case every extra argument must be of type DYN.
+ * After expansion, each ordinary argument must have the type of its parameter
+ * and be available at the call. The expanded count must equal the parameter
+ * count of @p callee, or be at least that count when @p callee is variadic.
+ * Ordinary extra arguments must be DYN. Spread items follow the caller-supplied
+ * representation contract (see Spreads).
  *
  * The result has the return type of @p callee. When that type is VOID the
  * result cannot be used.
@@ -1201,8 +1202,8 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_na
  * @param function       The function to close over. Must not be NULL.
  * @param captures       The captured values, capture 0 first. May be NULL if
  *                       @p capture_count is 0.
- * @param capture_count  Number of captured values. Must equal the captured
- *                       value count of @p function.
+ * @param capture_count  Number of list entries. After expansion the count must
+ *                       equal the captured value count of @p function.
  * @return The new closure of type CLOSURE, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkclosure(
@@ -1234,6 +1235,10 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packarg
  * woort_IRv2_mkmap(), woort_IRv2_mkstruct() and woort_IRv2_mkclosure(), where
  * it is replaced by the values it stands for. Using one anywhere else is an
  * error.
+ *
+ * The caller is responsible for matching the representation of expanded items
+ * to the consumer. Spread does not check item types against the destination
+ * or select conversions based on it. Ordinary arguments are still checked.
  * @{
  */
 
@@ -1244,7 +1249,8 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packarg
  * @param vector  The vector to take the elements from. Must be of type VEC. Must not be NULL.
  * @param count   Number of elements. At most 255.
  * @param boxed   False to pass each element unboxed, true to pass each
- *                element as its DYN box.
+ *                element as its DYN box. Unboxing uses the stored tag,
+ *                without checking an expected type.
  * @return The spread, or NULL on out-of-memory.
  * @note A vector shorter than @p count panics (index out of range) when the
  *       spread is used.
@@ -1258,30 +1264,45 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_s
 /**
  * @brief All the elements of a vector, as separate values.
  *
- * The number of elements is known only at run time. The first @p fixed_count
- * elements are passed unboxed, the remaining ones as their DYN box. A
+ * The number of elements is known only at run time. With @p boxed false,
+ * the first @p fixed_count elements are passed unboxed and the rest as DYN;
+ * with @p boxed true, all elements are passed as DYN. A
  * run-time spread must be the last element of an argument list and the only
  * one in it; it cannot be used in an element list.
  *
  * @param b            The block the spread belongs to. Must not be NULL.
  * @param vector       The vector to take the elements from. Must be of type VEC. Must not be NULL.
- * @param fixed_count  Number of leading elements to pass unboxed. At most 255.
+ * @param fixed_count  Minimum number of elements, and unboxed prefix length
+ *                     when @p boxed is false. At most 255.
+ * @param boxed        True to preserve every element as DYN.
  * @return The spread, or NULL on out-of-memory.
  * @note A vector shorter than @p fixed_count panics (index out of range).
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_rest(
     woort_IRv2Block* b,
     const woort_IRv2Value* vector,
-    uint32_t fixed_count);
+    uint32_t fixed_count,
+    bool boxed);
+
+/** @brief Explicit representation of a field in a struct spread. */
+typedef enum woort_IRv2SpreadFieldMode
+{
+    WOORT_IRv2_SPREAD_FIELD_COPY,     /**< Copy the field word unchanged. */
+    WOORT_IRv2_SPREAD_FIELD_BOX_INT,  /**< Box an INT or HANDLE field. */
+    WOORT_IRv2_SPREAD_FIELD_BOX_REAL, /**< Box a REAL field. */
+    WOORT_IRv2_SPREAD_FIELD_BOX_BOOL, /**< Box a BOOL field. */
+
+} woort_IRv2SpreadFieldMode;
 
 /**
  * @brief The fields of a struct, as separate values.
  *
- * Field @p i is passed as a value of type @p field_types[i].
+ * Field @p i is passed according to @p field_modes[i]. DYN and GC reference
+ * fields can be copied unchanged. No implicit boxing is performed.
  *
  * @param b            The block the spread belongs to. Must not be NULL.
  * @param structure    The struct to take the fields from. Must be of type STRUCT. Must not be NULL.
- * @param field_types  The type of each field, field 0 first. May be NULL if
+ * @param field_modes  The representation of each field, field 0 first. May be NULL if
  *                     @p field_count is 0.
  * @param field_count  Number of fields. At most 255.
  * @return The spread, or NULL on out-of-memory.
@@ -1289,7 +1310,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_s
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_struct(
     woort_IRv2Block* b,
     const woort_IRv2Value* structure,
-    /* OPTIONAL */ const woort_IRv2Type* field_types,
+    /* OPTIONAL */ const woort_IRv2SpreadFieldMode* field_modes,
     uint32_t field_count);
 
 /**

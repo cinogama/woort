@@ -91,10 +91,10 @@ typedef struct _woort_IRv2Item
     /* 静态展开：被展开的容器、元素下标、是否装箱、字段类型 */
     /* OPTIONAL if !m_from_spread */ const woort_IRv2Value* m_container;
     uint32_t m_element;
-    woort_IRv2Type m_field_type;
+    woort_IRv2SpreadFieldMode m_field_mode;
     bool m_from_spread;
     bool m_boxed;
-    bool m_field_is_boxed;      /* SPREAD_STRUCT 的字段 */
+    bool m_is_struct_field;      /* SPREAD_STRUCT 的字段 */
 
 } _woort_IRv2Item;
 

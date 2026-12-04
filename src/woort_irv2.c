@@ -393,7 +393,7 @@ static void _destroy_function(woort_IRv2Function* f)
     for (size_t i = 0; i < woort_vector_size(&f->m_blocks); ++i)
         _destroy_block(*(woort_IRv2Block**)woort_vector_at(&f->m_blocks, i));
 
-    /* SPREAD_STRUCT 拥有字段类型数组 */
+    /* SPREAD_STRUCT 拥有字段展开方式数组 */
     for (woort_IRv2Value* v = (woort_IRv2Value*)woort_linklist_iter(&f->m_values);
          v != NULL;
          v = (woort_IRv2Value*)woort_linklist_next(v))

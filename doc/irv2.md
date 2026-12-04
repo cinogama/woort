@@ -300,13 +300,17 @@ map 的两种写法是两个接口，值本身不区分：`set` 对应 `STIDDICT
 | 指令 | 展开的值 |
 |------|----------|
 | `woort_IRv2_spread(b, vector, count, boxed)` | 向量的前 `count` 个元素；`boxed` 决定传内容还是传 `DYN` 装箱 |
-| `woort_IRv2_spread_rest(b, vector, fixed_count)` | 向量的全部元素，个数到运行时才知道；前 `fixed_count` 个传内容，其余传装箱 |
-| `woort_IRv2_spread_struct(b, structure, field_types, count)` | 结构体的各个字段，类型由 `field_types` 给出 |
+| `woort_IRv2_spread_rest(b, vector, fixed_count, boxed)` | 向量的全部元素，个数到运行时才知道；`boxed` 为真时全部保留 `DYN` 装箱，为假时前 `fixed_count` 个拆箱、其余保留装箱 |
+| `woort_IRv2_spread_struct(b, structure, field_modes, count)` | 结构体的前 `count` 个字段，按 `const woort_IRv2SpreadFieldMode*` 指定的方式逐个展开 |
 | `woort_IRv2_spread_count(b, spread)` | `spread_rest` 的元素个数，`INT` |
 
-运行期展开（`spread_rest`）必须是参数列表的最后一个元素，并且列表里只能有一个；它不能用在元素列表里，因为容器的元素个数必须是静态的。
+结构体字段的模式为 `WOORT_IRv2_SPREAD_FIELD_COPY`（原样复制，包括已装箱的值和 GC 引用）、`WOORT_IRv2_SPREAD_FIELD_BOX_INT`（装箱 `INT` 或 `HANDLE`）、`WOORT_IRv2_SPREAD_FIELD_BOX_REAL`（装箱 `REAL`）或 `WOORT_IRv2_SPREAD_FIELD_BOX_BOOL`（装箱 `BOOL`）。向量与 map 需要装箱的元素；结构体展开不会因为目标是向量、map 或变参位置而自动装箱。
 
-`spread` 和 `spread_rest` 展开时向量不够长会 panic（index out of range）。
+调用方负责让展开出的值的表示与使用位置匹配。向量拆箱按存储的标签进行，不会根据目标位置检查类型或转换。非展开的实参和捕获仍按展开后的位置检查类型（在有签名的地方），包括静态展开之后的普通值。
+
+运行期展开（`spread_rest`）必须是参数列表的最后一项，并且列表里只能有一个运行期展开；它不能用在元素列表里，因为容器的元素个数必须是静态的。直接调用变参函数时，静态实参与 `fixed_count` 合计必须覆盖所有具名参数；如果由 `boxed = true` 的展开提供具名参数，这些参数必须接收 `DYN`。
+
+向量长度不足 `spread` 的 `count` 或 `spread_rest` 的 `fixed_count` 时，展开会 panic（index out of range）；`spread_rest` 的最小长度要求与 `boxed` 无关。
 
 ### 原子操作与一次性初始化
 
@@ -386,13 +390,13 @@ sp ──────────────   函数体内 sp 停在这里（�
 |--------------|------------------|
 | `spread`，传内容 | `LDIDVEC` |
 | `spread`，传装箱 | `LDIDVECX` |
-| `spread_struct` 的字段 | `LDIDSTRUCT`；按声明的字段类型要装箱时是 `LDIDSTBOX{I,R,B}` |
+| `spread_struct` 的字段 | `COPY` 用 `LDIDSTRUCT`；`BOX_INT`、`BOX_REAL`、`BOX_BOOL` 分别用 `LDIDSTBOXI`、`LDIDSTBOXR`、`LDIDSTBOXB` |
 
 运行期展开（`spread_rest`）的个数到运行时才知道，只能走压栈路径（见[窗口的上限与压栈路径](#窗口的上限与压栈路径)），所以它只能出现在实参列表里：
 
-1. `UNPACKVECALL` 把向量的全部元素压栈（自带栈检查），前 `fixed_count` 个拆箱，并写出元素个数。
+1. `boxed` 为假时用 `UNPACKVECALL`，拆箱前 `fixed_count` 个元素；为真时用 `UNPACKVECXALL`，全部元素保留装箱。两条指令都检查最小长度和栈空间，压入向量的全部元素，并写出元素个数。
 2. 展开值之前的静态实参逆序 `PUSHCHK`。
-3. 计数槽：没有静态实参时就是 `UNPACKVECALL` 写出的元素个数，否则是一条 `ADDI` 把静态个数加上去；然后 `PUSHCHK`。
+3. 计数槽：没有静态实参时就是解包指令写出的元素个数，否则是一条 `ADDI` 把静态个数加上去；然后 `PUSHCHK`。
 4. 调用指令（`argc` 是静态个数加 1）。
 5. `POPRS` 弹出展开的元素，`sp` 回到窗口底；静态压入的实参由调用指令自己弹掉。
 

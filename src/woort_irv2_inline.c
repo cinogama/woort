@@ -1520,24 +1520,24 @@ static bool _clone_prepare(
 
                 if (spread->m_kind == WOORT_IRv2_VALUE_SPREAD_STRUCT)
                 {
-                    /* 字段类型数组归展开值自己所有（随函数的值池释放） */
-                    woort_IRv2Type* field_types = NULL;
+                    /* 字段展开方式数组归展开值自己所有（随函数的值池释放） */
+                    woort_IRv2SpreadFieldMode* field_modes = NULL;
                     if (spread->m_index != 0)
                     {
-                        field_types = (woort_IRv2Type*)malloc(
-                            (size_t)spread->m_index * sizeof(woort_IRv2Type));
-                        if (field_types != NULL)
-                            memcpy(field_types, spread->m_extra,
-                                (size_t)spread->m_index * sizeof(woort_IRv2Type));
+                        field_modes = (woort_IRv2SpreadFieldMode*)malloc(
+                            (size_t)spread->m_index * sizeof(woort_IRv2SpreadFieldMode));
+                        if (field_modes != NULL)
+                            memcpy(field_modes, spread->m_extra,
+                                (size_t)spread->m_index * sizeof(woort_IRv2SpreadFieldMode));
                     }
 
-                    if (spread->m_index != 0 && field_types == NULL)
+                    if (spread->m_index != 0 && field_modes == NULL)
                     {
                         ok = false;
                         break;
                     }
 
-                    copy->m_extra = field_types;
+                    copy->m_extra = field_modes;
                 }
                 else if (spread->m_kind == WOORT_IRv2_VALUE_SPREAD_REST && spread->m_extra != NULL)
                 {

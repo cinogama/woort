@@ -1690,12 +1690,12 @@ static void _build_sink(woort_IRv2Compiler* c)
     const woort_IRv2Value* const r_map = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, two);       /* 20 */
 
     /* struct 的字段展开成 mix 的三个实参 */
-    static const woort_IRv2Type field_types[3] = {
-        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_REAL, WOORT_IRv2_TYPE_BOOL
+    static const woort_IRv2SpreadFieldMode field_modes[3] = {
+        WOORT_IRv2_SPREAD_FIELD_COPY, WOORT_IRv2_SPREAD_FIELD_COPY, WOORT_IRv2_SPREAD_FIELD_COPY
     };
     const woort_IRv2Value* const fields[3] = { seven, _real(c, 2.5), _bool(c, true) };
     woort_IRv2Value* const s = woort_IRv2_mkstruct(e, fields, 3);
-    const woort_IRv2Value* const unpacked[1] = { woort_IRv2_spread_struct(e, s, field_types, 3) };
+    const woort_IRv2Value* const unpacked[1] = { woort_IRv2_spread_struct(e, s, field_modes, 3) };
     const woort_IRv2Value* const r_fields = woort_IRv2_call(e, mix, unpacked, 1);             /* 10 */
 
     /* 带变量的循环：i 从 0 到 4，acc 累加 countdown(i) */
@@ -1755,7 +1755,7 @@ static void _build_sink(woort_IRv2Compiler* c)
     woort_IRv2Native* const native = woort_IRv2_native(c, &_sink_native, WOORT_IRv2_TYPE_INT, NULL, NULL);
     _NOT_NULL(native);
 
-    const woort_IRv2Value* const rest_args[1] = { woort_IRv2_spread_rest(c3, v, 0) };
+    const woort_IRv2Value* const rest_args[1] = { woort_IRv2_spread_rest(c3, v, 0, false) };
     const woort_IRv2Value* const r_rest = woort_IRv2_call_native(c3, native, rest_args, 1);   /* 6 */
 
     /* 130 个捕获的闭包：超出窗口的 98 个槽临时预留 */

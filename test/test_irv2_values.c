@@ -175,10 +175,16 @@ static void _build_spreads(woort_IRv2Compiler* c)
     if (e == NULL)
         return;
 
-    static const woort_IRv2Type three[3] = {
-        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_REAL, WOORT_IRv2_TYPE_BOOL
+    static const woort_IRv2SpreadFieldMode copy_three[3] = {
+        WOORT_IRv2_SPREAD_FIELD_COPY, WOORT_IRv2_SPREAD_FIELD_COPY, WOORT_IRv2_SPREAD_FIELD_COPY
     };
-    static const woort_IRv2Type two[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+    static const woort_IRv2SpreadFieldMode boxed_three[3] = {
+        WOORT_IRv2_SPREAD_FIELD_BOX_INT, WOORT_IRv2_SPREAD_FIELD_BOX_REAL,
+        WOORT_IRv2_SPREAD_FIELD_BOX_BOOL
+    };
+    static const woort_IRv2SpreadFieldMode copy_two[2] = {
+        WOORT_IRv2_SPREAD_FIELD_COPY, WOORT_IRv2_SPREAD_FIELD_COPY
+    };
 
     const woort_IRv2Value* const v_items[3] = { _int(c, 1), _real(c, 2.75), _bool(c, true) };
     woort_IRv2Value* const v = woort_IRv2_mkvec(e, v_items, 3);
@@ -189,8 +195,8 @@ static void _build_spreads(woort_IRv2Compiler* c)
     const woort_IRv2Value* const unpacked[1] = { woort_IRv2_spread(e, v, 3, false) };
     woort_IRv2Value* const r1 = woort_IRv2_call(e, mix, unpacked, 1);                                    /* 1 + 2 + 1 */
 
-    /* 结构体展开进调用：字段按声明的类型原样传 */
-    const woort_IRv2Value* const fields[1] = { woort_IRv2_spread_struct(e, s, three, 3) };
+    /* COPY：结构体的裸字段原样传给对应类型的参数。 */
+    const woort_IRv2Value* const fields[1] = { woort_IRv2_spread_struct(e, s, copy_three, 3) };
     woort_IRv2Value* const r2 = woort_IRv2_call(e, mix, fields, 1);                                      /* 5 + 6 + 0 */
 
     /* 装箱的展开进向量，后面还跟着静态值 */
@@ -201,7 +207,7 @@ static void _build_spreads(woort_IRv2Compiler* c)
     woort_IRv2Value* const w2 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_BOOL, w, _int(c, 2)));       /* 1 */
 
     /* 结构体展开进向量：裸的整数族与 REAL 字段读出来就装箱 */
-    const woort_IRv2Value* const boxed_items[1] = { woort_IRv2_spread_struct(e, s, three, 3) };
+    const woort_IRv2Value* const boxed_items[1] = { woort_IRv2_spread_struct(e, s, boxed_three, 3) };
     woort_IRv2Value* const boxed = woort_IRv2_mkvec(e, boxed_items, 1);
     woort_IRv2Value* const x0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, boxed, _int(c, 0));                 /* 5 */
     woort_IRv2Value* const x1 = _to_int(e, woort_IRv2_get(e, WOORT_IRv2_TYPE_REAL, boxed, _int(c, 1)));    /* 6 */
@@ -210,13 +216,15 @@ static void _build_spreads(woort_IRv2Compiler* c)
     /* 展开混在静态值之间 */
     const woort_IRv2Value* const pair_items[2] = { _int(c, 10), _int(c, 11) };
     woort_IRv2Value* const pair = woort_IRv2_mkstruct(e, pair_items, 2);
-    const woort_IRv2Value* const pair_fields[1] = { woort_IRv2_spread_struct(e, pair, two, 2) };
+    const woort_IRv2Value* const pair_fields[1] = { woort_IRv2_spread_struct(e, pair, copy_two, 2) };
     woort_IRv2Value* const r3 = woort_IRv2_call(e, add, pair_fields, 1);                                 /* 21 */
 
-    const woort_IRv2Value* const tail_items[2] = { _real(c, 7.5), _bool(c, true) };
-    woort_IRv2Value* const tail = woort_IRv2_mkvec(e, tail_items, 2);
-    const woort_IRv2Value* const mixed[2] = { _int(c, 100), woort_IRv2_spread(e, tail, 2, false) };
-    woort_IRv2Value* const r4 = woort_IRv2_call(e, mix, mixed, 2);                                       /* 100 + 7 + 1 */
+    const woort_IRv2Value* const middle = _real(c, 7.5);
+    woort_IRv2Value* const middle_vec = woort_IRv2_mkvec(e, &middle, 1);
+    const woort_IRv2Value* const mixed[3] = {
+        _int(c, 100), woort_IRv2_spread(e, middle_vec, 1, false), _bool(c, true),
+    };
+    woort_IRv2Value* const r4 = woort_IRv2_call(e, mix, mixed, 3);                                       /* 100 + 7 + 1 */
 
     /* 装箱的展开当 map 的键值对 */
     const woort_IRv2Value* const kv_items[2] = { _int(c, 1), _int(c, 10) };
@@ -225,27 +233,36 @@ static void _build_spreads(woort_IRv2Compiler* c)
     woort_IRv2Value* const m = woort_IRv2_mkmap(e, pairs, 1);
     woort_IRv2Value* const m0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, _int(c, 1));                    /* 10 */
 
-    /* 一个向量由多个展开拼成：列表只有 3 项，展开成 25 个值 */
+    /* 展开后的 34 个元素超过窗口上限；压栈路径也要按字段模式装箱。 */
     const woort_IRv2Value* ten_items[10];
     for (uint32_t k = 0; k < 10; ++k)
         ten_items[k] = _int(c, (woort_Int)k + 1);
     woort_IRv2Value* const ten = woort_IRv2_mkvec(e, ten_items, 10);
 
-    const woort_IRv2Value* const joined[3] = {
+    const woort_IRv2Value* const joined[5] = {
         woort_IRv2_spread(e, ten, 10, true),
         woort_IRv2_spread(e, ten, 10, true),
-        woort_IRv2_spread(e, ten, 5, true),
+        woort_IRv2_spread(e, ten, 10, true),
+        woort_IRv2_spread_struct(e, s, boxed_three, 3),
+        _int(c, 99),
     };
-    woort_IRv2Value* const joined_vector = woort_IRv2_mkvec(e, joined, 3);
-    woort_IRv2Value* const j0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, joined_vector, _int(c, 0));    /* 1 */
-    woort_IRv2Value* const j10 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, joined_vector, _int(c, 10));  /* 1 */
-    woort_IRv2Value* const j24 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, joined_vector, _int(c, 24));  /* 5 */
+    woort_IRv2Value* const joined_vector = woort_IRv2_mkvec(e, joined, 5);
+    const woort_IRv2Value* const j0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, joined_vector, _int(c, 0));
+    const woort_IRv2Value* const j29 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, joined_vector, _int(c, 29));
+    const woort_IRv2Value* const j30 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, joined_vector, _int(c, 30));
+    const woort_IRv2Value* const j31 = _to_int(e,
+        woort_IRv2_get(e, WOORT_IRv2_TYPE_REAL, joined_vector, _int(c, 31)));
+    const woort_IRv2Value* const j32 = _to_int(e,
+        woort_IRv2_get(e, WOORT_IRv2_TYPE_BOOL, joined_vector, _int(c, 32)));
+    const woort_IRv2Value* const j33 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, joined_vector, _int(c, 33));
 
-    const woort_IRv2Value* const results[14] = { r1, r2, w3, w1, w2, x0, x1, x2, r3, r4, m0, j0, j10, j24 };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 14));
+    const woort_IRv2Value* const results[17] = {
+        r1, r2, w3, w1, w2, x0, x1, x2, r3, r4, m0, j0, j29, j30, j31, j32, j33,
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 17));
 }
 
-static const long long g_expected_spreads[14] = { 4, 11, 7, 2, 1, 5, 6, 0, 21, 108, 10, 1, 1, 5 };
+static const long long g_expected_spreads[17] = { 4, 11, 7, 2, 1, 5, 6, 0, 21, 108, 10, 1, 10, 5, 6, 0, 99 };
 
 /* ========== 3. 转换 ========== */
 
@@ -1147,7 +1164,7 @@ static void _build_panic_short_rest(woort_IRv2Compiler* c)
     const woort_IRv2Value* const items[1] = { _int(c, 1) };
     woort_IRv2Value* const v = woort_IRv2_mkvec(e, items, 1);
 
-    const woort_IRv2Value* const args[1] = { woort_IRv2_spread_rest(e, v, 2) };
+    const woort_IRv2Value* const args[1] = { woort_IRv2_spread_rest(e, v, 2, false) };
     const woort_IRv2Value* const result[1] = { woort_IRv2_call_native(e, native, args, 1) };
 
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
@@ -1210,7 +1227,7 @@ int main(int argc, char** argv)
     (void)printf("\n=== IRv2 (high-level typed SSA IR): values ===\n\n");
 
     _run_both("containers", _build_containers, NULL, NULL, g_expected_containers, 30);
-    _run_both("spreads", _build_spreads, NULL, NULL, g_expected_spreads, 14);
+    _run_both("spreads", _build_spreads, NULL, NULL, g_expected_spreads, 17);
     _run_both("casts", _build_casts, NULL, NULL, g_expected_casts, 34);
     _run_both("memory", _build_memory, NULL, &_after_memory, g_expected_memory, 9);
     _run_both("misc", _build_misc, NULL, NULL, g_expected_misc, 24);

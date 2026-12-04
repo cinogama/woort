@@ -106,7 +106,7 @@ typedef enum woort_IRv2ValueKind
 } woort_IRv2ValueKind;
 
 /* woort_IRv2Value::m_flags */
-#define WOORT_IRV2_VALUE_SPREAD_BOXED 0x01 /* SPREAD：元素以 DYN 装箱传入 */
+#define WOORT_IRV2_VALUE_SPREAD_BOXED 0x01 /* SPREAD / SPREAD_REST：元素以 DYN 装箱传入 */
 #define WOORT_IRV2_VALUE_HAS_LIR      0x02 /* lowering：m_lir 已经确定 */
 #define WOORT_IRV2_VALUE_SUNK         0x04 /* lowering：结果直接写进窗口槽，没有自己的寄存器 */
 #define WOORT_IRV2_VALUE_DIRECT       0x08 /* lowering：结果直接写进块参数的寄存器，m_extra 是那个参数 */
@@ -143,7 +143,7 @@ struct woort_IRv2Value
     /*
      * VAR_REF：读的变量；BLOCK_PARAM（变量提升生成的）：所属的变量，出 SSA 据此让同一个变量的
      * 两个块参数在互不干扰时共用寄存器；
-     * SPREAD_REST：它的元素个数（由消费它的指令定义）；SPREAD_STRUCT：字段类型数组；
+     * SPREAD_REST：它的元素个数（由消费它的指令定义）；SPREAD_STRUCT：字段展开方式数组；
      * RESULT（DIRECT）：结果直接写进的块参数；其余为 NULL
      */
     const void* m_extra;

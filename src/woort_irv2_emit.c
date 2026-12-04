@@ -208,8 +208,7 @@ static bool _reserve_items(
  * （L->m_rest 记下它在列表里的位置）。之后 m_item_base 指向这一段、m_item_next 越过它：
  * 嵌套在它里面发射的消费者用后面的位置，调用方用完把两个下标退回去。
  *
- * element_list：值是容器的元素。字段按声明的类型读出来是裸的值，放进容器要装箱；
- * 调用变参函数时落在变参部分的字段同样装箱，那里的实参都是 DYN。
+ * 静态展开的表示方式由调用方明确指定，不依赖消费者。
  *
  * 变参函数的调用在最前面留一个计数槽：全是静态实参时它是一个常量；
  * 带运行期展开时个数要到运行时才加得出来，由压栈路径补上。
@@ -220,17 +219,9 @@ static uint32_t _expand_items(
     const woort_IRv2Op* op,
     uint32_t* out_static_before)
 {
-    const bool element_list =
-        op->m_kind == WOORT_IRV2_OP_MKVEC ||
-        op->m_kind == WOORT_IRV2_OP_MKMAP ||
-        op->m_kind == WOORT_IRV2_OP_MKSTRUCT;
-
     const bool variadic_call =
         op->m_kind == WOORT_IRV2_OP_CALL &&
         ((const woort_IRv2Function*)op->m_aux)->m_variadic;
-    const uint32_t named = variadic_call
-        ? ((const woort_IRv2Function*)op->m_aux)->m_param_count
-        : 0;
 
     const bool count_slot = variadic_call && op->m_static_count != UINT32_MAX;
 
@@ -267,7 +258,7 @@ static uint32_t _expand_items(
                 item->m_container = a->m_a;
                 item->m_element = j;
                 item->m_boxed = (a->m_flags & WOORT_IRV2_VALUE_SPREAD_BOXED) != 0;
-                item->m_field_is_boxed = false;
+                item->m_is_struct_field = false;
             }
             count += a->m_index;
             position += a->m_index;
@@ -275,16 +266,14 @@ static uint32_t _expand_items(
 
         case WOORT_IRv2_VALUE_SPREAD_STRUCT:
         {
-            const woort_IRv2Type* const types = (const woort_IRv2Type*)a->m_extra;
+            const woort_IRv2SpreadFieldMode* const modes = (const woort_IRv2SpreadFieldMode*)a->m_extra;
             for (uint32_t j = 0; j < a->m_index; ++j, ++item)
             {
                 item->m_from_spread = true;
                 item->m_container = a->m_a;
                 item->m_element = j;
-                item->m_field_type = types[j];
-                item->m_boxed = _woort_IRv2_type_needs_boxing(types[j]) &&
-                    (element_list || (variadic_call && position + j >= named));
-                item->m_field_is_boxed = true;
+                item->m_field_mode = modes[j];
+                item->m_is_struct_field = true;
             }
             count += a->m_index;
             position += a->m_index;
@@ -779,7 +768,7 @@ static bool _emit_spread_item(
     if (container == NULL)
         return false;
 
-    if (!item->m_field_is_boxed)
+    if (!item->m_is_struct_field)
     {
         woort_IRValue* const index = _int_lir(L, (woort_Int)item->m_element);
         if (index == NULL)
@@ -790,20 +779,23 @@ static bool _emit_spread_item(
             : woort_IR_LDIDVEC(lf, dst, container, index);
     }
 
-    if (!item->m_boxed)
+    switch (item->m_field_mode)
+    {
+    case WOORT_IRv2_SPREAD_FIELD_COPY:
         return woort_IR_LDIDSTRUCT(lf, dst, container, item->m_element);
 
-    switch (item->m_field_type)
-    {
-    case WOORT_IRv2_TYPE_REAL:
+    case WOORT_IRv2_SPREAD_FIELD_BOX_REAL:
         return woort_IR_LDIDSTBOXR(lf, dst, container, item->m_element);
 
-    case WOORT_IRv2_TYPE_BOOL:
+    case WOORT_IRv2_SPREAD_FIELD_BOX_BOOL:
         return woort_IR_LDIDSTBOXB(lf, dst, container, item->m_element);
 
-    default:
+    case WOORT_IRv2_SPREAD_FIELD_BOX_INT:
         return woort_IR_LDIDSTBOXI(lf, dst, container, item->m_element);
     }
+
+    assert(false);
+    return false;
 }
 
 /* 向量和 map 里放的都是装箱：整数族与 REAL 的值要装箱；其它容器与调用原样 */
@@ -939,7 +931,7 @@ static bool _push_item(
  * 每个值一条带栈检查的压栈，消费指令用会弹栈的形式，sp 自己回到窗口底。
  *
  * 带运行期展开的调用（展开值在列表的最后）：
- *   UNPACKVECALL 把向量的全部元素压栈（自带栈检查），前 fixed_count 个拆箱，并写出元素个数；
+ *   UNPACKVECALL / UNPACKVECXALL 按展开模式压入向量的全部元素，并写出元素个数；
  *   展开值之前的静态值逆序压栈，最后压计数；调用之后 POPRS 弹出元素，静态压入的部分由调用指令自己弹掉。
  *
  * 没有运行期展开时，值按读序从靠后的到靠前的压栈（第一项在栈顶），然后是 MK* 或者带 argc 的调用。
@@ -975,7 +967,9 @@ static bool _emit_push_path(
         woort_IRValue* const count_lir = _lir(L, element_count);
         woort_IRValue* const vector = _lir(L, spread->m_a);
         if (count_lir == NULL || vector == NULL ||
-            !woort_IR_UNPACKVECALL(lf, count_lir, (uint8_t)spread->m_index, vector))
+            !((spread->m_flags & WOORT_IRV2_VALUE_SPREAD_BOXED) != 0
+                ? woort_IR_UNPACKVECXALL(lf, count_lir, (uint8_t)spread->m_index, vector)
+                : woort_IR_UNPACKVECALL(lf, count_lir, (uint8_t)spread->m_index, vector)))
         {
             return false;
         }
