@@ -263,15 +263,29 @@ static bool _add_edge(
     edge.m_if_true = if_true;
     woort_vector_init(&edge.m_promoted, sizeof(const woort_IRv2Value*));
 
+    const size_t edge_count = woort_vector_size(&from_info->m_edges);
+    const size_t pred_count = woort_vector_size(&target_info->m_preds);
+    if (!woort_vector_reserve(&from_info->m_edges, edge_count + 1) ||
+        !woort_vector_reserve(&target_info->m_preds, pred_count + 1))
+    {
+        woort_vector_deinit(&edge.m_promoted);
+        return false;
+    }
+
+    const uint32_t edge_index = (uint32_t)edge_count;
     if (!woort_vector_push_back(&from_info->m_edges, 1, &edge))
     {
         woort_vector_deinit(&edge.m_promoted);
         return false;
     }
 
-    const _woort_IRv2PredRef ref = { from->m_index, (uint32_t)(woort_vector_size(&from_info->m_edges) - 1) };
+    const _woort_IRv2PredRef ref = { from->m_index, edge_index };
     if (!woort_vector_push_back(&target_info->m_preds, 1, &ref))
+    {
+        (void)woort_vector_pop_back(&from_info->m_edges);
+        woort_vector_deinit(&edge.m_promoted);
         return false;
+    }
 
     ++target_info->m_pred_count;
     return true;
