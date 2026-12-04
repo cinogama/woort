@@ -5,7 +5,8 @@
  *   2. shapes   —— 单块 / 多块 / 多返回 / VOID / 无返回 / 带变量 / 带块参数的被调方，以及被调方的变量读取换算到调用点、
  *                  调用方自己的变量跨过调用点、调用在调用方的循环里：结果与指令形状
  *   3. nested   —— 多层内联与菱形调用
- *   4. guards   —— 递归只展开一层（正在内联自身就停；调用方自己写的调用不受影响）、变参、捕获、展开实参、once、debugtrap、调试变量模式：不内联
+ *   4. guards   —— 递归只展开一层（正在内联自身就停；调用方自己写的调用不受影响）、变参、捕获、展开实参、once、debugtrap、调试变量模式：不内联；
+ *                  被调方函数体里的运行期展开随函数体克隆（不问 / 读元素个数）
  *   5. simplify —— 常量折叠（含除零与 INT64_MIN / -1 保留 panic）、常量分支剪枝、直线块合并
  *   6. budget   —— 调用方体积预算与栈槽预算：超出的调用点不内联
  *   7. compat   —— srcloc 与 woort_IRv2_function_address()：被调方原样保留
@@ -301,6 +302,33 @@ static woort_Int _call_arg_of(const char* name, _Build build, _Before before, in
 
     _dispose(&m);
     return value;
+}
+
+/*
+ * 在给定挡位下编译，返回 main 里运行期展开的压入指令（UNPACKVECALL / UNPACKVECXALL）的条数。
+ * 被调方函数体里那次带运行期展开的调用内联之后落在 main 里；内联前后 main 的调用条数相同
+ * （少一次对被调方的调用，多一次它函数体里的调用），所以看这种指令在不在。
+ */
+static long long _unpack_count(_Build build, _Before before, int level)
+{
+    g_run_tag = "unpack count";
+    _Module m;
+    const int saved = g_woort_settings.m_optimize_inline_call;
+    g_woort_settings.m_optimize_inline_call = level;
+
+    _compile(build, before, &m);
+
+    g_woort_settings.m_optimize_inline_call = saved;
+
+    long long unpacks = -1;
+    const _Fn* const fn = _decoded(&m, "main");
+    if (fn == NULL)
+        _fail("main not decoded");
+    else
+        unpacks = (long long)(_count_mnemonic(fn, "UNPACKVECALL") + _count_mnemonic(fn, "UNPACKVECXALL"));
+
+    _dispose(&m);
+    return unpacks;
 }
 
 /* 在指定挡位下跑解释器与 JIT，核对单元素结果；jit_linked 报告 JIT 是否生效 */
@@ -1183,6 +1211,89 @@ static void _build_spread_call(woort_IRv2Compiler* c)
     _ret_vec(e, woort_IRv2_call(e, f, &spread, 1)); /* 7 */
 }
 
+/* sink(n: int, ...rest) -> int：变参部分收成向量，n * 100 + rest[0] * 10 + rest[1]（元素是装箱的整数） */
+static woort_IRv2Function* _make_sink(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const sink =
+        woort_IRv2_function(c, "sink", g_one_int, 1, true, NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    _NOT_NULL(sink);
+
+    const woort_IRv2Value* const rest = woort_IRv2_packargs(e);
+    const woort_IRv2Value* const first =
+        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, rest, _int(c, 0), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const second =
+        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, rest, _int(c, 1), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT);
+    (void)woort_IRv2_ret(e, _add2(e, _mul2(e, woort_IRv2_param(sink, 0), _int(c, 100)),
+        _add2(e, _mul2(e, first, _int(c, 10)), second)));
+    return sink;
+}
+
+/*
+ * 被调方的函数体里有一次带运行期展开的变参调用。调用点自己的实参里没有展开值，不在硬门禁之列，
+ * 展开值随函数体克隆进调用方。
+ *     wrapper() = sink(3, [4, 10]...)      —— 350
+ *     main      = [wrapper()]
+ * wrapper 不问展开的元素个数（spread_count 是可选的）：克隆出来的展开值也没有计数值，
+ * 元素个数由 lowering 发射克隆出来的那次调用时创建。
+ */
+static void _build_spread_body(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    const woort_IRv2Function* const sink = _make_sink(c);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const wrapper = _marked(c, "wrapper", NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    {
+        const woort_IRv2Value* const items[2] = {
+            woort_IRv2_const_box(c, _int(c, 4)), woort_IRv2_const_box(c, _int(c, 10))
+        };
+        /* 具名参数是展开值之前的静态实参：计数槽 = 1 + 元素个数 */
+        const woort_IRv2Value* const args[2] = { _int(c, 3), woort_IRv2_spread_rest(e, woort_IRv2_mkvec(e, items, 2), 0, true) };
+        (void)woort_IRv2_ret(e, woort_IRv2_call(e, sink, args, 2));
+    }
+
+    e = _entry_vec(c);
+    _ret_vec(e, woort_IRv2_call(e, wrapper, NULL, 0));
+}
+
+/*
+ * 被调方函数体里的运行期展开在入口块之外的块里，被调方还读了它的元素个数：
+ *     wrapper(x) = x < 0 ? -1 : (sink(3, [4, 10]...) + 元素个数)     —— 352
+ *     main       = [wrapper(1) + wrapper(-1)]                          —— 351
+ * 计数值随展开值一起克隆，定义点是克隆出来的那次调用，后面的加法读得到它。
+ * 条件来自全局槽：两个分支都留下，两条路径都跑到。
+ */
+static void _build_spread_body_count(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    const woort_IRv2Function* const sink = _make_sink(c);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const wrapper = _marked(c, "wrapper", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const negative = _block(wrapper);
+        woort_IRv2Block* const more = _block(wrapper);
+        (void)woort_IRv2_cond_br(e, _less(e, woort_IRv2_param(wrapper, 0), _int(c, 0)),
+            negative, NULL, 0, more, NULL, 0);
+        (void)woort_IRv2_ret(negative, _int(c, -1));
+
+        const woort_IRv2Value* const items[2] = {
+            woort_IRv2_const_box(c, _int(c, 4)), woort_IRv2_const_box(c, _int(c, 10))
+        };
+        const woort_IRv2Value* const rest = woort_IRv2_spread_rest(more, woort_IRv2_mkvec(more, items, 2), 0, true);
+        const woort_IRv2Value* const args[2] = { _int(c, 3), rest };
+        (void)woort_IRv2_ret(more, _add2(more, woort_IRv2_call(more, sink, args, 2), woort_IRv2_spread_count(more, rest)));
+    }
+
+    woort_IRv2Global* const x = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "x");
+    e = _entry_vec(c);
+    (void)woort_IRv2_store(e, x, _int(c, 1));
+    const woort_IRv2Value* const a = _call1(e, wrapper, woort_IRv2_load(e, x));
+    (void)woort_IRv2_store(e, x, _int(c, -1));
+    _ret_vec(e, _add2(e, a, _call1(e, wrapper, woort_IRv2_load(e, x))));
+}
+
 /* once 与 debugtrap：挡位 2 下不内联（策略门禁），标 MARKED 则照常内联 */
 static void _build_once(woort_IRv2Compiler* c)
 {
@@ -1314,6 +1425,21 @@ static void _check_guards(void)
     _expect_calls("captured(direct)", _build_captured_direct, _before_always_all, 2, captured_calls);
     _expect_calls("spread", _build_spread_call, _before_always_all, 2, main_call);
 
+    /*
+     * 被调方函数体里的运行期展开不在门禁之列：随函数体克隆进调用方，展开的压入指令落在 main 里。
+     * wrapper 不问元素个数（计数值按需创建）：克隆出来的展开值没有计数值。
+     * 没有标注时挡位 2 下由成本模型选中（Release 的默认挡位）。
+     */
+    _check_int("spread body: unpack in main (always)", _unpack_count(_build_spread_body, _before_always_all, 0), 1);
+    _check_int("spread body: unpack in main (heuristic)", _unpack_count(_build_spread_body, NULL, 2), 1);
+    _check_int("spread body: unpack in main (never)", _unpack_count(_build_spread_body, _before_never_all, 2), 0);
+
+    /* 被调方读了元素个数：计数值随展开值克隆，定义点挪到克隆出来的那次调用上（两条路径各一条） */
+    _check_int("spread body count: unpacks in main (always)",
+        _unpack_count(_build_spread_body_count, _before_always_all, 0), 2);
+    _check_int("spread body count: unpacks in main (never)",
+        _unpack_count(_build_spread_body_count, _before_never_all, 2), 0);
+
     /* once / debugtrap：挡位 2 不内联（策略），标 MARKED 在挡位 1 下照常内联 */
     _expect_calls("once", _build_once, NULL, 2, main_call);
     _expect_calls("debugtrap", _build_debugtrap, NULL, 2, main_call);
@@ -1336,6 +1462,10 @@ static void _check_guards(void)
     _run_at("variadic", 2, _build_variadic, _before_always_all, 7);
     _run_at("captured", 2, _build_captured, _before_always_all, 15);
     _run_at("spread", 2, _build_spread_call, _before_always_all, 7);
+    _run_at("spread body", 2, _build_spread_body, NULL, 350);
+    _run_at("spread body (never)", 2, _build_spread_body, _before_never_all, 350);
+    _run_at("spread body count", 2, _build_spread_body_count, _before_always_all, 351);
+    _run_at("spread body count (never)", 2, _build_spread_body_count, _before_never_all, 351);
     _run_at("once", 1, _build_once, _before_mark_all, 4);
     _run_at("debugtrap", 1, _build_debugtrap, _before_mark_all, 5);
 

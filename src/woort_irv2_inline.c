@@ -1633,8 +1633,12 @@ static bool _clone_ops(_Clone* k, const woort_IRv2Block* source, uint32_t begin,
                         spread->m_def_block = to;
                         spread->m_def_op = position;
 
-                        ((woort_IRv2Value*)spread->m_extra)->m_def_block = to;
-                        ((woort_IRv2Value*)spread->m_extra)->m_def_op = position;
+                        /* 元素个数的值按需创建（woort_IRv2_spread_count）：被调方没有请求过时克隆也没有 */
+                        if (spread->m_extra != NULL)
+                        {
+                            ((woort_IRv2Value*)spread->m_extra)->m_def_block = to;
+                            ((woort_IRv2Value*)spread->m_extra)->m_def_op = position;
+                        }
                     }
 
                     args[a] = spread;
