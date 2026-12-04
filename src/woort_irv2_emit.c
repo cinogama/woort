@@ -417,7 +417,8 @@ static const woort_IRv2Op* _fused_field_box(
         (const woort_IRv2Op*)L->m_block->m_ops.m_data + field->m_def_op;
 
     if (get->m_kind != WOORT_IRV2_OP_GET ||
-        get->m_a->m_type != WOORT_IRv2_TYPE_STRUCT)
+        get->m_a->m_type != WOORT_IRv2_TYPE_STRUCT ||
+        get->m_immediate > UINT8_MAX)
     {
         return NULL;
     }
@@ -461,9 +462,6 @@ static bool _emit_get(
     woort_IRFunction* const lf = L->m_lir;
     const woort_IRv2Type container_type = op->m_a->m_type;
 
-    /* 读出来的类型：整数族与 REAL 要拆箱，其余类型装箱就是它自己 */
-    const bool unboxed = _woort_IRv2_type_needs_boxing(op->m_result->m_type);
-
     woort_IRValue* const container = _lir(L, op->m_a);
     if (container == NULL)
         return false;
@@ -476,9 +474,7 @@ static bool _emit_get(
         if (index == NULL)
             return false;
 
-        return unboxed
-            ? woort_IR_LDIDVEC(lf, dst, container, index)
-            : woort_IR_LDIDVECX(lf, dst, container, index);
+        return woort_IR_LDIDVECX(lf, dst, container, index);
     }
 
     case WOORT_IRv2_TYPE_MAP:
@@ -492,20 +488,16 @@ static bool _emit_get(
         {
         case WOORT_IRv2_TYPE_INT:
         case WOORT_IRv2_TYPE_HANDLE:
-            return unboxed ? woort_IR_LDIDDICTI(lf, dst, container, key)
-                           : woort_IR_LDIDDICTIX(lf, dst, container, key);
+            return woort_IR_LDIDDICTIX(lf, dst, container, key);
 
         case WOORT_IRv2_TYPE_REAL:
-            return unboxed ? woort_IR_LDIDDICTR(lf, dst, container, key)
-                           : woort_IR_LDIDDICTRX(lf, dst, container, key);
+            return woort_IR_LDIDDICTRX(lf, dst, container, key);
 
         case WOORT_IRv2_TYPE_BOOL:
-            return unboxed ? woort_IR_LDIDDICTB(lf, dst, container, key)
-                           : woort_IR_LDIDDICTBX(lf, dst, container, key);
+            return woort_IR_LDIDDICTBX(lf, dst, container, key);
 
         default:
-            return unboxed ? woort_IR_LDIDDICTX(lf, dst, container, key)
-                           : woort_IR_LDIDDICTXX(lf, dst, container, key);
+            return woort_IR_LDIDDICTXX(lf, dst, container, key);
         }
     }
 
@@ -520,9 +512,7 @@ static bool _emit_get(
         /* 结构体：字段按下标读，读出来就是存进去的样子 */
         assert(container_type == WOORT_IRv2_TYPE_STRUCT);
 
-        const woort_Int field =
-            _woort_IRv2_constant_at(L->m_compiler, _woort_IRv2_root(op->m_b)->m_index)->m_int;
-        return woort_IR_LDIDSTRUCT(lf, dst, container, (uint32_t)field);
+        return woort_IR_LDIDSTRUCT(lf, dst, container, op->m_immediate);
     }
     }
 }
@@ -654,8 +644,7 @@ static bool _emit_cast(
     if (get != NULL)
     {
         woort_IRValue* const structure = _lir(L, get->m_a);
-        const uint32_t field =
-            (uint32_t)_woort_IRv2_constant_at(L->m_compiler, _woort_IRv2_root(get->m_b)->m_index)->m_int;
+        const uint32_t field = get->m_immediate;
 
         if (structure == NULL)
             return false;

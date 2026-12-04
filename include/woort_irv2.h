@@ -974,31 +974,55 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_assert_type(
 /* ========== Indexing ========== */
 
 /**
- * @brief Read an element, a value under a key, a field or a code point.
- *
- * What is read depends on the type of @p container:
- *
- * | container | index | result |
- * |-----------|-------|--------|
- * | VEC       | INT value | The element. Unboxed when @p type is INT, HANDLE, REAL or BOOL; otherwise the element's DYN box. |
- * | MAP       | A key of any type but VOID and PVALUE | The value stored under the key, with the same rule as VEC. |
- * | STRUCT    | A constant INT | The field, as stored. Field indexes go up to 255. |
- * | STRING    | INT value | The code point at that position. @p type must be INT. |
- *
- * An index outside the vector or string, or a key missing from the map,
- * panics (index out of range). A field index is not checked.
- *
- * @param b          The block the instruction is appended to. Must not be NULL.
- * @param type       The type of the value read. Must not be VOID.
- * @param container  The container: a VEC, MAP, STRUCT or STRING value. Must not be NULL.
- * @param index      The index or key. Must not be NULL.
- * @return The value read, or NULL on out-of-memory.
+ * @brief Read a vector element as DYN. An out-of-range index panics.
+ * @param b     The block the instruction is appended to. Must not be NULL.
+ * @param vec   The vector. Must be of type VEC. Must not be NULL.
+ * @param index The index. Must be of type INT. Must not be NULL.
+ * @return The DYN element, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_get(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_vec(
     woort_IRv2Block* b,
-    woort_IRv2Type type,
-    const woort_IRv2Value* container,
+    const woort_IRv2Value* vec,
     const woort_IRv2Value* index);
+
+/**
+ * @brief Read a map value as DYN. A missing key panics (index out of range).
+ * @param b   The block the instruction is appended to. Must not be NULL.
+ * @param map The map. Must be of type MAP. Must not be NULL.
+ * @param key The key. Any type but VOID and PVALUE. Must not be NULL.
+ * @return The DYN value, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_map(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* map,
+    const woort_IRv2Value* key);
+
+/**
+ * @brief Read a string code point as INT. An out-of-range index panics.
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param string The string. Must be of type STRING. Must not be NULL.
+ * @param index  The index. Must be of type INT. Must not be NULL.
+ * @return The INT code point, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_string(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* string,
+    const woort_IRv2Value* index);
+
+/**
+ * @brief Read a struct field as stored, without converting or unboxing it.
+ * @param b         The block the instruction is appended to. Must not be NULL.
+ * @param structure The struct. Must be of type STRUCT. Must not be NULL.
+ * @param field     The immediate field index, 0..8388607 (INT24_MAX). It must exist in the struct.
+ * @param type      The stored field's type. Must not be VOID.
+ * @return The field value, or NULL on out-of-memory.
+ * @note The field's existence and type are not checked at runtime.
+ */
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_struct(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* structure,
+    uint32_t field,
+    woort_IRv2Type type);
 
 /**
  * @brief Overwrite an element, a value under a key or a field.
@@ -1007,7 +1031,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_get(
  * |-----------|-------|---------------|
  * | VEC       | INT value | @p value: INT, HANDLE, REAL and BOOL are boxed, other types are stored as their box. |
  * | MAP       | A key of any type but VOID and PVALUE | Same rule as VEC. The key must exist. |
- * | STRUCT    | A constant INT | @p value, as given. Field indexes go up to 1023. |
+ * | STRUCT    | A constant INT in 0..8388607 (INT24_MAX) | @p value, as given. |
  *
  * An index outside the vector, or a key missing from the map, panics (index
  * out of range). A field index is not checked. A PVALUE cannot be stored in a
@@ -1107,7 +1131,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkstruc
  * @brief Create a tagged union value.
  *
  * The result is a struct with two fields: field 0 holds @p tag as an INT and
- * field 1 holds @p payload. woort_IRv2_get() reads them back.
+ * field 1 holds @p payload. woort_IRv2_index_struct() reads them back.
  *
  * @param b        The block the instruction is appended to. Must not be NULL.
  * @param payload  The value carried by this variant. Use a NIL value for a

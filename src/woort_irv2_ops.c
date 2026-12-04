@@ -555,58 +555,79 @@ static void _check_key(const woort_IRv2Value* v)
     _check_element(v);
 }
 
+#define WOORT_IRV2_STRUCT_FIELD_MAX ((1u << 23) - 1)
+
 /* 结构体字段的常量下标 */
-static void _check_field(const woort_IRv2Block* b, const woort_IRv2Value* index, woort_Int max)
+static void _check_field(const woort_IRv2Block* b, const woort_IRv2Value* index)
 {
     woort_Int idx = 0;
     const bool constant = _const_int(b->m_function->m_compiler, index, &idx);
-    assert(constant && idx >= 0 && idx <= max);
+    assert(constant && idx >= 0 && idx <= WOORT_IRV2_STRUCT_FIELD_MAX);
     (void)constant;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_get(
+static /* OPTIONAL */ woort_IRv2Value* _emit_get(
     woort_IRv2Block* b,
-    woort_IRv2Type type,
     const woort_IRv2Value* container,
-    const woort_IRv2Value* index)
+    /* OPTIONAL */ const woort_IRv2Value* index,
+    uint32_t field,
+    woort_IRv2Type type)
 {
-    assert(b != NULL && container != NULL && index != NULL);
-    assert(type != WOORT_IRv2_TYPE_VOID);
-
-    switch (_type_of(container))
-    {
-    case WOORT_IRv2_TYPE_VEC:
-        assert(_type_of(index) == WOORT_IRv2_TYPE_INT);
-        break;
-
-    case WOORT_IRv2_TYPE_MAP:
-        _check_key(index);
-        break;
-
-    case WOORT_IRv2_TYPE_STRUCT:
-        _check_field(b, index, 255);
-        break;
-
-    case WOORT_IRv2_TYPE_STRING:
-        assert(_type_of(index) == WOORT_IRv2_TYPE_INT);
-        assert(type == WOORT_IRv2_TYPE_INT);
-        break;
-
-    default:
-        assert(false && "get: the container is not a VEC, MAP, STRUCT or STRING");
-        break;
-    }
-
-    _woort_IRv2_use(b->m_function, container);
-    _woort_IRv2_use(b->m_function, index);
-
     woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_GET, type);
     if (op == NULL)
         return NULL;
 
+    _woort_IRv2_use(b->m_function, container);
+    if (index != NULL)
+        _woort_IRv2_use(b->m_function, index);
+
     op->m_a = container;
     op->m_b = index;
+    op->m_immediate = field;
     return op->m_result;
+}
+
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_vec(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* vec,
+    const woort_IRv2Value* index)
+{
+    assert(b != NULL && vec != NULL && index != NULL);
+    assert(_type_of(vec) == WOORT_IRv2_TYPE_VEC && _type_of(index) == WOORT_IRv2_TYPE_INT);
+    return _emit_get(b, vec, index, 0, WOORT_IRv2_TYPE_DYN);
+}
+
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_map(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* map,
+    const woort_IRv2Value* key)
+{
+    assert(b != NULL && map != NULL && key != NULL);
+    assert(_type_of(map) == WOORT_IRv2_TYPE_MAP);
+    _check_key(key);
+    return _emit_get(b, map, key, 0, WOORT_IRv2_TYPE_DYN);
+}
+
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_string(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* string,
+    const woort_IRv2Value* index)
+{
+    assert(b != NULL && string != NULL && index != NULL);
+    assert(_type_of(string) == WOORT_IRv2_TYPE_STRING && _type_of(index) == WOORT_IRv2_TYPE_INT);
+    return _emit_get(b, string, index, 0, WOORT_IRv2_TYPE_INT);
+}
+
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_struct(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* structure,
+    uint32_t field,
+    woort_IRv2Type type)
+{
+    assert(b != NULL && structure != NULL);
+    assert(_type_of(structure) == WOORT_IRv2_TYPE_STRUCT && type != WOORT_IRv2_TYPE_VOID);
+    assert(field <= WOORT_IRV2_STRUCT_FIELD_MAX);
+    return _emit_get(b, structure, NULL, field, type);
 }
 
 /* SET 与 SET_OR_INSERT 的公共部分 */
@@ -652,7 +673,7 @@ WOORT_NODISCARD bool woort_IRv2_set(
         break;
 
     case WOORT_IRv2_TYPE_STRUCT:
-        _check_field(b, index, 1023);
+        _check_field(b, index);
         assert(_type_of(value) != WOORT_IRv2_TYPE_VOID);
         break;
 

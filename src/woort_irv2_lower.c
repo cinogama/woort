@@ -137,9 +137,11 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     case WOORT_IRV2_OP_AND:
     case WOORT_IRV2_OP_OR:
     case WOORT_IRV2_OP_STOREPVALUE:
-    case WOORT_IRV2_OP_GET:
     case WOORT_IRV2_OP_CAS:
         return _push_root(out, op->m_a) && _push_root(out, op->m_b);
+
+    case WOORT_IRV2_OP_GET:
+        return _push_root(out, op->m_a) && (op->m_b == NULL || _push_root(out, op->m_b));
 
     case WOORT_IRV2_OP_SET:
     case WOORT_IRV2_OP_SET_OR_INSERT:

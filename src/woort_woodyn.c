@@ -293,7 +293,10 @@
     WOODYN_WRAP(woort_IRv2_unbox)                                           \
     WOODYN_WRAP(woort_IRv2_check)                                           \
     WOODYN_WRAP(woort_IRv2_assert_type)                                     \
-    WOODYN_WRAP(woort_IRv2_get)                                             \
+    WOODYN_WRAP(woort_IRv2_index_vec)                                       \
+    WOODYN_WRAP(woort_IRv2_index_map)                                       \
+    WOODYN_WRAP(woort_IRv2_index_string)                                    \
+    WOODYN_WRAP(woort_IRv2_index_struct)                                    \
     WOODYN_WRAP(woort_IRv2_set_or_insert)                                   \
     WOODYN_WRAP(woort_IRv2_set)                                             \
     WOODYN_WRAP(woort_IRv2_mkvec)                                           \

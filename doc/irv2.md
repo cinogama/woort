@@ -248,16 +248,18 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 
 | 指令 | 容器 | 下标 | 结果 |
 |------|------|------|------|
-| `woort_IRv2_get(b, type, c, i)` | `VEC` | `INT` 值 | 元素：`type` 是 `INT`、`HANDLE`、`REAL`、`BOOL` 时得到拆箱后的值，否则得到元素的 `DYN` 装箱 |
-| | `MAP` | 除 `VOID`、`PVALUE` 外任意类型的键 | 键对应的值，规则同上 |
-| | `STRUCT` | `INT` 常量 | 字段，原样 |
-| | `STRING` | `INT` 值 | 该位置的码点，`type` 必须是 `INT` |
+| `woort_IRv2_index_vec(b, vec, i)` | `VEC` | `INT` 值 | `DYN` 元素 |
+| `woort_IRv2_index_map(b, map, key)` | `MAP` | 除 `VOID`、`PVALUE` 外任意类型的键 | 键对应的 `DYN` 值 |
+| `woort_IRv2_index_string(b, string, i)` | `STRING` | `INT` 值 | 该位置的码点（`INT`） |
+| `woort_IRv2_index_struct(b, s, field, type)` | `STRUCT` | `uint32_t` 立即数，`0..INT24_MAX` | 原样读取字段；`type` 由调用方指定 |
+
+VEC、MAP 索引不拆箱。需要具体类型时，用 `woort_IRv2_unbox` 显式拆箱；类型不匹配时 panic（bad type）。
 
 | 指令 | 容器 | 下标 | 写入的值 |
 |------|------|------|----------|
 | `woort_IRv2_set(b, c, i, v)` | `VEC` | `INT` 值 | 整数族和 `REAL` 被装箱，其它类型按其装箱写入 |
 | | `MAP` | 键 | 同上；**键必须已存在** |
-| | `STRUCT` | `INT` 常量 | 原样写入 |
+| | `STRUCT` | `INT` 常量，`0..INT24_MAX` | 原样写入 |
 | `woort_IRv2_set_or_insert(b, map, key, v)` | `MAP` | 键 | 同上；**键不存在则插入** |
 
 map 的两种写法是两个接口，值本身不区分：`set` 对应 `STIDDICT*`，`set_or_insert` 对应 `STIDMAP*`。`PVALUE` 不能放进向量或 map。
@@ -418,8 +420,9 @@ sp ──────────────   函数体内 sp 停在这里（�
 | `add`、`sub`、`mul`、`div`、`mod`、`neg`、`cmp` | 由操作数类型选整数族、`REAL` 或 `STRING` 的指令 |
 | `div`、`mod`（`INT`） | 除数是 0 和 −1 以外的常量时不发 `CHKDIVILR` |
 | `cond_br` 的条件是一个没有其它用途的 `cmp`，操作数是 `INT` 或 `HANDLE`，并且不是两个目标块的参数 | 融合成 `JFWDLT`、`JFWDEL` 一类的比较跳转（`JFDCMP` / `JBCKCMP` 指令组），不再生成布尔值 |
-| `get`、`set`、`set_or_insert` | 由容器类型、下标类型和值类型选出 `LDID*` / `STID*` 的具体变体；结构体用常量下标 |
-| `cast` 到 `DYN`，来源是同一块里只在这里使用的结构体字段读取，且中间没有屏障、结构体不直接取自调试变量的寄存器 | 融合成 `LDIDSTBOX{I,R,B}`：在 `cast` 的位置读取并装箱，不再下沉到后续消费者 |
+| `index_vec`、`index_map`、`index_string`、`index_struct` | 分别用 `LDIDVECX`、按键类型选出的 `LDIDDICT*X`、`LDIDSTRING` 和 `LDIDSTRUCT`；结构体字段号超过 255 时用 `LDIDSTRUCTEXT` |
+| `set`、`set_or_insert` | 由容器类型、下标类型和值类型选出 `STID*`；结构体字段号超过 1023 时用 `STIDSTRUCTEXT` |
+| `cast` 到 `DYN`，来源是同一块里只在这里使用的结构体字段读取，字段号不超过 255，且中间没有屏障、结构体不直接取自调试变量的寄存器 | 融合成 `LDIDSTBOX{I,R,B}`：在 `cast` 的位置读取并装箱，不再下沉到后续消费者；宽字段单独读取和装箱 |
 | `mkvec`、`mkmap` 的整数族和 `REAL` 元素 | `BOXDYN` 直接以窗口槽为目标 |
 | 布局 | `cond_br` 的某个目标正好是下一个块时那一边直接落下，只发一条条件跳转（是真边落下时条件取反）；`br` 到下一个块时不发指令 |
 
@@ -595,7 +598,7 @@ H 里的指令在 L 末尾再算一遍，比较融进回边的跳转。每轮迭
 * 两个操作数类型不同的运算或比较；对 `HANDLE` 做 `mul` / `div` / `mod`，对整数族或 `REAL` 以外的类型做算术。
 * 运算、调用实参、`store`、`store_var`、`mkclosure` 的捕获与声明的类型不符（整数族之间也要经过 `cast`）。
 * `cast` 到表中不允许的组合；`unbox`、`check`、`assert_type` 的操作数不是 `DYN`，或者 `type` 是 `VOID`、`DYN`。
-* `get` 的容器类型与下标类型不匹配，或者结构体用了非常量的下标。
+* 索引接口收到不匹配的容器或下标类型，或者结构体字段号不在允许范围内。
 * 把 `PVALUE` 放进向量或 map，或者当作 map 的键。
 
 **函数**
@@ -620,7 +623,7 @@ H 里的指令在 L 末尾再算一遍，比较融进回边的跳转。每轮迭
 | 循环里每轮调用 `f(i)` | 每轮 `PUSHSCHK`、`POPR`：2 / 1 | 每轮 `MOV`：1 / 0 |
 | `[a, b]`，`a`、`b` 是整数局部变量 | `BOXDYN` ×2、`PUSHSCHK` ×2、`MKVEC`：5 / 2 | `BOXDYN` ×2 直接写槽、`MKVECNP`：3 / 0 |
 | leibniz 的循环体 `x = -x; pi += x / (2 * i - 1); i += 1`（REAL，`i += 1` 在 for 的尾块里），每轮 | `NEGR`、`MULR`、`CSUBR`、`DIVR`、`CADDR` ×2、`LTR`、`JBCKNZ`：8 / 0 | 同左：8 / 0（`ssa exit` 用例逐条对照） |
-| fannkuch 的内层反转循环 `swap(q[i], q[j]); i = i + 1; j = j - 1; if (i >= j) break;`，每轮 | `LDIDVEC` ×2、`STIDVECI` ×2、`CADDI`、`CSUBI`、`JBCKLT`：7 / 0 | 同左：7 / 0（`ssa exit` 的 fk2 逐块照抄 woolang 生成的 IR） |
+| fannkuch 的内层反转循环 `swap(q[i], q[j]); i = i + 1; j = j - 1; if (i >= j) break;`，每轮 | `LDIDVEC` ×2、`STIDVECI` ×2、`CADDI`、`CSUBI`、`JBCKLT`：7 / 0 | 用两组 `LDIDVECX` + `UNBOXDYN` 代替两条 `LDIDVEC`，其余相同：9 / 0（`ssa exit` 的 fk2） |
 
 要点：
 
@@ -645,7 +648,7 @@ H 里的指令在 L 末尾再算一遍，比较融进回边的跳转。每轮迭
 |----|------|--------|
 | 函数的捕获个数 | 1023 | 不允许 |
 | `spread`、`spread_rest` 的个数，`spread_struct` 的字段下标 | 255 | 不允许 |
-| 结构体字段下标 | `get` 255，`set` 1023 | 不允许 |
+| 结构体字段下标（`index_struct`、`set`） | `INT24_MAX`（8,388,607） | 不允许 |
 | 入口预留的窗口 | 32 个槽 | 放不进窗口的消费者走压栈路径 |
 
 ## 示例

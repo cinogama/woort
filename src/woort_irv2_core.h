@@ -237,7 +237,8 @@ typedef enum woort_IRv2OpKind
  *   CMP          m_result，m_a，m_b，m_predicate；AND / OR  m_result，m_a，m_b；NOT  m_result，m_a
  *   CAST         m_result，m_a，m_type = 目标类型
  *   UNBOX        m_result，m_a，m_type；CHECK  同；ASSERT_TYPE  m_a，m_type
- *   GET          m_result，m_a = 容器，m_b = 下标；SET / SET_OR_INSERT  m_a = 容器，m_b = 下标，m_c = 值
+ *   GET          m_result，m_a = 容器，m_b = 下标（STRUCT 用 m_immediate = 字段号）
+ *   SET / SET_OR_INSERT  m_a = 容器，m_b = 下标，m_c = 值
  *   MKVEC / MKMAP / MKSTRUCT / MKCLOSURE / CALL*   m_result，m_args[0..m_argc)，见下
  *   MKUNION      m_result，m_a = 负载，m_immediate = 标签
  *   PACKARGS     m_result

@@ -1217,14 +1217,25 @@ _handle_call_result:
 
     case WOORT_IROP_KIND_LDIDSTRUCT:
     {
-        /* LDIDSTRUCT n8, b8, c8: struct=[SB+b8], field=n8 -> [SB+c8] */
         (void)c;
-        int8_t r;
-        if (!_load_to_s8(blk, op->m_src[0], -128, &r))
+        if (op->m_index <= WOORT_UINT8_MAX_VAL)
+        {
+            int8_t r;
+            if (!_load_to_s8(blk, op->m_src[0], -128, &r))
+                return false;
+            const int8_t w = _get_store_s8(op->m_dst, -127);
+            if (!_emit_bc(blk, woort_OpCode_LDIDSTRUCT((uint8_t)op->m_index, r, w)))
+                return false;
+            return _apply_store(blk, op->m_dst, w);
+        }
+
+        assert(op->m_index <= WOORT_UINT24_MAX_VAL);
+        int16_t r;
+        if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        const int8_t w = _get_store_s8(op->m_dst, -127);
-        assert(op->m_index <= WOORT_UINT8_MAX_VAL);
-        if (!_emit_bc(blk, woort_OpCode_LDIDSTRUCT((uint8_t)op->m_index, r, w)))
+        const int16_t w = _get_store_s16(op->m_dst, -127);
+        const uint32_t slots = ((uint32_t)(uint16_t)r << 16) | (uint16_t)w;
+        if (!_emit_bc_ex32(blk, woort_OpCode_LDIDSTRUCTEXT(op->m_index), slots))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -1382,15 +1393,23 @@ _handle_call_result:
         /* ============ 索引存储 - struct ============ */
     case WOORT_IROP_KIND_SDIDSTRUCT:
     {
-        /* STIDSTRUCT MA10=idx, B8=struct, C8=val: struct.field_M10 = [SB+C8] */
         (void)c;
-        int8_t r1, r2;
-        if (!_load_to_s8(blk, op->m_src[0], -128, &r1))
+        if (op->m_index <= WOORT_UINT10_MAX_VAL)
+        {
+            int8_t r1, r2;
+            if (!_load_to_s8(blk, op->m_src[0], -128, &r1) ||
+                !_load_to_s8(blk, op->m_src[1], -127, &r2))
+                return false;
+            return _emit_bc(blk, woort_OpCode_STIDSTRUCT((uint16_t)op->m_index, r1, r2));
+        }
+
+        assert(op->m_index <= WOORT_UINT24_MAX_VAL);
+        int16_t r1, r2;
+        if (!_load_to_s16(blk, op->m_src[0], -128, &r1) ||
+            !_load_to_s16(blk, op->m_src[1], -127, &r2))
             return false;
-        if (!_load_to_s8(blk, op->m_src[1], -127, &r2))
-            return false;
-        assert(op->m_index <= WOORT_UINT10_MAX_VAL);
-        return _emit_bc(blk, woort_OpCode_STIDSTRUCT((uint16_t)op->m_index, r1, r2));
+        const uint32_t slots = ((uint32_t)(uint16_t)r1 << 16) | (uint16_t)r2;
+        return _emit_bc_ex32(blk, woort_OpCode_STIDSTRUCTEXT(op->m_index), slots);
     }
 
     /* ============ 解包 ============ */

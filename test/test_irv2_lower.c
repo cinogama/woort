@@ -888,7 +888,7 @@ static const woort_IRv2Value* _scaled(
 static const woort_IRv2Value* _at(woort_IRv2Block* b, woort_IRv2Compiler* c,
     const woort_IRv2Value* v, woort_Int k)
 {
-    return woort_IRv2_get(b, WOORT_IRv2_TYPE_INT, v, _int(c, k));
+    return woort_IRv2_unbox(b, woort_IRv2_index_vec(b, v, _int(c, k)), WOORT_IRv2_TYPE_INT);
 }
 
 /* func vec2(a: vec, b: vec) -> int { return a[0] * 1000 + a[1] * 100 + b[0] * 10 + b[1]; } */
@@ -940,9 +940,13 @@ static woort_IRv2Function* _make_map_last(woort_IRv2Compiler* c)
     if (f != NULL)
     {
         const woort_IRv2Value* const m = woort_IRv2_param(f, 3);
-        const woort_IRv2Value* const tens = _scaled(entry, c, _at(entry, c, m, 10), 10);
+        const woort_IRv2Value* const v10 =
+            woort_IRv2_unbox(entry, woort_IRv2_index_map(entry, m, _int(c, 10)), WOORT_IRv2_TYPE_INT);
+        const woort_IRv2Value* const tens = _scaled(entry, c, v10, 10);
+        const woort_IRv2Value* const v20 =
+            woort_IRv2_unbox(entry, woort_IRv2_index_map(entry, m, _int(c, 20)), WOORT_IRv2_TYPE_INT);
         const woort_IRv2Value* const sum =
-            _add2(entry, _add2(entry, tens, _at(entry, c, m, 20)),
+            _add2(entry, _add2(entry, tens, v20),
                 _add2(entry, _add2(entry, woort_IRv2_param(f, 0), woort_IRv2_param(f, 1)), woort_IRv2_param(f, 2)));
         (void)woort_IRv2_ret(entry, sum);
     }
@@ -957,9 +961,11 @@ static woort_IRv2Function* _make_struct_mid(woort_IRv2Compiler* c)
     if (f != NULL)
     {
         const woort_IRv2Value* const s = woort_IRv2_param(f, 1);
+        const woort_IRv2Value* const a = woort_IRv2_index_struct(entry, s, 0, WOORT_IRv2_TYPE_INT);
+        const woort_IRv2Value* const b = woort_IRv2_index_struct(entry, s, 1, WOORT_IRv2_TYPE_INT);
         const woort_IRv2Value* const sum =
-            _add2(entry, _add2(entry, woort_IRv2_param(f, 0), _at(entry, c, s, 0)),
-                _add2(entry, _at(entry, c, s, 1), woort_IRv2_param(f, 2)));
+            _add2(entry, _add2(entry, woort_IRv2_param(f, 0), a),
+                _add2(entry, b, woort_IRv2_param(f, 2)));
         (void)woort_IRv2_ret(entry, sum);
     }
     return f;
@@ -1027,7 +1033,7 @@ static woort_IRv2Function* _build_p_nested(woort_IRv2Compiler* c, const woort_IR
     woort_IRv2Value* const v1 = woort_IRv2_mkvec(e, inner1, 2);
     const woort_IRv2Value* const outer_items[2] = { v0, v1 };
     woort_IRv2Value* const outer = woort_IRv2_mkvec(e, outer_items, 2);
-    const woort_IRv2Value* const first = woort_IRv2_get(e, WOORT_IRv2_TYPE_VEC, outer, _int(c, 0));
+    const woort_IRv2Value* const first = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, outer, _int(c, 0)), WOORT_IRv2_TYPE_VEC);
     const woort_IRv2Value* const args[1] = { first };
     (void)woort_IRv2_ret(e, woort_IRv2_call(e, one, args, 1));
     return f;
@@ -1139,10 +1145,10 @@ static const long long g_expected_nested[NESTED_PROBES] = { 1234, 12, 80, 22, 49
  */
 static const char* const g_seq_p_vec[] =
     { "PUSHRCHK", "LOAD", "LOAD", "MKVECNP", "LOAD", "LOAD", "MKVECNP", "MOV", "CALLNWO", "RESULT", "RETVS" };
-/* p_nested 的向量副本先构造进寄存器、再 MOV 进外层的读序 0；最后那个 LDIDVECX 的结果直接写进 one 的实参槽 */
+/* p_nested 的向量副本先构造进寄存器、再 MOV 进外层的读序 0；拆箱结果直接写进 one 的实参槽 */
 static const char* const g_seq_p_nested[] =
     { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "MKVECNP", "LOAD", "LOAD", "MKVECNP", "MOV", "MKVECNP", "LDIDVECX",
-      "CALLNWO", "RESULT", "RETVS" };
+      "UNBOXDYN", "CALLNWO", "RESULT", "RETVS" };
 static const char* const g_seq_p_map[] =
     { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "LOAD", "MKMAPNP", "LOAD", "LOAD", "LOAD", "CALLNWO", "RESULT",
       "RETVS" };
@@ -1286,9 +1292,9 @@ static woort_IRv2Function* _build_q_args(
     woort_IRv2Value* const v = woort_IRv2_mkvec(e, v_items, 3);
     woort_IRv2Value* const w = woort_IRv2_mkvec(e, w_items, 3);
 
-    const woort_IRv2Value* const a0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, v, _int(c, 1)); /* 11 */
+    const woort_IRv2Value* const a0 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, 1)), WOORT_IRv2_TYPE_INT); /* 11 */
     const woort_IRv2Value* const a1 = woort_IRv2_div(e, _int(c, 17), _int(c, 3));          /* 5 */
-    const woort_IRv2Value* const p0 = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, w, _int(c, 2)); /* 22 */
+    const woort_IRv2Value* const p0 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, w, _int(c, 2)), WOORT_IRv2_TYPE_INT); /* 22 */
     const woort_IRv2Value* const p1 = woort_IRv2_mod(e, _int(c, 17), _int(c, 5));          /* 2 */
     const woort_IRv2Value* const inner[2] = { p0, p1 };
     const woort_IRv2Value* const a2 = woort_IRv2_call(e, pair2, inner, 2);                 /* 222 */
@@ -1345,8 +1351,8 @@ static const long long g_expected_fold[2] = { 1372, 1234 };
  */
 static const char* const g_seq_q_args[] =
     { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "MKVECNP", "LOAD", "LOAD",
-      "LOAD", "MKVECNP", "LDIDVEC", "DIVI", "LDIDVEC", "MODI", "CALLNWO", "RESULT", "MOV", "MOV", "CALLNWO",
-      "RESULT", "RETVS" };
+      "LOAD", "MKVECNP", "LDIDVECX", "UNBOXDYN", "DIVI", "LDIDVECX", "UNBOXDYN", "MODI", "CALLNWO",
+      "RESULT", "MOV", "MOV", "CALLNWO", "RESULT", "RETVS" };
 
 /* q_chain（预留 4 格：2 个寄存器 + 2 格窗口）：pair2 的 RESULT 直接写进 bar3 的读序 0 [SB -3] */
 static const char* const g_seq_q_chain[] =
@@ -1399,13 +1405,13 @@ static void _check_fold(void)
             _check_reserves(fn, 1, 0, 0);
             _expect_sequence(fn, g_seq_q_args, sizeof(g_seq_q_args) / sizeof(char*));
 
-            /* 下标 14：v[1]；15：17 / 3；16：w[2]；17：17 % 5；20、21：两条 MOV */
-            _expect_dst(fn, 14, "LDIDVEC", -5);
-            _expect_dst(fn, 15, "DIVI", -2);
-            _expect_dst(fn, 16, "LDIDVEC", -9);
-            _expect_dst(fn, 17, "MODI", -8);
-            _expect_dst(fn, 20, "MOV", -8);
-            _expect_dst(fn, 21, "MOV", -9);
+            /* v[1] 拆箱后留在寄存器，w[2] 拆箱时直接写进 pair2 的实参槽。 */
+            _expect_dst(fn, 15, "UNBOXDYN", -5);
+            _expect_dst(fn, 16, "DIVI", -2);
+            _expect_dst(fn, 18, "UNBOXDYN", -9);
+            _expect_dst(fn, 19, "MODI", -8);
+            _expect_dst(fn, 22, "MOV", -8);
+            _expect_dst(fn, 23, "MOV", -9);
 
             if (_count_mnemonic(fn, "MOV") != 2)
                 _fail("fold(q_args): %u MOV, expected 2 (only the two results that precede pair2's call)",
@@ -1684,11 +1690,11 @@ static void _build_sink(woort_IRv2Compiler* c)
     /* 向量与 map */
     const woort_IRv2Value* const v_items[3] = { one, two, three };
     woort_IRv2Value* const v = woort_IRv2_mkvec(e, v_items, 3);
-    const woort_IRv2Value* const r_vec = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, v, two);       /* 3 */
+    const woort_IRv2Value* const r_vec = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, two), WOORT_IRv2_TYPE_INT); /* 3 */
 
     const woort_IRv2Value* const map_items[4] = { one, ten, two, twenty };
     woort_IRv2Value* const m = woort_IRv2_mkmap(e, map_items, 4);
-    const woort_IRv2Value* const r_map = woort_IRv2_get(e, WOORT_IRv2_TYPE_INT, m, two);       /* 20 */
+    const woort_IRv2Value* const r_map = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, two), WOORT_IRv2_TYPE_INT); /* 20 */
 
     /* struct 的字段展开成 mix 的三个实参 */
     static const woort_IRv2SpreadFieldMode field_modes[3] = {
@@ -1750,7 +1756,7 @@ static void _build_sink(woort_IRv2Compiler* c)
 
     woort_IRv2Value* const big = woort_IRv2_mkvec(c3, big_items, N40);
     const woort_IRv2Value* const r_big =
-        woort_IRv2_get(c3, WOORT_IRv2_TYPE_INT, big, _int(c, (woort_Int)N40 - 1));           /* 40 */
+        woort_IRv2_unbox(c3, woort_IRv2_index_vec(c3, big, _int(c, (woort_Int)N40 - 1)), WOORT_IRv2_TYPE_INT); /* 40 */
 
     /* 运行期展开：元素个数、计数槽都到运行时才知道 */
     woort_IRv2Native* const native = woort_IRv2_native(c, &_sink_native, WOORT_IRv2_TYPE_INT, NULL, NULL);
@@ -2359,7 +2365,6 @@ static void _build_fk(woort_IRv2Compiler* c)
     if (f == NULL)
         return;
 
-    const woort_IRv2Type dyn = WOORT_IRv2_TYPE_DYN;
     const woort_IRv2Value* const v = woort_IRv2_param(f, 1);
     const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
     const woort_IRv2Value* const one = _int(c, 1);
@@ -2395,7 +2400,7 @@ static void _build_fk(woort_IRv2Compiler* c)
     (void)woort_IRv2_br(e, h0, NULL, 0);
 
     /* h0：q1 = int(v[1])；q1 != 1 时进 pre，否则出循环 */
-    _store(h0, q1, woort_IRv2_unbox(h0, woort_IRv2_get(h0, dyn, v, one), WOORT_IRv2_TYPE_INT));
+    _store(h0, q1, woort_IRv2_unbox(h0, woort_IRv2_index_vec(h0, v, one), WOORT_IRv2_TYPE_INT));
     (void)woort_IRv2_cond_br(h0, woort_IRv2_cmp(h0, WOORT_IRv2_PRED_NE, _load(h0, q1), one),
         pre, NULL, 0, join, NULL, 0);
 
@@ -2405,7 +2410,7 @@ static void _build_fk(woort_IRv2Compiler* c)
     (void)woort_IRv2_cond_br(h1, woort_IRv2_cmp(h1, WOORT_IRv2_PRED_LE, _load(h1, i), n),
         b1, NULL, 0, post1, NULL, 0);
     _store(b1, sum, _add2(b1, _load(b1, sum),
-        woort_IRv2_unbox(b1, woort_IRv2_get(b1, dyn, v, _load(b1, i)), WOORT_IRv2_TYPE_INT)));
+        woort_IRv2_unbox(b1, woort_IRv2_index_vec(b1, v, _load(b1, i)), WOORT_IRv2_TYPE_INT)));
     _store(b1, i, _add2(b1, _load(b1, i), one));
     (void)woort_IRv2_br(b1, h1, NULL, 0);
 
@@ -2413,7 +2418,7 @@ static void _build_fk(woort_IRv2Compiler* c)
     _store(post1, flips, one);
     (void)woort_IRv2_br(post1, h2, NULL, 0);
     const woort_IRv2Value* const qq =
-        woort_IRv2_unbox(h2, woort_IRv2_get(h2, dyn, v, _load(h2, q1)), WOORT_IRv2_TYPE_INT);
+        woort_IRv2_unbox(h2, woort_IRv2_index_vec(h2, v, _load(h2, q1)), WOORT_IRv2_TYPE_INT);
     (void)woort_IRv2_cond_br(h2, woort_IRv2_cmp(h2, WOORT_IRv2_PRED_EQ, qq, one),
         done, NULL, 0, flip, NULL, 0);
 
@@ -2431,8 +2436,8 @@ static void _build_fk(woort_IRv2Compiler* c)
     (void)woort_IRv2_br(flip, h3, NULL, 0);
     (void)woort_IRv2_cond_br(h3, woort_IRv2_cmp(h3, WOORT_IRv2_PRED_LT, _load(h3, i), _load(h3, j)),
         b3, NULL, 0, post3, NULL, 0);
-    const woort_IRv2Value* const first = woort_IRv2_get(b3, dyn, v, _load(b3, i));
-    const woort_IRv2Value* const second = woort_IRv2_get(b3, dyn, v, _load(b3, j));
+    const woort_IRv2Value* const first = woort_IRv2_index_vec(b3, v, _load(b3, i));
+    const woort_IRv2Value* const second = woort_IRv2_index_vec(b3, v, _load(b3, j));
     (void)woort_IRv2_set(b3, v, _load(b3, i), second);
     (void)woort_IRv2_set(b3, v, _load(b3, j), first);
     _store(b3, i, _add2(b3, _load(b3, i), one));
@@ -2515,7 +2520,7 @@ static woort_IRv2Function* _make_fk2(woort_IRv2Compiler* c)
 
 #define FK2_LD(w) _load(blk, w)
 #define FK2_ST(w, value) _store(blk, w, value)
-#define FK2_GET(vec, index) woort_IRv2_get(blk, integer, vec, index)
+#define FK2_GET(vec, index) woort_IRv2_unbox(blk, woort_IRv2_index_vec(blk, vec, index), integer)
 #define FK2_SET(vec, index, value) (void)woort_IRv2_set(blk, vec, index, value)
 #define FK2_BR(target) (void)woort_IRv2_br(blk, b[target], NULL, 0)
 #define FK2_CB(cond, yes, no) (void)woort_IRv2_cond_br(blk, cond, b[yes], NULL, 0, b[no], NULL, 0)
@@ -2928,8 +2933,8 @@ static void _check_ssa_exit(void)
     else
     {
         /*
-         * 各层循环的循环体里没有搬运，自增自减都是复合指令：内层反转循环每轮 LDIDVEC ×2、STIDVECI ×2、
-         * CADDI、CSUBI、带比较的回边，与手写 LIR 相同；翻转循环体末尾的条件块隔着两个空块发回边，
+         * 各层循环的循环体里没有搬运，自增自减都是复合指令：内层反转循环每轮两组 LDIDVECX + UNBOXDYN，
+         * 再加上 STIDVECI ×2、CADDI、CSUBI 和带比较的回边；翻转循环体末尾的条件块隔着两个空块发回边，
          * ++i、--j 的新值照样直接写进循环体参数的寄存器。sum := sum' 经 LIR 跨基本块 MOV 折叠并进
          * CADDI，整个函数只剩 2 条 MOV：新的最大值（maxflips := flips）与翻转循环每轮的 q1 := qq
          * （LIR 也有）；两条 ADDI 是下标 j + 1、i + 1。
@@ -2945,6 +2950,82 @@ static void _check_ssa_exit(void)
     _dispose(&fk2);
 
     _run_both("ssa exit(fk2)", &_build_fk2, NULL, NULL, g_expected_fk2, 5);
+}
+
+/* 只编译，不执行：用 STRUCT 形参验证上限，无须分配 2^23 个字段。 */
+static void _build_field_encoding(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[] = { WOORT_IRv2_TYPE_STRUCT };
+    const woort_IRv2Type integer = WOORT_IRv2_TYPE_INT;
+    woort_IRv2Block* b = NULL;
+    woort_IRv2Function* const f = _function(c, "field_encoding", params, 1, integer, &b);
+    if (f == NULL)
+        return;
+
+    (void)woort_IRv2_set_entry(c, f);
+    const woort_IRv2Value* const s = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const a = woort_IRv2_index_struct(b, s, 255, integer);
+    const woort_IRv2Value* const d = woort_IRv2_index_struct(b, s, 256, integer);
+    const woort_IRv2Value* const m = woort_IRv2_index_struct(b, s, 0x7fffff, integer);
+    (void)woort_IRv2_set(b, s, _int(c, 1023), a);
+    (void)woort_IRv2_set(b, s, _int(c, 1024), d);
+    (void)woort_IRv2_set(b, s, _int(c, 0x7fffff), m);
+    (void)woort_IRv2_ret(b, m);
+}
+
+static void _check_field_encoding(void)
+{
+    static const struct
+    {
+        uint32_t m_op, m_mode, m_field;
+    } expected[] = {
+        { WOORT_OPCODE_LDID, 2, 255 },
+        { WOORT_OPCODE_LDIDEX, 2, 256 },
+        { WOORT_OPCODE_LDIDEX, 2, 0x7fffff },
+        { WOORT_OPCODE_STIDSTRUCT, 0, 1023 },
+        { WOORT_OPCODE_STIDEX, 3, 1024 },
+        { WOORT_OPCODE_STIDEX, 3, 0x7fffff },
+    };
+
+    g_run_tag = "field encoding";
+    const int failures_before = g_failures;
+    _Module module;
+    _compile(&_build_field_encoding, &module);
+    const _Fn* const fn = _decoded(&module, "field_encoding");
+    if (fn == NULL)
+        _fail("field_encoding not decoded");
+    else
+    {
+        const size_t count = sizeof(expected) / sizeof(expected[0]);
+        size_t fields = 0;
+        for (size_t i = 0; i < fn->m_count; ++i)
+        {
+            const _Ins* const ins = &fn->m_ins[i];
+            const uint32_t op = _op(ins);
+            const uint32_t mode = _mode(ins);
+            const woort_Bytecode bc = ins->m_code[0];
+            uint32_t field;
+            if (op == WOORT_OPCODE_LDID && mode == 2)
+                field = WOORT_BYTECODE(A8, bc);
+            else if (op == WOORT_OPCODE_STIDSTRUCT)
+                field = WOORT_BYTECODE(MA10, bc);
+            else if ((op == WOORT_OPCODE_LDIDEX && mode == 2) ||
+                     (op == WOORT_OPCODE_STIDEX && mode == 3))
+                field = WOORT_BYTECODE(ABC24, bc);
+            else
+                continue;
+
+            if (fields >= count || expected[fields].m_op != op ||
+                (op != WOORT_OPCODE_STIDSTRUCT && expected[fields].m_mode != mode) ||
+                expected[fields].m_field != field)
+                _fail("unexpected struct index instruction #%u: %s", (unsigned)fields, ins->m_text);
+            ++fields;
+        }
+        if (fields != count)
+            _fail("got %u struct index instructions, expected %u", (unsigned)fields, (unsigned)count);
+    }
+    _report("field encoding", failures_before, 0);
+    _dispose(&module);
 }
 
 /* ========== Main ========== */
@@ -2969,6 +3050,7 @@ int main(int argc, char** argv)
     _check_fold();
     _check_atomics();
     _check_limits();
+    _check_field_encoding();
     _check_fusion();
     _check_debug();
     _check_ssa_exit();

@@ -774,7 +774,7 @@
     woort_OpCodeFormal_cons(OP6_M2_A8_BC16, WOORT_OPCODE_STIDEX, 1, ((kt4) << 4) | (vt4), bc16)
 #define woort_OpCode_STIDMAPEXT(kt4, vt4, bc16, b16, c16) \
     woort_OpCodeFormal_cons(OP6_M2_A8_BC16, WOORT_OPCODE_STIDEX, 2, ((kt4) << 4) | (vt4), bc16)
-#define woort_OpCode_STIDSTRUCTEXT(n24, b16, c16) \
+#define woort_OpCode_STIDSTRUCTEXT(n24) \
     woort_OpCodeFormal_cons(OP6_M2_ABC24, WOORT_OPCODE_STIDEX, 3, n24)
 
 /*
