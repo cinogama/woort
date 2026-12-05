@@ -75,7 +75,6 @@ woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影
 |------|-------------|------|
 | `VOID` | 无 | 只用作返回类型 |
 | `INT` | 64 位有符号整数 | |
-| `HANDLE` | 整数槽里的 64 位句柄 | 只支持 `add`、`sub` 和比较 |
 | `BOOL` | 整数槽里的 0 或 1 | |
 | `NIL` | 零字 | |
 | `REAL` | `double` | |
@@ -88,13 +87,15 @@ woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影
 | `GCHANDLE` | GC 句柄 | 只由原生函数产生 |
 | `PVALUE` | 指向一个堆单元的指针 | |
 
-`INT`、`HANDLE`、`BOOL`、`NIL` 构成**整数族**：它们占用同一种 64 位整数槽。`HANDLE` 与 `INT` 互转、`BOOL` 转成二者都不产生指令，转成 `BOOL` 是一次「不等于 0」的比较。`NIL` 不是数，也不是真假：它只能转成 `STRING` 和 `DYN`。类型检查要求操作数的类型完全相等，整数族之间的改写也要显式经过 `cast`。
+运行时没有「句柄」这种值：它只是对整数的一种解释。需要它的前端自己记住哪些 `INT` 是句柄，IRv2 不提供这个类型。
+
+`INT`、`BOOL`、`NIL` 构成**整数族**：它们占用同一种 64 位整数槽。`BOOL` 转成 `INT` 不产生指令，`INT` 转成 `BOOL` 是一次「不等于 0」的比较。`NIL` 不是数，也不是真假：它只能转成 `STRING` 和 `DYN`。类型检查要求操作数的类型完全相等，整数族之间的改写也要显式经过 `cast`；条件必须是 `BOOL`，别的类型不能直接当真假用。
 
 装箱只是整数族和 `REAL` 的一种编码：`NIL` 值本身就是装箱后的 nil，GC 引用本身就是它自己的装箱。因此 `STRING`、`VEC`、`MAP`、`STRUCT`、`GCHANDLE`、`CLOSURE`、`NIL` 转成 `DYN` 都不产生指令。
 
 装箱按值当前的类型进行。不产生指令的转换是同一个值换一个类型，`cast(true, INT)` 得到的是类型为 `INT` 的值：再转成 `DYN`（`woort_IRv2_cast`、常量的 `woort_IRv2_const_box`、放进向量）得到的是装箱的整数 1，不是装箱的 bool。
 
-涉及 `DYN` 的指令（`cast`、`unbox`、`check`、`assert_type`）把 IRv2 类型映射成装箱标签：`HANDLE` 对应 `INT`，其余同名。
+涉及 `DYN` 的指令（`cast`、`unbox`、`check`、`assert_type`）把 IRv2 类型映射成装箱标签，两者同名。
 
 ### 值的种类
 
@@ -110,7 +111,7 @@ woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影
 
 值定义之后不能再写。要把同一个变量先后存成不同的值，用 `woort_IRv2Variable`，或者用带参数的块手工表达。
 
-`woort_IRv2_never_read_value(f, type)` 给出一个指定类型的值，留给语法上要有值、实际没人读的位置：`panic` 之后结束块的返回，或者不会执行到的分支里凑类型的实参。它的内容没有意义（现在是一个零字），读到它是误用，Debug 构建也不检查；内联的常量折叠不把它当常量。这样的值不能靠 `cast` 得到：`NIL` 转不成 `INT`、`HANDLE`、`BOOL`。
+`woort_IRv2_never_read_value(f, type)` 给出一个指定类型的值，留给语法上要有值、实际没人读的位置：`panic` 之后结束块的返回，或者不会执行到的分支里凑类型的实参。它的内容没有意义（现在是一个零字），读到它是误用，Debug 构建也不检查；内联的常量折叠不把它当常量。这样的值不能靠 `cast` 得到：`NIL` 转不成 `INT`、`BOOL`。
 
 ### 常量
 
@@ -118,7 +119,7 @@ woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影
 
 | 函数 | 得到的常量 | 常量池的填写方式 |
 |------|------------|------------------|
-| `woort_IRv2_const_int`、`woort_IRv2_const_handle`、`woort_IRv2_const_bool`、`woort_IRv2_const_nil` | 整数族 | `woort_CodeEnv_set_const_int` |
+| `woort_IRv2_const_int`、`woort_IRv2_const_bool`、`woort_IRv2_const_nil` | 整数族 | `woort_CodeEnv_set_const_int` |
 | `woort_IRv2_const_real` | `REAL` | `woort_CodeEnv_set_const_real` |
 | `woort_IRv2_const_string` | `STRING` | `woort_CodeEnv_set_const_buffer` |
 | `woort_IRv2_const_box` | 标量常量的 `DYN` 装箱 | `woort_CodeEnv_set_const_box_*` |
@@ -181,7 +182,7 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 | 指令 | 含义 |
 |------|------|
 | `woort_IRv2_br(b, target, args, n)` | 跳到 `target` |
-| `woort_IRv2_cond_br(b, cond, t, targs, tn, e, eargs, en)` | `cond` 非零跳到 `t`，否则跳到 `e`；两个目标各带自己的实参 |
+| `woort_IRv2_cond_br(b, cond, t, targs, tn, e, eargs, en)` | `cond` 是 `BOOL`：为真跳到 `t`，否则跳到 `e`；两个目标各带自己的实参 |
 | `woort_IRv2_ret(b, value)` | 返回；返回类型为 `VOID` 时 `value` 为 `NULL` |
 
 没有 fallthrough：块不以终结指令结束就没有后继。往已经终结的块里追加指令是错误。
@@ -214,14 +215,14 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 
 两个操作数的类型必须相同，结果的类型也是它。
 
-| 指令 | `INT` | `HANDLE` | `REAL` | `STRING` | 字节码 |
-|------|-------|----------|--------|----------|--------|
-| `woort_IRv2_add` | ✓ | ✓ | ✓ | ✓（连接） | `ADDI` / `ADDR` / `ADDS` |
-| `woort_IRv2_sub` | ✓ | ✓ | ✓ | | `SUBI` / `SUBR` |
-| `woort_IRv2_mul` | ✓ | | ✓ | | `MULI` / `MULR` |
-| `woort_IRv2_div` | ✓ | | ✓ | | `CHKDIVILR` + `DIVI`，`DIVR` |
-| `woort_IRv2_mod` | ✓ | | ✓ | | `CHKDIVILR` + `MODI`，`MODR` |
-| `woort_IRv2_neg` | ✓ | | ✓ | | `NEGI` / `NEGR` |
+| 指令 | `INT` | `REAL` | `STRING` | 字节码 |
+|------|-------|-------|----------|--------|
+| `woort_IRv2_add` | ✓ | ✓ | ✓（连接） | `ADDI` / `ADDR` / `ADDS` |
+| `woort_IRv2_sub` | ✓ | ✓ | | `SUBI` / `SUBR` |
+| `woort_IRv2_mul` | ✓ | ✓ | | `MULI` / `MULR` |
+| `woort_IRv2_div` | ✓ | ✓ | | `CHKDIVILR` + `DIVI`，`DIVR` |
+| `woort_IRv2_mod` | ✓ | ✓ | | `CHKDIVILR` + `MODI`，`MODR` |
+| `woort_IRv2_neg` | ✓ | ✓ | | `NEGI` / `NEGR` |
 
 整数的 `div`、`mod` 前面有一条检查，除数是 0 和 −1 以外的常量时省略。检查在除数为 0 以及 `INT64_MIN` 除以 −1 时 panic（整数除法失败）。`REAL` 的除法不检查。整数运算不做溢出检查。
 
@@ -232,7 +233,7 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 | `woort_IRv2_cmp(b, pred, lhs, rhs)` | 比较，结果是 `BOOL` |
 | `woort_IRv2_and`、`woort_IRv2_or`、`woort_IRv2_not` | 逻辑运算，操作数和结果都是 `BOOL` |
 
-`INT` 和 `HANDLE` 按有符号 64 位整数比较，`REAL` 按 `double`，`STRING` 按内容，六个谓词都适用。其它类型只支持 `EQ` 和 `NE`：两个值的栈槽逐位相同才算相等，所以字符串、动态值和 GC 引用按身份比较。
+`INT` 按有符号 64 位整数比较，`REAL` 按 `double`，`STRING` 按内容，六个谓词都适用。其它类型只支持 `EQ` 和 `NE`：两个值的栈槽逐位相同才算相等，所以字符串、动态值和 GC 引用按身份比较。
 
 `woort_IRv2_and`、`woort_IRv2_or` 不短路：两个操作数都是已经算出来的值。需要短路时用 `woort_IRv2_cond_br`。
 
@@ -241,10 +242,10 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 `woort_IRv2_cast(b, value, type)` 覆盖 VM 能做的全部转换，具体对应关系见头文件里的表。几个要点：
 
 * 转成自己的类型不产生指令。
-* 整数族内部：`HANDLE` 与 `INT` 互转、`BOOL` 转成二者不产生指令；转成 `BOOL` 是「不等于 0」。
+* 整数族内部：`BOOL` 转成 `INT` 不产生指令；`INT` 转成 `BOOL` 是「不等于 0」。
 * `NIL` 只能转成 `STRING` 和 `DYN`：nil 不是数，也不是真假。需要一个不会被读到的值时用 `woort_IRv2_never_read_value`，不要靠转换 `nil` 得到。
 * 从 `DYN` 转到 `NIL`、`VEC`、`MAP`、`STRUCT`、`GCHANDLE`、`CLOSURE` 是拆箱，内容不是恰好那个类型时 panic（bad cast）。
-* 装着 nil 的 `DYN` 转不成 `INT`、`HANDLE`、`BOOL`、`REAL`：bad cast。它唯一能转成的别的类型是 `STRING`（得到 `"nil"`）。
+* 装着 nil 的 `DYN` 转不成 `INT`、`BOOL`、`REAL`：bad cast。它唯一能转成的别的类型是 `STRING`（得到 `"nil"`）。
 
 | 指令 | 含义 | 字节码 | 运行时错误 |
 |------|------|--------|------------|
@@ -262,9 +263,9 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 | `woort_IRv2_index_string(b, string, i)` | `STRING` | `INT` 值 | 该位置的码点（`INT`） |
 | `woort_IRv2_index_struct(b, s, field, type)` | `STRUCT` | `uint32_t` 立即数，`0..INT24_MAX` | 原样读取字段；`type` 由调用方指定 |
 
-`value_type` 由前端保证，不是转换目标，不能是 `VOID` 或 `PVALUE`。`INT`、`REAL`、`BOOL` 以及按 `INT` 装箱的 `HANDLE` 自动拆箱；其他类型直接复制存储位。`NIL`、字符串和容器等 GC 引用的装箱前后表示相同，结果仍是指定类型。
+`value_type` 由前端保证，不是转换目标，不能是 `VOID` 或 `PVALUE`。`INT`、`REAL`、`BOOL` 自动拆箱；其他类型直接复制存储位。`NIL`、字符串和容器等 GC 引用的装箱前后表示相同，结果仍是指定类型。
 
-**索引不会在运行时检查类型，也不会做类型转换。** 解码的指令（`LDIDVEC`、`LDIDDICT{I,R,B}`）只在前端确定元素类型是 `INT`、`HANDLE`、`REAL` 或 `BOOL` 时才选用；不能静态确定元素类型时 `value_type` 传 `DYN`，由带 `X` 的变体读出原始装箱值，需要验证其类型时再显式使用 `woort_IRv2_unbox` 等动态类型接口。保证不成立时不会报错：元素按自己的标签解码后被当成声明的类型使用，装着 nil 的元素读成 `INT` 得到 0，而 `cast` 把装着 nil 的 `DYN` 转成 `INT` 是 bad cast。
+**索引不会在运行时检查类型，也不会做类型转换。** 解码的指令（`LDIDVEC`、`LDIDDICT{I,R,B}`）只在前端确定元素类型是 `INT`、`REAL` 或 `BOOL` 时才选用；不能静态确定元素类型时 `value_type` 传 `DYN`，由带 `X` 的变体读出原始装箱值，需要验证其类型时再显式使用 `woort_IRv2_unbox` 等动态类型接口。保证不成立时不会报错：元素按自己的标签解码后被当成声明的类型使用，装着 nil 的元素读成 `INT` 得到 0，而 `cast` 把装着 nil 的 `DYN` 转成 `INT` 是 bad cast。
 
 | 指令 | 容器 | 下标 | 写入的值 |
 |------|------|------|----------|
@@ -317,7 +318,7 @@ map 的两种写法是两个接口，值本身不区分：`set` 对应 `STIDDICT
 | `woort_IRv2_spread_struct(b, structure, field_modes, count)` | 结构体的前 `count` 个字段，按 `const woort_IRv2SpreadFieldMode*` 指定的方式逐个展开 |
 | `woort_IRv2_spread_count(b, spread)` | `spread_rest` 的元素个数，`INT` |
 
-结构体字段的模式为 `WOORT_IRv2_SPREAD_FIELD_COPY`（原样复制，包括已装箱的值和 GC 引用）、`WOORT_IRv2_SPREAD_FIELD_BOX_INT`（装箱 `INT` 或 `HANDLE`）、`WOORT_IRv2_SPREAD_FIELD_BOX_REAL`（装箱 `REAL`）或 `WOORT_IRv2_SPREAD_FIELD_BOX_BOOL`（装箱 `BOOL`）。向量与 map 需要装箱的元素；结构体展开不会因为目标是向量、map 或变参位置而自动装箱。
+结构体字段的模式为 `WOORT_IRv2_SPREAD_FIELD_COPY`（原样复制，包括已装箱的值和 GC 引用）、`WOORT_IRv2_SPREAD_FIELD_BOX_INT`（装箱 `INT`）、`WOORT_IRv2_SPREAD_FIELD_BOX_REAL`（装箱 `REAL`）或 `WOORT_IRv2_SPREAD_FIELD_BOX_BOOL`（装箱 `BOOL`）。向量与 map 需要装箱的元素；结构体展开不会因为目标是向量、map 或变参位置而自动装箱。
 
 调用方负责让展开出的值的表示与使用位置匹配。向量拆箱按存储的标签进行，不会根据目标位置检查类型或转换。非展开的实参和捕获仍按展开后的位置检查类型（在有签名的地方），包括静态展开之后的普通值。
 
@@ -430,7 +431,8 @@ sp ──────────────   函数体内 sp 停在这里（�
 |------|----------|
 | `add`、`sub`、`mul`、`div`、`mod`、`neg`、`cmp` | 由操作数类型选整数族、`REAL` 或 `STRING` 的指令 |
 | `div`、`mod`（`INT`） | 除数是 0 和 −1 以外的常量时不发 `CHKDIVILR` |
-| `cond_br` 的条件是一个没有其它用途的 `cmp`，操作数是 `INT` 或 `HANDLE`，并且不是两个目标块的参数 | 融合成 `JFWDLT`、`JFWDEL` 一类的比较跳转（`JFDCMP` / `JBCKCMP` 指令组），不再生成布尔值 |
+| `cond_br` 的条件是一个没有其它用途的 `cmp`，操作数是 `INT`，并且不是两个目标块的参数 | 融合成 `JFWDLT`、`JFWDEL` 一类的比较跳转（`JFDCMP` / `JBCKCMP` 指令组），不再生成布尔值 |
+| `cond_br` 的条件是一个没有其它用途的 `cast`（`INT` 转 `BOOL`），操作数不是目标块的参数 | 融进条件跳转：跳转直接看操作数的寄存器，非零为真（`JFWDNZ`、`JFWDZ` 一类，`JFWDCND` / `JBCKCND` 指令组），不发 `NEI`；循环旋转也把这种 `cast` 当作可以重算的指令 |
 | `index_vec` | 需要拆箱时用 `LDIDVEC`，否则用 `LDIDVECX` 原样读取 |
 | `index_map` | 由键的表示选择 `LDIDDICT{I,R,B,X}`；不需要拆箱时再加结果后缀 `X` |
 | `index_string`、`index_struct` | 分别用 `LDIDSTRING` 和 `LDIDSTRUCT`；结构体字段号超过 255 时用 `LDIDSTRUCTEXT` |
@@ -497,7 +499,7 @@ sp ──────────────   函数体内 sp 停在这里（�
 
 ### 循环旋转
 
-变量提升之前，`finish` 把条件在循环头的循环转成条件在循环尾。循环头 H 只含条件的计算（运算、比较这些可以重算的指令），并且这些指令的结果与 H 声明的参数只在 H 里用（后面的指令、条件、出边上的实参）时，每条以 `br` 回到 H 的回边 L → H（L 被 H 支配）改成 L 直接回到条件跳转的两边：
+变量提升之前，`finish` 把条件在循环头的循环转成条件在循环尾。循环头 H 只含条件的计算（运算、比较、`INT` 转 `BOOL` 的 `cast` 这些可以重算的指令），并且这些指令的结果与 H 声明的参数只在 H 里用（后面的指令、条件、出边上的实参）时，每条以 `br` 回到 H 的回边 L → H（L 被 H 支配）改成 L 直接回到条件跳转的两边：
 
 ```
 entry → H: c = f(…); cond_br(c, A, B)        entry → H: c = f(…); cond_br(c, A, B)
@@ -523,7 +525,7 @@ H 里的指令在 L 末尾再算一遍，比较融进回边的跳转。每轮迭
 
 `woort_IRv2_set_debug_variables(c, true)` 之后，每个变量在整个生命周期里占用一个帧槽，读写直接访问该槽，不为变量生成块参数，效果与 LIR 的虚拟寄存器相同。代价是放弃对变量的上述优化，换来调试器可以按名字显示变量。写变量的语句直接算进变量的槽（`acc += i` 是一条 `CADDI [acc] += [i]`）：LIR 会把只被一条 `MOV` 消费的结果并进生产者，不再先算进临时槽再搬回去。
 
-读取的值仍是读取点的值（`load_var` 的约定）。读取在使用它的指令里才访问槽，所以从读取点到某个用途之间槽会被改写时，`finish` 在读取点先把槽里的值读进一个临时寄存器，那个用途读这个寄存器。这样的用途有：本块里读取点之后的写之后的用途（含终结指令上的）；别的块里的用途，从本块末尾沿出边往前找，路上写过同一个变量、或者所进的块里用途之前写过。推迟到使用处才发射的指令（下沉的定义与内层调用、融进条件跳转的比较）不在此列，而是不许越过写：操作数直接读槽的读取，本块里读取点之后写过它的变量，这条指令就留在写之前发射。没有这种用途的读取照旧直接读槽，`acc += i` 这样的写法不受影响。副本是一条读变量槽的 `MOV`：登记过的变量寄存器不参与 LIR 把 `MOV` 并进生产者的合并，所以它前面那次写仍落在变量的槽里，调试器读到的始终是变量当前的值。
+读取的值仍是读取点的值（`load_var` 的约定）。读取在使用它的指令里才访问槽，所以从读取点到某个用途之间槽会被改写时，`finish` 在读取点先把槽里的值读进一个临时寄存器，那个用途读这个寄存器。这样的用途有：本块里读取点之后的写之后的用途（含终结指令上的）；别的块里的用途，从本块末尾沿出边往前找，路上写过同一个变量、或者所进的块里用途之前写过。推迟到使用处才发射的指令（下沉的定义与内层调用、融进条件跳转的比较与 `INT` 转 `BOOL` 的 `cast`）不在此列，而是不许越过写：操作数直接读槽的读取，本块里读取点之后写过它的变量，这条指令就留在写之前发射。没有这种用途的读取照旧直接读槽，`acc += i` 这样的写法不受影响。副本是一条读变量槽的 `MOV`：登记过的变量寄存器不参与 LIR 把 `MOV` 并进生产者的合并，所以它前面那次写仍落在变量的槽里，调试器读到的始终是变量当前的值。
 
 ## 调用内联
 
@@ -612,7 +614,8 @@ H 里的指令在 L 末尾再算一遍，比较融进回边的跳转。每轮迭
 
 **类型**
 
-* 两个操作数类型不同的运算或比较；对 `HANDLE` 做 `mul` / `div` / `mod`，对整数族或 `REAL` 以外的类型做算术。
+* 两个操作数类型不同的运算或比较；对 `INT` 或 `REAL` 以外的类型做算术（`STRING` 只能 `add`）。
+* `cond_br` 的条件不是 `BOOL`：`INT` 要先 `cast` 成 `BOOL`。
 * 运算、调用实参、`store`、`store_var`、`mkclosure` 的捕获与声明的类型不符（整数族之间也要经过 `cast`）。
 * `cast` 到表中不允许的组合；`unbox`、`check`、`assert_type` 的操作数不是 `DYN`，或者 `type` 是 `VOID`、`DYN`；`woort_IRv2_never_read_value` 的 `type` 是 `VOID`。
 * 索引接口收到不匹配的容器或下标类型，或者结构体字段号不在允许范围内。

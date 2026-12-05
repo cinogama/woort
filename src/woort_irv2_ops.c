@@ -155,7 +155,7 @@ static bool _const_int(
         return false;
 
     const woort_IRv2Constant* const e = _woort_IRv2_constant_at(c, root->m_index);
-    if (e->m_kind != WOORT_IRV2_CONST_INT && e->m_kind != WOORT_IRV2_CONST_HANDLE)
+    if (e->m_kind != WOORT_IRV2_CONST_INT)
         return false;
 
     *out = e->m_int;
@@ -269,7 +269,6 @@ static void _check_arith(woort_IRv2OpKind kind, const woort_IRv2Value* a, const 
     assert(_type_of(c) == t);
 
     assert(t == WOORT_IRv2_TYPE_INT || t == WOORT_IRv2_TYPE_REAL ||
-        (t == WOORT_IRv2_TYPE_HANDLE && (kind == WOORT_IRV2_OP_ADD || kind == WOORT_IRV2_OP_SUB)) ||
         (t == WOORT_IRv2_TYPE_STRING && kind == WOORT_IRV2_OP_ADD));
 }
 
@@ -329,7 +328,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
     assert(_type_of(rhs) == t);
 
     /* 有序类型支持全部谓词，其余类型只能判等 */
-    if (t != WOORT_IRv2_TYPE_INT && t != WOORT_IRv2_TYPE_HANDLE &&
+    if (t != WOORT_IRv2_TYPE_INT &&
         t != WOORT_IRv2_TYPE_REAL && t != WOORT_IRv2_TYPE_STRING)
     {
         assert(predicate == WOORT_IRv2_PRED_EQ || predicate == WOORT_IRv2_PRED_NE);
@@ -422,24 +421,13 @@ static bool _cast_allowed(woort_IRv2Type from, woort_IRv2Type to)
     switch (to)
     {
     case WOORT_IRv2_TYPE_INT:
-    case WOORT_IRv2_TYPE_HANDLE:
-        return from == WOORT_IRv2_TYPE_INT || from == WOORT_IRv2_TYPE_HANDLE ||
-            from == WOORT_IRv2_TYPE_BOOL || from == WOORT_IRv2_TYPE_REAL ||
-            from == WOORT_IRv2_TYPE_STRING || from == WOORT_IRv2_TYPE_DYN;
-
     case WOORT_IRv2_TYPE_BOOL:
-        return from == WOORT_IRv2_TYPE_INT || from == WOORT_IRv2_TYPE_HANDLE ||
+    case WOORT_IRv2_TYPE_REAL:
+        return from == WOORT_IRv2_TYPE_INT || from == WOORT_IRv2_TYPE_BOOL ||
             from == WOORT_IRv2_TYPE_REAL || from == WOORT_IRv2_TYPE_STRING ||
             from == WOORT_IRv2_TYPE_DYN;
 
-    case WOORT_IRv2_TYPE_REAL:
-        return from == WOORT_IRv2_TYPE_INT || from == WOORT_IRv2_TYPE_HANDLE ||
-            from == WOORT_IRv2_TYPE_BOOL || from == WOORT_IRv2_TYPE_STRING ||
-            from == WOORT_IRv2_TYPE_DYN;
-
     case WOORT_IRv2_TYPE_STRING:
-        return true;
-
     case WOORT_IRv2_TYPE_DYN:
         return true;
 
@@ -458,9 +446,8 @@ static bool _cast_is_free(woort_IRv2Type from, woort_IRv2Type to)
     switch (to)
     {
     case WOORT_IRv2_TYPE_INT:
-    case WOORT_IRv2_TYPE_HANDLE:
-        return from == WOORT_IRv2_TYPE_INT || from == WOORT_IRv2_TYPE_HANDLE ||
-            from == WOORT_IRv2_TYPE_BOOL;
+        /* BOOL 的 0 / 1 就是整数的 0 / 1 */
+        return from == WOORT_IRv2_TYPE_BOOL;
 
     case WOORT_IRv2_TYPE_DYN:
         /* 零字就是装箱后的 nil；GC 引用本身就是它的装箱 */

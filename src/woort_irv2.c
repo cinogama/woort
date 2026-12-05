@@ -49,7 +49,6 @@ static uint64_t _hash_constant(const woort_IRv2Constant* e)
     switch (e->m_kind)
     {
     case WOORT_IRV2_CONST_INT:
-    case WOORT_IRV2_CONST_HANDLE:
     case WOORT_IRV2_CONST_BOOL:
     case WOORT_IRV2_CONST_REAL:
     case WOORT_IRV2_CONST_BOX_INT:
@@ -91,7 +90,6 @@ static bool _same_constant(const woort_IRv2Constant* a, const woort_IRv2Constant
     switch (a->m_kind)
     {
     case WOORT_IRV2_CONST_INT:
-    case WOORT_IRV2_CONST_HANDLE:
     case WOORT_IRV2_CONST_BOOL:
     case WOORT_IRV2_CONST_REAL:
     case WOORT_IRV2_CONST_BOX_INT:
@@ -509,20 +507,6 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_int(
     return _intern_constant(c, &e);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_handle(
-    woort_IRv2Compiler* c,
-    woort_Handle value)
-{
-    assert(c != NULL);
-
-    woort_IRv2Constant e;
-    memset(&e, 0, sizeof(e));
-    e.m_kind = WOORT_IRV2_CONST_HANDLE;
-    e.m_type = WOORT_IRv2_TYPE_HANDLE;
-    e.m_int = (woort_Int)value;
-    return _intern_constant(c, &e);
-}
-
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_real(
     woort_IRv2Compiler* c,
     woort_Real value)
@@ -613,7 +597,6 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
     switch (value->m_type)
     {
     case WOORT_IRv2_TYPE_INT:
-    case WOORT_IRv2_TYPE_HANDLE:
         e.m_kind = WOORT_IRV2_CONST_BOX_INT;
         e.m_int = _woort_IRv2_constant_at(c, root->m_index)->m_int;
         break;
@@ -1264,11 +1247,8 @@ WOORT_NODISCARD bool woort_IRv2_cond_br(
     assert(b != NULL && cond != NULL && if_true != NULL && if_false != NULL);
     assert(b->m_terminator == WOORT_IRv2_TERM_NONE);
 
-    /* 条件只能是非零即真的整数族值 */
-    const woort_IRv2Type cond_type = _woort_IRv2_root(cond)->m_type;
-    assert(cond_type == WOORT_IRv2_TYPE_INT ||
-        cond_type == WOORT_IRv2_TYPE_HANDLE ||
-        cond_type == WOORT_IRv2_TYPE_BOOL);
+    /* 条件是 BOOL 值：别的类型要先显式转成 BOOL */
+    assert(woort_IRv2_type_of(cond) == WOORT_IRv2_TYPE_BOOL);
 
     /* 先拷贝两份实参，再把块标记为终结 */
     /* OPTIONAL */ const woort_IRv2Value* const* copy_true = NULL;

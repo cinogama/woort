@@ -5,7 +5,7 @@
  *   2. spreads    —— 展开：向量与结构体展开进调用与容器、装箱与不装箱、混在静态值里
  *   3. casts      —— 转换表：整数族、REAL、STRING、DYN 的装箱 / 拆箱 / 检查；别名的装箱跟着自己的类型
  *   4. memory     —— 全局槽、pvalue、原子操作、once
- *   5. misc       —— 逻辑运算、HANDLE、取负、除法与取余、字符串的连接与比较、NIL、union、
+ *   5. misc       —— 逻辑运算、整数的加减与比较、取负、除法与取余、字符串的连接与比较、NIL、union、
  *                    nop / debugtrap、type_of
  *   6. never read —— panic 之后的返回：每个类型一个不会被读到的值
  *   7. srcloc     —— push_srcloc / pop_srcloc 与源码映射
@@ -85,8 +85,8 @@ static void _build_containers(woort_IRv2Compiler* c)
         _int(c, 10), _string(c, "map-string"),
         _real(c, 2.5), v,
         _bool(c, true), _nil(c),
-        _string(c, "map-handle"), woort_IRv2_const_handle(c, 88),
-        woort_IRv2_const_handle(c, 12), _int(c, 66),
+        _string(c, "map-int"), _int(c, 88),
+        _int(c, 12), _int(c, 66),
     };
     woort_IRv2Value* const typed_map = woort_IRv2_mkmap(e, typed_map_items, 10);
     woort_IRv2Value* const tm0 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
@@ -95,11 +95,8 @@ static void _build_containers(woort_IRv2Compiler* c)
     woort_IRv2Value* const tm1 = woort_IRv2_index_vec(e, tm1_vec, _int(c, 0), WOORT_IRv2_TYPE_INT);
     woort_IRv2Value* const tm2 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
         woort_IRv2_index_map(e, typed_map, _bool(c, true), WOORT_IRv2_TYPE_NIL), _nil(c))); /* 1 */
-    woort_IRv2Value* const tm3 = woort_IRv2_cast(e,
-        woort_IRv2_index_map(e, typed_map, _string(c, "map-handle"), WOORT_IRv2_TYPE_HANDLE),
-        WOORT_IRv2_TYPE_INT);
-    woort_IRv2Value* const tm4 = woort_IRv2_index_map(e, typed_map,
-        woort_IRv2_const_handle(c, 12), WOORT_IRv2_TYPE_INT);
+    woort_IRv2Value* const tm3 = woort_IRv2_index_map(e, typed_map, _string(c, "map-int"), WOORT_IRv2_TYPE_INT);
+    woort_IRv2Value* const tm4 = woort_IRv2_index_map(e, typed_map, _int(c, 12), WOORT_IRv2_TYPE_INT);
 
     /* s = (5, 6.5, true, v)：字段按给的样子存 */
     const woort_IRv2Value* const s_items[4] = { _int(c, 5), _real(c, 6.5), _bool(c, true), v };
@@ -129,9 +126,9 @@ static void _build_containers(woort_IRv2Compiler* c)
     const woort_IRv2Value* const nested_v = woort_IRv2_index_vec(e, nested, _int(c, 0), WOORT_IRv2_TYPE_VEC);
     woort_IRv2Value* const n0 = woort_IRv2_index_vec(e, nested_v, _int(c, 0), WOORT_IRv2_TYPE_INT); /* 41 */
 
-    /* A vector also exercises STRING, GC references, NIL and HANDLE directly. */
+    /* A vector also exercises STRING, GC references, NIL and INT directly. */
     const woort_IRv2Value* const typed_items[4] = {
-        _string(c, "typed-string"), v, _nil(c), woort_IRv2_const_handle(c, 77),
+        _string(c, "typed-string"), v, _nil(c), _int(c, 77),
     };
     woort_IRv2Value* const typed = woort_IRv2_mkvec(e, typed_items, 4);
     woort_IRv2Value* const tv0 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
@@ -140,8 +137,7 @@ static void _build_containers(woort_IRv2Compiler* c)
     woort_IRv2Value* const tv1 = woort_IRv2_index_vec(e, tv1_vec, _int(c, 0), WOORT_IRv2_TYPE_INT);
     woort_IRv2Value* const tv2 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
         woort_IRv2_index_vec(e, typed, _int(c, 2), WOORT_IRv2_TYPE_NIL), _nil(c))); /* 1 */
-    woort_IRv2Value* const tv3 = woort_IRv2_cast(e,
-        woort_IRv2_index_vec(e, typed, _int(c, 3), WOORT_IRv2_TYPE_HANDLE), WOORT_IRv2_TYPE_INT);
+    woort_IRv2Value* const tv3 = woort_IRv2_index_vec(e, typed, _int(c, 3), WOORT_IRv2_TYPE_INT); /* 77 */
 
     /* 常量：结构体、装箱的标量、字符串 */
     const woort_IRv2Value* const pair[2] = { _int(c, 1), _int(c, 2) };
@@ -334,10 +330,11 @@ static void _build_casts(woort_IRv2Compiler* c)
     woort_IRv2Value* const k5 = _to_int(e, _CAST(_int(c, 5), t_bool));                                  /* 1 */
     woort_IRv2Value* const k6 = _EQ_TEXT(_CAST(_nil(c), t_string), "nil");                              /* 1 */
 
-    /* 整数族内部不产生指令；NIL 只能转成 STRING 和 DYN，转不成 INT / HANDLE / BOOL */
-    woort_IRv2Value* const k7 = _to_int(e, _CAST(_CAST(_int(c, 7), WOORT_IRv2_TYPE_HANDLE), t_int));    /* 7 */
-    woort_IRv2Value* const k8 = _to_int(e, _CAST(woort_IRv2_const_handle(c, 1), t_bool));               /* 1 */
-    woort_IRv2Value* const k9 = _CAST(_bool(c, true), t_int);                                           /* 1 */
+    /* BOOL 转 INT 不产生指令（同一个 0 / 1 换类型），INT 转 BOOL 是「不等于 0」；
+       NIL 只能转成 STRING 和 DYN，转不成 INT / BOOL */
+    woort_IRv2Value* const k7 = _to_int(e, _CAST(_CAST(_int(c, 7), t_bool), t_int));    /* 1：7 -> true -> 1 */
+    woort_IRv2Value* const k8 = _CAST(_bool(c, false), t_int);                           /* 0 */
+    woort_IRv2Value* const k9 = _CAST(_bool(c, true), t_int);                            /* 1 */
 
     /* STRING -> 各类型 */
     woort_IRv2Value* const k10 = _CAST(_string(c, "123"), t_int);                                       /* 123 */
@@ -422,7 +419,7 @@ static void _build_casts(woort_IRv2Compiler* c)
 }
 
 static const long long g_expected_casts[38] = {
-    7, 1, 0, 0, 0, 1, 1, 7, 1, 1,
+    7, 1, 0, 0, 0, 1, 1, 1, 0, 1,
     123, 12, 1, 0, 0, 1, 54, 1, 116, 102,
     42, 42, 1, 0, 2, 1, 1, 1, 98, 1,
     3, 1, 1, 1, 1, 1, 0, 1,
@@ -515,7 +512,7 @@ static void _check_type(const char* what, woort_IRv2Type got, woort_IRv2Type exp
 }
 
 /*
- * 逻辑运算、HANDLE、取负、除法与取余、字符串的连接与比较、NIL 常量、union、nop / debugtrap、type_of。
+ * 逻辑运算、整数的加减与比较、取负、除法与取余、字符串的连接与比较、NIL 常量、union、nop / debugtrap、type_of。
  * 结果都是 INT。
  */
 static void _build_misc(woort_IRv2Compiler* c)
@@ -534,13 +531,13 @@ static void _build_misc(woort_IRv2Compiler* c)
     results[1] = woort_IRv2_cast(e, woort_IRv2_or(e, _bool(c, true), _bool(c, false)), t_int);   /* 1 */
     results[2] = woort_IRv2_cast(e, woort_IRv2_not(e, _bool(c, false)), t_int);                  /* 1 */
 
-    /* HANDLE：加、减、比较 */
-    const woort_IRv2Value* const handle = woort_IRv2_const_handle(c, 7);
-    const woort_IRv2Value* const five = woort_IRv2_const_handle(c, 5);
-    results[3] = woort_IRv2_cast(e, woort_IRv2_add(e, handle, handle), t_int);                   /* 14 */
-    results[4] = woort_IRv2_cast(e, woort_IRv2_sub(e, handle, five), t_int);                     /* 2 */
-    results[5] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_GE, handle, five), t_int); /* 1 */
-    results[6] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_LT, handle, five), t_int); /* 0 */
+    /* 整数：加、减、比较 */
+    const woort_IRv2Value* const seven = _int(c, 7);
+    const woort_IRv2Value* const five = _int(c, 5);
+    results[3] = woort_IRv2_cast(e, woort_IRv2_add(e, seven, seven), t_int);                   /* 14 */
+    results[4] = woort_IRv2_cast(e, woort_IRv2_sub(e, seven, five), t_int);                    /* 2 */
+    results[5] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_GE, seven, five), t_int); /* 1 */
+    results[6] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_LT, seven, five), t_int); /* 0 */
 
     /* 取负 */
     results[7] = woort_IRv2_neg(e, _int(c, 5));                                                 /* -5 */
@@ -580,7 +577,7 @@ static void _build_misc(woort_IRv2Compiler* c)
 
     /* type_of */
     _check_type("const_int", woort_IRv2_type_of(_int(c, 1)), WOORT_IRv2_TYPE_INT);
-    _check_type("const_handle", woort_IRv2_type_of(handle), WOORT_IRv2_TYPE_HANDLE);
+    _check_type("const_bool", woort_IRv2_type_of(_bool(c, true)), WOORT_IRv2_TYPE_BOOL);
     _check_type("const_real", woort_IRv2_type_of(_real(c, 1)), WOORT_IRv2_TYPE_REAL);
     _check_type("const_nil", woort_IRv2_type_of(nil), WOORT_IRv2_TYPE_NIL);
     _check_type("const_string", woort_IRv2_type_of(ab), WOORT_IRv2_TYPE_STRING);
@@ -606,7 +603,7 @@ static const long long g_expected_misc[24] = {
 static void _build_never_read(woort_IRv2Compiler* c)
 {
     static const woort_IRv2Type types[] = {
-        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_HANDLE, WOORT_IRv2_TYPE_BOOL, WOORT_IRv2_TYPE_NIL,
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_BOOL, WOORT_IRv2_TYPE_NIL,
         WOORT_IRv2_TYPE_REAL, WOORT_IRv2_TYPE_STRING, WOORT_IRv2_TYPE_DYN, WOORT_IRv2_TYPE_VEC,
         WOORT_IRv2_TYPE_MAP, WOORT_IRv2_TYPE_STRUCT, WOORT_IRv2_TYPE_CLOSURE,
         WOORT_IRv2_TYPE_GCHANDLE, WOORT_IRv2_TYPE_PVALUE,
@@ -640,7 +637,7 @@ static void _build_never_read(woort_IRv2Compiler* c)
     }
 }
 
-static const long long g_expected_never_read[1] = { 13 };
+static const long long g_expected_never_read[1] = { 12 };
 
 /* ========== 4d. 源码位置 ========== */
 

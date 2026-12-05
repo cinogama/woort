@@ -147,7 +147,6 @@ static uint8_t _t8(woort_IRv2Type type)
     switch (type)
     {
     case WOORT_IRv2_TYPE_INT:
-    case WOORT_IRv2_TYPE_HANDLE:
         return WOORT_BOX_VALUE_TYPE_INT;
 
     case WOORT_IRv2_TYPE_BOOL:
@@ -490,7 +489,6 @@ static bool _emit_get(
         switch (op->m_b->m_type)
         {
         case WOORT_IRv2_TYPE_INT:
-        case WOORT_IRv2_TYPE_HANDLE:
             return unbox ? woort_IR_LDIDDICTI(lf, dst, container, key)
                          : woort_IR_LDIDDICTIX(lf, dst, container, key);
 
@@ -535,7 +533,6 @@ static bool _stid_vec(
     switch (type)
     {
     case WOORT_IRv2_TYPE_INT:
-    case WOORT_IRv2_TYPE_HANDLE:
         return woort_IR_STIDVECI(lf, container, index, value);
 
     case WOORT_IRv2_TYPE_REAL:
@@ -573,7 +570,6 @@ static bool _stid_map(
         switch (key_type)
         {
         case WOORT_IRv2_TYPE_INT:
-        case WOORT_IRv2_TYPE_HANDLE:
             return _STID(DICTI);
 
         case WOORT_IRv2_TYPE_REAL:
@@ -590,7 +586,6 @@ static bool _stid_map(
     switch (key_type)
     {
     case WOORT_IRv2_TYPE_INT:
-    case WOORT_IRv2_TYPE_HANDLE:
         return _STID(MAPI);
 
     case WOORT_IRv2_TYPE_REAL:
@@ -679,7 +674,6 @@ static bool _emit_cast(
     switch (to)
     {
     case WOORT_IRv2_TYPE_INT:
-    case WOORT_IRv2_TYPE_HANDLE:
         if (from == WOORT_IRv2_TYPE_REAL)
             return woort_IR_RTOI(lf, dst, src);
 
@@ -719,7 +713,7 @@ static bool _emit_cast(
         if (from == WOORT_IRv2_TYPE_DYN)
             return woort_IR_CASTDYN(lf, dst, _t8(WOORT_IRv2_TYPE_STRING), src);
 
-        if (from == WOORT_IRv2_TYPE_INT || from == WOORT_IRv2_TYPE_HANDLE)
+        if (from == WOORT_IRv2_TYPE_INT)
             return woort_IR_ITOS(lf, dst, src);
 
         if (from == WOORT_IRv2_TYPE_REAL)
@@ -1990,8 +1984,9 @@ static const _woort_IRv2Edge* _terminator_edge(
 }
 /*
  * cond_br 的条件是一个没有其它用途的整数比较时，比较融进条件跳转，不再生成布尔值。
+ * INT 转 BOOL 的 cast 只在这里用一次时同样融进去：跳转直接看操作数，非零就是真。
  * 比较的两个操作数不能是目标块的参数：它们可能是边上搬运的目的地，而搬运在跳转之前执行。
- * 调试变量模式下，操作数直接读变量寄存器时，块里读取点之后不能再写这个变量：比较是在块尾算的。
+ * 调试变量模式下，操作数直接读变量寄存器时，块里读取点之后不能再写这个变量：操作数是在块尾读的。
  */
 static void _mark_fused_cond(_woort_IRv2LowerFunc* L)
 {
@@ -2015,14 +2010,13 @@ static void _mark_fused_cond(_woort_IRv2LowerFunc* L)
     /* 条件不一定来自比较：一次调用、一个 and / not 的结果也只在这里用一次 */
     const woort_IRv2Op* const cmp =
         (const woort_IRv2Op*)b->m_ops.m_data + cond->m_def_op;
-    if (cmp->m_kind != WOORT_IRV2_OP_CMP)
+
+    /* 能融的是整数比较，以及整数转成 BOOL 的 cast（它只有一个操作数） */
+    const bool cast = cmp->m_kind == WOORT_IRV2_OP_CAST && cmp->m_type == WOORT_IRv2_TYPE_BOOL;
+    if ((cmp->m_kind != WOORT_IRV2_OP_CMP && !cast) || cmp->m_a->m_type != WOORT_IRv2_TYPE_INT)
         return;
 
-    const woort_IRv2Type type = cmp->m_a->m_type;
-    if (type != WOORT_IRv2_TYPE_INT && type != WOORT_IRv2_TYPE_HANDLE)
-        return;
-
-    for (uint32_t j = 0; j < 2; ++j)
+    for (uint32_t j = 0; j < (cast ? 1u : 2u); ++j)
     {
         const woort_IRv2Value* const operand =
             _woort_IRv2_root(j == 0 ? cmp->m_a : cmp->m_b);
@@ -2351,6 +2345,15 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
     const woort_IRValue* cmp_b = NULL;
     const woort_IRValue* cond = NULL;
 
+    /* 融进来的 INT 转 BOOL 的 cast 不比较：操作数非零就是真，条件就是它的寄存器 */
+    const woort_IRv2Value* cond_value = term->m_a;
+
+    if (cmp != NULL && cmp->m_kind == WOORT_IRV2_OP_CAST)
+    {
+        cond_value = cmp->m_a;
+        cmp = NULL;
+    }
+
     if (cmp != NULL)
     {
         cmp_a = _lir(L, cmp->m_a);
@@ -2373,7 +2376,7 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
 
     if (cmp == NULL)
     {
-        cond = _lir(L, term->m_a);
+        cond = _lir(L, cond_value);
         if (cond == NULL)
             return false;
 

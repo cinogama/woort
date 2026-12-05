@@ -17,8 +17,9 @@
  *   9. recursion  —— 深层递归：直接递归、互相递归、每层往窗口槽里建闭包、每层走一次压栈路径，
  *                    期间 VM 的栈不断加长
  *  10. unreachable —— 不可达的块：带终结指令的与没有终结指令的都不影响入口块里变量读取的解析
- *  11. aliases    —— 整数族的别名：BOOL / HANDLE 的别名当作 INT 返回、作为块参数的实参
- *  12. condition  —— 不是比较的条件：一次调用的返回值、一次 and 的结果直接作为条件跳转的条件
+ *  11. aliases    —— 整数族的别名：BOOL 的别名当作 INT 返回、作为块参数的实参
+ *  12. condition  —— 不是比较的条件：一次调用的返回值、一次 and 的结果直接作为条件跳转的条件；
+ *                    INT 显式转成 BOOL 的 cast 当条件（融进跳转；循环头里是它时回边照样旋转）
  *  13. ssa exit  —— 出 SSA：参数的寄存器还要被读时新值不能直接写进去（显式的块参数）、
  *                    定义在尾块之前的值直接写进回边的参数、菱形与嵌套循环、回边上的互换、
  *                    fannkuch 的形状（提前到分支之前的搬运不重发）
@@ -316,14 +317,17 @@ static woort_IRv2Function* _make_rotate(woort_IRv2Compiler* c)
 /*
  * func countdown(n: int) -> int
  *
- *   k = 0; goto loop(n)
- *   loop(x): ++k; if (x) loop(x - 1) else exit      —— 条件 x 正是回边上要改写的参数
+ *   k = 0; goto loop(n, n != 0)
+ *   loop(x, more): ++k; if (more) loop(x - 1, x - 1 != 0) else exit
+ *                                                                     —— 条件 more 正是回边上要改写的参数
  *   exit: return k * 100 + x
  *
  * 进 loop 的次数比 n 多一：countdown(10) 的 k 是 11、x 是 0，返回 1100。
  */
 static woort_IRv2Function* _make_countdown(woort_IRv2Compiler* c)
 {
+    static const woort_IRv2Type loop_params[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_BOOL };
+
     woort_IRv2Block* entry = NULL;
     woort_IRv2Function* const f =
         _function(c, "countdown", g_one_int, 1, WOORT_IRv2_TYPE_INT, &entry);
@@ -332,17 +336,28 @@ static woort_IRv2Function* _make_countdown(woort_IRv2Compiler* c)
 
     woort_IRv2Variable* const k = _variable(f, "k");
 
-    woort_IRv2Block* const loop = _int_block(f);
+    woort_IRv2Block* const loop = woort_IRv2_block(f, loop_params, 2, NULL);
     woort_IRv2Block* const exit_block = _block(f);
+    _NOT_NULL(k);
+    _NOT_NULL(loop);
+    _NOT_NULL(exit_block);
+
+    if (k == NULL || loop == NULL || exit_block == NULL)
+        return NULL;
 
     _store(entry, k, _int(c, 0));
-    const woort_IRv2Value* const initial[1] = { woort_IRv2_param(f, 0) };
-    (void)woort_IRv2_br(entry, loop, initial, 1);
+
+    /* 条件只能是 BOOL：x != 0 显式转成 BOOL，作为循环头的参数沿着回边传递 */
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const initial[2] = { n, woort_IRv2_cast(entry, n, WOORT_IRv2_TYPE_BOOL) };
+    (void)woort_IRv2_br(entry, loop, initial, 2);
 
     const woort_IRv2Value* const x = woort_IRv2_block_param(loop, 0);
+    const woort_IRv2Value* const more = woort_IRv2_block_param(loop, 1);
     _store(loop, k, _add2(loop, _load(loop, k), _int(c, 1)));
-    const woort_IRv2Value* const next[1] = { _sub2(loop, x, _int(c, 1)) };
-    (void)woort_IRv2_cond_br(loop, x, loop, next, 1, exit_block, NULL, 0);
+    const woort_IRv2Value* const down = _sub2(loop, x, _int(c, 1));
+    const woort_IRv2Value* const next[2] = { down, woort_IRv2_cast(loop, down, WOORT_IRv2_TYPE_BOOL) };
+    (void)woort_IRv2_cond_br(loop, more, loop, next, 2, exit_block, NULL, 0);
 
     /* x 在 exit 里就是 loop 的参数：loop 支配 exit */
     (void)woort_IRv2_ret(exit_block,
@@ -1502,7 +1517,7 @@ static void _build_recursion(woort_IRv2Compiler* c)
  * 都 return 了。它们没有名次——入口块里的变量读取只能解析一次，不可达块里的读取与写入
  * 都不算数。
  *   func pick(c: int) -> int
- *     entry:  v = 10 + c;  c ? then : else
+ *     entry:  v = 10 + c;  c != 0 ? then : else
  *     then:   return v * 10 + 1        else: return v * 10 + 2
  *     merge:  v = 99; return v         没人跳到这里，带终结指令
  *     dead:   v = v                    没人跳到这里，没有终结指令
@@ -1538,7 +1553,9 @@ static void _build_unreachable(woort_IRv2Compiler* c)
 
     (void)woort_IRv2_ret(then_block, _add2(then_block, base, _int(c, 1)));
     (void)woort_IRv2_ret(else_block, _add2(else_block, base, _int(c, 2)));
-    (void)woort_IRv2_cond_br(entry, woort_IRv2_param(pick, 0),
+
+    /* 条件是 BOOL：整数的 c 先转成 BOOL */
+    (void)woort_IRv2_cond_br(entry, woort_IRv2_cast(entry, woort_IRv2_param(pick, 0), WOORT_IRv2_TYPE_BOOL),
         then_block, NULL, 0, else_block, NULL, 0);
 
     /* 两个分支都 return 了，合流块没有人跳 */
@@ -1578,7 +1595,7 @@ static void _build_unreachable(woort_IRv2Compiler* c)
  * cast() 在整数族内部不产生指令，只换类型：别名带着转换之后的类型，它的根还是原来的类型。
  * 返回值与块参数的实参看的是前者。
  *   func flag(c: int) -> int：return (c < 1) as int     BOOL 的别名当作 INT 返回
- *   func held() -> int：变量里先放一个 HANDLE 的别名，在循环里加两次
+ *   func held() -> int：变量里先放一个 BOOL 的别名（true 当整数是 1），在循环里加两次 4
  *                        第一条进入循环头的边上，块参数的实参就是这个别名
  */
 static const long long g_expected_aliases[3] = { 1, 0, 9 };
@@ -1615,9 +1632,10 @@ static void _build_aliases(woort_IRv2Compiler* c)
     const woort_IRv2Value* const zero = _int(c, 0);
     const woort_IRv2Value* const one = _int(c, 1);
     const woort_IRv2Value* const two = _int(c, 2);
+    const woort_IRv2Value* const four = _int(c, 4);
 
-    /* v = 7 as int（常量是 HANDLE）、i = 0；while (i < 2) { v = v + 1; i = i + 1 } */
-    _store(held_entry, v, _to_int(held_entry, woort_IRv2_const_handle(c, 7)));
+    /* v = true as int、i = 0；while (i < 2) { v = v + 4; i = i + 1 } */
+    _store(held_entry, v, _to_int(held_entry, woort_IRv2_const_bool(c, true)));
     _store(held_entry, i, zero);
 
     woort_IRv2Block* const w = _block(held);
@@ -1633,7 +1651,7 @@ static void _build_aliases(woort_IRv2Compiler* c)
     (void)woort_IRv2_br(held_entry, w, NULL, 0);
     (void)woort_IRv2_cond_br(w, _less(w, _load(w, i), two), body, NULL, 0, exit_block, NULL, 0);
 
-    _store(body, v, _add2(body, _load(body, v), one));
+    _store(body, v, _add2(body, _load(body, v), four));
     _store(body, i, _add2(body, _load(body, i), one));
     (void)woort_IRv2_br(body, w, NULL, 0);
 
@@ -1661,8 +1679,9 @@ static void _build_aliases(woort_IRv2Compiler* c)
  * 比如一次调用的返回值或一次 and，同样只在这里用一次。
  *   func decide() -> int：if (truthy()) return 7; else return 1;   truthy() 恒为 true
  *   func both(a: int, b: int) -> int：if (a > 0 && b > 0) return 10; else return 20;
+ *   func nonzero(x: int) -> int / func down(n: int) -> int：INT 显式转成 BOOL 的 cast 当条件
  */
-static const long long g_expected_condition[3] = { 7, 10, 20 };
+static const long long g_expected_condition[8] = { 7, 10, 20, 1, 0, 1, 15, 0 };
 
 static void _build_condition(woort_IRv2Compiler* c)
 {
@@ -1723,6 +1742,63 @@ static void _build_condition(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(both_yes, _int(c, 10));
     (void)woort_IRv2_ret(both_no, _int(c, 20));
 
+    /*
+     * 条件只能是 BOOL：INT 要先显式转过去。cast(x, BOOL) 只给 cond_br 用一次时融进跳转：
+     * 跳转直接看 x 的寄存器，非零为真，不另外生成布尔值。
+     *   func nonzero(x: int) -> int：if (x != 0) return 1; else return 0
+     *   func down(n: int) -> int：acc = 0; i = n; while (i != 0) { acc += i; --i } return acc
+     *                              —— 循环头里是 cast(i, BOOL)，回边照样旋转
+     */
+    woort_IRv2Block* nonzero_entry = NULL;
+    woort_IRv2Function* const nonzero =
+        _function(c, "nonzero", g_one_int, 1, WOORT_IRv2_TYPE_INT, &nonzero_entry);
+    _NOT_NULL(nonzero);
+
+    woort_IRv2Block* down_entry = NULL;
+    woort_IRv2Function* const down =
+        _function(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &down_entry);
+    _NOT_NULL(down);
+
+    if (nonzero == NULL || down == NULL)
+        return;
+
+    woort_IRv2Block* const nz_yes = _block(nonzero);
+    woort_IRv2Block* const nz_no = _block(nonzero);
+    _NOT_NULL(nz_yes);
+    _NOT_NULL(nz_no);
+
+    woort_IRv2Variable* const acc = _variable(down, "acc");
+    woort_IRv2Variable* const i = _variable(down, "i");
+    _NOT_NULL(acc);
+    _NOT_NULL(i);
+
+    woort_IRv2Block* const head = _block(down);
+    woort_IRv2Block* const body = _block(down);
+    woort_IRv2Block* const tail = _block(down);
+    _NOT_NULL(head);
+    _NOT_NULL(body);
+    _NOT_NULL(tail);
+
+    if (nz_yes == NULL || nz_no == NULL || acc == NULL || i == NULL ||
+        head == NULL || body == NULL || tail == NULL)
+        return;
+
+    (void)woort_IRv2_cond_br(nonzero_entry,
+        woort_IRv2_cast(nonzero_entry, woort_IRv2_param(nonzero, 0), WOORT_IRv2_TYPE_BOOL),
+        nz_yes, NULL, 0, nz_no, NULL, 0);
+    (void)woort_IRv2_ret(nz_yes, _int(c, 1));
+    (void)woort_IRv2_ret(nz_no, _int(c, 0));
+
+    _store(down_entry, acc, _int(c, 0));
+    _store(down_entry, i, woort_IRv2_param(down, 0));
+    (void)woort_IRv2_br(down_entry, head, NULL, 0);
+    (void)woort_IRv2_cond_br(head, woort_IRv2_cast(head, _load(head, i), WOORT_IRv2_TYPE_BOOL),
+        body, NULL, 0, tail, NULL, 0);
+    _store(body, acc, _add2(body, _load(body, acc), _load(body, i)));
+    _store(body, i, _sub2(body, _load(body, i), _int(c, 1)));
+    (void)woort_IRv2_br(body, head, NULL, 0);
+    (void)woort_IRv2_ret(tail, _load(tail, acc));
+
     woort_IRv2Block* e = NULL;
     (void)_entry(c, &e);
     if (e == NULL)
@@ -1730,12 +1806,26 @@ static void _build_condition(woort_IRv2Compiler* c)
 
     const woort_IRv2Value* const positive[2] = { _int(c, 1), _int(c, 1) };
     const woort_IRv2Value* const mixed[2] = { _int(c, 1), _int(c, 0) };
-    const woort_IRv2Value* const results[3] = {
+    const woort_IRv2Value* const five[1] = { _int(c, 5) };
+    const woort_IRv2Value* const minus_three[1] = { _int(c, -3) };
+    const woort_IRv2Value* const results[8] = {
         woort_IRv2_call(e, decide, NULL, 0),
         woort_IRv2_call(e, both, positive, 2),
         woort_IRv2_call(e, both, mixed, 2),
+        woort_IRv2_call(e, nonzero, five, 1),       /* 1 */
+        woort_IRv2_call(e, nonzero, &zero, 1),      /* 0 */
+        woort_IRv2_call(e, nonzero, minus_three, 1), /* 1 */
+        woort_IRv2_call(e, down, five, 1),          /* 15 */
+        woort_IRv2_call(e, down, &zero, 1),         /* 0 */
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 3));
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 8));
+}
+
+/* 同一组程序在调试变量模式下再跑一遍：循环头里的 cast 读的是变量 */
+static void _build_condition_debug(woort_IRv2Compiler* c)
+{
+    woort_IRv2_set_debug_variables(c, true);
+    _build_condition(c);
 }
 
 /* ========== 12. 出 SSA ========== */
@@ -1984,9 +2074,9 @@ static woort_IRv2Function* _make_fk(woort_IRv2Compiler* c)
  *   v = 1; i = 0; s = 0;
  *   while (i < 2) {
  *     old = v;
- *     if (c) {
+ *     if (c != 0) {
  *       v = v + 1;
- *       if (d) goto J;          // J 的 v 在这条边上来自新值
+ *       if (d != 0) goto J;     // J 的 v 在这条边上来自新值
  *       s += old * 10;          // 这条路上还要读旧值
  *     } else {
  *       s += 1;
@@ -2040,10 +2130,12 @@ static woort_IRv2Function* _make_alias(woort_IRv2Compiler* c)
     (void)woort_IRv2_cond_br(head, _less(head, _load(head, i), two_c), body, NULL, 0, exit_block, NULL, 0);
 
     _store(body, old, _load(body, v));
-    (void)woort_IRv2_cond_br(body, flag_c, then_block, NULL, 0, else_block, NULL, 0);
+    (void)woort_IRv2_cond_br(body, woort_IRv2_cast(body, flag_c, WOORT_IRv2_TYPE_BOOL),
+        then_block, NULL, 0, else_block, NULL, 0);
 
     _store(then_block, v, _add2(then_block, _load(then_block, v), one));
-    (void)woort_IRv2_cond_br(then_block, flag_d, join, NULL, 0, reads_old, NULL, 0);
+    (void)woort_IRv2_cond_br(then_block, woort_IRv2_cast(then_block, flag_d, WOORT_IRv2_TYPE_BOOL),
+        join, NULL, 0, reads_old, NULL, 0);
 
     _store(else_block, s, _add2(else_block, _load(else_block, s), one));
     (void)woort_IRv2_br(else_block, join, NULL, 0);
@@ -2151,7 +2243,7 @@ static woort_IRv2Function* _make_spins(woort_IRv2Compiler* c)
 /*
  * two(n, m, c)：多条出边的链首里，两个定义都想直接写进同一个寄存器。
  *   x0 = n % 1000003; x2 = m % 1000003;
- *   if (c) { x2 = x0; }
+ *   if (c != 0) { x2 = x0; }
  *   else { x0 = 2; while (x0 < 3) { x1 = 0; x2 = x2 % 1000003; ++x0 } x2 = x0; }
  *   return x2 % 1000003
  * 合流点的 x2 与循环体的 x2 共用寄存器。入口块是两条链共用的链首：x0 = n % 1000003 沿着真边那条链
@@ -2198,7 +2290,8 @@ static woort_IRv2Function* _make_two(woort_IRv2Compiler* c)
 
     _store(e, x0, woort_IRv2_mod(e, n, modulus));
     _store(e, x2, woort_IRv2_mod(e, m, modulus));
-    (void)woort_IRv2_cond_br(e, flag, then_block, NULL, 0, else_block, NULL, 0);
+    (void)woort_IRv2_cond_br(e, woort_IRv2_cast(e, flag, WOORT_IRv2_TYPE_BOOL),
+        then_block, NULL, 0, else_block, NULL, 0);
 
     _store(then_block, x2, _load(then_block, x0));
     (void)woort_IRv2_br(then_block, join, NULL, 0);
@@ -2543,6 +2636,9 @@ static const long long g_expected_ssa_exit[29] = {
  *             g 下沉进 mkvec 的槽时带着已经下沉进去的 f，不能越过写           111
  *   cond：    v = 1; c = v < 10; v = 20; cond_br(c, A, B)；A 返回 1，B 返回 2
  *             比较只在条件里用，融进条件跳转的话是在块尾算的                   1
+ *   cast cond：v = 1; old = v; N：c = cast(v, BOOL); v = 0; cond_br(c, A, B)；
+ *             A 返回 [old, v + 10]，B 返回 [old, v + 20]                     1, 10
+ *             INT 转 BOOL 的 cast 只在条件里用，调试变量模式下操作数直接读变量寄存器时同样不能融进跳转
  *   blocks：  v = 1; x = v; v = 2; br N(x)；N(x)：y = v; z = v; if (g) v = 10 else v = 30;
  *             return [x, y, z, v]（g 是初值为 0 的全局槽：走 else）           1, 2, 2, 30
  *   loops：   v = 7; old = v; n = 3; lim = n; acc = 0; i = 0;
@@ -2675,6 +2771,38 @@ static void _build_read_cond(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(b, woort_IRv2_mkvec(b, two, 1));
 }
 
+/*
+ * 读取在分支所在的块里创建，只给 INT 转 BOOL 的 cast 用；cast 之后、分支之前写变量。
+ * cast 融进跳转时操作数是分支那一刻读的，会读到写之后的 0：它得留在写之前算，读到的是 1。
+ */
+static const long long g_expected_read_castcond[2] = { 1, 10 };
+
+static void _build_read_castcond(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Block* const n = _block(main);
+    woort_IRv2Block* const a = _block(main);
+    woort_IRv2Block* const b = _block(main);
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    _store(e, v, _int(c, 1));
+    const woort_IRv2Value* const old = _load(e, v);
+    (void)woort_IRv2_br(e, n, NULL, 0);
+
+    const woort_IRv2Value* const cond = woort_IRv2_cast(n, _load(n, v), WOORT_IRv2_TYPE_BOOL);
+    _store(n, v, _int(c, 0));
+    (void)woort_IRv2_cond_br(n, cond, a, NULL, 0, b, NULL, 0);
+
+    const woort_IRv2Value* const yes[2] = { old, _add2(a, _load(a, v), _int(c, 10)) };   /* 1, 10 */
+    const woort_IRv2Value* const no[2] = { old, _add2(b, _load(b, v), _int(c, 20)) };    /* 1, 20 */
+    (void)woort_IRv2_ret(a, woort_IRv2_mkvec(a, yes, 2));
+    (void)woort_IRv2_ret(b, woort_IRv2_mkvec(b, no, 2));
+}
+
 static void _build_read_blocks(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
@@ -2701,7 +2829,8 @@ static void _build_read_blocks(woort_IRv2Compiler* c)
 
     const woort_IRv2Value* const y = _load(n, v);
     const woort_IRv2Value* const z = _load(n, v);
-    (void)woort_IRv2_cond_br(n, woort_IRv2_load(n, g), a, NULL, 0, b, NULL, 0);
+    (void)woort_IRv2_cond_br(n, woort_IRv2_cast(n, woort_IRv2_load(n, g), WOORT_IRv2_TYPE_BOOL),
+        a, NULL, 0, b, NULL, 0);
 
     _store(a, v, _int(c, 10));
     (void)woort_IRv2_br(a, m, NULL, 0);
@@ -2961,6 +3090,7 @@ static const _ReadProgram g_read_programs[] = {
     { "call", &_build_read_call, g_expected_read_call, 1 },
     { "nested", &_build_read_nested, g_expected_read_call, 1 },
     { "cond", &_build_read_cond, g_expected_read_cond, 1 },
+    { "cast cond", &_build_read_castcond, g_expected_read_castcond, 2 },
     { "blocks", &_build_read_blocks, g_expected_read_blocks, 4 },
     { "loops", &_build_read_loops, g_expected_read_loops, 5 },
     { "head", &_build_read_head, g_expected_read_head, 3 },
@@ -3028,7 +3158,8 @@ int main(int argc, char** argv)
     _run_both("recursion", _build_recursion, NULL, NULL, g_expected_recursion, 6);
     _run_both("unreachable", _build_unreachable, NULL, NULL, g_expected_unreachable, 2);
     _run_both("aliases", _build_aliases, NULL, NULL, g_expected_aliases, 3);
-    _run_both("condition", _build_condition, NULL, NULL, g_expected_condition, 3);
+    _run_both("condition", _build_condition, NULL, NULL, g_expected_condition, 8);
+    _run_both("condition(debug variables)", _build_condition_debug, NULL, NULL, g_expected_condition, 8);
     _run_both("ssa exit", _build_ssa_exit, NULL, NULL, g_expected_ssa_exit, 29);
     _test_reads();
 

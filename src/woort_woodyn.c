@@ -247,7 +247,6 @@
     WOODYN_WRAP(woort_IRv2_set_debug_variables)                             \
     WOODYN_WRAP(woort_IRv2_set_entry)                                       \
     WOODYN_WRAP(woort_IRv2_const_int)                                       \
-    WOODYN_WRAP(woort_IRv2_const_handle)                                    \
     WOODYN_WRAP(woort_IRv2_const_real)                                      \
     WOODYN_WRAP(woort_IRv2_const_bool)                                      \
     WOODYN_WRAP(woort_IRv2_const_nil)                                       \

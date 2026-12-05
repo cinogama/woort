@@ -49,16 +49,14 @@ extern "C" {
  * @brief Representation of a value in a VM stack slot.
  *
  * IRv2 types describe how a value is stored, which is what instruction
- * selection needs. INT, HANDLE, BOOL and NIL form the integer family: all four
- * occupy the same 64-bit integer slot. Converting between INT, HANDLE and BOOL
- * emits no code when the target is INT or HANDLE, and compares with zero when
- * it is BOOL. NIL converts to STRING and DYN only.
+ * selection needs. INT, BOOL and NIL form the integer family: all three occupy
+ * the same 64-bit integer slot. BOOL converts to INT without code; INT converts
+ * to BOOL by comparing with zero. NIL converts to STRING and DYN only.
  */
 typedef enum woort_IRv2Type
 {
     WOORT_IRv2_TYPE_VOID,     /**< @brief No value. Only valid as a function return type. */
     WOORT_IRv2_TYPE_INT,      /**< @brief 64-bit signed integer. */
-    WOORT_IRv2_TYPE_HANDLE,   /**< @brief 64-bit handle stored in an integer slot. */
     WOORT_IRv2_TYPE_BOOL,     /**< @brief Boolean stored as 0 or 1 in an integer slot. */
     WOORT_IRv2_TYPE_NIL,      /**< @brief Nil: the zero word. */
     WOORT_IRv2_TYPE_REAL,     /**< @brief Double-precision floating point. */
@@ -223,17 +221,6 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
     woort_Int value);
 
 /**
- * @brief Get the HANDLE constant @p value.
- *
- * @param c      The compiler. Must not be NULL.
- * @param value  The value of the constant.
- * @return The constant, or NULL on out-of-memory.
- */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_handle(
-    woort_IRv2Compiler* c,
-    woort_Handle value);
-
-/**
  * @brief Get the REAL constant @p value.
  *
  * @param c      The compiler. Must not be NULL.
@@ -292,8 +279,8 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
  * it on to DYN boxes it at run time.
  *
  * @param c      The compiler. Must not be NULL.
- * @param value  An INT, HANDLE, REAL, BOOL or NIL constant, or an alias of one
- *               under one of these types. Must not be NULL.
+ * @param value  An INT, REAL, BOOL or NIL constant, or an alias of one under
+ *               one of these types. Must not be NULL.
  * @return The constant of type DYN, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
@@ -716,10 +703,11 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_br(
  *
  * Control goes to @p if_true when @p cond is true and to @p if_false otherwise.
  * Both targets receive their own arguments, with the same rules as
- * woort_IRv2_br().
+ * woort_IRv2_br(). The condition is a BOOL value: an INT that means true when
+ * not zero takes woort_IRv2_cast(b, value, WOORT_IRv2_TYPE_BOOL) first.
  *
  * @param b               The block to terminate. Must not be NULL.
- * @param cond            The condition: an INT, HANDLE or BOOL value. True when not zero. Must not be NULL.
+ * @param cond            The condition: a BOOL value. Must not be NULL.
  * @param if_true         The target taken when @p cond is true. Must not be an entry block. Must not be NULL.
  * @param true_args       The arguments of @p if_true. May be NULL if @p true_arg_count is 0.
  * @param true_arg_count  Number of arguments. Must equal the parameter count of @p if_true.
@@ -804,14 +792,14 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_storepvalue(
  *
  * Both operands must have the same type, and the result has that type.
  *
- * | function | INT | HANDLE | REAL | STRING |
- * |----------|-----|--------|------|--------|
- * | add      | yes | yes    | yes  | yes (concatenation) |
- * | sub      | yes | yes    | yes  |   |
- * | mul      | yes |        | yes  |   |
- * | div      | yes |        | yes  |   |
- * | mod      | yes |        | yes  |   |
- * | neg      | yes |        | yes  |   |
+ * | function | INT | REAL | STRING |
+ * |----------|-----|------|--------|
+ * | add      | yes | yes  | yes (concatenation) |
+ * | sub      | yes | yes  |   |
+ * | mul      | yes | yes  |   |
+ * | div      | yes | yes  |   |
+ * | mod      | yes | yes  |   |
+ * | neg      | yes | yes  |   |
  *
  * Integer division and remainder are preceded by a check, unless the divisor
  * is a constant other than 0 and -1. The check panics (integer division
@@ -870,11 +858,11 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_neg(
 /**
  * @brief Compare two values.
  *
- * @p lhs and @p rhs must have the same type. INT and HANDLE compare as signed
- * 64-bit integers, REAL as doubles and STRING by their contents; all six
- * predicates apply to them. A value of any other type supports EQ and NE only:
- * two such values are equal when their stack slots are identical, so strings,
- * dynamic values and GC references compare by identity.
+ * @p lhs and @p rhs must have the same type. INT compares as a signed 64-bit
+ * integer, REAL as doubles and STRING by their contents; all six predicates
+ * apply to them. A value of any other type supports EQ and NE only: two such
+ * values are equal when their stack slots are identical, so strings, dynamic
+ * values and GC references compare by identity.
  *
  * @param b          The block the instruction is appended to. Must not be NULL.
  * @param predicate  The comparison.
@@ -920,16 +908,15 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
  * Converting to the value's own type is free: the result is the same value
  * under the same type. The other conversions are:
  *
- * | from \ to | INT | HANDLE | BOOL | REAL | STRING | DYN |
- * |-----------|-----|--------|------|------|--------|-----|
- * | INT       |     | no code | NEI   | ITOR | ITOS | BOXDYN |
- * | HANDLE    | no code |     | NEI   | ITOR | ITOS | BOXDYN |
- * | BOOL      | no code | no code |     | ITOR | CASTSFROM | BOXDYN |
- * | NIL       | not allowed | not allowed | not allowed | not allowed | CASTSFROM | no code |
- * | REAL      | RTOI | RTOI | NER   |      | RTOS | BOXDYN |
- * | STRING    | CASTSTO | CASTSTO | CASTSTO | CASTSTO |     | no code |
- * | VEC, MAP, STRUCT, GCHANDLE, CLOSURE | not allowed | not allowed | not allowed | not allowed | CASTSFROM | no code |
- * | DYN       | CASTDYN | CASTDYN | CASTDYN | CASTDYN | CASTDYN |     |
+ * | from \ to | INT | BOOL | REAL | STRING | DYN |
+ * |-----------|-----|------|------|--------|-----|
+ * | INT       |     | NEI  | ITOR | ITOS   | BOXDYN |
+ * | BOOL      | no code |   | ITOR | CASTSFROM | BOXDYN |
+ * | NIL       | not allowed | not allowed | not allowed | CASTSFROM | no code |
+ * | REAL      | RTOI | NER  |      | RTOS   | BOXDYN |
+ * | STRING    | CASTSTO | CASTSTO | CASTSTO |     | no code |
+ * | VEC, MAP, STRUCT, GCHANDLE, CLOSURE | not allowed | not allowed | not allowed | CASTSFROM | no code |
+ * | DYN       | CASTDYN | CASTDYN | CASTDYN | CASTDYN |     |
  *
  * A cell names the VM instruction (see doc/opcodes.md) the conversion lowers
  * to; NEI and NER compare with zero. "no code" means the result is the same
@@ -947,8 +934,8 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
  * From DYN to NIL, VEC, MAP, STRUCT, GCHANDLE or CLOSURE the dynamic value is
  * unboxed by the CASTDYN instruction, which panics (bad cast) unless its
  * content has exactly that type. Nor does a dynamic value holding nil convert
- * to INT, HANDLE, BOOL or REAL: that panics (bad cast) too. The only other type
- * it converts to is STRING, giving "nil".
+ * to INT, BOOL or REAL: that panics (bad cast) too. The only other type it
+ * converts to is STRING, giving "nil".
  *
  * A value of type PVALUE can only be converted to PVALUE.
  *
@@ -1013,8 +1000,8 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_assert_type(
 /**
  * @brief Read a vector element. An out-of-range index panics.
  *
- * INT, HANDLE, REAL and BOOL are unboxed; all other types use the stored
- * bits as-is. This does not convert the element or check its type at runtime.
+ * INT, REAL and BOOL are unboxed; all other types use the stored bits as-is.
+ * This does not convert the element or check its type at runtime.
  *
  * @param b          The block the instruction is appended to. Must not be NULL.
  * @param vec        The vector. Must be of type VEC. Must not be NULL.
@@ -1033,7 +1020,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_v
  * @brief Read a map value. A missing key panics (index out of range).
  *
  * As with woort_IRv2_index_vec(), the value is not converted or type-checked
- * at runtime. INT, HANDLE, REAL and BOOL are unboxed; other types are copied.
+ * at runtime. INT, REAL and BOOL are unboxed; other types are copied.
  *
  * @param b          The block the instruction is appended to. Must not be NULL.
  * @param map        The map. Must be of type MAP. Must not be NULL.
@@ -1080,7 +1067,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_s
  *
  * | container | index | stored value |
  * |-----------|-------|---------------|
- * | VEC       | INT value | @p value: INT, HANDLE, REAL and BOOL are boxed, other types are stored as their box. |
+ * | VEC       | INT value | @p value: INT, REAL and BOOL are boxed, other types are stored as their box. |
  * | MAP       | A key of any type but VOID and PVALUE | Same rule as VEC. The key must exist. |
  * | STRUCT    | A constant INT in 0..8388607 (INT24_MAX) | @p value, as given. |
  *
@@ -1104,8 +1091,8 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set(
 /**
  * @brief Store a value under a map key, adding the pair when the key is missing.
  *
- * @p value is stored like the values of a vector: INT, HANDLE, REAL and BOOL
- * are boxed, other types are stored as their box. A PVALUE cannot be stored.
+ * @p value is stored like the values of a vector: INT, REAL and BOOL are
+ * boxed, other types are stored as their box. A PVALUE cannot be stored.
  *
  * @param b      The block the instruction is appended to. Must not be NULL.
  * @param map    The map. Must be of type MAP. Must not be NULL.
@@ -1131,9 +1118,9 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_or_insert(
 /**
  * @brief Create a vector.
  *
- * Element @p i of the vector is @p elements[i]. INT, HANDLE, REAL and BOOL
- * values are boxed; NIL values and GC references are stored as their box. A
- * PVALUE cannot be stored.
+ * Element @p i of the vector is @p elements[i]. INT, REAL and BOOL values
+ * are boxed; NIL values and GC references are stored as their box. A PVALUE
+ * cannot be stored.
  *
  * @param b        The block the instruction is appended to. Must not be NULL.
  * @param elements The elements, element 0 first. May be NULL if @p count is 0.
@@ -1363,7 +1350,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_s
 typedef enum woort_IRv2SpreadFieldMode
 {
     WOORT_IRv2_SPREAD_FIELD_COPY,     /**< Copy the field word unchanged. */
-    WOORT_IRv2_SPREAD_FIELD_BOX_INT,  /**< Box an INT or HANDLE field. */
+    WOORT_IRv2_SPREAD_FIELD_BOX_INT,  /**< Box an INT field. */
     WOORT_IRv2_SPREAD_FIELD_BOX_REAL, /**< Box a REAL field. */
     WOORT_IRv2_SPREAD_FIELD_BOX_BOOL, /**< Box a BOOL field. */
 

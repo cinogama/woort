@@ -2711,12 +2711,12 @@ static const woort_IRv2Constant* _constant_of(const woort_IRv2Compiler* c, const
 }
 
 /*
- * 整数族常量：INT、HANDLE，以及经别名以整数身份出现的 BOOL / NIL——它们占同一种槽，
+ * 整数族常量：INT，以及经别名以整数身份出现的 BOOL / NIL——它们占同一种槽，
  * 自由转换只是换一个类型，运算时就是 0 / 1 / 0 这几个整数。
  */
 static bool _is_int_constant(const woort_IRv2Constant* e)
 {
-    return e != NULL && (e->m_kind == WOORT_IRV2_CONST_INT || e->m_kind == WOORT_IRV2_CONST_HANDLE ||
+    return e != NULL && (e->m_kind == WOORT_IRV2_CONST_INT ||
         e->m_kind == WOORT_IRV2_CONST_BOOL || e->m_kind == WOORT_IRV2_CONST_NIL);
 }
 
@@ -2757,21 +2757,10 @@ static bool _compare_real(woort_Real a, woort_IRv2Predicate predicate, woort_Rea
     }
 }
 
-/* 整数（含句柄）常量：按结果自己的类型 */
-static const woort_IRv2Value* _int_constant(
-    woort_IRv2Compiler* c,
-    woort_IRv2Type type,
-    woort_Int value)
-{
-    return type == WOORT_IRv2_TYPE_HANDLE
-        ? woort_IRv2_const_handle(c, (woort_Handle)value)
-        : woort_IRv2_const_int(c, value);
-}
-
-/* 整数族常量（INT / HANDLE / BOOL / NIL）的槽值 */
+/* 整数族常量（INT / BOOL / NIL）的槽值 */
 static bool _is_family_constant(const woort_IRv2Constant* e)
 {
-    return e != NULL && (e->m_kind == WOORT_IRV2_CONST_INT || e->m_kind == WOORT_IRV2_CONST_HANDLE ||
+    return e != NULL && (e->m_kind == WOORT_IRV2_CONST_INT ||
         e->m_kind == WOORT_IRV2_CONST_BOOL || e->m_kind == WOORT_IRV2_CONST_NIL);
 }
 
@@ -2784,7 +2773,6 @@ static bool _is_family_constant(const woort_IRv2Constant* e)
 static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op* op)
 {
     const woort_IRv2OpKind kind = op->m_kind;
-    const woort_IRv2Type type = op->m_result->m_type;
 
     const woort_IRv2Constant* const a = _constant_of(c, op->m_a);
     const woort_IRv2Constant* const b = op->m_b != NULL ? _constant_of(c, op->m_b) : NULL;
@@ -2827,7 +2815,7 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
             if (b->m_int == 0 || (a->m_int == INT64_MIN && b->m_int == -1))
                 return NULL;
 
-            return _int_constant(c, type,
+            return woort_IRv2_const_int(c,
                 kind == WOORT_IRV2_OP_DIV ? a->m_int / b->m_int : a->m_int % b->m_int);
         }
 
@@ -2842,7 +2830,7 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
         default:                  r = x * y; break;
         }
 
-        return _int_constant(c, type, (woort_Int)r);
+        return woort_IRv2_const_int(c, (woort_Int)r);
     }
 
     case WOORT_IRV2_OP_NEG:
@@ -2853,7 +2841,7 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
         if (!_is_int_constant(a))
             return NULL;
 
-        return _int_constant(c, type, (woort_Int)(0 - (uint64_t)a->m_int));
+        return woort_IRv2_const_int(c, (woort_Int)(0 - (uint64_t)a->m_int));
     }
 
     case WOORT_IRV2_OP_CMP:
@@ -2919,7 +2907,7 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
         /* 标量装箱：按操作数自己的类型装箱（别名带着转换之后的类型），与运行期的 BOXDYN 一致 */
         if (to == WOORT_IRv2_TYPE_DYN)
         {
-            if (a == NULL || !(a->m_kind == WOORT_IRV2_CONST_INT || a->m_kind == WOORT_IRV2_CONST_HANDLE ||
+            if (a == NULL || !(a->m_kind == WOORT_IRV2_CONST_INT ||
                 a->m_kind == WOORT_IRV2_CONST_REAL || a->m_kind == WOORT_IRV2_CONST_BOOL ||
                 a->m_kind == WOORT_IRV2_CONST_NIL))
             {
@@ -2934,14 +2922,14 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
             const woort_Real x = a->m_real;
 
             /* 只在转换不越界时折叠：越界时 VM 的结果与 C 的转换不一定相同 */
-            if (to == WOORT_IRv2_TYPE_INT || to == WOORT_IRv2_TYPE_HANDLE)
+            if (to == WOORT_IRv2_TYPE_INT)
             {
                 const double limit = 9223372036854775808.0;    /* 2^63 */
 
                 if (!(x > -limit && x < limit))
                     return NULL;
 
-                return _int_constant(c, to, (woort_Int)x);
+                return woort_IRv2_const_int(c, (woort_Int)x);
             }
 
             if (to == WOORT_IRv2_TYPE_BOOL)
@@ -2958,9 +2946,9 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
             if (to == WOORT_IRv2_TYPE_REAL)
                 return woort_IRv2_const_real(c, (woort_Real)a->m_int);
 
-            /* INT 与 HANDLE 之间、BOOL 转过来：槽里的字不变（根上是 NIL 常量的只有不会被读到的值，零字照旧） */
-            if (to == WOORT_IRv2_TYPE_INT || to == WOORT_IRv2_TYPE_HANDLE)
-                return _int_constant(c, to, a->m_int);
+            /* BOOL 转过来：槽里的字不变（根上是 NIL 常量的只有不会被读到的值，零字照旧） */
+            if (to == WOORT_IRv2_TYPE_INT)
+                return woort_IRv2_const_int(c, a->m_int);
         }
 
         return NULL;
@@ -3039,7 +3027,7 @@ static bool _prune_branches(const woort_IRv2Function* f, const bool* reach, woor
             continue;
 
         const woort_IRv2Constant* const condition = _constant_of(f->m_compiler, b->m_term.m_a);
-        if (!_is_family_constant(condition))
+        if (!_is_bool_constant(condition))
             continue;
 
         const bool taken = condition->m_int != 0;

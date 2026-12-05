@@ -43,7 +43,6 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRLabel* _woort_IRv2_label(
 WOORT_NODISCARD bool _woort_IRv2_type_needs_boxing(woort_IRv2Type type)
 {
     return type == WOORT_IRv2_TYPE_INT ||
-        type == WOORT_IRv2_TYPE_HANDLE ||
         type == WOORT_IRv2_TYPE_REAL ||
         type == WOORT_IRv2_TYPE_BOOL;
 }
@@ -2255,12 +2254,27 @@ static void _plan_window(_woort_IRv2LowerFunc* L)
  * 那次读取发生在循环之前，不是每轮重读。在 H 里创建、却在 H 之外用的读取换不了，这样的回边不旋转。
  */
 
-/* 可以搬到最后再算一遍的指令：运算、比较与逻辑，不会陷入、没有副作用 */
-static bool _recomputable(woort_IRv2OpKind kind)
+/* 可以搬到最后再算一遍的指令：运算、比较与逻辑，INT 转 BOOL 的 cast（与 0 比较），不会陷入、没有副作用 */
+static bool _recomputable(const woort_IRv2Op* op)
 {
-    return kind == WOORT_IRV2_OP_ADD || kind == WOORT_IRV2_OP_SUB || kind == WOORT_IRV2_OP_MUL ||
-        kind == WOORT_IRV2_OP_NEG || kind == WOORT_IRV2_OP_CMP || kind == WOORT_IRV2_OP_AND ||
-        kind == WOORT_IRV2_OP_OR || kind == WOORT_IRV2_OP_NOT;
+    switch (op->m_kind)
+    {
+    case WOORT_IRV2_OP_ADD:
+    case WOORT_IRV2_OP_SUB:
+    case WOORT_IRV2_OP_MUL:
+    case WOORT_IRV2_OP_NEG:
+    case WOORT_IRV2_OP_CMP:
+    case WOORT_IRV2_OP_AND:
+    case WOORT_IRV2_OP_OR:
+    case WOORT_IRV2_OP_NOT:
+        return true;
+
+    case WOORT_IRV2_OP_CAST:
+        return op->m_type == WOORT_IRv2_TYPE_BOOL && op->m_a->m_type == WOORT_IRv2_TYPE_INT;
+
+    default:
+        return false;
+    }
 }
 
 typedef struct _woort_IRv2Rotation
@@ -2345,6 +2359,10 @@ static const woort_IRv2Value* _copy_op(
 
     case WOORT_IRV2_OP_OR:
         return woort_IRv2_or(latch, a, b);
+
+    case WOORT_IRV2_OP_CAST:
+        /* 只有 INT 转 BOOL 会到这里（_recomputable） */
+        return woort_IRv2_cast(latch, a, op->m_type);
 
     default:
     {
@@ -2457,7 +2475,7 @@ static int _rotatable(
     for (size_t k = 0; ok == 1 && k < woort_vector_size(&head->m_ops); ++k)
     {
         const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&head->m_ops, k);
-        if (!_recomputable(op->m_kind))
+        if (!_recomputable(op))
             return 0;
 
         const int uses = _uses_in_head(head, info, op->m_result, operands);
@@ -2900,7 +2918,6 @@ static bool _fill_constants(const woort_IRv2Compiler* c, woort_CodeEnv* cenv)
         switch (e->m_kind)
         {
         case WOORT_IRV2_CONST_INT:
-        case WOORT_IRV2_CONST_HANDLE:
         case WOORT_IRV2_CONST_BOOL:
         case WOORT_IRV2_CONST_NIL:
             woort_CodeEnv_set_const_int(cenv, index, e->m_int);

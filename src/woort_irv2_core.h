@@ -33,7 +33,6 @@
 typedef enum woort_IRv2ConstKind
 {
     WOORT_IRV2_CONST_INT,
-    WOORT_IRV2_CONST_HANDLE,
     WOORT_IRV2_CONST_BOOL,
     WOORT_IRV2_CONST_NIL,       /* 零字：装箱后的 nil 与裸 nil 相同 */
     WOORT_IRV2_CONST_REAL,
@@ -61,7 +60,7 @@ typedef struct woort_IRv2Constant
     uint64_t m_hash;
     union
     {
-        woort_Int m_int;    /* INT / HANDLE / BOOL / NIL / BOX_INT / BOX_BOOL */
+        woort_Int m_int;    /* INT / BOOL / NIL / BOX_INT / BOX_BOOL */
         woort_Real m_real;  /* REAL / BOX_REAL */
         struct
         {

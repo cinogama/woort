@@ -2006,8 +2006,101 @@ static void _build_fusion(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
 }
 
+/*
+ * nonzero(x: int) = x != 0 ? 1 : 0，条件写成 INT 转 BOOL 的 cast；main = [nonzero(5), nonzero(0)]。
+ * cast 只给 cond_br 用一次：融进条件跳转，跳转直接看 x 的寄存器（非零为真），不另外生成布尔值。
+ */
+static void _build_cast_cond(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const nonzero =
+        _function(c, "nonzero", g_one_int, 1, WOORT_IRv2_TYPE_INT, &entry);
+    _NOT_NULL(nonzero);
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (nonzero == NULL || e == NULL)
+        return;
+
+    woort_IRv2Block* const yes = _block(nonzero);
+    woort_IRv2Block* const no = _block(nonzero);
+    _NOT_NULL(yes);
+    _NOT_NULL(no);
+
+    if (yes == NULL || no == NULL)
+        return;
+
+    (void)woort_IRv2_cond_br(entry,
+        woort_IRv2_cast(entry, woort_IRv2_param(nonzero, 0), WOORT_IRv2_TYPE_BOOL),
+        yes, NULL, 0, no, NULL, 0);
+    (void)woort_IRv2_ret(yes, _int(c, 1));
+    (void)woort_IRv2_ret(no, _int(c, 0));
+
+    const woort_IRv2Value* const five[1] = { _int(c, 5) };
+    const woort_IRv2Value* const zero[1] = { _int(c, 0) };
+    const woort_IRv2Value* const results[2] = {
+        woort_IRv2_call(e, nonzero, five, 1),
+        woort_IRv2_call(e, nonzero, zero, 1),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+}
+
+/*
+ * func down(n: int) { i = n; acc = 0; while (cast(i, BOOL)) { acc += i; --i } return acc; }
+ * main() { return [down(5), down(0), down(2)]; }
+ * 循环头里的 cast 与 0 比较，不会陷入，循环照常旋转：它随头里的指令搬到循环尾再算一遍，
+ * 两处都融进条件跳转。
+ */
+static void _build_cast_loop(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* d_entry = NULL;
+    woort_IRv2Function* const down = _function(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &d_entry);
+    if (down == NULL)
+        return;
+
+    woort_IRv2Variable* const i = _variable(down, "i");
+    woort_IRv2Variable* const acc = _variable(down, "acc");
+    const woort_IRv2Value* const one = _int(c, 1);
+
+    _store(d_entry, i, woort_IRv2_param(down, 0));
+    _store(d_entry, acc, _int(c, 0));
+
+    woort_IRv2Block* const loop = _block(down);
+    woort_IRv2Block* const body = _block(down);
+    woort_IRv2Block* const exit_block = _block(down);
+
+    (void)woort_IRv2_br(d_entry, loop, NULL, 0);
+    (void)woort_IRv2_cond_br(loop, woort_IRv2_cast(loop, _load(loop, i), WOORT_IRv2_TYPE_BOOL),
+        body, NULL, 0, exit_block, NULL, 0);
+
+    _store(body, acc, _add2(body, _load(body, acc), _load(body, i)));
+    _store(body, i, _sub2(body, _load(body, i), one));
+    (void)woort_IRv2_br(body, loop, NULL, 0);
+
+    (void)woort_IRv2_ret(exit_block, _load(exit_block, acc));
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _function(c, "main", NULL, 0, WOORT_IRv2_TYPE_VEC, &e);
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_set_entry(c, main);
+
+    const woort_IRv2Value* const five[1] = { _int(c, 5) };
+    const woort_IRv2Value* const zero[1] = { _int(c, 0) };
+    const woort_IRv2Value* const two[1] = { _int(c, 2) };
+    const woort_IRv2Value* const results[3] = {
+        woort_IRv2_call(e, down, five, 1),
+        woort_IRv2_call(e, down, zero, 1),
+        woort_IRv2_call(e, down, two, 1),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 3));
+}
+
 static const long long g_expected_fusion[2] = { 9, 20 };
 static const long long g_expected_loop[1] = { 10 };
+static const long long g_expected_cast_cond[2] = { 1, 0 };
+static const long long g_expected_cast_loop[3] = { 15, 0, 3 };
 
 /* fn 里某种主指令恰好 expected 条 */
 static void _expect_op(const _Fn* fn, const char* what, uint32_t opcode, size_t expected)
@@ -2093,8 +2186,69 @@ static void _check_fusion(void)
     _report("fusion(loop)", loop_failures, 0);
     _dispose(&loop);
 
+    const int cast_failures = g_failures;
+    g_run_tag = "fusion(cast)";
+
+    _Module cast_module;
+    _compile(&_build_cast_cond, &cast_module);
+
+    const _Fn* const nonzero = _decoded(&cast_module, "nonzero");
+    if (nonzero == NULL)
+        _fail("nonzero not decoded");
+    else
+    {
+        /*
+         * nonzero：cast 融进条件跳转，跳转直接看参数的寄存器（非零为真），没有 NEI，也没有别的指令。
+         * yes 是 entry 的下一个块，真边直接落下；假边跳走，条件取反成「等于 0」。
+         */
+        _expect_mnemonic(nonzero, "NEI", 0);
+        _expect_op(nonzero, "JFWDCND", WOORT_OPCODE_JFWDCND, 1);
+        _expect_op(nonzero, "JFDCMP", WOORT_OPCODE_JFDCMP, 0);
+        _expect_op(nonzero, "JBCKCMP", WOORT_OPCODE_JBCKCMP, 0);
+        _expect_op(nonzero, "MOV", WOORT_OPCODE_MOV, 0);
+        _expect_op(nonzero, "LOAD", WOORT_OPCODE_LOAD, 0);
+
+        if (nonzero->m_count != 3)
+            _fail("fusion(%s): %u instructions, expected 3", _name(nonzero), (unsigned)nonzero->m_count);
+
+        _simulate_all(&cast_module);
+    }
+
+    _report("fusion(cast)", cast_failures, 0);
+    _dispose(&cast_module);
+
+    const int cast_loop_failures = g_failures;
+    g_run_tag = "fusion(cast loop)";
+
+    _Module cast_loop;
+    _compile(&_build_cast_loop, &cast_loop);
+
+    const _Fn* const down = _decoded(&cast_loop, "down");
+    if (down == NULL)
+        _fail("down not decoded");
+    else
+    {
+        /*
+         * down：循环照常旋转，循环头里的 cast 搬到循环尾再算一遍，两处都融进条件跳转：
+         * 一条向前的「等于 0」跳出循环，一条向后的「非零」回到体，没有 NEI，也没有无条件的回边。
+         */
+        _expect_mnemonic(down, "NEI", 0);
+        _expect_op(down, "JFWDCND", WOORT_OPCODE_JFWDCND, 1);
+        _expect_op(down, "JBCKCND", WOORT_OPCODE_JBCKCND, 1);
+        _expect_op(down, "JFWD", WOORT_OPCODE_JFWD, 0);
+        _expect_op(down, "JBCK", WOORT_OPCODE_JBCK, 0);
+        _expect_op(down, "JFDCMP", WOORT_OPCODE_JFDCMP, 0);
+        _expect_op(down, "JBCKCMP", WOORT_OPCODE_JBCKCMP, 0);
+        _simulate_all(&cast_loop);
+    }
+
+    _report("fusion(cast loop)", cast_loop_failures, 0);
+    _dispose(&cast_loop);
+
     _run_both("fusion", &_build_fusion, NULL, NULL, g_expected_fusion, 2);
     _run_both("fusion(loop)", &_build_loop_vec, NULL, NULL, g_expected_loop, 1);
+    _run_both("fusion(cast)", &_build_cast_cond, NULL, NULL, g_expected_cast_cond, 2);
+    _run_both("fusion(cast loop)", &_build_cast_loop, NULL, NULL, g_expected_cast_loop, 3);
 }
 
 /* ========== 6. 调试模式 ========== */
@@ -3259,22 +3413,21 @@ static void _build_index_encoding(woort_IRv2Compiler* c)
     const woort_IRv2Value* const flag = woort_IRv2_param(f, 4);
     const woort_IRv2Value* const dyn = woort_IRv2_param(f, 5);
 
-    const woort_IRv2Value* fields[14];
+    const woort_IRv2Value* fields[13];
     fields[0] = woort_IRv2_index_vec(b, v, i, WOORT_IRv2_TYPE_INT);
     fields[1] = woort_IRv2_index_vec(b, v, i, WOORT_IRv2_TYPE_REAL);
     fields[2] = woort_IRv2_index_vec(b, v, i, WOORT_IRv2_TYPE_BOOL);
-    fields[3] = woort_IRv2_index_vec(b, v, i, WOORT_IRv2_TYPE_HANDLE);
-    fields[4] = woort_IRv2_index_vec(b, v, i, WOORT_IRv2_TYPE_DYN);
-    fields[5] = woort_IRv2_index_vec(b, v, i, WOORT_IRv2_TYPE_VEC);
-    fields[6] = woort_IRv2_index_map(b, m, i, WOORT_IRv2_TYPE_REAL);
-    fields[7] = woort_IRv2_index_map(b, m, r, WOORT_IRv2_TYPE_BOOL);
-    fields[8] = woort_IRv2_index_map(b, m, flag, WOORT_IRv2_TYPE_HANDLE);
-    fields[9] = woort_IRv2_index_map(b, m, dyn, WOORT_IRv2_TYPE_INT);
-    fields[10] = woort_IRv2_index_map(b, m, i, WOORT_IRv2_TYPE_STRING);
-    fields[11] = woort_IRv2_index_map(b, m, r, WOORT_IRv2_TYPE_NIL);
-    fields[12] = woort_IRv2_index_map(b, m, flag, WOORT_IRv2_TYPE_MAP);
-    fields[13] = woort_IRv2_index_map(b, m, dyn, WOORT_IRv2_TYPE_DYN);
-    (void)woort_IRv2_ret(b, woort_IRv2_mkstruct(b, fields, 14));
+    fields[3] = woort_IRv2_index_vec(b, v, i, WOORT_IRv2_TYPE_DYN);
+    fields[4] = woort_IRv2_index_vec(b, v, i, WOORT_IRv2_TYPE_VEC);
+    fields[5] = woort_IRv2_index_map(b, m, i, WOORT_IRv2_TYPE_REAL);
+    fields[6] = woort_IRv2_index_map(b, m, r, WOORT_IRv2_TYPE_BOOL);
+    fields[7] = woort_IRv2_index_map(b, m, flag, WOORT_IRv2_TYPE_INT);
+    fields[8] = woort_IRv2_index_map(b, m, dyn, WOORT_IRv2_TYPE_INT);
+    fields[9] = woort_IRv2_index_map(b, m, i, WOORT_IRv2_TYPE_STRING);
+    fields[10] = woort_IRv2_index_map(b, m, r, WOORT_IRv2_TYPE_NIL);
+    fields[11] = woort_IRv2_index_map(b, m, flag, WOORT_IRv2_TYPE_MAP);
+    fields[12] = woort_IRv2_index_map(b, m, dyn, WOORT_IRv2_TYPE_DYN);
+    (void)woort_IRv2_ret(b, woort_IRv2_mkstruct(b, fields, 13));
 }
 
 static void _check_index_encoding(void)
@@ -3289,7 +3442,7 @@ static void _check_index_encoding(void)
     else
     {
         static const char* const expected[] = {
-            "LDIDVEC", "LDIDVEC", "LDIDVEC", "LDIDVEC", "LDIDVECX", "LDIDVECX",
+            "LDIDVEC", "LDIDVEC", "LDIDVEC", "LDIDVECX", "LDIDVECX",
             "LDIDDICTI", "LDIDDICTR", "LDIDDICTB", "LDIDDICTX",
             "LDIDDICTIX", "LDIDDICTRX", "LDIDDICTBX", "LDIDDICTXX",
         };

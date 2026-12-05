@@ -8,7 +8,7 @@
  *   4. guards   —— 递归只展开一层（正在内联自身就停；调用方自己写的调用不受影响）、变参、捕获、展开实参、once、debugtrap、调试变量模式：不内联；
  *                  被调方函数体里的运行期展开随函数体克隆（不问 / 读元素个数）
  *   5. simplify —— 常量折叠（含除零与 INT64_MIN / -1 保留 panic、转 DYN 的装箱按操作数自己的类型、
- *                  不会被读到的值不当常量）、常量分支剪枝、直线块合并
+ *                  不会被读到的值不当常量）、常量分支剪枝（含 INT 转 BOOL 的 cast 条件）、直线块合并
  *   6. budget   —— 调用方体积预算与栈槽预算：超出的调用点不内联
  *   7. compat   —— srcloc 与 woort_IRv2_function_address()：被调方原样保留
  *
@@ -1697,6 +1697,28 @@ static void _build_never_read_inline(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, items, 3));
 }
 
+/*
+ * 5j. 条件是 INT 转 BOOL 的 cast，实参是常量：cast 折叠成 BOOL 常量，分支照样剪枝。
+ *     pick(c: int) = cast(c, BOOL) ? c + 6 : 1；pick(1) * 10 + pick(0) = 71
+ */
+static void _build_prune_cast(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "pick", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const yes = _block(f);
+        woort_IRv2Block* const no = _block(f);
+        (void)woort_IRv2_cond_br(e, woort_IRv2_cast(e, woort_IRv2_param(f, 0), WOORT_IRv2_TYPE_BOOL),
+            yes, NULL, 0, no, NULL, 0);
+        (void)woort_IRv2_ret(yes, _add2(yes, woort_IRv2_param(f, 0), _int(c, 6)));
+        (void)woort_IRv2_ret(no, _int(c, 1));
+    }
+
+    e = _entry_vec(c);
+    _ret_vec(e, _add2(e, _mul2(e, _call1(e, f, _int(c, 1)), _int(c, 10)), _call1(e, f, _int(c, 0)))); /* 71 */
+}
+
 /* main 里除 PUSHRCHK / RET* 之外没有别的指令 */
 static void _expect_only_return(const char* tag, _Build build, _Before before, int level)
 {
@@ -1845,6 +1867,11 @@ static void _check_simplify(void)
         _check_int("never read: BOXDYN in main", main_fn != NULL ? (long long)_count_mnemonic(main_fn, "BOXDYN") : -1, 4);
         _dispose(&m);
     }
+
+    /* 条件是 INT 转 BOOL 的 cast，实参是常量：cast 折叠成 BOOL 常量，分支剪掉，main 只剩返回 */
+    _run_at("prune cast", 1, _build_prune_cast, _before_mark_all, 71);
+    _check_int("prune cast: jumps in main", _jump_count(_build_prune_cast, _before_mark_all, 1), 0);
+    _expect_only_return("prune cast: main", _build_prune_cast, _before_mark_all, 1);
 
     /*
      * 没内联的函数不折叠：挡位 2 下（内联器确实跑起来了）、mix 标 NEVER → main 有调用但一个都没内联，
