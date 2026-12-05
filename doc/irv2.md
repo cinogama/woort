@@ -30,7 +30,7 @@ IRv2 不替代 LIR。`woort_IRv2_finish()` 把每个函数变换到 LIR，再交
 | 编译器 | `woort_IRv2Compiler` | 拥有用它构建的一切：函数、常量、静态存储槽 |
 | 函数 | `woort_IRv2Function` | 基本块的列表；声明参数、捕获和返回类型 |
 | 基本块 | `woort_IRv2Block` | 一段直线代码，以一条终结指令结束，可以带参数 |
-| 值 | `woort_IRv2Value` | 一个 SSA 值：指令的结果、常量、函数参数、捕获值或块参数 |
+| 值 | `woort_IRv2Value` | 一个 SSA 值：指令的结果、常量、函数参数、捕获值、块参数或不会被读到的值 |
 | 变量 | `woort_IRv2Variable` | 可变的局部变量，`finish` 时提升为 SSA |
 | 静态存储槽 | `woort_IRv2Global` | CodeEnv 静态存储区里的一个槽 |
 | 原生函数 | `woort_IRv2Native` | `woort_IRv2_native()` 声明的 native 函数，`call_native` 的目标 |
@@ -113,7 +113,7 @@ IRv2 是强类型的：每个操作都要求操作数恰好是规定的类型，
 
 值定义之后不能再写。要把同一个变量先后存成不同的值，用 `woort_IRv2Variable`，或者用带参数的块手工表达。
 
-`woort_IRv2_never_read_value(f, type)` 给出一个指定类型的值，留给语法上要有值、实际没人读的位置：`panic` 之后结束块的返回，或者不会执行到的分支里凑类型的实参。它的内容没有意义（现在是一个零字），读到它是误用，Debug 构建也不检查；内联的常量折叠不把它当常量。这样的值不能靠 `cast` 得到：`NIL` 转不成 `INT`、`BOOL`。
+`woort_IRv2_never_read_value(f, type)` 给出一个指定类型的值，留给语法上要有值、实际没人读的位置：`panic` 之后结束块的返回，或者不会执行到的分支里凑类型的实参。它是这个类型自己的一个值，不挂在 `NIL` 常量上，也不是常量：用到它的指令不会被折叠。派发到 LIR 时它是零字；读到它是误用，Debug 构建也不检查。这样的值不能靠 `cast` 得到：`NIL` 转不成 `INT`、`BOOL`。不可达的块被删掉之后，块里的变量读取，以及没人读而被去掉的块参数，也改成这种值：它们不再依赖定义点，也不冒充别的类型的常量。
 
 ### 常量
 

@@ -1002,9 +1002,8 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_never_read_valu
     assert(f != NULL);
     assert(type != WOORT_IRv2_TYPE_VOID);
 
-    /* 内容是零字：没有人读它，是什么无所谓 */
-    const woort_IRv2Value* const nil = woort_IRv2_const_nil(f->m_compiler);
-    return nil != NULL ? _woort_IRv2_new_alias(f, nil, type) : NULL;
+    /* 它就是自己这个类型的一个值，不挂在 NIL 常量上；内容到派发 LIR 时才是零字 */
+    return _woort_IRv2_new_value(f, WOORT_IRv2_VALUE_NEVER_READ, type);
 }
 
 WOORT_NODISCARD bool woort_IRv2_function_export(

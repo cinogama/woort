@@ -101,6 +101,7 @@ typedef enum woort_IRv2ValueKind
     WOORT_IRv2_VALUE_SPREAD,        /* woort_IRv2_spread */
     WOORT_IRv2_VALUE_SPREAD_REST,   /* woort_IRv2_spread_rest */
     WOORT_IRv2_VALUE_SPREAD_STRUCT, /* woort_IRv2_spread_struct */
+    WOORT_IRv2_VALUE_NEVER_READ,    /* 不会被读到的值：自己的类型，没有定义点；lowering 时是零字 */
 
 } woort_IRv2ValueKind;
 

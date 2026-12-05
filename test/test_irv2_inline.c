@@ -8,7 +8,9 @@
  *   4. guards   —— 递归只展开一层（正在内联自身就停；调用方自己写的调用不受影响）、变参、捕获、展开实参、once、debugtrap、调试变量模式：不内联；
  *                  被调方函数体里的运行期展开随函数体克隆（不问 / 读元素个数）
  *   5. simplify —— 常量折叠（含除零与 INT64_MIN / -1 保留 panic、转 DYN 的装箱按操作数自己的类型、
- *                  nil 与 nil 判等、不会被读到的值不当常量）、常量分支剪枝（含 INT 转 BOOL 的 cast 条件）、直线块合并
+ *                  nil 与 nil 判等）、不会被读到的值是自己这个类型的值（穿过内联；删掉的块里的读取、
+ *                  没人用的块参数也是；每个编译过的程序都查）、常量分支剪枝（含 INT 转 BOOL 的 cast 条件）、
+ *                  直线块合并
  *   6. budget   —— 调用方体积预算与栈槽预算：超出的调用点不内联
  *   7. compat   —— srcloc 与 woort_IRv2_function_address()：被调方原样保留
  *
@@ -124,6 +126,65 @@ static size_t _direct_calls(const _Fn* fn)
     return _count_mnemonic(fn, "CALLNWO") + _count_mnemonic(fn, "CALLNJIT") + _count_mnemonic(fn, "CALLNFP");
 }
 
+/*
+ * finish 之后查一遍每个函数的值。不会被读到的值是自己这个类型的值：
+ *   - 没有一个别名挂在 NIL 常量上却带着别的类型（cast(nil, DYN) 除外）；
+ *   - 这种值是自己这个类型的根，不指向别的值。
+ */
+static void _check_values(_Module* m)
+{
+    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_functions); ++i)
+    {
+        woort_IRv2Function* const f =
+            *(woort_IRv2Function* const*)woort_vector_at(&m->m_compiler->m_functions, i);
+        const char* const name = f->m_name != NULL ? f->m_name : "?";
+
+        for (woort_IRv2Value* v = (woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
+             v != NULL; v = (woort_IRv2Value*)woort_linklist_next(v))
+        {
+            if (v->m_kind == WOORT_IRv2_VALUE_ALIAS)
+            {
+                const woort_IRv2Value* const root = _woort_IRv2_root(v);
+                if (root->m_kind == WOORT_IRv2_VALUE_CONST && root->m_type == WOORT_IRv2_TYPE_NIL &&
+                    v->m_type != WOORT_IRv2_TYPE_NIL && v->m_type != WOORT_IRv2_TYPE_DYN)
+                {
+                    _fail("function %s: a value of type %d is aliased to the nil constant",
+                        name, (int)v->m_type);
+                }
+            }
+            else if (v->m_kind == WOORT_IRv2_VALUE_NEVER_READ &&
+                (v->m_alias != NULL || v->m_type == WOORT_IRv2_TYPE_VOID))
+            {
+                _fail("function %s: a never-read value points to another value or is VOID", name);
+            }
+        }
+    }
+}
+
+/* 函数 name 里这种种类、这个类型的值有多少个 */
+static long long _count_values(const _Module* m, const char* name, woort_IRv2ValueKind kind, woort_IRv2Type type)
+{
+    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_functions); ++i)
+    {
+        woort_IRv2Function* const f =
+            *(woort_IRv2Function* const*)woort_vector_at(&m->m_compiler->m_functions, i);
+        if (f->m_name == NULL || strcmp(f->m_name, name) != 0)
+            continue;
+
+        long long count = 0;
+        for (woort_IRv2Value* v = (woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
+             v != NULL; v = (woort_IRv2Value*)woort_linklist_next(v))
+        {
+            if (v->m_kind == kind && v->m_type == type)
+                ++count;
+        }
+
+        return count;
+    }
+
+    return -1;
+}
+
 /* ========== 建程序 ========== */
 
 /* 建好程序之后、finish 之前的钩子：标注、调试变量模式 */
@@ -150,6 +211,8 @@ static void _compile(_Build build, _Before before, _Module* m)
         _fail("finish failed");
         return;
     }
+
+    _check_values(m);
 
     for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_functions); ++i)
     {
@@ -1738,6 +1801,51 @@ static void _build_fold_nil(woort_IRv2Compiler* c)
     _ret_vec(e, _add2(e, _add2(e, same, _mul2(e, _int(c, 2), differs)), _call1(e, f, _int(c, 4)))); /* 5 */
 }
 
+/*
+ * 5l. 作废的值也不冒充常量：
+ *     - pick_dead(3) 内联之后 x < 0 折叠成假，块 neg 走不到而被删掉，块里的两次变量读取
+ *       （存进没人读的 t 的那次，跳转实参里的那次）各成了一个不会被读到的值；
+ *     - 被调方 join 块的第二个参数没有人读，随函数体进了 main 之后被去掉，也是一个。
+ *     三个都还是 INT，不挂在 nil 常量上。
+ *     pick_dead(x: int) -> int：v = 0；x < 0 时块 neg 里先读 v 再写 v = x + 1，否则 v = 5；
+ *     两边都带着 v + 100 与 x 跳到 join，join 返回第一个参数。
+ */
+static void _build_dead_values(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "pick_dead", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    {
+        woort_IRv2Block* const neg = _block(f);
+        woort_IRv2Block* const pos = _block(f);
+        woort_IRv2Block* const join = woort_IRv2_block(f, g_two_ints, 2, NULL);
+        woort_IRv2Variable* const t = _variable(f, "t");
+        woort_IRv2Variable* const v = _variable(f, "v");
+
+        _store(e, v, _int(c, 0));
+        (void)woort_IRv2_cond_br(e, _less(e, woort_IRv2_param(f, 0), _int(c, 0)), neg, NULL, 0, pos, NULL, 0);
+
+        _store(neg, t, _load(neg, v));
+        _store(neg, v, _add2(neg, woort_IRv2_param(f, 0), _int(c, 1)));
+        const woort_IRv2Value* const neg_args[2] = {
+            _add2(neg, _load(neg, v), _int(c, 100)), woort_IRv2_param(f, 0),
+        };
+        (void)woort_IRv2_br(neg, join, neg_args, 2);
+
+        _store(pos, v, _int(c, 5));
+        const woort_IRv2Value* const pos_args[2] = {
+            _add2(pos, _load(pos, v), _int(c, 100)), woort_IRv2_param(f, 0),
+        };
+        (void)woort_IRv2_br(pos, join, pos_args, 2);
+
+        (void)woort_IRv2_ret(join, woort_IRv2_block_param(join, 0));
+    }
+
+    e = _entry_vec(c);
+    (void)_call1(e, f, _int(c, 3)); /* 结果没有人用 */
+    _ret_vec(e, _int(c, 7));
+}
+
 /* main 里除 PUSHRCHK / RET* 之外没有别的指令 */
 static void _expect_only_return(const char* tag, _Build build, _Before before, int level)
 {
@@ -1884,8 +1992,31 @@ static void _check_simplify(void)
         const _Fn* const main_fn = _decoded(&m, "main");
         _check_int("never read: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
         _check_int("never read: BOXDYN in main", main_fn != NULL ? (long long)_count_mnemonic(main_fn, "BOXDYN") : -1, 4);
+        /* 调用方里是自己这个类型的值：REAL、STRING 各一个 */
+        _check_int("never read: REAL values in main",
+            _count_values(&m, "main", WOORT_IRv2_VALUE_NEVER_READ, WOORT_IRv2_TYPE_REAL), 1);
+        _check_int("never read: STRING values in main",
+            _count_values(&m, "main", WOORT_IRv2_VALUE_NEVER_READ, WOORT_IRv2_TYPE_STRING), 1);
         _dispose(&m);
     }
+
+    /* 作废的值（删掉的块里的两次读取、没人读的块参数）：三个都是不会被读到的 INT 值 */
+    {
+        _Module m;
+        const int saved = g_woort_settings.m_optimize_inline_call;
+        g_woort_settings.m_optimize_inline_call = 1;
+        g_run_tag = "dead values";
+        _compile(&_build_dead_values, &_before_mark_all, &m);
+        g_woort_settings.m_optimize_inline_call = saved;
+
+        const _Fn* const main_fn = _decoded(&m, "main");
+        _check_int("dead values: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
+        _check_int("dead values: never-read INT values in main",
+            _count_values(&m, "main", WOORT_IRv2_VALUE_NEVER_READ, WOORT_IRv2_TYPE_INT), 3);
+        _dispose(&m);
+    }
+
+    _run_at("dead values", 1, _build_dead_values, _before_mark_all, 7);
 
     /* 条件是 INT 转 BOOL 的 cast，实参是常量：cast 折叠成 BOOL 常量，分支剪掉，main 只剩返回 */
     _run_at("prune cast", 1, _build_prune_cast, _before_mark_all, 71);

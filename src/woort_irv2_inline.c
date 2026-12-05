@@ -667,7 +667,8 @@ static bool _estimate(
                     ok = _map_put(&consts, value, value);
                 else if (value->m_kind != WOORT_IRv2_VALUE_VAR_REF &&
                     value->m_kind != WOORT_IRv2_VALUE_PARAM &&
-                    value->m_kind != WOORT_IRv2_VALUE_CAPTURE)
+                    value->m_kind != WOORT_IRv2_VALUE_CAPTURE &&
+                    value->m_kind != WOORT_IRv2_VALUE_NEVER_READ)
                 {
                     ok = _map_put(&last, value, (const void*)(uintptr_t)(position + 1));
                 }
@@ -677,7 +678,7 @@ static bool _estimate(
 
     /*
      * 变量读取：块里读取之前有写，读的就是那个写；否则可能是任何一次写，保守地让它们都活到这里。
-     * 写进去的值本身若是常量、参数或捕获值，不占寄存器槽。
+     * 写进去的值本身若是常量、参数、捕获值或不会被读到的值，不占寄存器槽。
      */
     for (woort_IRv2Value* w = (woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
          ok && w != NULL; w = (woort_IRv2Value*)woort_linklist_next(w))
@@ -719,7 +720,8 @@ static bool _estimate(
 
             if (write->m_value->m_kind != WOORT_IRv2_VALUE_CONST &&
                 write->m_value->m_kind != WOORT_IRv2_VALUE_PARAM &&
-                write->m_value->m_kind != WOORT_IRv2_VALUE_CAPTURE)
+                write->m_value->m_kind != WOORT_IRv2_VALUE_CAPTURE &&
+                write->m_value->m_kind != WOORT_IRv2_VALUE_NEVER_READ)
             {
                 ok = _map_put(&last, write->m_value, (const void*)(uintptr_t)(position + 1));
             }
@@ -1322,8 +1324,25 @@ static const woort_IRv2Value* _map_read(_Clone* k, const woort_IRv2Value* read)
 }
 
 /*
- * 被调方的值 value 在调用方里对应的值。常量原样使用；函数参数换成实参；
- * 指令的结果、块参数、展开值、别名查表；变量读取换成对克隆变量的另一次读取，读取的时刻
+ * 被调方的一个不会被读到的值在调用方里对应的值：值属于函数，带不过来，调用方给自己的、
+ * 同一个类型的这样一个值。同一个值只建一次。
+ */
+static const woort_IRv2Value* _map_never_read(_Clone* k, const woort_IRv2Value* value)
+{
+    const woort_IRv2Value* mapped = (const woort_IRv2Value*)_map_get(&k->m_values, value);
+    if (mapped != NULL)
+        return mapped;
+
+    mapped = _woort_IRv2_new_value(k->m_caller, WOORT_IRv2_VALUE_NEVER_READ, value->m_type);
+    if (mapped == NULL || !_map_put(&k->m_values, value, mapped))
+        return NULL;
+
+    return mapped;
+}
+
+/*
+ * 被调方的值 value 在调用方里对应的值。常量原样使用；函数参数换成实参；不会被读到的值换成调用方
+ * 自己的；指令的结果、块参数、展开值、别名查表；变量读取换成对克隆变量的另一次读取，读取的时刻
  * 照原样换算（见 _map_read）。返回 NULL 表示 OOM。
  */
 static const woort_IRv2Value* _mapped(_Clone* k, const woort_IRv2Value* value, const woort_IRv2Block* into)
@@ -1340,6 +1359,9 @@ static const woort_IRv2Value* _mapped(_Clone* k, const woort_IRv2Value* value, c
 
     case WOORT_IRv2_VALUE_VAR_REF:
         return _map_read(k, value);
+
+    case WOORT_IRv2_VALUE_NEVER_READ:
+        return _map_never_read(k, value);
 
     default:
         break;
@@ -2394,13 +2416,11 @@ static bool _inline_call(
 
 /*
  * 块里定义的值（指令的结果、变量读取、运行期展开）作废：它们所在的块要从块列表里拿掉了，
- * 定义点不能再指向它。变量读取改成指向 NIL 常量的别名——lowering 按变量读取的定义点找所在的块，
- * 不再有人读这些值，别名只是让它有个合法的样子。
+ * 定义点不能再指向它。变量读取改成不会被读到的值——lowering 按变量读取的定义点找所在的块，
+ * 不再有人读这些值，换成不依赖定义点的种类只是让它有个合法的样子。
  */
 static void _detach_values(woort_IRv2Function* f, const woort_IRv2Block* block)
 {
-    const woort_IRv2Value* const nil = woort_IRv2_const_nil(f->m_compiler);
-
     for (woort_IRv2Value* v = (woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
          v != NULL; v = (woort_IRv2Value*)woort_linklist_next(v))
     {
@@ -2413,8 +2433,8 @@ static void _detach_values(woort_IRv2Function* f, const woort_IRv2Block* block)
 
         if (v->m_kind == WOORT_IRv2_VALUE_VAR_REF)
         {
-            v->m_kind = WOORT_IRv2_VALUE_ALIAS;
-            v->m_alias = nil;
+            v->m_kind = WOORT_IRv2_VALUE_NEVER_READ;
+            v->m_alias = NULL;
         }
     }
 }
@@ -2700,11 +2720,6 @@ static const woort_IRv2Constant* _constant_of(const woort_IRv2Compiler* c, const
 
     const woort_IRv2Value* const root = _woort_IRv2_root(v);
     if (root->m_kind != WOORT_IRv2_VALUE_CONST)
-        return NULL;
-
-    /* 不会被读到的值：根上是 NIL 常量，类型却是别的（cast(nil, DYN) 不算）。内容没有定义，不折叠 */
-    if (root->m_type == WOORT_IRv2_TYPE_NIL &&
-        v->m_type != WOORT_IRv2_TYPE_NIL && v->m_type != WOORT_IRv2_TYPE_DYN)
         return NULL;
 
     return _woort_IRv2_constant_at(c, root->m_index);
@@ -3085,15 +3100,15 @@ static bool _edge_to(
 }
 
 /*
- * 值 v 在块 block 的入口是否一定有定义：常量、函数参数、捕获值处处有；其余的要看定义点
- * 是否支配 block。idom 是当前块列表的支配者。
+ * 值 v 在块 block 的入口是否一定有定义：常量、函数参数、捕获值、不会被读到的值处处有；
+ * 其余的要看定义点是否支配 block。idom 是当前块列表的支配者。
  */
 static bool _defined_at_entry(const int32_t* idom, const woort_IRv2Value* v, uint32_t block)
 {
     v = _woort_IRv2_root(v);
 
     if (v->m_kind == WOORT_IRv2_VALUE_CONST || v->m_kind == WOORT_IRv2_VALUE_PARAM ||
-        v->m_kind == WOORT_IRv2_VALUE_CAPTURE)
+        v->m_kind == WOORT_IRv2_VALUE_CAPTURE || v->m_kind == WOORT_IRv2_VALUE_NEVER_READ)
     {
         return true;
     }
@@ -3208,13 +3223,22 @@ static bool _prune_params(
                 break;
 
             /*
-             * 参数改成别名：有人读时指向各边共同的那个值；没人读时随便指向一个常量。
-             * 两种情况下它都不再是块参数，定义点不再属于这个块。
+             * 参数不再是块参数，定义点不再属于这个块：有人读时是指向各边共同的那个值的别名，
+             * 没人读时是一个不会被读到的值。
              */
-            param->m_kind = WOORT_IRv2_VALUE_ALIAS;
-            param->m_alias = used ? other : woort_IRv2_const_nil(f->m_compiler);
             param->m_def_block = NULL;
             param->m_extra = NULL;
+            param->m_alias = NULL;
+
+            if (used)
+            {
+                param->m_kind = WOORT_IRv2_VALUE_ALIAS;
+                param->m_alias = other;
+            }
+            else
+            {
+                param->m_kind = WOORT_IRv2_VALUE_NEVER_READ;
+            }
 
             (void)woort_vector_erase_at(&b->m_params, k);
             for (size_t j = k; j < woort_vector_size(&b->m_params); ++j)

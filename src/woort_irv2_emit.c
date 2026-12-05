@@ -24,6 +24,23 @@
  * ======================================================================== */
 
 /*
+ * 值 lowered 下来是哪个常量：常量是它自己；不会被读到的值是 nil 常量——它的内容是零字，
+ * 这里是 lowering 里唯一利用「nil 存的是零」的地方。不是常量时返回 NULL。
+ */
+static /* OPTIONAL */ const woort_IRv2Value* _as_constant(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Value* root)
+{
+    if (root->m_kind == WOORT_IRv2_VALUE_CONST)
+        return root;
+
+    if (root->m_kind == WOORT_IRv2_VALUE_NEVER_READ)
+        return woort_IRv2_const_nil(L->m_compiler);
+
+    return NULL;
+}
+
+/*
  * 值对应的 LIR 值：指令的结果在这里第一次拿到寄存器。
  * 常量在整个编译器里共享，不能把寄存器记在值上（那是别的函数的）：
  * LIR 的 fetch_const 自己按函数去重。
@@ -34,10 +51,11 @@ static /* OPTIONAL */ woort_IRValue* _lir(
 {
     woort_IRv2Value* const root = (woort_IRv2Value*)_woort_IRv2_root(v);
 
-    if (root->m_kind == WOORT_IRv2_VALUE_CONST)
+    const woort_IRv2Value* const constant = _as_constant(L, root);
+    if (constant != NULL)
     {
-        assert(root->m_index != UINT32_MAX);
-        return (woort_IRValue*)woort_IRFunction_fetch_const(L->m_lir, root->m_index);
+        assert(constant->m_index != UINT32_MAX);
+        return (woort_IRValue*)woort_IRFunction_fetch_const(L->m_lir, constant->m_index);
     }
 
     if ((root->m_flags & WOORT_IRV2_VALUE_HAS_LIR) != 0)
@@ -440,10 +458,11 @@ static bool _emit_div_check(
     const woort_IRValue* divisor)
 {
     const woort_IRv2Value* const root = _woort_IRv2_root(op->m_b);
-    if (root->m_kind != WOORT_IRv2_VALUE_CONST)
+    const woort_IRv2Value* const constant = _as_constant(L, root);
+    if (constant == NULL)
         return woort_IR_CHKDIVILR(L->m_lir, _lir(L, op->m_a), divisor);
 
-    const woort_Int value = _woort_IRv2_constant_at(L->m_compiler, root->m_index)->m_int;
+    const woort_Int value = _woort_IRv2_constant_at(L->m_compiler, constant->m_index)->m_int;
     if (value != 0 && value != -1)
         return true;
 
@@ -1228,7 +1247,7 @@ static bool _emit_copies(
         _woort_IRv2Copy* const copy = &copies[i];
         copy->m_done = false;
 
-        if (copy->m_src->m_kind == WOORT_IRv2_VALUE_CONST)
+        if (_as_constant(L, copy->m_src) != NULL)
         {
             ++remaining;
             continue;
@@ -1301,8 +1320,10 @@ static bool _emit_copies(
         }
         else
         {
-            assert(copy->m_src->m_kind == WOORT_IRv2_VALUE_CONST);
-            ok = _woort_IR_LOADCONST(lf, _lir(L, copy->m_param), copy->m_src->m_index);
+            const woort_IRv2Value* const constant = _as_constant(L, copy->m_src);
+            assert(constant != NULL);
+            ok = constant != NULL &&
+                _woort_IR_LOADCONST(lf, _lir(L, copy->m_param), constant->m_index);
         }
 
         if (!ok)
@@ -2306,7 +2327,7 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
                 break;
             }
 
-            if (copies[i].m_src->m_kind == WOORT_IRv2_VALUE_CONST)
+            if (_as_constant(L, copies[i].m_src) != NULL)
                 continue;
 
             const woort_IRValue* const from = _lir(L, copies[i].m_src);
