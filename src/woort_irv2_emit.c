@@ -804,39 +804,8 @@ static bool _needs_boxing(
 }
 
 /*
- * 常量装箱后的样子：按值去重的装箱常量，lowering 期间补进常量池。
- * 装箱后就是它自己的类型（NIL、GC 引用、DYN）返回原值。返回 NULL 表示 OOM。
- */
-static const woort_IRv2Value* _boxed_constant(
-    _woort_IRv2LowerFunc* L,
-    const woort_IRv2Value* root,
-    woort_IRv2Type type)
-{
-    if (!_woort_IRv2_type_needs_boxing(type))
-        return root;
-
-    const woort_IRv2Constant* const constant =
-        _woort_IRv2_constant_at(L->m_compiler, root->m_index);
-
-    switch (type)
-    {
-    case WOORT_IRv2_TYPE_REAL:
-        return woort_IRv2_const_box(L->m_compiler,
-            woort_IRv2_const_real(L->m_compiler, constant->m_real));
-
-    case WOORT_IRv2_TYPE_BOOL:
-        return woort_IRv2_const_box(L->m_compiler,
-            woort_IRv2_const_bool(L->m_compiler, constant->m_int != 0));
-
-    default:
-        return woort_IRv2_const_box(L->m_compiler,
-            woort_IRv2_const_int(L->m_compiler, constant->m_int));
-    }
-}
-
-/*
  * 把展开后第 pos 个值写进它的读序槽 read_index（按值在列表里声明出来的类型决定要不要装箱）：
- * 常量直接加载（装箱的元素加载装箱后的常量），下沉的定义直接算进槽，
+ * 常量直接加载（装箱的元素加载按值自己的类型装箱后的常量），下沉的定义直接算进槽，
  * 寄存器里的值一条 MOV 或 BOXDYN 写进槽。
  */
 static bool _write_item(
@@ -861,7 +830,8 @@ static bool _write_item(
 
     if (root->m_kind == WOORT_IRv2_VALUE_CONST)
     {
-        const woort_IRv2Value* const constant = box ? _boxed_constant(L, root, type) : root;
+        const woort_IRv2Value* const constant =
+            box ? woort_IRv2_const_box(L->m_compiler, item->m_value) : root;
         return constant != NULL && _woort_IR_LOADCONST(lf, slot, constant->m_index);
     }
 
@@ -905,7 +875,7 @@ static bool _push_item(
     if (root->m_kind == WOORT_IRv2_VALUE_CONST)
     {
         const woort_IRv2Value* const constant =
-            _needs_boxing(op, type) ? _boxed_constant(L, root, type) : root;
+            _needs_boxing(op, type) ? woort_IRv2_const_box(L->m_compiler, item->m_value) : root;
 
         woort_IRValue* const src = constant != NULL ? _lir(L, constant) : NULL;
         return src != NULL && woort_IR_PUSHCHK(lf, src);

@@ -5,11 +5,32 @@
 #include <stdint.h>
 #include <string.h>
 
-typedef enum { CK_INT, CK_REAL, CK_STR } CheckKind;
+typedef enum { CK_INT, CK_REAL, CK_STR, CK_BAD_CAST } CheckKind;
+
+/* panic：记下原因后中止 */
+static int g_panic_reason;
+
+static woort_PanicHandler_Action _catch_panic(
+    woort_VMRuntime* vm,
+    const char* funcname,
+    const char* location,
+    int line,
+    int reason,
+    const char* message)
+{
+    (void)vm;
+    (void)funcname;
+    (void)location;
+    (void)line;
+    (void)message;
+    g_panic_reason = reason;
+    return WOORT_PANIC_HANDLER_ACTION_ABORT;
+}
 
 /*
  * 通用 runner：将一个常量按 src_box 装箱后，经 CASTDYN 转为 target，再返回。
  * is_real_const==1 时常量按 real 设置，否则按 int 设置。
+ * CK_BAD_CAST：这次转换应该 panic（bad cast）。
  */
 static int run(
     woort_BoxValueType src_box,
@@ -65,9 +86,13 @@ static int run(
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
-    const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    const woort_PanicHandlerFunction previous = woort_set_panic_callback(&_catch_panic);
+    g_panic_reason = -1;
+    const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
+    (void)woort_set_panic_callback(previous);
+
+    if (st != WOORT_VM_CALL_STATUS_NORMAL && ck != CK_BAD_CAST)
     {
         printf("FAIL %s: status=%d\n", label, (int)st);
         ++failures;
@@ -76,6 +101,11 @@ static int run(
     {
         switch (ck)
         {
+        case CK_BAD_CAST:
+            /* JIT 遇到转不了的类型时回到解释器重跑这一条，由它抛出 bad cast */
+            if (st != WOORT_VM_CALL_STATUS_ABORTED || g_panic_reason != WOORT_PANIC_BAD_TYPE) { printf("FAIL %s: status=%d panic=0x%x, expected bad cast\n", label, (int)st, (unsigned)g_panic_reason); ++failures; }
+            else printf("ok %s\n", label);
+            break;
         case CK_INT:
         {
             const woort_Int got = woort_int(sv + 1);
@@ -145,6 +175,12 @@ int main(int argc, char** argv)
     failures += run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 0, WOORT_BOX_VALUE_TYPE_REAL, CK_REAL, 0, 0.0, NULL, "bool->real(false)");
     failures += run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 1, WOORT_BOX_VALUE_TYPE_STRING, CK_STR, 0, 0, "true", "bool->string(true)");
     failures += run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 0, WOORT_BOX_VALUE_TYPE_STRING, CK_STR, 0, 0, "false", "bool->string(false)");
+
+    /* NIL 源：空的 GC 引用装箱后就是 nil。装着 nil 的值转不成 INT / REAL / BOOL（bad cast），能转成 STRING */
+    failures += run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_STRING, CK_STR, 0, 0, "nil", "nil->string");
+    failures += run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_INT, CK_BAD_CAST, 0, 0, NULL, "nil->int(bad cast)");
+    failures += run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_REAL, CK_BAD_CAST, 0, 0, NULL, "nil->real(bad cast)");
+    failures += run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_BOOL, CK_BAD_CAST, 0, 0, NULL, "nil->bool(bad cast)");
 
     woort_shutdown(NULL, NULL);
 

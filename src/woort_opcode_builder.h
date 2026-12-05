@@ -142,7 +142,7 @@
  * CASTS - 类型转换（字符串/BOXED）
  * CASTSTO   (mode=0): 将字符串 [SB + b8] 转换为 T8 类型 -> [SB + c8]
  * CASTSFROM (mode=1): 将 T8 类型值 [SB + b8] 转换为字符串 -> [SB + c8]
- * CASTDYN   (mode=2): 将 BOXED 值 [SB + b8] 转换为 T8 类型 -> [SB + c8]
+ * CASTDYN   (mode=2): 将 BOXED 值 [SB + b8] 转换为 T8 类型 -> [SB + c8]；装箱的 nil 转不成 INT / REAL / BOOL 等（bad cast），只能转成 STRING 或原样取出为 NIL
  * ASSERTDYN (mode=3): 诊断 BOXED 值 [SB + bc16] 是否是 T8 类型，否则 PANIC
  */
 #define woort_OpCode_CASTSTO(t8, b8, c8) \

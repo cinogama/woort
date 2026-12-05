@@ -88,9 +88,11 @@ woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影
 | `GCHANDLE` | GC 句柄 | 只由原生函数产生 |
 | `PVALUE` | 指向一个堆单元的指针 | |
 
-`INT`、`HANDLE`、`BOOL`、`NIL` 构成**整数族**：它们占用同一种 64 位整数槽。`HANDLE`、`INT`、`NIL` 之间互相转换不产生指令，转成 `BOOL` 是一次「不等于 0」的比较。类型检查要求操作数的类型完全相等，整数族之间的改写也要显式经过 `cast`。
+`INT`、`HANDLE`、`BOOL`、`NIL` 构成**整数族**：它们占用同一种 64 位整数槽。`HANDLE` 与 `INT` 互转、`BOOL` 转成二者都不产生指令，转成 `BOOL` 是一次「不等于 0」的比较。`NIL` 不是数，也不是真假：它只能转成 `STRING` 和 `DYN`。类型检查要求操作数的类型完全相等，整数族之间的改写也要显式经过 `cast`。
 
 装箱只是整数族和 `REAL` 的一种编码：`NIL` 值本身就是装箱后的 nil，GC 引用本身就是它自己的装箱。因此 `STRING`、`VEC`、`MAP`、`STRUCT`、`GCHANDLE`、`CLOSURE`、`NIL` 转成 `DYN` 都不产生指令。
+
+装箱按值当前的类型进行。不产生指令的转换是同一个值换一个类型，`cast(true, INT)` 得到的是类型为 `INT` 的值：再转成 `DYN`（`woort_IRv2_cast`、常量的 `woort_IRv2_const_box`、放进向量）得到的是装箱的整数 1，不是装箱的 bool。
 
 涉及 `DYN` 的指令（`cast`、`unbox`、`check`、`assert_type`）把 IRv2 类型映射成装箱标签：`HANDLE` 对应 `INT`，其余同名。
 
@@ -101,11 +103,14 @@ woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影
 | 指令的结果 | 该指令所在的位置 | 定义支配使用的地方 |
 | 常量（`woort_IRv2_const_*`） | 无处不在 | 任何函数的任何块 |
 | 函数参数（`woort_IRv2_param`）、捕获值（`woort_IRv2_capture`） | 函数入口 | 该函数的任何块 |
+| 不会被读到的值（`woort_IRv2_never_read_value`） | 无处不在 | 该函数的任何块 |
 | 块参数（`woort_IRv2_block_param`） | 该块的起点 | 该块支配的块 |
 
 **定义点支配使用点**是 SSA 的核心规则：从入口块到使用点的每一条路径都经过定义点。分支为块传递的实参，必须在前驱块的末尾可用。
 
 值定义之后不能再写。要把同一个变量先后存成不同的值，用 `woort_IRv2Variable`，或者用带参数的块手工表达。
+
+`woort_IRv2_never_read_value(f, type)` 给出一个指定类型的值，留给语法上要有值、实际没人读的位置：`panic` 之后结束块的返回，或者不会执行到的分支里凑类型的实参。它的内容没有意义（现在是一个零字），读到它是误用，Debug 构建也不检查；内联的常量折叠不把它当常量。这样的值不能靠 `cast` 得到：`NIL` 转不成 `INT`、`HANDLE`、`BOOL`。
 
 ### 常量
 
@@ -181,6 +186,8 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 
 没有 fallthrough：块不以终结指令结束就没有后继。往已经终结的块里追加指令是错误。
 
+`panic` 不是终结指令，它所在的块照样要以一条终结指令结束。返回类型不是 `VOID` 的函数在 `panic` 之后没有值可返回，用 `woort_IRv2_ret(b, woort_IRv2_never_read_value(f, type))` 结束，见[值的种类](#值的种类)。
+
 ### 可达性
 
 `finish` 只处理从入口块可达的块。前端经常先建好合流块再发现两个分支都返回了，这种不可达的块可以不写终结指令，也不会生成代码。反过来，一个可达的块必须以终结指令结束。
@@ -234,8 +241,10 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 `woort_IRv2_cast(b, value, type)` 覆盖 VM 能做的全部转换，具体对应关系见头文件里的表。几个要点：
 
 * 转成自己的类型不产生指令。
-* 整数族内部：`HANDLE` 与 `INT` 互转、`NIL` 转成二者都不产生指令；转成 `BOOL` 是「不等于 0」。
+* 整数族内部：`HANDLE` 与 `INT` 互转、`BOOL` 转成二者不产生指令；转成 `BOOL` 是「不等于 0」。
+* `NIL` 只能转成 `STRING` 和 `DYN`：nil 不是数，也不是真假。需要一个不会被读到的值时用 `woort_IRv2_never_read_value`，不要靠转换 `nil` 得到。
 * 从 `DYN` 转到 `NIL`、`VEC`、`MAP`、`STRUCT`、`GCHANDLE`、`CLOSURE` 是拆箱，内容不是恰好那个类型时 panic（bad cast）。
+* 装着 nil 的 `DYN` 转不成 `INT`、`HANDLE`、`BOOL`、`REAL`：bad cast。它唯一能转成的别的类型是 `STRING`（得到 `"nil"`）。
 
 | 指令 | 含义 | 字节码 | 运行时错误 |
 |------|------|--------|------------|
@@ -255,7 +264,7 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 
 `value_type` 由前端保证，不是转换目标，不能是 `VOID` 或 `PVALUE`。`INT`、`REAL`、`BOOL` 以及按 `INT` 装箱的 `HANDLE` 自动拆箱；其他类型直接复制存储位。`NIL`、字符串和容器等 GC 引用的装箱前后表示相同，结果仍是指定类型。
 
-**索引不会在运行时检查类型，也不会做类型转换。** 不能静态确定元素类型时，传 `DYN` 读出原始装箱值；需要验证其类型时，显式使用 `woort_IRv2_unbox` 等动态类型接口。
+**索引不会在运行时检查类型，也不会做类型转换。** 解码的指令（`LDIDVEC`、`LDIDDICT{I,R,B}`）只在前端确定元素类型是 `INT`、`HANDLE`、`REAL` 或 `BOOL` 时才选用；不能静态确定元素类型时 `value_type` 传 `DYN`，由带 `X` 的变体读出原始装箱值，需要验证其类型时再显式使用 `woort_IRv2_unbox` 等动态类型接口。保证不成立时不会报错：元素按自己的标签解码后被当成声明的类型使用，装着 nil 的元素读成 `INT` 得到 0，而 `cast` 把装着 nil 的 `DYN` 转成 `INT` 是 bad cast。
 
 | 指令 | 容器 | 下标 | 写入的值 |
 |------|------|------|----------|
@@ -331,7 +340,7 @@ map 的两种写法是两个接口，值本身不区分：`set` 对应 `STIDDICT
 
 | 指令 | 含义 |
 |------|------|
-| `woort_IRv2_panic(b, message)` | 带着消息终止程序 |
+| `woort_IRv2_panic(b, message)` | 带着消息终止程序；块之后仍要有一条终结指令 |
 | `woort_IRv2_debugtrap(b)` | 断点：有调试器时停在这里，没有时什么都不做 |
 | `woort_IRv2_nop(b)` | 什么都不做 |
 
@@ -575,7 +584,7 @@ H 里的指令在 L 末尾再算一遍，比较融进回边的跳转。每轮迭
 
 1. 削减平凡的块参数：各条可达入边上传的是同一个值（且它在块入口有定义）时，块参数改成指向那个值的别名；内联出来的接续块只有一个前驱时，它的返回值参数就是这样削掉的，接续块随之可以并进前驱。
 2. 合并直线块：`a` 以无条件跳转结束、`b` 只有 `a` 这一个前驱且没有参数时，`b` 并入 `a`。
-3. 常量折叠：操作数都是常量的整数运算、实数运算、比较、布尔运算与转换在编译期算出，结果改成指向常量的别名，指令删掉。整数除法与取余只在除数非 0 且不是 `INT64_MIN / -1` 时折叠，其余保留运行时的检查；`REAL` 转 `INT` 只在 不越界时折叠。布尔运算的单侧恒等式（`true && x` 就是 `x`）也在这里。
+3. 常量折叠：操作数都是常量的整数运算、实数运算、比较、布尔运算与转换在编译期算出，结果改成指向常量的别名，指令删掉。整数除法与取余只在除数非 0 且不是 `INT64_MIN / -1` 时折叠，其余保留运行时的检查；`REAL` 转 `INT` 只在 不越界时折叠。转成 `DYN` 的转换按操作数自己的类型装箱（实参是 `cast(true, INT)` 这样的别名时装成整数），与不内联时的 `BOXDYN` 结果相同。不会被读到的值不当常量，用到它的指令照常保留。布尔运算的单侧恒等式（`true && x` 就是 `x`）也在这里。
 4. 常量变量传播：读到的值一定是常量时（同块里读取之前写的常量；或者这个变量在整个函数里所有的写都是同一个常量），读取改成指向那个常量。
 5. 常量条件分支：`cond_br` 的条件是常量时换成那条一定走的 `br`，走不到的块删掉。
 
@@ -605,7 +614,7 @@ H 里的指令在 L 末尾再算一遍，比较融进回边的跳转。每轮迭
 
 * 两个操作数类型不同的运算或比较；对 `HANDLE` 做 `mul` / `div` / `mod`，对整数族或 `REAL` 以外的类型做算术。
 * 运算、调用实参、`store`、`store_var`、`mkclosure` 的捕获与声明的类型不符（整数族之间也要经过 `cast`）。
-* `cast` 到表中不允许的组合；`unbox`、`check`、`assert_type` 的操作数不是 `DYN`，或者 `type` 是 `VOID`、`DYN`。
+* `cast` 到表中不允许的组合；`unbox`、`check`、`assert_type` 的操作数不是 `DYN`，或者 `type` 是 `VOID`、`DYN`；`woort_IRv2_never_read_value` 的 `type` 是 `VOID`。
 * 索引接口收到不匹配的容器或下标类型，或者结构体字段号不在允许范围内。
 * 把 `PVALUE` 放进向量或 map，或者当作 map 的键。
 

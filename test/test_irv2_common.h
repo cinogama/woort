@@ -426,7 +426,7 @@ static const woort_IRv2Value* _load(woort_IRv2Block* b, const woort_IRv2Variable
     return value;
 }
 
-/* 转成 INT（REAL 截断，BOOL / NIL 当整数） */
+/* 转成 INT（REAL 截断，BOOL 当整数；NIL 转不成 INT，判是不是 nil 用 cmp） */
 static woort_IRv2Value* _to_int(woort_IRv2Block* b, const woort_IRv2Value* value)
 {
     return woort_IRv2_cast(b, value, WOORT_IRv2_TYPE_INT);

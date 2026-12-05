@@ -418,19 +418,19 @@ static bool _cast_allowed(woort_IRv2Type from, woort_IRv2Type to)
     if (from == WOORT_IRv2_TYPE_PVALUE || to == WOORT_IRv2_TYPE_PVALUE)
         return false;
 
+    /* nil 不是数，也不是真假：它只能转成 STRING 和 DYN */
     switch (to)
     {
     case WOORT_IRv2_TYPE_INT:
     case WOORT_IRv2_TYPE_HANDLE:
         return from == WOORT_IRv2_TYPE_INT || from == WOORT_IRv2_TYPE_HANDLE ||
-            from == WOORT_IRv2_TYPE_BOOL || from == WOORT_IRv2_TYPE_NIL ||
-            from == WOORT_IRv2_TYPE_REAL || from == WOORT_IRv2_TYPE_STRING ||
-            from == WOORT_IRv2_TYPE_DYN;
+            from == WOORT_IRv2_TYPE_BOOL || from == WOORT_IRv2_TYPE_REAL ||
+            from == WOORT_IRv2_TYPE_STRING || from == WOORT_IRv2_TYPE_DYN;
 
     case WOORT_IRv2_TYPE_BOOL:
         return from == WOORT_IRv2_TYPE_INT || from == WOORT_IRv2_TYPE_HANDLE ||
-            from == WOORT_IRv2_TYPE_NIL || from == WOORT_IRv2_TYPE_REAL ||
-            from == WOORT_IRv2_TYPE_STRING || from == WOORT_IRv2_TYPE_DYN;
+            from == WOORT_IRv2_TYPE_REAL || from == WOORT_IRv2_TYPE_STRING ||
+            from == WOORT_IRv2_TYPE_DYN;
 
     case WOORT_IRv2_TYPE_REAL:
         return from == WOORT_IRv2_TYPE_INT || from == WOORT_IRv2_TYPE_HANDLE ||
@@ -460,7 +460,7 @@ static bool _cast_is_free(woort_IRv2Type from, woort_IRv2Type to)
     case WOORT_IRv2_TYPE_INT:
     case WOORT_IRv2_TYPE_HANDLE:
         return from == WOORT_IRv2_TYPE_INT || from == WOORT_IRv2_TYPE_HANDLE ||
-            from == WOORT_IRv2_TYPE_BOOL || from == WOORT_IRv2_TYPE_NIL;
+            from == WOORT_IRv2_TYPE_BOOL;
 
     case WOORT_IRv2_TYPE_DYN:
         /* 零字就是装箱后的 nil；GC 引用本身就是它的装箱 */

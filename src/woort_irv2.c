@@ -609,7 +609,8 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
     memset(&e, 0, sizeof(e));
     e.m_type = WOORT_IRv2_TYPE_DYN;
 
-    switch (root->m_type)
+    /* 按值自己的类型装箱：别名带着转换之后的类型，装箱跟着它走，与运行期的 BOXDYN 一致 */
+    switch (value->m_type)
     {
     case WOORT_IRv2_TYPE_INT:
     case WOORT_IRv2_TYPE_HANDLE:
@@ -1009,6 +1010,18 @@ WOORT_NODISCARD const woort_IRv2Value* woort_IRv2_capture(
     assert(f != NULL);
     assert(index < f->m_captured_count);
     return f->m_capture_values[index];
+}
+
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_never_read_value(
+    woort_IRv2Function* f,
+    woort_IRv2Type type)
+{
+    assert(f != NULL);
+    assert(type != WOORT_IRv2_TYPE_VOID);
+
+    /* 内容是零字：没有人读它，是什么无所谓 */
+    const woort_IRv2Value* const nil = woort_IRv2_const_nil(f->m_compiler);
+    return nil != NULL ? _woort_IRv2_new_alias(f, nil, type) : NULL;
 }
 
 WOORT_NODISCARD bool woort_IRv2_function_export(

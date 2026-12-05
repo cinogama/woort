@@ -899,7 +899,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CASTSFROM(
     uint8_t typ,
     const woort_IRValue* src);
 
-/** @brief Unbox a BOXED value to T8-specified type: dst = unbox_to<T>(src). */
+/** @brief Unbox a BOXED value to T8-specified type: dst = unbox_to<T>(src). A boxed nil converts to STRING only (or unboxes as NIL); any other type panics (bad cast). */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CASTDYN(
     woort_IRFunction* f,
     woort_IRValue* dst,

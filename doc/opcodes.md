@@ -217,7 +217,7 @@ woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /*
 |------|------|--------|------|
 | `CASTSTO` | 0 | T8, R_ONLY S8 → W_ONLY S8 | 字符串 → 标量（类型 T） |
 | `CASTSFROM` | 1 | T8, R_ONLY S8 → W_ONLY S8 | 标量（类型 T） → 字符串 |
-| `CASTDYN` | 2 | T8, R_ONLY S8 → W_ONLY S8 | 动态类型间转换 |
+| `CASTDYN` | 2 | T8, R_ONLY S8 → W_ONLY S8 | 动态类型间转换；内容是 nil 时转不成 INT / REAL / BOOL 等（bad cast），只能转成 STRING 或原样取出为 NIL |
 | `ASSERTDYN` | 3 | T8, R_ONLY S16 | 断言动态类型为 T，否则 panic |
 
 ---
@@ -510,7 +510,7 @@ woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /*
 
 ## 16. 索引加载
 
-向量和映射的拆箱变体按存储的标签解码值，不校验预期类型；不拆箱的变体直接复制存储位。向量下标越界或映射键不存在时仍会报错。
+向量和映射的拆箱变体按存储的标签解码值，不校验预期类型，所以只在调用方确定元素类型时使用（IRv2 的 `value_type` 是 `INT` / `HANDLE` / `REAL` / `BOOL`）；类型不确定时用不拆箱的变体（`LDIDVECX`、末尾带结果 `X` 的 `LDIDDICT*`）直接复制存储位，读出原始装箱值。向量下标越界或映射键不存在时仍会报错。
 
 ### 16.1 从向量/结构体/字符串加载（LDID）
 

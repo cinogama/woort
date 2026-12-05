@@ -50,8 +50,9 @@ extern "C" {
  *
  * IRv2 types describe how a value is stored, which is what instruction
  * selection needs. INT, HANDLE, BOOL and NIL form the integer family: all four
- * occupy the same 64-bit integer slot. Converting between INT, HANDLE and NIL
- * emits no code; converting to BOOL compares with zero.
+ * occupy the same 64-bit integer slot. Converting between INT, HANDLE and BOOL
+ * emits no code when the target is INT or HANDLE, and compares with zero when
+ * it is BOOL. NIL converts to STRING and DYN only.
  */
 typedef enum woort_IRv2Type
 {
@@ -285,8 +286,14 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
  * have no box of their own: to use such a constant as a DYN value, pass it to
  * woort_IRv2_cast() with type DYN, which emits no code.
  *
+ * The value is boxed under its own type, the type the caller sees. An alias,
+ * the result of a cast that emits no code, is boxed as that target type: the
+ * BOOL constant true cast to INT is boxed as the integer 1, exactly as casting
+ * it on to DYN boxes it at run time.
+ *
  * @param c      The compiler. Must not be NULL.
- * @param value  An INT, HANDLE, REAL, BOOL or NIL constant. Must not be NULL.
+ * @param value  An INT, HANDLE, REAL, BOOL or NIL constant, or an alias of one
+ *               under one of these types. Must not be NULL.
  * @return The constant of type DYN, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
@@ -505,6 +512,22 @@ WOORT_NODISCARD WOORT_LIB_API const woort_IRv2Value* woort_IRv2_capture(
     uint32_t index);
 
 /**
+ * @brief Get a value of @p type that is never read.
+ *
+ * Some positions need a value of a given type although nothing reads it: the
+ * return that ends a block after woort_IRv2_panic(), for example. This creates
+ * such a value. The result is available in every block of the function. Its
+ * content is unspecified: reading it is a misuse.
+ *
+ * @param f      The function. Must not be NULL.
+ * @param type   The type of the value. Must not be VOID.
+ * @return The value, or NULL on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_never_read_value(
+    woort_IRv2Function* f,
+    woort_IRv2Type type);
+
+/**
  * @brief Publish a function as an extern constant.
  *
  * After finish() the CodeEnv exposes a closure of @p f under the name @p
@@ -721,6 +744,8 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_cond_br(
  * @param b      The block to terminate. Must not be NULL.
  * @param value  The value to return. Its type must equal the return type of
  *               the function; it is NULL exactly when that return type is VOID.
+ *               After a woort_IRv2_panic() the block still ends with a return:
+ *               take its value from woort_IRv2_never_read_value().
  * @return true on success, false on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_ret(
@@ -900,7 +925,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
  * | INT       |     | no code | NEI   | ITOR | ITOS | BOXDYN |
  * | HANDLE    | no code |     | NEI   | ITOR | ITOS | BOXDYN |
  * | BOOL      | no code | no code |     | ITOR | CASTSFROM | BOXDYN |
- * | NIL       | no code | no code | NEI   | not allowed | CASTSFROM | no code |
+ * | NIL       | not allowed | not allowed | not allowed | not allowed | CASTSFROM | no code |
  * | REAL      | RTOI | RTOI | NER   |      | RTOS | BOXDYN |
  * | STRING    | CASTSTO | CASTSTO | CASTSTO | CASTSTO |     | no code |
  * | VEC, MAP, STRUCT, GCHANDLE, CLOSURE | not allowed | not allowed | not allowed | not allowed | CASTSFROM | no code |
@@ -912,12 +937,18 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
  * encoding when boxed, NIL already is the boxed nil and a GC reference is its
  * own box.
  *
+ * NIL converts to STRING and DYN only: a nil is neither a number nor a truth
+ * value. A value of some type that nothing reads does not come from a cast:
+ * see woort_IRv2_never_read_value().
+ *
  * RTOI truncates. CASTSTO with BOOL yields true exactly for the string
  * "true".
  *
  * From DYN to NIL, VEC, MAP, STRUCT, GCHANDLE or CLOSURE the dynamic value is
  * unboxed by the CASTDYN instruction, which panics (bad cast) unless its
- * content has exactly that type.
+ * content has exactly that type. Nor does a dynamic value holding nil convert
+ * to INT, HANDLE, BOOL or REAL: that panics (bad cast) too. The only other type
+ * it converts to is STRING, giving "nil".
  *
  * A value of type PVALUE can only be converted to PVALUE.
  *
@@ -1446,6 +1477,9 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_once(
 
 /**
  * @brief Abort the program with a message.
+ *
+ * The block still ends with a terminator. A return after the panic takes
+ * woort_IRv2_never_read_value() as its value.
  *
  * @param b        The block the instruction is appended to. Must not be NULL.
  * @param message  The message, of type STRING. Must not be NULL.

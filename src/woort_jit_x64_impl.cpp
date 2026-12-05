@@ -1406,7 +1406,6 @@ void woort_JIT_Backend_x64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woort_
         const Label L_heap = em->c->new_label();
         const Label L_real_i = em->c->new_label();
         const Label L_int_i = em->c->new_label();
-        const Label L_nil = em->c->new_label();
         const Label L_ex = em->c->new_label();
         const Label L_ex_real = em->c->new_label();
         const Label L_str = em->c->new_label();
@@ -1429,18 +1428,16 @@ void woort_JIT_Backend_x64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woort_
         WOORT_JIT_CODE(bind(L_int_i));
         { from_int(unbox_int(val)); WOORT_JIT_CODE(jmp(L_done)); }
 
+        /* 零字是装箱的 nil，不是指针：转不成 INT，bad cast */
         WOORT_JIT_CODE(bind(L_heap));
         {
             WOORT_JIT_CODE(test(val, val));
-            WOORT_JIT_CODE(jz(L_nil));
+            WOORT_JIT_CODE(jz(L_bad));
             const Gp proxy = load_proxy();
             proxy_is(proxy, WOORT_EX_BOX_PROXY, L_ex);
             proxy_is(proxy, WOORT_GCSTRING_UNIT_PROXY, L_str);
             WOORT_JIT_CODE(jmp(L_bad));
         }
-
-        WOORT_JIT_CODE(bind(L_nil));
-        { em->store_stack(dst, Imm(0)); WOORT_JIT_CODE(jmp(L_done)); }
 
         WOORT_JIT_CODE(bind(L_ex));
         {
@@ -1485,7 +1482,6 @@ void woort_JIT_Backend_x64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woort_
         const Label L_heap = em->c->new_label();
         const Label L_real_i = em->c->new_label();
         const Label L_int_i = em->c->new_label();
-        const Label L_nil = em->c->new_label();
         const Label L_ex = em->c->new_label();
         const Label L_ex_int = em->c->new_label();
         const Label L_str = em->c->new_label();
@@ -1508,22 +1504,15 @@ void woort_JIT_Backend_x64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woort_
         WOORT_JIT_CODE(bind(L_int_i));
         { from_int(unbox_int(val)); WOORT_JIT_CODE(jmp(L_done)); }
 
+        /* 零字是装箱的 nil，不是指针：转不成 REAL，bad cast */
         WOORT_JIT_CODE(bind(L_heap));
         {
             WOORT_JIT_CODE(test(val, val));
-            WOORT_JIT_CODE(jz(L_nil));
+            WOORT_JIT_CODE(jz(L_bad));
             const Gp proxy = load_proxy();
             proxy_is(proxy, WOORT_EX_BOX_PROXY, L_ex);
             proxy_is(proxy, WOORT_GCSTRING_UNIT_PROXY, L_str);
             WOORT_JIT_CODE(jmp(L_bad));
-        }
-
-        WOORT_JIT_CODE(bind(L_nil));
-        {
-            const Vec xmm = em->c->new_xmm_sd();
-            WOORT_JIT_CODE(xorps(xmm, xmm));
-            finish_real(xmm);
-            WOORT_JIT_CODE(jmp(L_done));
         }
 
         WOORT_JIT_CODE(bind(L_ex));
@@ -1579,7 +1568,6 @@ void woort_JIT_Backend_x64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woort_
         const Label L_heap = em->c->new_label();
         const Label L_real_i = em->c->new_label();
         const Label L_int_i = em->c->new_label();
-        const Label L_nil = em->c->new_label();
         const Label L_ex = em->c->new_label();
         const Label L_ex_real = em->c->new_label();
         const Label L_str = em->c->new_label();
@@ -1602,18 +1590,16 @@ void woort_JIT_Backend_x64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woort_
         WOORT_JIT_CODE(bind(L_int_i));
         { from_int(unbox_int(val)); WOORT_JIT_CODE(jmp(L_done)); }
 
+        /* 零字是装箱的 nil，不是指针：转不成 BOOL，bad cast */
         WOORT_JIT_CODE(bind(L_heap));
         {
             WOORT_JIT_CODE(test(val, val));
-            WOORT_JIT_CODE(jz(L_nil));
+            WOORT_JIT_CODE(jz(L_bad));
             const Gp proxy = load_proxy();
             proxy_is(proxy, WOORT_EX_BOX_PROXY, L_ex);
             proxy_is(proxy, WOORT_GCSTRING_UNIT_PROXY, L_str);
             WOORT_JIT_CODE(jmp(L_bad));
         }
-
-        WOORT_JIT_CODE(bind(L_nil));
-        { em->store_stack(dst, Imm(0)); WOORT_JIT_CODE(jmp(L_done)); }
 
         WOORT_JIT_CODE(bind(L_ex));
         {

@@ -267,6 +267,7 @@
     WOODYN_WRAP(woort_IRv2_param)                                           \
     WOODYN_WRAP(woort_IRv2_mkclosure)                                       \
     WOODYN_WRAP(woort_IRv2_capture)                                         \
+    WOODYN_WRAP(woort_IRv2_never_read_value)                                \
     WOODYN_WRAP(woort_IRv2_function_export)                                 \
     WOODYN_WRAP(woort_IRv2_function_set_inline)                             \
     WOODYN_WRAP(woort_IRv2_function_address)                                \

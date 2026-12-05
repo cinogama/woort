@@ -7,7 +7,8 @@
  *   3. nested   —— 多层内联与菱形调用
  *   4. guards   —— 递归只展开一层（正在内联自身就停；调用方自己写的调用不受影响）、变参、捕获、展开实参、once、debugtrap、调试变量模式：不内联；
  *                  被调方函数体里的运行期展开随函数体克隆（不问 / 读元素个数）
- *   5. simplify —— 常量折叠（含除零与 INT64_MIN / -1 保留 panic）、常量分支剪枝、直线块合并
+ *   5. simplify —— 常量折叠（含除零与 INT64_MIN / -1 保留 panic、转 DYN 的装箱按操作数自己的类型、
+ *                  不会被读到的值不当常量）、常量分支剪枝、直线块合并
  *   6. budget   —— 调用方体积预算与栈槽预算：超出的调用点不内联
  *   7. compat   —— srcloc 与 woort_IRv2_function_address()：被调方原样保留
  *
@@ -280,6 +281,20 @@ static woort_Int _loaded_const(const _Module* m, const _Fn* fn, size_t which)
     const woort_IRv2Constant* const k =
         (const woort_IRv2Constant*)woort_vector_at(&m->m_compiler->m_constants, (size_t)loaded);
     return k->m_kind == WOORT_IRV2_CONST_INT ? k->m_int : INT64_MIN;
+}
+
+/* 编译器的常量表里有没有这种装箱常量（种类与整数值都相符） */
+static bool _has_boxed_constant(const _Module* m, woort_IRv2ConstKind kind, woort_Int value)
+{
+    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_constants); ++i)
+    {
+        const woort_IRv2Constant* const k =
+            (const woort_IRv2Constant*)woort_vector_at(&m->m_compiler->m_constants, i);
+        if (k->m_kind == kind && k->m_int == value)
+            return true;
+    }
+
+    return false;
 }
 
 /* 在给定挡位下编译，返回 name 里第 which 条（从 0 数）直接调用之前最近一次 LOAD 的整型常量 */
@@ -1629,6 +1644,59 @@ static void _build_fold_misc(woort_IRv2Compiler* c)
     _ret_vec(e, _add2(e, a, b)); /* 4 */
 }
 
+/*
+ * 5h. 装箱按操作数自己的类型：被调方 box(x: INT) = cast(x, DYN)，实参 cast(true, INT) 是类型为 INT 的
+ * 别名（根是 BOOL 常量）。内联后 cast(x, DYN) 折叠成装箱的整数，与不内联时被调方里的 BOXDYN 相同；
+ * 按根的类型装箱会得到装箱的 bool。
+ */
+static void _build_fold_box(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "box", g_one_int, 1, WOORT_IRv2_TYPE_DYN, &e);
+    (void)woort_IRv2_ret(e, woort_IRv2_cast(e, woort_IRv2_param(f, 0), WOORT_IRv2_TYPE_DYN));
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const true_as_int = _to_int(e, _bool(c, true));
+    const woort_IRv2Value* const items[2] = {
+        /* box(true 当 INT)：是装箱的整数 1，不是装箱的 bool */
+        _to_int(e, woort_IRv2_check(e, _call1(e, f, true_as_int), WOORT_IRv2_TYPE_INT)),   /* 1 */
+        _to_int(e, woort_IRv2_check(e, _call1(e, f, true_as_int), WOORT_IRv2_TYPE_BOOL)),  /* 0 */
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, items, 2));
+}
+
+/*
+ * 5i. 不会被读到的值穿过内联：被调方 panic 之后 ret never_read_value 的值（REAL / STRING）。
+ * 运行时走不到调用之后的指令，这里只看编译结果。
+ */
+static void _build_never_read_inline(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const boom_real = _marked(c, "boom_real", NULL, 0, WOORT_IRv2_TYPE_REAL, &e);
+    woort_IRv2Block* s = NULL;
+    woort_IRv2Function* const boom_text = _marked(c, "boom_text", NULL, 0, WOORT_IRv2_TYPE_STRING, &s);
+    if (boom_real == NULL || boom_text == NULL)
+        return;
+
+    (void)woort_IRv2_panic(e, _string(c, "boom"));
+    (void)woort_IRv2_ret(e, woort_IRv2_never_read_value(boom_real, WOORT_IRv2_TYPE_REAL));
+    (void)woort_IRv2_panic(s, _string(c, "boom"));
+    (void)woort_IRv2_ret(s, woort_IRv2_never_read_value(boom_text, WOORT_IRv2_TYPE_STRING));
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const x = woort_IRv2_call(e, boom_real, NULL, 0);
+    const woort_IRv2Value* const text = woort_IRv2_call(e, boom_text, NULL, 0);
+    const woort_IRv2Value* const items[3] = {
+        _to_int(e, woort_IRv2_add(e, x, _real(c, 1.5))),
+        _to_int(e, woort_IRv2_check(e, woort_IRv2_cast(e, x, WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_REAL)),
+        _to_int(e, woort_IRv2_check(e, woort_IRv2_cast(e, text, WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_STRING)),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, items, 3));
+}
+
 /* main 里除 PUSHRCHK / RET* 之外没有别的指令 */
 static void _expect_only_return(const char* tag, _Build build, _Before before, int level)
 {
@@ -1728,6 +1796,55 @@ static void _check_simplify(void)
     /* 实数截断与布尔恒等式 */
     _expect_only_return("fold misc: main", _build_fold_misc, _before_mark_all, 1);
     _run_at("fold misc", 1, _build_fold_misc, _before_mark_all, 4);
+
+    /*
+     * 装箱按操作数自己的类型：挡位 0 不内联（MARKED 要到挡位 1），装箱发生在被调方的 BOXDYN 里；
+     * 挡位 1 内联后折叠成常量。两种情况结果相同。
+     */
+    {
+        static const long long expected[2] = { 1, 0 };
+        const int saved = g_woort_settings.m_optimize_inline_call;
+        g_run_build = _build_fold_box;
+        g_run_before = &_before_mark_all;
+
+        g_woort_settings.m_optimize_inline_call = 0;
+        _run_both("fold box: not inlined", &_build_with_before, NULL, NULL, expected, 2);
+        g_woort_settings.m_optimize_inline_call = 1;
+        _run_both("fold box", &_build_with_before, NULL, NULL, expected, 2);
+        g_woort_settings.m_optimize_inline_call = saved;
+
+        /* 内联之后 main 里没有调用；两次 cast(x, DYN) 折叠成装箱的整数常量，不是装箱的 bool */
+        g_run_tag = "fold box: constants";
+        _Module m;
+        g_woort_settings.m_optimize_inline_call = 1;
+        _compile(&_build_fold_box, &_before_mark_all, &m);
+        g_woort_settings.m_optimize_inline_call = saved;
+
+        const _Fn* const main_fn = _decoded(&m, "main");
+        _check_int("fold box: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
+        _check_int("fold box: boxed int 1", _has_boxed_constant(&m, WOORT_IRV2_CONST_BOX_INT, 1), 1);
+        _check_int("fold box: boxed bool", _has_boxed_constant(&m, WOORT_IRV2_CONST_BOX_BOOL, 1), 0);
+        _dispose(&m);
+    }
+
+    /*
+     * 不会被读到的值穿过内联：挡位 1 下被调方进了 main，它的返回值成了 main 里的别名，后面的指令
+     * 照常生成。内容没有定义的值不是常量：x + 1.5 不折叠，x 转成 DYN 是一条 BOXDYN（折叠了它就成了
+     * 装箱的常量），与三个元素装进向量的三条 BOXDYN 加在一起是 4 条。
+     */
+    {
+        _Module m;
+        const int saved = g_woort_settings.m_optimize_inline_call;
+        g_woort_settings.m_optimize_inline_call = 1;
+        g_run_tag = "never read: inlined";
+        _compile(&_build_never_read_inline, &_before_mark_all, &m);
+        g_woort_settings.m_optimize_inline_call = saved;
+
+        const _Fn* const main_fn = _decoded(&m, "main");
+        _check_int("never read: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
+        _check_int("never read: BOXDYN in main", main_fn != NULL ? (long long)_count_mnemonic(main_fn, "BOXDYN") : -1, 4);
+        _dispose(&m);
+    }
 
     /*
      * 没内联的函数不折叠：挡位 2 下（内联器确实跑起来了）、mix 标 NEVER → main 有调用但一个都没内联，

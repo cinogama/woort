@@ -2702,6 +2702,11 @@ static const woort_IRv2Constant* _constant_of(const woort_IRv2Compiler* c, const
     if (root->m_kind != WOORT_IRv2_VALUE_CONST)
         return NULL;
 
+    /* 不会被读到的值：根上是 NIL 常量，类型却是别的（cast(nil, DYN) 不算）。内容没有定义，不折叠 */
+    if (root->m_type == WOORT_IRv2_TYPE_NIL &&
+        v->m_type != WOORT_IRv2_TYPE_NIL && v->m_type != WOORT_IRv2_TYPE_DYN)
+        return NULL;
+
     return _woort_IRv2_constant_at(c, root->m_index);
 }
 
@@ -2911,7 +2916,7 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
     {
         const woort_IRv2Type to = op->m_type;
 
-        /* 标量装箱：INT / HANDLE / REAL / BOOL / NIL 的常量各按自己的种类装箱 */
+        /* 标量装箱：按操作数自己的类型装箱（别名带着转换之后的类型），与运行期的 BOXDYN 一致 */
         if (to == WOORT_IRv2_TYPE_DYN)
         {
             if (a == NULL || !(a->m_kind == WOORT_IRV2_CONST_INT || a->m_kind == WOORT_IRV2_CONST_HANDLE ||
@@ -2921,7 +2926,7 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
                 return NULL;
             }
 
-            return woort_IRv2_const_box(c, _woort_IRv2_root(op->m_a));
+            return woort_IRv2_const_box(c, op->m_a);
         }
 
         if (a != NULL && a->m_kind == WOORT_IRV2_CONST_REAL)
@@ -2953,7 +2958,7 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
             if (to == WOORT_IRv2_TYPE_REAL)
                 return woort_IRv2_const_real(c, (woort_Real)a->m_int);
 
-            /* INT 与 HANDLE 之间、BOOL / NIL 转过来：槽里的字不变（NIL 是零字） */
+            /* INT 与 HANDLE 之间、BOOL 转过来：槽里的字不变（根上是 NIL 常量的只有不会被读到的值，零字照旧） */
             if (to == WOORT_IRv2_TYPE_INT || to == WOORT_IRv2_TYPE_HANDLE)
                 return _int_constant(c, to, a->m_int);
         }

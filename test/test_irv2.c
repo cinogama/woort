@@ -17,7 +17,7 @@
  *   9. recursion  —— 深层递归：直接递归、互相递归、每层往窗口槽里建闭包、每层走一次压栈路径，
  *                    期间 VM 的栈不断加长
  *  10. unreachable —— 不可达的块：带终结指令的与没有终结指令的都不影响入口块里变量读取的解析
- *  11. aliases    —— 整数族的别名：BOOL / NIL / HANDLE 的别名当作 INT 返回、作为块参数的实参
+ *  11. aliases    —— 整数族的别名：BOOL / HANDLE 的别名当作 INT 返回、作为块参数的实参
  *  12. condition  —— 不是比较的条件：一次调用的返回值、一次 and 的结果直接作为条件跳转的条件
  *  13. ssa exit  —— 出 SSA：参数的寄存器还要被读时新值不能直接写进去（显式的块参数）、
  *                    定义在尾块之前的值直接写进回边的参数、菱形与嵌套循环、回边上的互换、
@@ -1578,11 +1578,10 @@ static void _build_unreachable(woort_IRv2Compiler* c)
  * cast() 在整数族内部不产生指令，只换类型：别名带着转换之后的类型，它的根还是原来的类型。
  * 返回值与块参数的实参看的是前者。
  *   func flag(c: int) -> int：return (c < 1) as int     BOOL 的别名当作 INT 返回
- *   func nil_int() -> int：return nil as int            NIL 的别名当作 INT 返回
  *   func held() -> int：变量里先放一个 HANDLE 的别名，在循环里加两次
  *                        第一条进入循环头的边上，块参数的实参就是这个别名
  */
-static const long long g_expected_aliases[4] = { 1, 0, 0, 9 };
+static const long long g_expected_aliases[3] = { 1, 0, 9 };
 
 static void _build_aliases(woort_IRv2Compiler* c)
 {
@@ -1596,14 +1595,6 @@ static void _build_aliases(woort_IRv2Compiler* c)
         (void)woort_IRv2_ret(flag_entry,
             _to_int(flag_entry, _less(flag_entry, woort_IRv2_param(flag, 0), _int(c, 1))));
     }
-
-    woort_IRv2Block* nil_entry = NULL;
-    woort_IRv2Function* const nil_int =
-        _function(c, "nil_int", NULL, 0, WOORT_IRv2_TYPE_INT, &nil_entry);
-    _NOT_NULL(nil_int);
-
-    if (nil_int != NULL)
-        (void)woort_IRv2_ret(nil_entry, _to_int(nil_entry, woort_IRv2_const_nil(c)));
 
     woort_IRv2Block* held_entry = NULL;
     woort_IRv2Function* const held =
@@ -1655,13 +1646,12 @@ static void _build_aliases(woort_IRv2Compiler* c)
 
     const woort_IRv2Value* const zero_arg[1] = { zero };
     const woort_IRv2Value* const five_arg[1] = { _int(c, 5) };
-    const woort_IRv2Value* const results[4] = {
+    const woort_IRv2Value* const results[3] = {
         woort_IRv2_call(e, flag, zero_arg, 1),
         woort_IRv2_call(e, flag, five_arg, 1),
-        woort_IRv2_call(e, nil_int, NULL, 0),
         woort_IRv2_call(e, held, NULL, 0),
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 4));
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 3));
 }
 
 /* ========== 11. 不是比较的条件 ========== */
@@ -3037,7 +3027,7 @@ int main(int argc, char** argv)
     _run_both("gc", _build_gc, NULL, &_after_gc, g_expected_gc, 2);
     _run_both("recursion", _build_recursion, NULL, NULL, g_expected_recursion, 6);
     _run_both("unreachable", _build_unreachable, NULL, NULL, g_expected_unreachable, 2);
-    _run_both("aliases", _build_aliases, NULL, NULL, g_expected_aliases, 4);
+    _run_both("aliases", _build_aliases, NULL, NULL, g_expected_aliases, 3);
     _run_both("condition", _build_condition, NULL, NULL, g_expected_condition, 3);
     _run_both("ssa exit", _build_ssa_exit, NULL, NULL, g_expected_ssa_exit, 29);
     _test_reads();

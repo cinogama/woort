@@ -792,7 +792,8 @@ _label_continue_execution:
             break;
         }
         /* CASTDYN
-           CASTDYN: boxed -> unboxed */
+           CASTDYN: boxed -> unboxed
+           内容是 nil 时只能转成 STRING 或 NIL，转成其它类型是 bad cast */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CASTX, 2):
         {
             const woort_BoxValueType target_type = (woort_BoxValueType)WOORT_BYTECODE(A8, c);
@@ -823,9 +824,6 @@ _label_continue_execution:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real =
                         unboxed.m_integer ? 1.0 : 0.0;
                     break;
-                case WOORT_BOX_VALUE_TYPE_NIL:
-                    rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real = 0.0;
-                    break;
                 case WOORT_BOX_VALUE_TYPE_STRING:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real =
                         woort_GCString_to_real(
@@ -848,9 +846,6 @@ _label_continue_execution:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
                         unboxed.m_integer ? 1 : 0;
                     break;
-                case WOORT_BOX_VALUE_TYPE_NIL:
-                    rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer = 0;
-                    break;
                 case WOORT_BOX_VALUE_TYPE_STRING:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
                         woort_GCString_to_integer(
@@ -872,9 +867,6 @@ _label_continue_execution:
                 case WOORT_BOX_VALUE_TYPE_REAL:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
                         0.0 != unboxed.m_real;
-                    break;
-                case WOORT_BOX_VALUE_TYPE_NIL:
-                    rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer = 0;
                     break;
                 case WOORT_BOX_VALUE_TYPE_STRING:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =

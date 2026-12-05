@@ -3,15 +3,16 @@
  *
  *   1. containers —— 向量、map、结构体、union：构造、get / set / set_or_insert、常量容器、嵌套
  *   2. spreads    —— 展开：向量与结构体展开进调用与容器、装箱与不装箱、混在静态值里
- *   3. casts      —— 转换表：整数族、REAL、STRING、DYN 的装箱 / 拆箱 / 检查
+ *   3. casts      —— 转换表：整数族、REAL、STRING、DYN 的装箱 / 拆箱 / 检查；别名的装箱跟着自己的类型
  *   4. memory     —— 全局槽、pvalue、原子操作、once
  *   5. misc       —— 逻辑运算、HANDLE、取负、除法与取余、字符串的连接与比较、NIL、union、
  *                    nop / debugtrap、type_of
- *   6. srcloc     —— push_srcloc / pop_srcloc 与源码映射
- *   7. large      —— 超过 255 个值的向量、结构体、map、闭包：会弹栈的 MK* 与重新预留的窗口
- *   8. frontend   —— 前端直接用到的接口：原生函数与它们的闭包常量（native、const_extern_closure）、
+ *   6. never read —— panic 之后的返回：每个类型一个不会被读到的值
+ *   7. srcloc     —— push_srcloc / pop_srcloc 与源码映射
+ *   8. large      —— 超过 255 个值的向量、结构体、map、闭包：会弹栈的 MK* 与重新预留的窗口
+ *   9. frontend   —— 前端直接用到的接口：原生函数与它们的闭包常量（native、const_extern_closure）、
  *                    global_index 与 set / get_static_value
- *   9. panics     —— 各种运行时错误的原因码（只在解释器下）
+ *  10. panics     —— 各种运行时错误的原因码（只在解释器下）
  */
 
 #include "test_irv2_common.h"
@@ -37,11 +38,13 @@ static void _build_containers(woort_IRv2Compiler* c)
     (void)woort_IRv2_set(e, v, _int(c, 2), _bool(c, false));
 
     /* The requested type selects the representation: scalar reads unbox, while
-       references, STRING and NIL copy the stored bits without a DYN check. */
+       references, STRING and NIL copy the stored bits without a DYN check.
+       NIL is not a number, so a nil element is compared with nil instead. */
     woort_IRv2Value* const a0 = _add2(e, woort_IRv2_index_vec(e, v, _int(c, 0), WOORT_IRv2_TYPE_INT), _int(c, 1)); /* 42 */
     woort_IRv2Value* const a1 = _to_int(e, woort_IRv2_index_vec(e, v, _int(c, 1), WOORT_IRv2_TYPE_REAL)); /* 2 */
     woort_IRv2Value* const a2 = _to_int(e, woort_IRv2_index_vec(e, v, _int(c, 2), WOORT_IRv2_TYPE_BOOL)); /* 0 */
-    woort_IRv2Value* const a3 = _to_int(e, woort_IRv2_index_vec(e, v, _int(c, 3), WOORT_IRv2_TYPE_NIL)); /* 0 */
+    woort_IRv2Value* const a3 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
+        woort_IRv2_index_vec(e, v, _int(c, 3), WOORT_IRv2_TYPE_NIL), _nil(c))); /* 1 */
 
     const woort_IRv2Value* const text =
         woort_IRv2_index_vec(e, v, _int(c, 4), WOORT_IRv2_TYPE_STRING);
@@ -90,7 +93,8 @@ static void _build_containers(woort_IRv2Compiler* c)
         woort_IRv2_index_map(e, typed_map, _int(c, 10), WOORT_IRv2_TYPE_STRING), _string(c, "map-string")));
     const woort_IRv2Value* const tm1_vec = woort_IRv2_index_map(e, typed_map, _real(c, 2.5), WOORT_IRv2_TYPE_VEC);
     woort_IRv2Value* const tm1 = woort_IRv2_index_vec(e, tm1_vec, _int(c, 0), WOORT_IRv2_TYPE_INT);
-    woort_IRv2Value* const tm2 = _to_int(e, woort_IRv2_index_map(e, typed_map, _bool(c, true), WOORT_IRv2_TYPE_NIL));
+    woort_IRv2Value* const tm2 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
+        woort_IRv2_index_map(e, typed_map, _bool(c, true), WOORT_IRv2_TYPE_NIL), _nil(c))); /* 1 */
     woort_IRv2Value* const tm3 = woort_IRv2_cast(e,
         woort_IRv2_index_map(e, typed_map, _string(c, "map-handle"), WOORT_IRv2_TYPE_HANDLE),
         WOORT_IRv2_TYPE_INT);
@@ -134,7 +138,8 @@ static void _build_containers(woort_IRv2Compiler* c)
         woort_IRv2_index_vec(e, typed, _int(c, 0), WOORT_IRv2_TYPE_STRING), _string(c, "typed-string")));
     const woort_IRv2Value* const tv1_vec = woort_IRv2_index_vec(e, typed, _int(c, 1), WOORT_IRv2_TYPE_VEC);
     woort_IRv2Value* const tv1 = woort_IRv2_index_vec(e, tv1_vec, _int(c, 0), WOORT_IRv2_TYPE_INT);
-    woort_IRv2Value* const tv2 = _to_int(e, woort_IRv2_index_vec(e, typed, _int(c, 2), WOORT_IRv2_TYPE_NIL));
+    woort_IRv2Value* const tv2 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
+        woort_IRv2_index_vec(e, typed, _int(c, 2), WOORT_IRv2_TYPE_NIL), _nil(c))); /* 1 */
     woort_IRv2Value* const tv3 = woort_IRv2_cast(e,
         woort_IRv2_index_vec(e, typed, _int(c, 3), WOORT_IRv2_TYPE_HANDLE), WOORT_IRv2_TYPE_INT);
 
@@ -168,12 +173,12 @@ static void _build_containers(woort_IRv2Compiler* c)
 }
 
 static const long long g_expected_containers[39] = {
-    42, 2, 0, 0, 1, 104, 105,
+    42, 2, 0, 1, 1, 104, 105,
     10, 20, 30, 11, 22, 12, 50, 60, 70,
-    1, 41, 0, 88, 66,
+    1, 41, 1, 88, 66,
     5, 7, 6, 1, 41,
     3, 9, 300, 1,
-    41, 1, 41, 0, 77, 2, 7, 1, 99,
+    41, 1, 41, 1, 77, 2, 7, 1, 99,
 };
 
 /* ========== 2. 展开 ========== */
@@ -320,18 +325,18 @@ static void _build_casts(woort_IRv2Compiler* c)
 #define _EQ_TEXT(value, literal)                                                                   \
     _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, (value), _string(c, (literal))))
 
-    /* INT -> REAL -> INT；REAL -> BOOL（-0.0 是假）；整数族 -> BOOL；NIL -> BOOL */
+    /* INT -> REAL -> INT；REAL -> BOOL（-0.0 是假）；整数族 -> BOOL；NIL -> STRING */
     woort_IRv2Value* const k0 = _to_int(e, _CAST(_int(c, 7), t_real));                                  /* 7 */
     woort_IRv2Value* const k1 = _to_int(e, _CAST(_real(c, 2.75), t_bool));                              /* 1 */
     woort_IRv2Value* const k2 = _to_int(e, _CAST(_real(c, -0.0), t_bool));                              /* 0 */
     woort_IRv2Value* const k3 = _to_int(e, _CAST(_real(c, 0.0), t_bool));                               /* 0 */
     woort_IRv2Value* const k4 = _to_int(e, _CAST(_int(c, 0), t_bool));                                  /* 0 */
     woort_IRv2Value* const k5 = _to_int(e, _CAST(_int(c, 5), t_bool));                                  /* 1 */
-    woort_IRv2Value* const k6 = _to_int(e, _CAST(_nil(c), t_bool));                                     /* 0 */
+    woort_IRv2Value* const k6 = _EQ_TEXT(_CAST(_nil(c), t_string), "nil");                              /* 1 */
 
-    /* 整数族内部不产生指令 */
+    /* 整数族内部不产生指令；NIL 只能转成 STRING 和 DYN，转不成 INT / HANDLE / BOOL */
     woort_IRv2Value* const k7 = _to_int(e, _CAST(_CAST(_int(c, 7), WOORT_IRv2_TYPE_HANDLE), t_int));    /* 7 */
-    woort_IRv2Value* const k8 = _CAST(_nil(c), t_int);                                                  /* 0 */
+    woort_IRv2Value* const k8 = _to_int(e, _CAST(woort_IRv2_const_handle(c, 1), t_bool));               /* 1 */
     woort_IRv2Value* const k9 = _CAST(_bool(c, true), t_int);                                           /* 1 */
 
     /* STRING -> 各类型 */
@@ -390,20 +395,37 @@ static void _build_casts(woort_IRv2Compiler* c)
     woort_IRv2Value* const k32 = _to_int(e, woort_IRv2_check(e, boxed_true, t_bool));                   /* 1 */
     woort_IRv2Value* const k33 = _to_int(e, woort_IRv2_cast(e, boxed_true, t_bool));                    /* 1 */
 
-    const woort_IRv2Value* const results[34] = {
+    /* 没写过的 DYN 槽里是 nil：装着 nil 的 DYN 只能转成 STRING */
+    woort_IRv2Global* const nil_slot = woort_IRv2_global(c, t_dyn, NULL);
+    _NOT_NULL(nil_slot);
+    woort_IRv2Value* const k34 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
+        woort_IRv2_cast(e, woort_IRv2_load(e, nil_slot), t_string), _string(c, "nil")));               /* 1 */
+
+    /* 不产生指令的转换是同一个值换一个类型：装箱跟着别名自己的类型走，不跟根 */
+    const woort_IRv2Value* const aliased = woort_IRv2_const_box(c, woort_IRv2_cast(e, _bool(c, true), t_int));
+    _NOT_NULL(aliased);
+    woort_IRv2Value* const k35 = _to_int(e, woort_IRv2_check(e, aliased, t_int));                      /* 1 */
+    woort_IRv2Value* const k36 = _to_int(e, woort_IRv2_check(e, aliased, t_bool));                     /* 0 */
+
+    /* 向量的元素同理 */
+    const woort_IRv2Value* const aliased_one[1] = { woort_IRv2_cast(e, _bool(c, true), t_int) };
+    woort_IRv2Value* const k37 = _to_int(e, woort_IRv2_check(e,
+        woort_IRv2_index_vec(e, woort_IRv2_mkvec(e, aliased_one, 1), _int(c, 0), t_dyn), t_int));       /* 1 */
+
+    const woort_IRv2Value* const results[38] = {
         k0, k1, k2, k3, k4, k5, k6, k7, k8, k9,
         k10, k11, k12, k13, k14, k15, k16, k17, k18, k19,
         k20, k21, k22, k23, k24, k25, k26, k27, k28, k29,
-        k30, k31, k32, k33,
+        k30, k31, k32, k33, k34, k35, k36, k37,
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 34));
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 38));
 }
 
-static const long long g_expected_casts[34] = {
-    7, 1, 0, 0, 0, 1, 0, 7, 0, 1,
+static const long long g_expected_casts[38] = {
+    7, 1, 0, 0, 0, 1, 1, 7, 1, 1,
     123, 12, 1, 0, 0, 1, 54, 1, 116, 102,
     42, 42, 1, 0, 2, 1, 1, 1, 98, 1,
-    3, 1, 1, 1,
+    3, 1, 1, 1, 1, 1, 0, 1,
 };
 
 /* ========== 4. 全局槽、pvalue、原子操作、once ========== */
@@ -540,9 +562,9 @@ static void _build_misc(woort_IRv2Compiler* c)
     results[17] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_NE, ab, text), t_int);    /* 1 */
     results[18] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_LT, ab, text), t_int);    /* 1 */
 
-    /* NIL 常量：当整数是 0，装箱后能检查出类型 */
+    /* NIL 常量：只能判等，装箱后能检查出类型 */
     const woort_IRv2Value* const nil = woort_IRv2_const_nil(c);
-    results[19] = woort_IRv2_cast(e, nil, t_int);                                                /* 0 */
+    results[19] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, nil, nil), t_int);       /* 1 */
     results[20] = woort_IRv2_cast(e,
         woort_IRv2_check(e, woort_IRv2_cast(e, nil, t_dyn), WOORT_IRv2_TYPE_NIL), t_int);        /* 1 */
 
@@ -572,10 +594,55 @@ static void _build_misc(woort_IRv2Compiler* c)
 }
 
 static const long long g_expected_misc[24] = {
-    0, 1, 1, 14, 2, 1, 0, -5, -2, 3, 1, -3, -1, 3, 1, 99, 1, 1, 1, 0, 1, 300, 1, 3
+    0, 1, 1, 14, 2, 1, 0, -5, -2, 3, 1, -3, -1, 3, 1, 99, 1, 1, 1, 1, 1, 300, 1, 3
 };
 
-/* ========== 4c. 源码位置 ========== */
+/* ========== 4c. 不会被读到的值 ========== */
+
+/*
+ * panic 之后的返回：每个返回类型各有一个函数，panic 之后 ret never_read_value 的值。
+ * 这些函数都不会被调到，但都会被 lower 和 JIT 编译。
+ */
+static void _build_never_read(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type types[] = {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_HANDLE, WOORT_IRv2_TYPE_BOOL, WOORT_IRv2_TYPE_NIL,
+        WOORT_IRv2_TYPE_REAL, WOORT_IRv2_TYPE_STRING, WOORT_IRv2_TYPE_DYN, WOORT_IRv2_TYPE_VEC,
+        WOORT_IRv2_TYPE_MAP, WOORT_IRv2_TYPE_STRUCT, WOORT_IRv2_TYPE_CLOSURE,
+        WOORT_IRv2_TYPE_GCHANDLE, WOORT_IRv2_TYPE_PVALUE,
+    };
+    enum { k_count = (int)(sizeof(types) / sizeof(types[0])) };
+
+    for (int i = 0; i < k_count; ++i)
+    {
+        woort_IRv2Block* b = NULL;
+        woort_IRv2Function* const f = _function(c, NULL, NULL, 0, types[i], &b);
+        _NOT_NULL(f);
+        if (f == NULL)
+            return;
+
+        const woort_IRv2Value* const value = woort_IRv2_never_read_value(f, types[i]);
+        _NOT_NULL(value);
+        if (value == NULL)
+            return;
+        _check_type("never_read_value", woort_IRv2_type_of(value), types[i]);
+
+        (void)woort_IRv2_panic(b, _string(c, "unreachable"));
+        (void)woort_IRv2_ret(b, value);
+    }
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e != NULL)
+    {
+        const woort_IRv2Value* const result[1] = { _int(c, k_count) };
+        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+    }
+}
+
+static const long long g_expected_never_read[1] = { 13 };
+
+/* ========== 4d. 源码位置 ========== */
 
 /* x 在第 7 行，y 在（嵌套一层的）第 20 行，pop 之后回到第 7 行 */
 static void _build_srcloc(woort_IRv2Compiler* c)
@@ -632,7 +699,7 @@ static void _check_srcloc(woort_CodeEnv* cenv)
             location.m_filepath != NULL ? location.m_filepath : "(none)");
 }
 
-/* ========== 4d. 超过 255 个值的构造 ========== */
+/* ========== 4e. 超过 255 个值的构造 ========== */
 
 #define N300 300u
 
@@ -739,7 +806,7 @@ static void _build_wide_fields(woort_IRv2Compiler* c)
 
 static const long long g_expected_wide_fields[5] = { 255, 256, 17, 29, 0 };
 
-/* ========== 4e. 前端直接用到的接口 ========== */
+/* ========== 4f. 前端直接用到的接口 ========== */
 
 /*
  * 原生函数与它们的闭包都是 IRv2 的常量，由 finish 填进常量池：native + call_native 调用原生函数，
@@ -973,7 +1040,7 @@ static void _after_frontend(woort_CodeEnv* cenv)
 
 static const long long g_expected_frontend[8] = { 10, 10, 7, 3, 3, 10, 4, 60 };
 
-/* ========== 4f. 跨 CodeEnv 的调用：woort_IRv2_function_address ========== */
+/* ========== 4g. 跨 CodeEnv 的调用：woort_IRv2_function_address ========== */
 
 /*
  * REPL 的用法：前一个 CodeEnv 里的函数，在后一个 CodeEnv 里经 const_closure_at 调用。
@@ -1274,6 +1341,26 @@ static void _build_panic_message(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
 }
 
+/* 被调到的函数 panic 之后返回一个不会被读到的值：panic 在前，调用它的入口也走不到返回 */
+static void _build_panic_never_read(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* boom_entry = NULL;
+    woort_IRv2Function* const boom =
+        _function(c, "boom", NULL, 0, WOORT_IRv2_TYPE_STRING, &boom_entry);
+    _NOT_NULL(boom);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const entry_fn = _entry(c, &e);
+    if (boom == NULL || entry_fn == NULL)
+        return;
+
+    (void)woort_IRv2_panic(boom_entry, _string(c, "boom"));
+    (void)woort_IRv2_ret(boom_entry, woort_IRv2_never_read_value(boom, WOORT_IRv2_TYPE_STRING));
+
+    (void)woort_IRv2_call(e, boom, NULL, 0);
+    (void)woort_IRv2_ret(e, woort_IRv2_never_read_value(entry_fn, WOORT_IRv2_TYPE_VEC));
+}
+
 /* INT64_MIN % -1：取余的除数是 -1，检查的是被除数 */
 static void _build_panic_mod_overflow(woort_IRv2Compiler* c)
 {
@@ -1304,6 +1391,28 @@ static void _build_panic_bad_cast(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
 }
 
+/* 装着 nil 的 DYN 转成 type：除了转成 STRING（和原样取出为 NIL），都是 bad cast */
+static void _build_panic_nil_cast(woort_IRv2Compiler* c, woort_IRv2Type type)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    /* 没写过的 DYN 槽里是 nil，内容是什么到运行时才知道 */
+    woort_IRv2Global* const slot = woort_IRv2_global(c, WOORT_IRv2_TYPE_DYN, NULL);
+    _NOT_NULL(slot);
+    if (slot == NULL)
+        return;
+
+    const woort_IRv2Value* const result[1] = { woort_IRv2_cast(e, woort_IRv2_load(e, slot), type) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, result, 1));
+}
+
+static void _build_panic_nil_cast_int(woort_IRv2Compiler* c) { _build_panic_nil_cast(c, WOORT_IRv2_TYPE_INT); }
+static void _build_panic_nil_cast_real(woort_IRv2Compiler* c) { _build_panic_nil_cast(c, WOORT_IRv2_TYPE_REAL); }
+static void _build_panic_nil_cast_bool(woort_IRv2Compiler* c) { _build_panic_nil_cast(c, WOORT_IRv2_TYPE_BOOL); }
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -1318,9 +1427,10 @@ int main(int argc, char** argv)
 
     _run_both("containers", _build_containers, NULL, NULL, g_expected_containers, 39);
     _run_both("spreads", _build_spreads, NULL, NULL, g_expected_spreads, 17);
-    _run_both("casts", _build_casts, NULL, NULL, g_expected_casts, 34);
+    _run_both("casts", _build_casts, NULL, NULL, g_expected_casts, 38);
     _run_both("memory", _build_memory, NULL, &_after_memory, g_expected_memory, 9);
     _run_both("misc", _build_misc, NULL, NULL, g_expected_misc, 24);
+    _run_both("never read", _build_never_read, NULL, NULL, g_expected_never_read, 1);
     _run_both("srcloc", _build_srcloc, NULL, &_check_srcloc, g_expected_srcloc, 2);
     _run_both("large", _build_large, NULL, NULL, g_expected_large, 5);
     _run_both("wide fields", _build_wide_fields, NULL, NULL, g_expected_wide_fields, 5);
@@ -1332,6 +1442,9 @@ int main(int argc, char** argv)
     _expect_panic("panic(INT64_MIN / -1)", _build_panic_div_overflow, WOORT_PANIC_INTEGER_DIV_FAIL);
     _expect_panic("panic(INT64_MIN % -1)", _build_panic_mod_overflow, WOORT_PANIC_INTEGER_DIV_FAIL);
     _expect_panic("panic(bad cast)", _build_panic_bad_cast, WOORT_PANIC_BAD_TYPE);
+    _expect_panic("panic(nil cast to int)", _build_panic_nil_cast_int, WOORT_PANIC_BAD_TYPE);
+    _expect_panic("panic(nil cast to real)", _build_panic_nil_cast_real, WOORT_PANIC_BAD_TYPE);
+    _expect_panic("panic(nil cast to bool)", _build_panic_nil_cast_bool, WOORT_PANIC_BAD_TYPE);
     _expect_panic("panic(index out of range)", _build_panic_range, WOORT_PANIC_INDEX_OUT_OF_RANGE);
     _expect_panic("panic(missing key)", _build_panic_missing_key, WOORT_PANIC_INDEX_OUT_OF_RANGE);
     _expect_panic("panic(bad unbox)", _build_panic_bad_unbox, WOORT_PANIC_BAD_TYPE);
@@ -1341,6 +1454,7 @@ int main(int argc, char** argv)
     _expect_panic("panic(short spread)", _build_panic_short_spread, WOORT_PANIC_INDEX_OUT_OF_RANGE);
     _expect_panic("panic(short rest)", _build_panic_short_rest, WOORT_PANIC_INDEX_OUT_OF_RANGE);
     _expect_panic("panic(message)", _build_panic_message, WOORT_PANIC_ABORTED);
+    _expect_panic("panic(never-read return)", _build_panic_never_read, WOORT_PANIC_ABORTED);
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 
