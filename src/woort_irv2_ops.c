@@ -482,11 +482,13 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
     return _emit_typed(b, WOORT_IRV2_OP_CAST, value, type, type);
 }
 
+/* 目标是 DYN 里装得下的类型：PVALUE 没有装箱标签，DYN 里装不下它 */
 static void _check_dyn_type(const woort_IRv2Value* value, woort_IRv2Type type)
 {
     assert(value != NULL);
     assert(_type_of(value) == WOORT_IRv2_TYPE_DYN);
-    assert(type != WOORT_IRv2_TYPE_VOID && type != WOORT_IRv2_TYPE_DYN);
+    assert(type != WOORT_IRv2_TYPE_VOID && type != WOORT_IRv2_TYPE_DYN &&
+        type != WOORT_IRv2_TYPE_PVALUE);
 }
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(

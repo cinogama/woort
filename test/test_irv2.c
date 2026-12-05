@@ -17,7 +17,7 @@
  *   9. recursion  —— 深层递归：直接递归、互相递归、每层往窗口槽里建闭包、每层走一次压栈路径，
  *                    期间 VM 的栈不断加长
  *  10. unreachable —— 不可达的块：带终结指令的与没有终结指令的都不影响入口块里变量读取的解析
- *  11. aliases    —— 整数族的别名：BOOL 的别名当作 INT 返回、作为块参数的实参
+ *  11. aliases    —— INT 与 BOOL 之间的别名：BOOL 的别名当作 INT 返回、作为块参数的实参
  *  12. condition  —— 不是比较的条件：一次调用的返回值、一次 and 的结果直接作为条件跳转的条件；
  *                    INT 显式转成 BOOL 的 cast 当条件（融进跳转；循环头里是它时回边照样旋转）
  *  13. ssa exit  —— 出 SSA：参数的寄存器还要被读时新值不能直接写进去（显式的块参数）、
@@ -1589,10 +1589,10 @@ static void _build_unreachable(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
 }
 
-/* ========== 10. 整数族的别名 ========== */
+/* ========== 10. INT 与 BOOL 之间的别名 ========== */
 
 /*
- * cast() 在整数族内部不产生指令，只换类型：别名带着转换之后的类型，它的根还是原来的类型。
+ * cast() 把 BOOL 转成 INT 时不产生指令，只换类型：别名带着转换之后的类型，它的根还是原来的类型。
  * 返回值与块参数的实参看的是前者。
  *   func flag(c: int) -> int：return (c < 1) as int     BOOL 的别名当作 INT 返回
  *   func held() -> int：变量里先放一个 BOOL 的别名（true 当整数是 1），在循环里加两次 4

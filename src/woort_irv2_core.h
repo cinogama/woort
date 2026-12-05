@@ -25,7 +25,7 @@
 
 /*
  * 常量的种类，同时决定 finish 时填写常量池的接口：
- * 整数族 → set_const_int，REAL → set_const_real，STRING → set_const_buffer，
+ * INT / BOOL / NIL → set_const_int（NIL 存的是零字），REAL → set_const_real，STRING → set_const_buffer，
  * 装箱的标量 → set_const_box_*，STRUCT → set_const_struct，
  * 函数与闭包 → set_const_script_function / set_const_script_closure，
  * 原生函数 → set_const_extern_function / set_const_extern_closure。

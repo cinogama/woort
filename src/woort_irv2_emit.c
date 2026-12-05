@@ -522,7 +522,7 @@ static bool _emit_get(
     }
 }
 
-/* 值放进向量：按值的类型选 STIDVEC 的变体，整数族按整数装箱 */
+/* 值放进向量：按值的类型选 STIDVEC 的变体，INT、REAL、BOOL 各按自己的装箱写入 */
 static bool _stid_vec(
     woort_IRFunction* lf,
     const woort_IRValue* container,
@@ -722,7 +722,7 @@ static bool _emit_cast(
         return woort_IR_CASTSFROM(lf, dst, _t8(from), src);
 
     case WOORT_IRv2_TYPE_DYN:
-        /* 要装箱的只有整数族、REAL 和 BOOL，其余类型转 DYN 是自由的转换 */
+        /* 要装箱的只有 INT、BOOL 和 REAL，其余类型转 DYN 是自由的转换 */
         if (from == WOORT_IRv2_TYPE_REAL)
             return woort_IR_BOXDYN(lf, dst, _t8(WOORT_IRv2_TYPE_REAL), src);
 
@@ -788,7 +788,7 @@ static bool _emit_spread_item(
     return false;
 }
 
-/* 向量和 map 里放的都是装箱：整数族与 REAL 的值要装箱；其它容器与调用原样 */
+/* 向量和 map 里放的都是装箱：INT、BOOL 与 REAL 的值要装箱；其它容器与调用原样 */
 static bool _needs_boxing(
     const woort_IRv2Op* op,
     woort_IRv2Type type)

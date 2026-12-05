@@ -8,7 +8,7 @@
  *   4. guards   —— 递归只展开一层（正在内联自身就停；调用方自己写的调用不受影响）、变参、捕获、展开实参、once、debugtrap、调试变量模式：不内联；
  *                  被调方函数体里的运行期展开随函数体克隆（不问 / 读元素个数）
  *   5. simplify —— 常量折叠（含除零与 INT64_MIN / -1 保留 panic、转 DYN 的装箱按操作数自己的类型、
- *                  不会被读到的值不当常量）、常量分支剪枝（含 INT 转 BOOL 的 cast 条件）、直线块合并
+ *                  nil 与 nil 判等、不会被读到的值不当常量）、常量分支剪枝（含 INT 转 BOOL 的 cast 条件）、直线块合并
  *   6. budget   —— 调用方体积预算与栈槽预算：超出的调用点不内联
  *   7. compat   —— srcloc 与 woort_IRv2_function_address()：被调方原样保留
  *
@@ -1719,6 +1719,25 @@ static void _build_prune_cast(woort_IRv2Compiler* c)
     _ret_vec(e, _add2(e, _mul2(e, _call1(e, f, _int(c, 1)), _int(c, 10)), _call1(e, f, _int(c, 0)))); /* 71 */
 }
 
+/*
+ * 5k. nil 与 nil 判等：NIL 是独立的类型，不按整数 0 比较，两个 nil 常量就是同一个值。
+ *     调用方内联之后两次比较都折叠成常量，main 里不剩比较指令。
+ *     pick(x: int) = x；(nil == nil) + 2 * (nil != nil) + pick(4) = 1 + 0 + 4 = 5
+ */
+static void _build_fold_nil(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "pick_nil", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, woort_IRv2_param(f, 0));
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const nil = _nil(c);
+    const woort_IRv2Value* const same = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, nil, nil));     /* 1 */
+    const woort_IRv2Value* const differs = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_NE, nil, nil)); /* 0 */
+    _ret_vec(e, _add2(e, _add2(e, same, _mul2(e, _int(c, 2), differs)), _call1(e, f, _int(c, 4)))); /* 5 */
+}
+
 /* main 里除 PUSHRCHK / RET* 之外没有别的指令 */
 static void _expect_only_return(const char* tag, _Build build, _Before before, int level)
 {
@@ -1872,6 +1891,10 @@ static void _check_simplify(void)
     _run_at("prune cast", 1, _build_prune_cast, _before_mark_all, 71);
     _check_int("prune cast: jumps in main", _jump_count(_build_prune_cast, _before_mark_all, 1), 0);
     _expect_only_return("prune cast: main", _build_prune_cast, _before_mark_all, 1);
+
+    /* nil 与 nil 判等：两个 nil 是同一个值，折叠成常量，main 里不剩比较指令 */
+    _run_at("fold nil", 1, _build_fold_nil, _before_mark_all, 5);
+    _expect_only_return("fold nil: main", _build_fold_nil, _before_mark_all, 1);
 
     /*
      * 没内联的函数不折叠：挡位 2 下（内联器确实跑起来了）、mix 标 NEVER → main 有调用但一个都没内联，

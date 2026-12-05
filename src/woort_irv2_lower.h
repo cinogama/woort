@@ -234,7 +234,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRLabel* _woort_IRv2_label(
     woort_IRv2Block* b);
 
 /*
- * 装进容器时需要装箱的类型：整数族与 REAL 以外的类型本身就是装箱
+ * 装进容器时需要装箱的类型：INT、BOOL 与 REAL 以外的类型本身就是装箱
  * （NIL 是零字，GC 引用与 DYN 就是它自己）。
  */
 WOORT_NODISCARD bool _woort_IRv2_type_needs_boxing(woort_IRv2Type type);

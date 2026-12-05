@@ -3,7 +3,7 @@
  *
  *   1. containers —— 向量、map、结构体、union：构造、get / set / set_or_insert、常量容器、嵌套
  *   2. spreads    —— 展开：向量与结构体展开进调用与容器、装箱与不装箱、混在静态值里
- *   3. casts      —— 转换表：整数族、REAL、STRING、DYN 的装箱 / 拆箱 / 检查；别名的装箱跟着自己的类型
+ *   3. casts      —— 转换表：INT、BOOL、REAL、STRING、DYN 的装箱 / 拆箱 / 检查；别名的装箱跟着自己的类型
  *   4. memory     —— 全局槽、pvalue、原子操作、once
  *   5. misc       —— 逻辑运算、整数的加减与比较、取负、除法与取余、字符串的连接与比较、NIL、union、
  *                    nop / debugtrap、type_of
@@ -244,7 +244,7 @@ static void _build_spreads(woort_IRv2Compiler* c)
     woort_IRv2Value* const w1 = _to_int(e, woort_IRv2_index_vec(e, w, _int(c, 1), WOORT_IRv2_TYPE_REAL)); /* 2 */
     woort_IRv2Value* const w2 = _to_int(e, woort_IRv2_index_vec(e, w, _int(c, 2), WOORT_IRv2_TYPE_BOOL)); /* 1 */
 
-    /* 结构体展开进向量：裸的整数族与 REAL 字段读出来就装箱 */
+    /* 结构体展开进向量：裸的 INT、BOOL 与 REAL 字段读出来就装箱 */
     const woort_IRv2Value* const boxed_items[1] = { woort_IRv2_spread_struct(e, s, boxed_three, 3) };
     woort_IRv2Value* const boxed = woort_IRv2_mkvec(e, boxed_items, 1);
     woort_IRv2Value* const x0 = woort_IRv2_index_vec(e, boxed, _int(c, 0), WOORT_IRv2_TYPE_INT); /* 5 */
@@ -321,7 +321,7 @@ static void _build_casts(woort_IRv2Compiler* c)
 #define _EQ_TEXT(value, literal)                                                                   \
     _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, (value), _string(c, (literal))))
 
-    /* INT -> REAL -> INT；REAL -> BOOL（-0.0 是假）；整数族 -> BOOL；NIL -> STRING */
+    /* INT -> REAL -> INT；REAL -> BOOL（-0.0 是假）；INT -> BOOL；NIL -> STRING */
     woort_IRv2Value* const k0 = _to_int(e, _CAST(_int(c, 7), t_real));                                  /* 7 */
     woort_IRv2Value* const k1 = _to_int(e, _CAST(_real(c, 2.75), t_bool));                              /* 1 */
     woort_IRv2Value* const k2 = _to_int(e, _CAST(_real(c, -0.0), t_bool));                              /* 0 */
@@ -524,7 +524,7 @@ static void _build_misc(woort_IRv2Compiler* c)
 
     const woort_IRv2Type t_int = WOORT_IRv2_TYPE_INT;
     const woort_IRv2Type t_dyn = WOORT_IRv2_TYPE_DYN;
-    const woort_IRv2Value* results[24];
+    const woort_IRv2Value* results[25];
 
     /* 逻辑运算 */
     results[0] = woort_IRv2_cast(e, woort_IRv2_and(e, _bool(c, true), _bool(c, false)), t_int);  /* 0 */
@@ -564,6 +564,7 @@ static void _build_misc(woort_IRv2Compiler* c)
     results[19] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, nil, nil), t_int);       /* 1 */
     results[20] = woort_IRv2_cast(e,
         woort_IRv2_check(e, woort_IRv2_cast(e, nil, t_dyn), WOORT_IRv2_TYPE_NIL), t_int);        /* 1 */
+    results[24] = woort_IRv2_cast(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_NE, nil, nil), t_int);       /* 0 */
 
     /* union：字段 0 是标签，字段 1 是载荷 */
     woort_IRv2Value* const u = woort_IRv2_mkunion(e, _real(c, 1.5), 300);
@@ -587,11 +588,11 @@ static void _build_misc(woort_IRv2Compiler* c)
     _check_type("mkunion", woort_IRv2_type_of(u), WOORT_IRv2_TYPE_STRUCT);
     _check_type("mkpvalue", woort_IRv2_type_of(woort_IRv2_mkpvalue(e, nil)), WOORT_IRv2_TYPE_PVALUE);
 
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 24));
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 25));
 }
 
-static const long long g_expected_misc[24] = {
-    0, 1, 1, 14, 2, 1, 0, -5, -2, 3, 1, -3, -1, 3, 1, 99, 1, 1, 1, 1, 1, 300, 1, 3
+static const long long g_expected_misc[25] = {
+    0, 1, 1, 14, 2, 1, 0, -5, -2, 3, 1, -3, -1, 3, 1, 99, 1, 1, 1, 1, 1, 300, 1, 3, 0
 };
 
 /* ========== 4c. 不会被读到的值 ========== */
@@ -1426,7 +1427,7 @@ int main(int argc, char** argv)
     _run_both("spreads", _build_spreads, NULL, NULL, g_expected_spreads, 17);
     _run_both("casts", _build_casts, NULL, NULL, g_expected_casts, 38);
     _run_both("memory", _build_memory, NULL, &_after_memory, g_expected_memory, 9);
-    _run_both("misc", _build_misc, NULL, NULL, g_expected_misc, 24);
+    _run_both("misc", _build_misc, NULL, NULL, g_expected_misc, 25);
     _run_both("never read", _build_never_read, NULL, NULL, g_expected_never_read, 1);
     _run_both("srcloc", _build_srcloc, NULL, &_check_srcloc, g_expected_srcloc, 2);
     _run_both("large", _build_large, NULL, NULL, g_expected_large, 5);

@@ -2711,13 +2711,13 @@ static const woort_IRv2Constant* _constant_of(const woort_IRv2Compiler* c, const
 }
 
 /*
- * 整数族常量：INT，以及经别名以整数身份出现的 BOOL / NIL——它们占同一种槽，
- * 自由转换只是换一个类型，运算时就是 0 / 1 / 0 这几个整数。
+ * 整数常量：INT，以及经 cast(x, INT) 以整数身份出现的 BOOL——BOOL 的 0 / 1 就是整数的 0 / 1。
+ * NIL 是独立的类型，不是整数，它的常量不在这里。
  */
 static bool _is_int_constant(const woort_IRv2Constant* e)
 {
     return e != NULL && (e->m_kind == WOORT_IRV2_CONST_INT ||
-        e->m_kind == WOORT_IRV2_CONST_BOOL || e->m_kind == WOORT_IRV2_CONST_NIL);
+        e->m_kind == WOORT_IRV2_CONST_BOOL);
 }
 
 static bool _is_bool_constant(const woort_IRv2Constant* e)
@@ -2755,13 +2755,6 @@ static bool _compare_real(woort_Real a, woort_IRv2Predicate predicate, woort_Rea
     case WOORT_IRv2_PRED_EQ: return a == b;
     default: return a != b;
     }
-}
-
-/* 整数族常量（INT / BOOL / NIL）的槽值 */
-static bool _is_family_constant(const woort_IRv2Constant* e)
-{
-    return e != NULL && (e->m_kind == WOORT_IRV2_CONST_INT ||
-        e->m_kind == WOORT_IRV2_CONST_BOOL || e->m_kind == WOORT_IRV2_CONST_NIL);
 }
 
 /*
@@ -2852,17 +2845,15 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
         if (_is_int_constant(a) && _is_int_constant(b))
             return woort_IRv2_const_bool(c, _compare_int(a->m_int, op->m_predicate, b->m_int));
 
-        /* BOOL 与 BOOL、NIL 与 NIL：只能判等，按槽里的字比较 */
-        const bool equality = op->m_predicate == WOORT_IRv2_PRED_EQ || op->m_predicate == WOORT_IRv2_PRED_NE;
-        const bool booleans = _is_bool_constant(a) && _is_bool_constant(b);
+        /* NIL 与 NIL：只能判等。NIL 是独立的类型，不读它槽里的字：两个 nil 常量就是同一个值 */
         const bool nils = a != NULL && b != NULL &&
             a->m_kind == WOORT_IRV2_CONST_NIL && b->m_kind == WOORT_IRV2_CONST_NIL;
-
-        if (!equality || (!booleans && !nils))
+        const bool equality =
+            op->m_predicate == WOORT_IRv2_PRED_EQ || op->m_predicate == WOORT_IRv2_PRED_NE;
+        if (!nils || !equality)
             return NULL;
 
-        const bool same = nils || a->m_int == b->m_int;
-        return woort_IRv2_const_bool(c, op->m_predicate == WOORT_IRv2_PRED_EQ ? same : !same);
+        return woort_IRv2_const_bool(c, op->m_predicate == WOORT_IRv2_PRED_EQ);
     }
 
     case WOORT_IRV2_OP_AND:
@@ -2938,17 +2929,14 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
             return NULL;
         }
 
-        if (_is_family_constant(a))
+        /* INT 常量，以及经 cast 以整数身份出现的 BOOL 常量：按整数值转成 BOOL 或 REAL */
+        if (_is_int_constant(a))
         {
             if (to == WOORT_IRv2_TYPE_BOOL)
                 return woort_IRv2_const_bool(c, a->m_int != 0);
 
             if (to == WOORT_IRv2_TYPE_REAL)
                 return woort_IRv2_const_real(c, (woort_Real)a->m_int);
-
-            /* BOOL 转过来：槽里的字不变（根上是 NIL 常量的只有不会被读到的值，零字照旧） */
-            if (to == WOORT_IRv2_TYPE_INT)
-                return woort_IRv2_const_int(c, a->m_int);
         }
 
         return NULL;

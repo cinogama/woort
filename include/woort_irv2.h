@@ -49,9 +49,13 @@ extern "C" {
  * @brief Representation of a value in a VM stack slot.
  *
  * IRv2 types describe how a value is stored, which is what instruction
- * selection needs. INT, BOOL and NIL form the integer family: all three occupy
- * the same 64-bit integer slot. BOOL converts to INT without code; INT converts
- * to BOOL by comparing with zero. NIL converts to STRING and DYN only.
+ * selection needs. IRv2 is strongly typed: an operation requires the exact
+ * operand types, and a value takes another type only through an explicit
+ * conversion. INT and BOOL share the 64-bit integer slot, with BOOL stored as
+ * 0 or 1: BOOL converts to INT without code; INT converts to BOOL by comparing
+ * with zero. NIL is a type of its own, related to no other: it is neither a
+ * number nor a truth value, by convention it stores the zero word whether or
+ * not it is boxed, and it converts to STRING and DYN only.
  */
 typedef enum woort_IRv2Type
 {
@@ -920,9 +924,8 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
  *
  * A cell names the VM instruction (see doc/opcodes.md) the conversion lowers
  * to; NEI and NER compare with zero. "no code" means the result is the same
- * value under the target type: only the integer family and REAL take an
- * encoding when boxed, NIL already is the boxed nil and a GC reference is its
- * own box.
+ * value under the target type: only INT, BOOL and REAL take an encoding when
+ * boxed, NIL already is the boxed nil and a GC reference is its own box.
  *
  * NIL converts to STRING and DYN only: a nil is neither a number nor a truth
  * value. A value of some type that nothing reads does not come from a cast:
@@ -957,7 +960,8 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
  *
  * @param b     The block the instruction is appended to. Must not be NULL.
  * @param value  The dynamic value. Must be of type DYN. Must not be NULL.
- * @param type  The type the content must have. Must not be VOID or DYN.
+ * @param type  The type the content must have. Any type but VOID, DYN and
+ *              PVALUE.
  * @return The content, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
@@ -970,7 +974,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
  *
  * @param b     The block the instruction is appended to. Must not be NULL.
  * @param value  The dynamic value. Must be of type DYN. Must not be NULL.
- * @param type  The type to test for. Must not be VOID or DYN.
+ * @param type  The type to test for. Any type but VOID, DYN and PVALUE.
  * @return A BOOL that is true when the dynamic value holds a value of exactly
  *         @p type, or NULL on out-of-memory.
  */
@@ -987,7 +991,8 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_check(
  *
  * @param b     The block the instruction is appended to. Must not be NULL.
  * @param value  The dynamic value. Must be of type DYN. Must not be NULL.
- * @param type  The type the content must have. Must not be VOID or DYN.
+ * @param type  The type the content must have. Any type but VOID, DYN and
+ *             PVALUE.
  * @return true on success, false on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_assert_type(

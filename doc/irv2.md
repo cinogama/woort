@@ -89,13 +89,15 @@ woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影
 
 运行时没有「句柄」这种值：它只是对整数的一种解释。需要它的前端自己记住哪些 `INT` 是句柄，IRv2 不提供这个类型。
 
-`INT`、`BOOL`、`NIL` 构成**整数族**：它们占用同一种 64 位整数槽。`BOOL` 转成 `INT` 不产生指令，`INT` 转成 `BOOL` 是一次「不等于 0」的比较。`NIL` 不是数，也不是真假：它只能转成 `STRING` 和 `DYN`。类型检查要求操作数的类型完全相等，整数族之间的改写也要显式经过 `cast`；条件必须是 `BOOL`，别的类型不能直接当真假用。
+`INT` 和 `BOOL` 占用同一种 64 位整数槽，`BOOL` 在其中是 0 或 1：`BOOL` 转成 `INT` 不产生指令，`INT` 转成 `BOOL` 是一次「不等于 0」的比较。`NIL` 是独立的类型，与整数无关：它不是数，也不是真假，只是约定在栈值里存零字（装箱与否都是零），只能转成 `STRING` 和 `DYN`。
 
-装箱只是整数族和 `REAL` 的一种编码：`NIL` 值本身就是装箱后的 nil，GC 引用本身就是它自己的装箱。因此 `STRING`、`VEC`、`MAP`、`STRUCT`、`GCHANDLE`、`CLOSURE`、`NIL` 转成 `DYN` 都不产生指令。
+IRv2 是强类型的：每个操作都要求操作数恰好是规定的类型，值换一个类型只能显式经过 `cast`，类型之间不混淆、不混用。零字是表示上的事实，只在派发到无类型的 LIR 时利用，例如 `NIL` 转成 `DYN` 不产生指令。条件必须是 `BOOL`，别的类型不能直接当真假用。
+
+装箱只是 `INT`、`BOOL` 和 `REAL` 的一种编码：`NIL` 值本身就是装箱后的 nil，GC 引用本身就是它自己的装箱。因此 `STRING`、`VEC`、`MAP`、`STRUCT`、`GCHANDLE`、`CLOSURE`、`NIL` 转成 `DYN` 都不产生指令。
 
 装箱按值当前的类型进行。不产生指令的转换是同一个值换一个类型，`cast(true, INT)` 得到的是类型为 `INT` 的值：再转成 `DYN`（`woort_IRv2_cast`、常量的 `woort_IRv2_const_box`、放进向量）得到的是装箱的整数 1，不是装箱的 bool。
 
-涉及 `DYN` 的指令（`cast`、`unbox`、`check`、`assert_type`）把 IRv2 类型映射成装箱标签，两者同名。
+涉及 `DYN` 的指令（`cast`、`unbox`、`check`、`assert_type`）把 IRv2 类型映射成装箱标签，两者同名。`PVALUE` 没有装箱标签，`DYN` 里也装不下它。
 
 ### 值的种类
 
@@ -119,7 +121,7 @@ woort_IRv2_close(c)                          释放编译器，CodeEnv 不受影
 
 | 函数 | 得到的常量 | 常量池的填写方式 |
 |------|------------|------------------|
-| `woort_IRv2_const_int`、`woort_IRv2_const_bool`、`woort_IRv2_const_nil` | 整数族 | `woort_CodeEnv_set_const_int` |
+| `woort_IRv2_const_int`、`woort_IRv2_const_bool`、`woort_IRv2_const_nil` | `INT`、`BOOL`，以及存成零字的 `NIL` | `woort_CodeEnv_set_const_int` |
 | `woort_IRv2_const_real` | `REAL` | `woort_CodeEnv_set_const_real` |
 | `woort_IRv2_const_string` | `STRING` | `woort_CodeEnv_set_const_buffer` |
 | `woort_IRv2_const_box` | 标量常量的 `DYN` 装箱 | `woort_CodeEnv_set_const_box_*` |
@@ -242,7 +244,7 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 `woort_IRv2_cast(b, value, type)` 覆盖 VM 能做的全部转换，具体对应关系见头文件里的表。几个要点：
 
 * 转成自己的类型不产生指令。
-* 整数族内部：`BOOL` 转成 `INT` 不产生指令；`INT` 转成 `BOOL` 是「不等于 0」。
+* `BOOL` 转成 `INT` 不产生指令；`INT` 转成 `BOOL` 是「不等于 0」。
 * `NIL` 只能转成 `STRING` 和 `DYN`：nil 不是数，也不是真假。需要一个不会被读到的值时用 `woort_IRv2_never_read_value`，不要靠转换 `nil` 得到。
 * 从 `DYN` 转到 `NIL`、`VEC`、`MAP`、`STRUCT`、`GCHANDLE`、`CLOSURE` 是拆箱，内容不是恰好那个类型时 panic（bad cast）。
 * 装着 nil 的 `DYN` 转不成 `INT`、`BOOL`、`REAL`：bad cast。它唯一能转成的别的类型是 `STRING`（得到 `"nil"`）。
@@ -253,6 +255,8 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 | `woort_IRv2_unbox(b, value, type)` | 取出 `DYN` 的内容，要求恰好是 `type`，不做任何转换 | `UNBOXDYN` | bad type |
 | `woort_IRv2_check(b, value, type)` | `DYN` 的内容是否恰好是 `type`，结果是 `BOOL` | `CHECKDYN` | |
 | `woort_IRv2_assert_type(b, value, type)` | 断言 `DYN` 的内容类型 | `ASSERTDYN` | bad type |
+
+后三个接口的 `type` 是 `DYN` 里装得下的类型：不能是 `VOID`、`DYN`，也不能是没有装箱标签的 `PVALUE`。
 
 ### 索引
 
@@ -269,7 +273,7 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 
 | 指令 | 容器 | 下标 | 写入的值 |
 |------|------|------|----------|
-| `woort_IRv2_set(b, c, i, v)` | `VEC` | `INT` 值 | 整数族和 `REAL` 被装箱，其它类型按其装箱写入 |
+| `woort_IRv2_set(b, c, i, v)` | `VEC` | `INT` 值 | `INT`、`BOOL` 和 `REAL` 被装箱，其它类型按其装箱写入 |
 | | `MAP` | 键 | 同上；**键必须已存在** |
 | | `STRUCT` | `INT` 常量，`0..INT24_MAX` | 原样写入 |
 | `woort_IRv2_set_or_insert(b, map, key, v)` | `MAP` | 键 | 同上；**键不存在则插入** |
@@ -384,11 +388,11 @@ sp ──────────────   函数体内 sp 停在这里（�
 
 | 值的来源 | 写入方式 |
 |----------|----------|
-| 常量 | `LOAD`（放不进 8 位偏移时用 `LOADEX`）；`mkvec` / `mkmap` 的整数族和 `REAL` 常量先按值补一个装箱后的常量，再 `LOAD` 它 |
+| 常量 | `LOAD`（放不进 8 位偏移时用 `LOADEX`）；`mkvec` / `mkmap` 的 `INT`、`BOOL` 和 `REAL` 常量先按值补一个装箱后的常量，再 `LOAD` 它 |
 | 全局读，且只在这里使用 | `LOAD` |
 | 纯粹、不会陷入的指令的结果，且只在这里使用 | 那条指令直接以窗口槽为目标，不再经过寄存器；要装箱的元素接着在原地 `BOXDYN` |
 | 嵌套调用的结果，且只在这里使用 | 内层调用的 `RESULTNP` 直接以窗口槽为目标 |
-| 寄存器里的整数族或 `REAL` 值，作为向量或 map 的元素 | `BOXDYN` 直接以窗口槽为目标 |
+| 寄存器里的 `INT`、`BOOL` 或 `REAL` 值，作为向量或 map 的元素 | `BOXDYN` 直接以窗口槽为目标 |
 | 会陷入的指令的结果，或者不重新发射的内层调用的结果，且只在这里使用 | 指令留在原处，直接以窗口槽为目标（LIR 把只被一条 `MOV` 消费的结果并进生产者，见 [ir.md · `finish()` 内部处理流程](./ir.md#finish-内部处理流程)）；它和写槽的 `MOV` 之间隔着调用这类指令时仍走 `MOV` |
 | 其它 | `MOV` |
 
@@ -429,7 +433,7 @@ sp ──────────────   函数体内 sp 停在这里（�
 
 | IRv2 | 选择规则 |
 |------|----------|
-| `add`、`sub`、`mul`、`div`、`mod`、`neg`、`cmp` | 由操作数类型选整数族、`REAL` 或 `STRING` 的指令 |
+| `add`、`sub`、`mul`、`div`、`mod`、`neg`、`cmp` | 由操作数类型选 `INT`、`REAL` 或 `STRING` 的指令 |
 | `div`、`mod`（`INT`） | 除数是 0 和 −1 以外的常量时不发 `CHKDIVILR` |
 | `cond_br` 的条件是一个没有其它用途的 `cmp`，操作数是 `INT`，并且不是两个目标块的参数 | 融合成 `JFWDLT`、`JFWDEL` 一类的比较跳转（`JFDCMP` / `JBCKCMP` 指令组），不再生成布尔值 |
 | `cond_br` 的条件是一个没有其它用途的 `cast`（`INT` 转 `BOOL`），操作数不是目标块的参数 | 融进条件跳转：跳转直接看操作数的寄存器，非零为真（`JFWDNZ`、`JFWDZ` 一类，`JFWDCND` / `JBCKCND` 指令组），不发 `NEI`；循环旋转也把这种 `cast` 当作可以重算的指令 |
@@ -438,7 +442,7 @@ sp ──────────────   函数体内 sp 停在这里（�
 | `index_string`、`index_struct` | 分别用 `LDIDSTRING` 和 `LDIDSTRUCT`；结构体字段号超过 255 时用 `LDIDSTRUCTEXT` |
 | `set`、`set_or_insert` | 由容器类型、下标类型和值类型选出 `STID*`；结构体字段号超过 1023 时用 `STIDSTRUCTEXT` |
 | `cast` 到 `DYN`，来源是同一块里只在这里使用的结构体字段读取，字段号不超过 255，且中间没有屏障、结构体不直接取自调试变量的寄存器 | 融合成 `LDIDSTBOX{I,R,B}`：在 `cast` 的位置读取并装箱，不再下沉到后续消费者；宽字段单独读取和装箱 |
-| `mkvec`、`mkmap` 的整数族和 `REAL` 元素 | `BOXDYN` 直接以窗口槽为目标 |
+| `mkvec`、`mkmap` 的 `INT`、`BOOL` 和 `REAL` 元素 | `BOXDYN` 直接以窗口槽为目标 |
 | 布局 | `cond_br` 的某个目标正好是下一个块时那一边直接落下，只发一条条件跳转（是真边落下时条件取反）；`br` 到下一个块时不发指令 |
 
 其余的编码选择（compound 形式、操作数宽度、跳转方向与溢出展开、常量加载的位置）仍由 LIR 完成。
@@ -616,8 +620,8 @@ H 里的指令在 L 末尾再算一遍，比较融进回边的跳转。每轮迭
 
 * 两个操作数类型不同的运算或比较；对 `INT` 或 `REAL` 以外的类型做算术（`STRING` 只能 `add`）。
 * `cond_br` 的条件不是 `BOOL`：`INT` 要先 `cast` 成 `BOOL`。
-* 运算、调用实参、`store`、`store_var`、`mkclosure` 的捕获与声明的类型不符（整数族之间也要经过 `cast`）。
-* `cast` 到表中不允许的组合；`unbox`、`check`、`assert_type` 的操作数不是 `DYN`，或者 `type` 是 `VOID`、`DYN`；`woort_IRv2_never_read_value` 的 `type` 是 `VOID`。
+* 运算、调用实参、`store`、`store_var`、`mkclosure` 的捕获与声明的类型不符（`INT` 与 `BOOL` 之间也要经过 `cast`）。
+* `cast` 到表中不允许的组合；`unbox`、`check`、`assert_type` 的操作数不是 `DYN`，或者 `type` 是 `VOID`、`DYN`、`PVALUE`；`woort_IRv2_never_read_value` 的 `type` 是 `VOID`。
 * 索引接口收到不匹配的容器或下标类型，或者结构体字段号不在允许范围内。
 * 把 `PVALUE` 放进向量或 map，或者当作 map 的键。
 
