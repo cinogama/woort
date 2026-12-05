@@ -67,6 +67,12 @@ struct woort_IRValue
      */
     bool m_is_const_direct;
 
+    /*
+     * 登记成调试信息里的局部变量（woort_IRFunction_record_local_var）：调试器按名字读它的栈槽，
+     * 槽里要一直是变量当前的值，读它的 MOV 不并进写它的指令（woort_ir_function.c 的 Phase 5）。
+     */
+    bool m_is_debug_variable;
+
 };
 
 void woort_IRValue_init_vreg(woort_IRValue* v, uint32_t id);

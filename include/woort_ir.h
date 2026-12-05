@@ -535,6 +535,10 @@ WOORT_LIB_API void woort_IRFunction_set_name(
  * During woort_IRCompiler_finish(), each recorded mapping is resolved to
  * a stack offset and transferred into the CodeEnv's m_pdb.m_local_var_debug_info.
  *
+ * finish() keeps every write to @p v where it is: a MOV that reads @p v is
+ * not folded into the instruction that produced its value, so the slot holds
+ * the variable's current value.
+ *
  * @param f     The IR function. Must not be NULL.
  * @param name  The variable name. Must not be NULL.
  * @param v     The IR value representing the variable. Must not be NULL.

@@ -64,7 +64,7 @@ static /* OPTIONAL */ woort_IRValue* _lir(
 
     case WOORT_IRv2_VALUE_VAR_REF:
     {
-        /* 调试模式：变量独占的寄存器 */
+        /* 调试模式：直接读变量独占的寄存器（在读取点读出来的读取设有 SNAPSHOT，上面已经返回） */
         woort_IRv2Variable* const var = (woort_IRv2Variable*)root->m_extra;
         if (var->m_home == NULL)
             var->m_home = woort_IRFunction_new_vreg(L->m_lir);
@@ -1790,6 +1790,76 @@ static void _mark_fused_gets(_woort_IRv2LowerFunc* L)
 }
 
 /*
+ * 调试变量模式：当前块里对每个变量的第一次写的位置（m_first_store），没有写则 UINT32_MAX。
+ */
+static void _scan_first_stores(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Block* b)
+{
+    (void)memset(L->m_first_store, 0xFF, L->m_f->m_variable_count * sizeof(uint32_t));
+
+    for (size_t k = 0; k < woort_vector_size(&b->m_ops); ++k)
+    {
+        const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&b->m_ops, k);
+        if (op->m_kind == WOORT_IRV2_OP_STORE_VAR)
+        {
+            uint32_t* const first =
+                &L->m_first_store[((const woort_IRv2Variable*)op->m_aux)->m_index];
+            if (*first == UINT32_MAX)
+                *first = (uint32_t)k;
+        }
+    }
+}
+
+/*
+ * 调试变量模式下，当前块里直接读变量寄存器的读取 read 到哪条指令为止还是读取点的值：
+ * 在本块里创建的读取是读取点之后的第一次写（m_index，没有写则 UINT32_MAX）；
+ * 在别的块里创建的读取是本块里的第一次写——用途在写之前时读取直接读寄存器，
+ * 推迟到写之后就是另一个值了。
+ */
+static uint32_t _read_limit(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Value* read)
+{
+    if (read->m_def_block == L->m_block)
+        return read->m_index;
+
+    return L->m_first_store[((const woort_IRv2Variable*)read->m_extra)->m_index];
+}
+
+/*
+ * 调试变量模式下 op 可以推迟到哪儿：操作数里直接读变量寄存器的读取，寄存器里到 _read_limit
+ * 为止还是读取点的值。其中最小的写进 *until。
+ */
+static bool _read_window(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Op* op,
+    uint32_t* until,
+    woort_Vector* operands)
+{
+    woort_vector_clear(operands);
+    if (!_woort_IRv2_operands(op, WOORT_IRv2_TERM_NONE, operands))
+        return false;
+
+    for (size_t k = 0; k < woort_vector_size(operands); ++k)
+    {
+        const woort_IRv2Value* const root =
+            *(const woort_IRv2Value* const*)woort_vector_at(operands, k);
+
+        /* 在读取点读出来的读取（设有 SNAPSHOT）读的是自己的寄存器，不受限 */
+        if (root->m_kind == WOORT_IRv2_VALUE_VAR_REF &&
+            (root->m_flags & WOORT_IRV2_VALUE_SNAPSHOT) == 0)
+        {
+            const uint32_t limit = _read_limit(L, root);
+            if (limit < *until)
+                *until = limit;
+        }
+    }
+
+    return true;
+}
+
+/*
  * 决定哪些单用途的定义直接写进消费它的那条调用 / 构造的窗口槽（下沉）。
  * 放不进窗口的消费者（值太多，或者带运行期展开）走压栈路径，它的值不下沉。
  *
@@ -1803,12 +1873,15 @@ static void _mark_fused_gets(_woort_IRv2LowerFunc* L)
  *     内层的结果是读完这些槽之后才写进目的槽的（调用在返回之后，构造的 MK*NP
  *     先读完元素再写目的地，见 doc/opcodes.md 的容器创建一节），
  *     所以目的槽自己可以落在 [0, m) 里。
+ *   - 调试变量模式下，操作数直接读变量寄存器的定义不能推迟到本块里下一次写这个变量之后：
+ *     读取的值是读取点的值，寄存器里只在那之后到下一次写之间还是它。
  */
-static bool _mark_sinks(_woort_IRv2LowerFunc* L)
+static bool _mark_sinks(_woort_IRv2LowerFunc* L, woort_Vector* operands)
 {
     const woort_IRv2Block* const b = L->m_block;
     const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
     const uint32_t window = L->m_window;
+    const bool debug_variables = L->m_compiler->m_debug_variables;
 
     for (size_t i = 0; i < woort_vector_size(&b->m_ops); ++i)
     {
@@ -1887,6 +1960,21 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L)
                 sink = false;
             }
 
+            /*
+             * 调试变量模式：推迟到消费者处不能越过操作数里直接读变量寄存器的读取的有效范围，
+             * 已经下沉进这条定义里的指令带进来的范围（m_op_limit）也一样；下沉之后范围带给消费者。
+             */
+            if (sink && debug_variables)
+            {
+                uint32_t until = L->m_op_limit[def];
+                if (!_read_window(L, &ops[def], &until, operands))
+                    return false;
+
+                sink = (uint32_t)i < until;
+                if (sink && until < L->m_op_limit[i])
+                    L->m_op_limit[i] = until;
+            }
+
             if (sink)
             {
                 L->m_op_state[def] = WOORT_IRV2_OP_STATE_SUNK;
@@ -1929,6 +2017,7 @@ static const _woort_IRv2Edge* _terminator_edge(
 /*
  * cond_br 的条件是一个没有其它用途的整数比较时，比较融进条件跳转，不再生成布尔值。
  * 比较的两个操作数不能是目标块的参数：它们可能是边上搬运的目的地，而搬运在跳转之前执行。
+ * 调试变量模式下，操作数直接读变量寄存器时，块里读取点之后不能再写这个变量：比较是在块尾算的。
  */
 static void _mark_fused_cond(_woort_IRv2LowerFunc* L)
 {
@@ -1967,6 +2056,14 @@ static void _mark_fused_cond(_woort_IRv2LowerFunc* L)
         if (operand->m_kind == WOORT_IRv2_VALUE_BLOCK_PARAM &&
             (operand->m_def_block == b->m_term.m_if_true ||
              operand->m_def_block == b->m_term.m_if_false))
+        {
+            return;
+        }
+
+        /* 调试变量模式：比较是在块尾算的，块里读取点之后不能再写这个变量（_read_limit） */
+        if (operand->m_kind == WOORT_IRv2_VALUE_VAR_REF &&
+            (operand->m_flags & WOORT_IRV2_VALUE_SNAPSHOT) == 0 &&
+            _read_limit(L, operand) != UINT32_MAX)
         {
             return;
         }
@@ -2457,6 +2554,36 @@ static bool _straight_after(
 }
 
 /*
+ * 调试变量模式：读取位置在 position 之前的变量读取先从变量的寄存器里读出来（_plan_debug_reads）。
+ * 它们的某个用途之前寄存器会被改写，不能等到使用时再读。
+ */
+static bool _emit_snapshots(
+    _woort_IRv2LowerFunc* L,
+    uint32_t position)
+{
+    const woort_Vector* const snapshots = &_woort_IRv2_info(L, L->m_block)->m_snapshots;
+
+    for (; L->m_snapshot_next < woort_vector_size(snapshots); ++L->m_snapshot_next)
+    {
+        const woort_IRv2Value* const read =
+            *(const woort_IRv2Value* const*)woort_vector_at(snapshots, L->m_snapshot_next);
+
+        /* 读取位置在后面的，轮到它再读 */
+        if (read->m_def_op > position)
+            break;
+
+        /* 用途都删掉了的读取不用读 */
+        if (read->m_use_count != 0 &&
+            !woort_IR_MOV(L->m_lir, read->m_lir, ((const woort_IRv2Variable*)read->m_extra)->m_home))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/*
  * 发射一个块：先预处理，再按顺序发射指令（推迟的定义跳过），
  * 最后是终结指令与各条边上的搬运。
  */
@@ -2465,9 +2592,15 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
     woort_IRv2Block* b)
 {
     const size_t count = woort_vector_size(&b->m_ops);
+    const bool debug_variables = L->m_compiler->m_debug_variables;
 
     L->m_block = b;
     L->m_fused = NULL;
+    L->m_snapshot_next = 0;
+
+    /* 调试模式：本块里对每个变量的第一次写（_read_limit） */
+    if (debug_variables && L->m_f->m_variable_count != 0)
+        _scan_first_stores(L, b);
 
     /*
      * 上一个发射的块以条件跳转结尾、把一些搬运提前到了分支之前：两条路都做过它们。
@@ -2493,6 +2626,17 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
             return false;
 
         L->m_op_state = states;
+
+        if (debug_variables)
+        {
+            uint32_t* const limits =
+                (uint32_t*)realloc(L->m_op_limit, count * sizeof(uint32_t));
+            if (limits == NULL)
+                return false;
+
+            L->m_op_limit = limits;
+        }
+
         L->m_op_capacity = count;
     }
 
@@ -2506,12 +2650,16 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
         if (count != 0)
             memset(L->m_op_state, WOORT_IRV2_OP_STATE_NORMAL, count * sizeof(_woort_IRv2OpState));
 
+        /* 调试变量模式：每条指令起初可以推迟到本块任何位置（UINT32_MAX） */
+        if (debug_variables && count != 0)
+            (void)memset(L->m_op_limit, 0xFF, count * sizeof(uint32_t));
+
         if (!_remove_dead(L, &operands))
             break;
 
         _mark_fused_gets(L);
 
-        if (!_mark_sinks(L))
+        if (!_mark_sinks(L, &operands))
             break;
 
         _mark_fused_cond(L);
@@ -2522,7 +2670,10 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
         bool emitted = true;
         for (size_t i = 0; i < count && emitted; ++i)
         {
-            if (L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL)
+            /* 调试变量模式：读取位置在这条指令之前的变量读取先读出来 */
+            emitted = _emit_snapshots(L, (uint32_t)i);
+
+            if (!emitted || L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL)
                 continue;
 
             const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
@@ -2545,7 +2696,7 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
             emitted = _emit_def(L, op, into);
         }
 
-        if (!emitted || !_emit_terminator(L, b))
+        if (!emitted || !_emit_snapshots(L, (uint32_t)count) || !_emit_terminator(L, b))
             break;
 
         ok = _set_srcloc(L, WOORT_SRCLOC_INVALID_INDEX);

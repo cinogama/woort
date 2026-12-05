@@ -2485,6 +2485,8 @@ void woort_IRFunction_record_local_var(
     assert(name != NULL);
     assert(v != NULL);
 
+    v->m_is_debug_variable = true;
+
     woort_LocalVarRecord record;
     record.m_name = name;
     record.m_ir_value = v;

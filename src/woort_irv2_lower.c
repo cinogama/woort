@@ -306,6 +306,7 @@ static bool _build_cfg(_woort_IRv2LowerFunc* L)
     {
         woort_vector_init(&L->m_infos[i].m_edges, sizeof(_woort_IRv2Edge));
         woort_vector_init(&L->m_infos[i].m_preds, sizeof(_woort_IRv2PredRef));
+        woort_vector_init(&L->m_infos[i].m_snapshots, sizeof(const woort_IRv2Value*));
     }
 
     for (uint32_t i = 0; i < L->m_block_count; ++i)
@@ -360,6 +361,7 @@ static void _destroy_infos(const _woort_IRv2LowerFunc* L)
 
         woort_vector_deinit(&info->m_edges);
         woort_vector_deinit(&info->m_preds);
+        woort_vector_deinit(&info->m_snapshots);
     }
 }
 
@@ -942,7 +944,11 @@ static void _remove_promoted_param(
     woort_IRv2Value* const param =
         *(woort_IRv2Value* const*)woort_vector_at(&b->m_params, k);
 
-    /* 各条出边上以它为实参的：进本块的边上去掉这个用途，别的边上的改读 replacement */
+    /*
+     * 各条出边上以它为实参的：进本块的边上只有它自己那一格的用途去掉（那一格随后删掉），
+     * 别的边上的改读 replacement。进本块的边上别的变量也可以带着同一个值（一次读取的别名），
+     * 那些不算去掉，留给下面跟读取一起转给 replacement。
+     */
     for (uint32_t i = 0; i < L->m_block_count; ++i)
     {
         const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
@@ -960,8 +966,8 @@ static void _remove_promoted_param(
                     continue;
 
                 --param->m_use_count;
-                if (edge->m_target == b)
-                continue;
+                if (edge->m_target == b && j == k - declared)
+                    continue;
 
                 assert(replacement != NULL);
                 *slot = replacement;
@@ -1868,6 +1874,10 @@ static bool _plan_direct(_woort_IRv2LowerFunc* L)
     return ok;
 }
 
+/* ========================================================================
+ * 调试模式的变量
+ * ======================================================================== */
+
 /* 调试模式：每个变量独占一个寄存器，有名字的记进调试信息 */
 static bool _create_homes(_woort_IRv2LowerFunc* L)
 {
@@ -1885,6 +1895,290 @@ static bool _create_homes(_woort_IRv2LowerFunc* L)
     }
 
     return true;
+}
+
+/* 块里第 position 条指令起对变量 v 的第一次写；没有则 UINT32_MAX */
+static uint32_t _next_store(
+    const woort_IRv2Block* b,
+    const woort_IRv2Variable* v,
+    uint32_t position)
+{
+    const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
+
+    for (uint32_t i = position; i < woort_vector_size(&b->m_ops); ++i)
+    {
+        if (ops[i].m_kind == WOORT_IRV2_OP_STORE_VAR && ops[i].m_aux == v)
+            return i;
+    }
+
+    return UINT32_MAX;
+}
+
+/* 沿出边往前走的一步：到哪个块，一路上有没有写过变量 */
+typedef struct _woort_IRv2Reach
+{
+    uint32_t m_block;
+    bool m_clobbered;
+
+} _woort_IRv2Reach;
+
+/*
+ * 块 b 第 from 条指令起、第 until 条之前的出边的目标压进队列：ONCE 在指令的位置；until 为 UINT32_MAX 时
+ * 连同块末终结指令的边。clobbered 是走这条边出去之后变量算不算写过。返回 false 表示 OOM。
+ */
+static bool _push_exits(
+    const woort_IRv2Block* b,
+    uint32_t from,
+    uint32_t until,
+    bool clobbered,
+    woort_Vector* queue)
+{
+    _woort_IRv2Reach reach;
+    reach.m_clobbered = clobbered;
+
+    const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
+    const uint32_t count = (uint32_t)woort_vector_size(&b->m_ops);
+    for (uint32_t i = from; i < until && i < count; ++i)
+    {
+        if (ops[i].m_kind != WOORT_IRV2_OP_ONCE)
+            continue;
+
+        reach.m_block = ops[i].m_target->m_index;
+        if (!woort_vector_push_back(queue, 1, &reach))
+            return false;
+    }
+
+    if (until != UINT32_MAX)
+        return true;
+
+    if (b->m_terminator == WOORT_IRv2_TERM_BR)
+    {
+        reach.m_block = b->m_term.m_target->m_index;
+        return woort_vector_push_back(queue, 1, &reach);
+    }
+
+    if (b->m_terminator == WOORT_IRv2_TERM_COND_BR)
+    {
+        reach.m_block = b->m_term.m_if_true->m_index;
+        if (!woort_vector_push_back(queue, 1, &reach))
+            return false;
+
+        reach.m_block = b->m_term.m_if_false->m_index;
+        return woort_vector_push_back(queue, 1, &reach);
+    }
+
+    return true;
+}
+
+/* 块 x 从第 from 条指令到块尾、连同终结指令，读 value 的次数（找到一次就停）；-1 表示 OOM */
+static int _reads_from(
+    const woort_IRv2Block* x,
+    uint32_t from,
+    const woort_IRv2Value* value,
+    woort_Vector* operands)
+{
+    for (uint32_t i = from; i < woort_vector_size(&x->m_ops); ++i)
+    {
+        const int reads = _count_reads((const woort_IRv2Op*)woort_vector_at(&x->m_ops, i),
+            WOORT_IRv2_TERM_NONE, value, operands);
+        if (reads != 0)
+            return reads;
+    }
+
+    return _count_reads(&x->m_term, x->m_terminator, value, operands);
+}
+
+/*
+ * 读取 read 在别的块里的用途会不会读到变量被改写之后的值：从读取点沿出边往前走，
+ * 带着一路上有没有写过这个变量。
+ *   - 没写过时进到的块：块内第一次写之前的用途读到的还是读取点的值，之后的（含终结指令）是新值；
+ *   - 写过之后到达的块：里面只要有用途就是新值。
+ * once 的边在块中间出去，按它在块里相对于那个块内第一次写的位置算写过没写过。
+ * 用途只能在读取所在的块支配的块里，别的块只是路过。回到读取所在的块不算，那是下一轮的读取。
+ * 返回 1 表示有用途会读到新值，0 表示没有，-1 表示 OOM。
+ */
+static int _later_use_clobbered(
+    _woort_IRv2LowerFunc* L,
+    const woort_IRv2Value* read,
+    woort_Vector* operands,
+    woort_Vector* queue)
+{
+    const woort_IRv2Block* const b = read->m_def_block;
+    const woort_IRv2Variable* const v = (const woort_IRv2Variable*)read->m_extra;
+
+    const uint32_t clean = ++L->m_stamp;      /* 到达时一路上没写过 */
+    const uint32_t clobbered = ++L->m_stamp;  /* 到达时一路上写过 */
+
+    woort_vector_clear(queue);
+    if (!_push_exits(b, read->m_def_op, UINT32_MAX, false, queue))
+        return -1;
+
+    while (woort_vector_size(queue) != 0)
+    {
+        const _woort_IRv2Reach reach =
+            *(const _woort_IRv2Reach*)woort_vector_at(queue, woort_vector_size(queue) - 1);
+        (void)woort_vector_pop_back(queue);
+
+        const woort_IRv2Block* const x = _block_at(L, reach.m_block);
+        _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, x);
+
+        /* 被支配的块的前驱也被支配：不被支配的块后面没有要看的块，不进去 */
+        if (!_woort_IRv2_dominates(L, b, x))
+            continue;
+
+        if (x == b ||
+            info->m_visit_stamp == clobbered ||
+            (!reach.m_clobbered && info->m_visit_stamp == clean))
+        {
+            continue;
+        }
+
+        info->m_visit_stamp = reach.m_clobbered ? clobbered : clean;
+
+        const uint32_t next = _next_store(x, v, 0);
+
+        /* 进来时没写过：块内第一次写之前的用途读到的还是读取点的值 */
+        if (reach.m_clobbered || next != UINT32_MAX)
+        {
+            const int reads = _reads_from(x, reach.m_clobbered ? 0 : next, read, operands);
+            if (reads < 0)
+                return -1;
+
+            if (reads != 0)
+                return 1;
+        }
+
+        /* 往后走：once 的边按它在块里的位置算，块内写过之后才出去的（以及终结指令的边）算写过 */
+        const bool pushed = reach.m_clobbered ? _push_exits(x, 0, UINT32_MAX, true, queue)
+            : next == UINT32_MAX ? _push_exits(x, 0, UINT32_MAX, false, queue)
+            : _push_exits(x, 0, next, false, queue) &&
+                _push_exits(x, next + 1, UINT32_MAX, true, queue);
+        if (!pushed)
+            return -1;
+    }
+
+    return 0;
+}
+
+/*
+ * 调试模式的变量读取在使用它的指令里读变量的寄存器，读到的是那时的值；而读取的值是读取点的值
+ * （woort_IRv2_load_var），所以从读取点到用途之间这个寄存器不能被改写。
+ *
+ * 本块里，读取点之后、对同一个变量的下一次写之前的用途没有问题，之后的用途（含终结指令）读到的是新值；
+ * 别的块里的用途看从本块末尾过去的路上有没有写过（_later_use_clobbered）。
+ * 有用途会读到新值的读取，在读取点先把寄存器里的值读进自己的寄存器（m_lir，设有 SNAPSHOT），
+ * 记进所在块的 m_snapshots，发射到读取位置时读出来。其余的读取直接读寄存器，m_index 记下本块里
+ * 读取点之后第一次写的位置：读它的指令推迟到后面发射（下沉、融进条件跳转的比较）时不能越过它，
+ * 在别的块里推迟时看那个块里的第一次写（m_first_store，_read_limit）。
+ * 返回 false 表示 OOM。
+ */
+static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
+{
+    woort_IRv2Function* const f = L->m_f;
+
+    /* 每个变量最近一次找到的下一次写：同一个块里更靠后的读取点之前没有别的写时直接复用 */
+    typedef struct _NextStore
+    {
+        const woort_IRv2Block* m_block;
+        uint32_t m_next;
+
+    } _NextStore;
+
+    _NextStore* const found = (_NextStore*)calloc(f->m_variable_count, sizeof(_NextStore));
+    woort_Vector operands;
+    woort_Vector queue;
+    woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
+    woort_vector_init(&queue, sizeof(_woort_IRv2Reach));
+
+    bool ok = found != NULL;
+
+    for (woort_IRv2Value* w = (woort_IRv2Value*)woort_linklist_iter(&f->m_values);
+         ok && w != NULL;
+         w = (woort_IRv2Value*)woort_linklist_next(w))
+    {
+        if (w->m_kind != WOORT_IRv2_VALUE_VAR_REF ||
+            !_woort_IRv2_info(L, w->m_def_block)->m_reachable)
+        {
+            continue;
+        }
+
+        const woort_IRv2Block* const b = w->m_def_block;
+        const woort_IRv2Variable* const v = (const woort_IRv2Variable*)w->m_extra;
+        const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
+        const uint32_t count = (uint32_t)woort_vector_size(&b->m_ops);
+
+        _NextStore* const next = &found[v->m_index];
+        if (next->m_block != b || next->m_next < w->m_def_op)
+        {
+            next->m_block = b;
+            next->m_next = _next_store(b, v, w->m_def_op);
+        }
+
+        /* 下一次写之前的用途 */
+        const uint32_t end = next->m_next < count ? next->m_next : count;
+        uint32_t safe = 0;
+        for (uint32_t i = w->m_def_op; ok && i < end && safe != w->m_use_count; ++i)
+        {
+            const int reads = _count_reads(&ops[i], WOORT_IRv2_TERM_NONE, w, &operands);
+            if (reads < 0)
+                ok = false;
+            else
+                safe += (uint32_t)reads;
+        }
+
+        bool snapshot = false;
+        if (ok && safe != w->m_use_count)
+        {
+            /* 本块里用途之前就写了：别的块里的用途也在写之后 */
+            if (next->m_next != UINT32_MAX)
+            {
+                snapshot = true;
+            }
+            else
+            {
+                const int reads = _count_reads(&b->m_term, b->m_terminator, w, &operands);
+                if (reads < 0)
+                {
+                    ok = false;
+                }
+                else if (safe + (uint32_t)reads != w->m_use_count)
+                {
+                    /* 用途在别的块里 */
+                    const int clobbered = _later_use_clobbered(L, w, &operands, &queue);
+                    ok = clobbered >= 0;
+                    snapshot = clobbered > 0;
+                }
+            }
+        }
+
+        if (!ok)
+            break;
+
+        if (!snapshot)
+        {
+            w->m_index = next->m_next;
+            continue;
+        }
+
+        _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
+        const size_t kept = woort_vector_size(&info->m_snapshots);
+
+        /* 同一块里的读取按创建顺序排，创建顺序就是读取位置的顺序 */
+        assert(kept == 0 ||
+            (*(const woort_IRv2Value* const*)woort_vector_at(&info->m_snapshots, kept - 1))->m_def_op <=
+                w->m_def_op);
+
+        w->m_lir = woort_IRFunction_new_vreg(L->m_lir);
+        ok = w->m_lir != NULL && woort_vector_push_back(&info->m_snapshots, 1, &w);
+
+        if (ok)
+            w->m_flags |= WOORT_IRV2_VALUE_HAS_LIR | WOORT_IRV2_VALUE_SNAPSHOT;
+    }
+
+    free(found);
+    woort_vector_deinit(&operands);
+    woort_vector_deinit(&queue);
+    return ok;
 }
 
 /* 窗口取函数里最大的静态操作数个数，不超过 WOORT_IRV2_WINDOW_MAX；放不进的消费者走压栈路径 */
@@ -1939,7 +2233,7 @@ static void _plan_window(_woort_IRv2LowerFunc* L)
  * 结果只在 H 里用（后面的指令、条件、H 出边上的实参）：回边不再经过 H，别处读到的会是上一轮的值。
  * 在 H 里创建的变量读取、H 自己声明的参数，在 L 里换成读 L 末尾的变量、读回边上的实参——那正是
  * 下一轮进 H 时的值；H 用的是在之前块里创建的值（比如循环前读出一次的变量）时照用那个值，
- * 那次读取发生在循环之前，不是每轮重读。
+ * 那次读取发生在循环之前，不是每轮重读。在 H 里创建、却在 H 之外用的读取换不了，这样的回边不旋转。
  */
 
 /* 可以搬到最后再算一遍的指令：运算、比较与逻辑，不会陷入、没有副作用 */
@@ -2042,7 +2336,7 @@ static const woort_IRv2Value* _copy_op(
 }
 
 /*
- * value 在 head 里的使用次数：head 的指令、条件、出边上的实参。返回 -1 表示 OOM。
+ * 值在 head 里的使用次数：head 的指令、条件、出边上的实参。返回 -1 表示 OOM。
  */
 static int _uses_in_head(
     const woort_IRv2Block* head,
@@ -2050,7 +2344,7 @@ static int _uses_in_head(
     const woort_IRv2Value* value,
     woort_Vector* operands)
 {
-    int uses = _woort_IRv2_root(head->m_term.m_a) == value;
+    int uses = head->m_terminator == WOORT_IRv2_TERM_COND_BR && _woort_IRv2_root(head->m_term.m_a) == value;
 
     for (size_t k = 0; k < woort_vector_size(&head->m_ops) && uses >= 0; ++k)
     {
@@ -2073,16 +2367,61 @@ static int _uses_in_head(
 }
 
 /*
+ * 每个块里有没有在它里面创建、却在它之外使用的变量读取，按块下标记进 escaping（都先清零）：
+ * 扫一遍各块用到的值（指令的操作数、条件、出边上的实参），读到别的块里创建的读取就给那个块打上标记。
+ * 旋转回边时循环头里创建的读取得留在头里用（_rotatable）。返回 false 表示 OOM。
+ */
+static bool _mark_escaping_reads(
+    const _woort_IRv2LowerFunc* L,
+    bool* escaping,
+    woort_Vector* operands)
+{
+    (void)memset(escaping, 0, L->m_block_count * sizeof(bool));
+
+    for (uint32_t i = 0; i < L->m_block_count; ++i)
+    {
+        if (!L->m_infos[i].m_reachable)
+            continue;
+
+        const woort_IRv2Block* const b = _block_at(L, i);
+
+        woort_vector_clear(operands);
+        bool ok = true;
+        for (size_t k = 0; ok && k < woort_vector_size(&b->m_ops); ++k)
+        {
+            ok = _woort_IRv2_operands((const woort_IRv2Op*)woort_vector_at(&b->m_ops, k),
+                WOORT_IRv2_TERM_NONE, operands);
+        }
+
+        ok = ok && _woort_IRv2_operands(&b->m_term, b->m_terminator, operands);
+        if (!ok)
+            return false;
+
+        for (size_t j = 0; j < woort_vector_size(operands); ++j)
+        {
+            const woort_IRv2Value* const root =
+                *(const woort_IRv2Value* const*)woort_vector_at(operands, j);
+
+            if (root->m_kind == WOORT_IRv2_VALUE_VAR_REF && root->m_def_block != b)
+                escaping[root->m_def_block->m_index] = true;
+        }
+    }
+
+    return true;
+}
+
+/*
  * 回边 back（latch → head）能不能旋转：head 以条件跳转结尾、两边不是它自己也不相同；latch 被 head
- * 支配、以 br 回到 head；head 的指令都可以重算。head 的指令结果与它声明的参数只能在 head 里用
- * （指令、条件、出边上的实参）：回边不再经过 head，别处读到的会是上一轮的值。
- * 返回 1 表示可以，0 表示不可以，-1 表示 OOM。
+ * 支配、以 br 回到 head；head 的指令都可以重算。head 的指令结果、它声明的参数、在它里面创建的变量读取
+ * （escaping）只能在 head 里用（指令、条件、出边上的实参）：回边不再经过 head，别处读到的会是进循环
+ * 那一轮的值。返回 1 表示可以，0 表示不可以，-1 表示 OOM。
  */
 static int _rotatable(
-    _woort_IRv2LowerFunc* L,
+    const _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* head,
     woort_IRv2Block* latch,
     const _woort_IRv2Edge* back,
+    const bool* escaping,
     woort_Vector* operands)
 {
     const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, head);
@@ -2090,7 +2429,7 @@ static int _rotatable(
     if (head->m_terminator != WOORT_IRv2_TERM_COND_BR || latch->m_terminator != WOORT_IRv2_TERM_BR ||
         !back->m_terminator || back->m_target != head || !_woort_IRv2_dominates(L, head, latch) ||
         head->m_term.m_if_true == head || head->m_term.m_if_false == head ||
-        head->m_term.m_if_true == head->m_term.m_if_false)
+        head->m_term.m_if_true == head->m_term.m_if_false || escaping[head->m_index])
     {
         return 0;
     }
@@ -2202,7 +2541,13 @@ static int _rotate_loops(_woort_IRv2LowerFunc* L)
     woort_Vector operands;
     woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
-    int result = 0;
+    /*
+     * 各块里创建、却在块外使用的变量读取。旋转只在尾块里新建读取，它们都用在尾块里，
+     * 所以标记算一次就够；旋转让某个读取不再越出所在块时标记偏保守，只是少转一条回边。
+     */
+    bool* const escaping = (bool*)calloc(L->m_block_count, sizeof(bool));
+
+    int result = escaping != NULL && _mark_escaping_reads(L, escaping, &operands) ? 0 : -1;
     bool again = true;
 
     while (result >= 0 && again)
@@ -2242,7 +2587,7 @@ static int _rotate_loops(_woort_IRv2LowerFunc* L)
                     }
                 }
 
-                const int rotatable = _rotatable(L, head, latch, back, &operands);
+                const int rotatable = _rotatable(L, head, latch, back, escaping, &operands);
                 if (rotatable < 0)
                 {
                     result = -1;
@@ -2282,6 +2627,7 @@ static int _rotate_loops(_woort_IRv2LowerFunc* L)
     }
 
     woort_vector_deinit(&operands);
+    free(escaping);
     return result;
 }
 
@@ -2316,11 +2662,17 @@ static bool _lower_function(_woort_IRv2LowerFunc* L)
         if (rotated < 0 || (rotated != 0 && !_woort_IRv2_verify(L)))
             break;
 
-        if (f->m_variable_count != 0 &&
-            !(L->m_compiler->m_debug_variables ? _create_homes(L) : _promote(L)))
+        /* 调试模式：每个变量一个寄存器，读取决定是直接读它还是在读取点先读出来 */
+        if (f->m_variable_count != 0 && L->m_compiler->m_debug_variables)
         {
-            break;
+            L->m_first_store = (uint32_t*)malloc(f->m_variable_count * sizeof(uint32_t));
+            if (L->m_first_store == NULL || !_create_homes(L) || !_plan_debug_reads(L))
+                break;
         }
+
+        /* 普通模式：把读取解析成值，按需生成块参数 */
+        if (f->m_variable_count != 0 && !L->m_compiler->m_debug_variables && !_promote(L))
+            break;
 
         /*
          * 出 SSA：去掉平凡的块参数，算块参数的活性，让同一个变量互不干扰的块参数共用寄存器，
@@ -2399,6 +2751,8 @@ static bool _lower_function(_woort_IRv2LowerFunc* L)
     free(L->m_rpo);
     free(L->m_idom);
     free(L->m_op_state);
+    free(L->m_op_limit);
+    free(L->m_first_store);
     free(L->m_liveness);
     woort_vector_deinit(&L->m_items);
     woort_vector_deinit(&L->m_copies);

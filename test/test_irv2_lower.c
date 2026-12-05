@@ -17,7 +17,8 @@
  *                  压栈，消费指令自己弹栈，入口窗口仍是 32；130 个参数的函数、130 个捕获的闭包
  *                  （窗口落到 -129 之下）里再做调用
  *   4. fusion   —— 比较与条件跳转融合、真目标是下一个块时只发一条跳转、br 到下一个块不发指令
- *   5. debug    —— 调试模式下的变量
+ *   5. debug    —— 调试模式下的变量：登记进调试信息、各占一个槽；读取点先读出来的副本
+ *                  不把前面的写并走，槽里始终是变量当前的值
  *   6. ssa exit —— 出 SSA：循环体与三层循环的循环体里没有搬运，新值就地写进循环体参数的寄存器；
  *                  fannkuch 的两种形状：手写的 fk，与 woolang 生成的 fk2（回边隔着两个空块，fk2 还要运行）
  *
@@ -2281,6 +2282,91 @@ static void _check_debug(void)
     _run_both("debug", &_build_debug, NULL, NULL, g_expected_debug, 2);
 }
 
+/* v = 1; old = v; v = 2; return [old, v]：读取点之后又写 v，old 用的是读取点先读出来的副本 */
+static void _build_debug_home(woort_IRv2Compiler* c)
+{
+    woort_IRv2_set_debug_variables(c, true);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    _store(e, v, _int(c, 1));
+    const woort_IRv2Value* const old = _load(e, v);
+    _store(e, v, _int(c, 2));
+
+    const woort_IRv2Value* const results[2] = { old, _load(e, v) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+}
+
+static const long long g_expected_debug_home[2] = { 1, 2 };
+
+/*
+ * 调试模式：读取点先读出来的副本是一条读变量槽的 MOV，它不能把紧挨在前面那次写并走
+ * （LIR 把 MOV 并进生产者）——两次写都落进变量的槽，槽里始终是变量当前的值。
+ */
+static void _check_debug_home(void)
+{
+    g_run_tag = "debug home";
+    const int failures_before = g_failures;
+
+    _Module module;
+    _compile(&_build_debug_home, &module);
+
+    const _Fn* const main = _decoded(&module, "main");
+    if (main == NULL)
+    {
+        _fail("main not decoded");
+    }
+    else
+    {
+        _check_reserves(main, 1, 0, 0);
+        _simulate_all(&module);
+
+        const woort_Vector* const records = &main->m_function->m_lir->m_local_var_records;
+
+        if (woort_vector_size(records) != 1)
+        {
+            _fail("debug home(main): %u variables recorded for the debugger, expected 1",
+                (unsigned)woort_vector_size(records));
+        }
+        else
+        {
+            const woort_LocalVarRecord* const record =
+                (const woort_LocalVarRecord*)woort_vector_at(records, 0);
+            const int32_t home = record->m_ir_value->m_assigned_stack_offset;
+
+            size_t stores = 0;   /* 写进变量的槽的常量装载（v = 1 与 v = 2） */
+            size_t copies = 0;   /* 从变量的槽读出来的 MOV（读取点的副本） */
+
+            for (size_t i = 0; i < main->m_count; ++i)
+            {
+                const _Ins* const ins = &main->m_ins[i];
+                int32_t slot = 0;
+
+                stores += _op(ins) == WOORT_OPCODE_LOAD && _sb_offset(ins, 0, &slot) && slot == home;
+                copies += _op(ins) == WOORT_OPCODE_MOV && _sb_offset(ins, 1, &slot) && slot == home;
+            }
+
+            if (stores != 2)
+                _fail("debug home(main): \"v\" lives in [SB %d], where %u constant loads write, expected 2 "
+                    "(v = 1 must land in the slot, not only in the copy taken at the read point)",
+                    home, (unsigned)stores);
+
+            if (copies != 1)
+                _fail("debug home(main): \"v\" lives in [SB %d], from which %u MOVs copy, expected 1 "
+                    "(the value taken at the read point)", home, (unsigned)copies);
+        }
+    }
+
+    _dispose(&module);
+
+    _report("debug home", failures_before, 0);
+    _run_both("debug home", &_build_debug_home, NULL, NULL, g_expected_debug_home, 2);
+}
+
 /* ========== 7. 出 SSA ========== */
 
 /*
@@ -3130,6 +3216,7 @@ int main(int argc, char** argv)
     _check_index_encoding();
     _check_fusion();
     _check_debug();
+    _check_debug_home();
     _check_ssa_exit();
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);

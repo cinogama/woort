@@ -151,6 +151,12 @@ WOORT_LIB_API void woort_IRv2_close(
  * variables. The debug information can then map each variable name to its
  * slot.
  *
+ * A read still yields the value at its read point (see
+ * woort_IRv2_load_var()). A read is taken by the instruction that uses it,
+ * so when the slot can be overwritten before one of its uses, finish()
+ * copies the value into a temporary register at the read point; the other
+ * reads access the slot directly.
+ *
  * @param c        The compiler. Must not be NULL.
  * @param enabled  True to give each variable a single frame slot.
  */

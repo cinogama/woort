@@ -301,7 +301,7 @@ woort_IRFunction_pop_srcloc(f);
 * 栈为空时发射的指令无源码信息（`m_srcloc_index = WOORT_SRCLOC_INVALID_INDEX`）。
 * `finish()` 阶段会把每个函数的源码映射合并到 `CodeEnv` 的 PDB 中，可通过 `woort_CodeEnv_find_srcloc_by_offset()` 查询。
 
-局部变量名可通过 `woort_IRFunction_record_local_var(f, name, ir_value)` 记录，`finish` 后转移到 PDB 供调试器显示。
+局部变量名可通过 `woort_IRFunction_record_local_var(f, name, ir_value)` 记录，`finish` 后转移到 PDB 供调试器显示。记录过的寄存器始终留着变量的当前值：读它的 `MOV` 不会被并进写它的指令。
 
 ## 示例代码：递归 Fibonacci
 

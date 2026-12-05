@@ -22,6 +22,9 @@
  *  13. ssa exit  —— 出 SSA：参数的寄存器还要被读时新值不能直接写进去（显式的块参数）、
  *                    定义在尾块之前的值直接写进回边的参数、菱形与嵌套循环、回边上的互换、
  *                    fannkuch 的形状（提前到分支之前的搬运不重发）
+ *  14. read point —— 读取点与使用点之间隔着写变量：调试变量模式下读到的仍是读取点的值；
+ *                    循环头里读、循环体里用的变量读取不能旋转（合流点之后的循环头：剪掉平凡参数时，
+ *                    同一条回边上是它别名的实参）
  */
 
 #include "test_irv2_common.h"
@@ -2529,6 +2532,483 @@ static const long long g_expected_ssa_exit[29] = {
     40, 111,
 };
 
+/* ========== 14. 读取点与使用点之间隔着写变量 ========== */
+
+/*
+ * 读取的值是读取点的值（见 woort_IRv2_load_var）。调试变量模式下读取在使用它的指令里读变量的槽，
+ * 所以读取之后、某个用途之前槽会被改写时，这个用途读的是读取点时先读出来的副本。这样的用途有：
+ * 本块里读取点之后的写之后的用途、边上的实参、别的块里的用途（合流点的两边都写了、循环里写了）。
+ * 推迟到使用处才发射的指令（下沉的定义与内层调用、融进条件跳转的比较）不读副本，而是不许越过写：
+ * 操作数直接读槽的读取，本块里读取点之后写过它的变量，这条指令就留在写之前发射。
+ * 没有这种用途的读取照旧直接读槽。
+ * 循环头里创建、循环体里使用的读取不能旋转：回边不再经过循环头，别处读到的会是进循环那一轮的值。
+ * 每个程序按普通模式与调试变量模式各跑一遍（解释器与 JIT），结果相同。
+ *
+ *   straight：v = 1; old = v; a = old + 1; v = 2; b = old + 2; t = old + 10;
+ *             r = 1.5; rold = r; r = 2.5; return [a, b, t, v, int(rold)]     2, 3, 11, 2, 1
+ *             （a 在写之前；b 在写之后；t 只有一个用途，下沉进 mkvec 的槽，写之后才算）
+ *   call：    f(x) = x + 10、g(x) = x + 100，不内联。v = 1; old = v; a = f(old); v = 2; return [g(a)]
+ *             f 只有一个用途，下沉进 g 的窗口槽，发射 g 时才算                 111
+ *   nested：  v = 1; old = v; a = f(old); b = g(a); v = 2; return [b]
+ *             g 下沉进 mkvec 的槽时带着已经下沉进去的 f，不能越过写           111
+ *   cond：    v = 1; c = v < 10; v = 20; cond_br(c, A, B)；A 返回 1，B 返回 2
+ *             比较只在条件里用，融进条件跳转的话是在块尾算的                   1
+ *   blocks：  v = 1; x = v; v = 2; br N(x)；N(x)：y = v; z = v; if (g) v = 10 else v = 30;
+ *             return [x, y, z, v]（g 是初值为 0 的全局槽：走 else）           1, 2, 2, 30
+ *   loops：   v = 7; old = v; n = 3; lim = n; acc = 0; i = 0;
+ *             while (i < lim) { x = v; v += 1; acc += x; i += 1; n -= 1 }
+ *             return [old, acc, v, i, n]                                     7, 24, 10, 3, 0
+ *   head：    v = 0; acc = 0; i = 0; while (x = v, i < 3) { acc += x; v += 1; i += 1 }
+ *             return [acc, v, i]                                            3, 3, 3
+ *   join：    v = 0; acc = 0; i = 0; if (0 < 1) v = 1 else v = 2; M；
+ *             while (x = v, i < 3) { acc = x; i += 1 }; v = 7; return [acc, v, i]    1, 7, 3
+ *             循环头在合流点之后、有两个前驱，不旋转。普通模式下去掉循环头的平凡参数时，
+ *             回边上 acc 的实参是这个参数的别名，它的用途要转给替代它的值（合流点的参数）
+ *   later：   v = 1; old = v; a = old + 1; N：c = old < 10; v = 20; cond_br(c, A, B)；
+ *             A 返回 [a, 1]，B 返回 [a, 2]。读取在前面的块里创建、在那里用过       2, 1
+ *   later call：v = 1; old = v; a = old + 1; N：t = old + 5; v = 2; return [a, f(t)]    2, 16
+ *             t 只有一个用途，下沉进 f 的窗口槽，写之后才算
+ *   once：    f(x) = { v = 1; old = v; G：once(flag, T); v = 5; flag = 2; 返回 0；T：v = 6; 返回 old + 1 }，
+ *             不内联，调用两次：第一次抢到初始化（flag 初值 0），第二次从 once 的边进 T    0, 2
+ *             读取在前面的块里创建；G 里 once 的边在写 v 之前出去，T 里写了 v 才用
+ */
+
+/* x + k，不内联：调用方的下沉才有东西可沉 */
+static woort_IRv2Function* _read_callee(woort_IRv2Compiler* c, const char* name, woort_Int k)
+{
+    woort_IRv2Block* body = NULL;
+    woort_IRv2Function* const f = _function(c, name, g_one_int, 1, WOORT_IRv2_TYPE_INT, &body);
+    if (f != NULL)
+    {
+        woort_IRv2_function_set_inline(f, WOORT_IRv2_INLINE_NEVER);
+        (void)woort_IRv2_ret(body, _add2(body, woort_IRv2_param(f, 0), _int(c, k)));
+    }
+    return f;
+}
+
+static void _build_read_straight(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    woort_IRv2Variable* const r = woort_IRv2_variable(main, WOORT_IRv2_TYPE_REAL, "r");
+    _NOT_NULL(r);
+    if (r == NULL)
+        return;
+
+    _store(e, v, _int(c, 1));
+    const woort_IRv2Value* const old = _load(e, v);
+    const woort_IRv2Value* const a = _add2(e, old, _int(c, 1));
+    _store(e, v, _int(c, 2));
+    const woort_IRv2Value* const b = _add2(e, old, _int(c, 2));
+    const woort_IRv2Value* const t = _add2(e, old, _int(c, 10));
+
+    _store(e, r, _real(c, 1.5));
+    const woort_IRv2Value* const rold = _load(e, r);
+    _store(e, r, _real(c, 2.5));
+
+    const woort_IRv2Value* const results[5] = {
+        a, b, t, _load(e, v), woort_IRv2_cast(e, rold, WOORT_IRv2_TYPE_INT),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 5));
+}
+
+static void _build_read_call(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const f = _read_callee(c, "read_f", 10);
+    woort_IRv2Function* const g = _read_callee(c, "read_g", 100);
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    _store(e, v, _int(c, 1));
+    const woort_IRv2Value* const old = _load(e, v);
+    const woort_IRv2Value* const a = f != NULL ? _call1(e, f, old) : NULL;
+    _store(e, v, _int(c, 2));
+    if (a == NULL)
+        return;
+
+    const woort_IRv2Value* const results[1] = { g != NULL ? _call1(e, g, a) : NULL };
+    if (results[0] != NULL)
+        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 1));
+}
+
+static void _build_read_nested(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const f = _read_callee(c, "read_f", 10);
+    woort_IRv2Function* const g = _read_callee(c, "read_g", 100);
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    _store(e, v, _int(c, 1));
+    const woort_IRv2Value* const old = _load(e, v);
+    const woort_IRv2Value* const a = f != NULL ? _call1(e, f, old) : NULL;
+    if (a == NULL)
+        return;
+
+    const woort_IRv2Value* const b = g != NULL ? _call1(e, g, a) : NULL;
+    _store(e, v, _int(c, 2));
+    if (b != NULL)
+    {
+        const woort_IRv2Value* const results[1] = { b };
+        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 1));
+    }
+}
+
+static void _build_read_cond(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Block* const a = _block(main);
+    woort_IRv2Block* const b = _block(main);
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    _store(e, v, _int(c, 1));
+    const woort_IRv2Value* const cond = _less(e, _load(e, v), _int(c, 10));
+    _store(e, v, _int(c, 20));
+    (void)woort_IRv2_cond_br(e, cond, a, NULL, 0, b, NULL, 0);
+
+    const woort_IRv2Value* const one[1] = { _int(c, 1) };
+    const woort_IRv2Value* const two[1] = { _int(c, 2) };
+    (void)woort_IRv2_ret(a, woort_IRv2_mkvec(a, one, 1));
+    (void)woort_IRv2_ret(b, woort_IRv2_mkvec(b, two, 1));
+}
+
+static void _build_read_blocks(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Block* const n = _int_block(main);
+    woort_IRv2Block* const a = _block(main);
+    woort_IRv2Block* const b = _block(main);
+    woort_IRv2Block* const m = _block(main);
+
+    woort_IRv2Global* const g = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "read_g");
+    _NOT_NULL(g);
+    if (g == NULL)
+        return;
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    _store(e, v, _int(c, 1));
+    const woort_IRv2Value* const x = _load(e, v);
+    _store(e, v, _int(c, 2));
+    const woort_IRv2Value* const args[1] = { x };
+    (void)woort_IRv2_br(e, n, args, 1);
+
+    const woort_IRv2Value* const y = _load(n, v);
+    const woort_IRv2Value* const z = _load(n, v);
+    (void)woort_IRv2_cond_br(n, woort_IRv2_load(n, g), a, NULL, 0, b, NULL, 0);
+
+    _store(a, v, _int(c, 10));
+    (void)woort_IRv2_br(a, m, NULL, 0);
+    _store(b, v, _int(c, 30));
+    (void)woort_IRv2_br(b, m, NULL, 0);
+
+    const woort_IRv2Value* const results[4] = { woort_IRv2_block_param(n, 0), y, z, _load(m, v) };
+    (void)woort_IRv2_ret(m, woort_IRv2_mkvec(m, results, 4));
+}
+
+static void _build_read_loops(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Block* const loop = _block(main);
+    woort_IRv2Block* const body = _block(main);
+    woort_IRv2Block* const exit_block = _block(main);
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    woort_IRv2Variable* const n = _variable(main, "n");
+    woort_IRv2Variable* const acc = _variable(main, "acc");
+    woort_IRv2Variable* const i = _variable(main, "i");
+
+    _store(e, v, _int(c, 7));
+    const woort_IRv2Value* const old = _load(e, v);
+    _store(e, n, _int(c, 3));
+    const woort_IRv2Value* const lim = _load(e, n);
+    _store(e, acc, _int(c, 0));
+    _store(e, i, _int(c, 0));
+    (void)woort_IRv2_br(e, loop, NULL, 0);
+    (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, i), lim),
+        body, NULL, 0, exit_block, NULL, 0);
+
+    const woort_IRv2Value* const x = _load(body, v);
+    _store(body, v, _add2(body, _load(body, v), _int(c, 1)));
+    _store(body, acc, _add2(body, _load(body, acc), x));
+    _store(body, i, _add2(body, _load(body, i), _int(c, 1)));
+    _store(body, n, _sub2(body, _load(body, n), _int(c, 1)));
+    (void)woort_IRv2_br(body, loop, NULL, 0);
+
+    const woort_IRv2Value* const results[5] = {
+        old, _load(exit_block, acc), _load(exit_block, v), _load(exit_block, i), _load(exit_block, n),
+    };
+    (void)woort_IRv2_ret(exit_block, woort_IRv2_mkvec(exit_block, results, 5));
+}
+
+static void _build_read_head(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Block* const loop = _block(main);
+    woort_IRv2Block* const body = _block(main);
+    woort_IRv2Block* const exit_block = _block(main);
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    woort_IRv2Variable* const acc = _variable(main, "acc");
+    woort_IRv2Variable* const i = _variable(main, "i");
+
+    _store(e, v, _int(c, 0));
+    _store(e, acc, _int(c, 0));
+    _store(e, i, _int(c, 0));
+    (void)woort_IRv2_br(e, loop, NULL, 0);
+
+    /* 读取在循环头里创建，循环体里使用 */
+    const woort_IRv2Value* const x = _load(loop, v);
+    (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, i), _int(c, 3)),
+        body, NULL, 0, exit_block, NULL, 0);
+
+    _store(body, acc, _add2(body, _load(body, acc), x));
+    _store(body, v, _add2(body, _load(body, v), _int(c, 1)));
+    _store(body, i, _add2(body, _load(body, i), _int(c, 1)));
+    (void)woort_IRv2_br(body, loop, NULL, 0);
+
+    const woort_IRv2Value* const results[3] = {
+        _load(exit_block, acc), _load(exit_block, v), _load(exit_block, i),
+    };
+    (void)woort_IRv2_ret(exit_block, woort_IRv2_mkvec(exit_block, results, 3));
+}
+
+static void _build_read_join(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Block* const then_block = _block(main);
+    woort_IRv2Block* const else_block = _block(main);
+    woort_IRv2Block* const join = _block(main);
+    woort_IRv2Block* const loop = _block(main);
+    woort_IRv2Block* const body = _block(main);
+    woort_IRv2Block* const exit_block = _block(main);
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    woort_IRv2Variable* const acc = _variable(main, "acc");
+    woort_IRv2Variable* const i = _variable(main, "i");
+
+    _store(e, v, _int(c, 0));
+    _store(e, acc, _int(c, 0));
+    _store(e, i, _int(c, 0));
+    (void)woort_IRv2_cond_br(e, _less(e, _int(c, 0), _int(c, 1)),
+        then_block, NULL, 0, else_block, NULL, 0);
+
+    _store(then_block, v, _int(c, 1));
+    (void)woort_IRv2_br(then_block, join, NULL, 0);
+    _store(else_block, v, _int(c, 2));
+    (void)woort_IRv2_br(else_block, join, NULL, 0);
+    (void)woort_IRv2_br(join, loop, NULL, 0);
+
+    /* 读取在循环头里创建（循环头在合流点之后，有两个前驱），循环体里存进另一个变量 */
+    const woort_IRv2Value* const x = _load(loop, v);
+    (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, i), _int(c, 3)),
+        body, NULL, 0, exit_block, NULL, 0);
+
+    _store(body, acc, x);
+    _store(body, i, _add2(body, _load(body, i), _int(c, 1)));
+    (void)woort_IRv2_br(body, loop, NULL, 0);
+
+    /* 循环之后先写 v：合流点的参数此后只剩 acc 的实参这一个用途 */
+    _store(exit_block, v, _int(c, 7));
+
+    const woort_IRv2Value* const results[3] = {
+        _load(exit_block, acc), _load(exit_block, v), _load(exit_block, i),
+    };
+    (void)woort_IRv2_ret(exit_block, woort_IRv2_mkvec(exit_block, results, 3));
+}
+
+static void _build_read_later(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Block* const n = _block(main);
+    woort_IRv2Block* const a = _block(main);
+    woort_IRv2Block* const b = _block(main);
+
+    woort_IRv2Variable* const v = _variable(main, "v");
+    _store(e, v, _int(c, 1));
+    const woort_IRv2Value* const old = _load(e, v);
+    const woort_IRv2Value* const one = _add2(e, old, _int(c, 1));
+    (void)woort_IRv2_br(e, n, NULL, 0);
+
+    /* 读取在入口块里创建、在那里用过；这里比较之后、分支之前写变量 */
+    const woort_IRv2Value* const cond = _less(n, old, _int(c, 10));
+    _store(n, v, _int(c, 20));
+    (void)woort_IRv2_cond_br(n, cond, a, NULL, 0, b, NULL, 0);
+
+    const woort_IRv2Value* const yes[2] = { one, _int(c, 1) };
+    const woort_IRv2Value* const no[2] = { one, _int(c, 2) };
+    (void)woort_IRv2_ret(a, woort_IRv2_mkvec(a, yes, 2));
+    (void)woort_IRv2_ret(b, woort_IRv2_mkvec(b, no, 2));
+}
+
+static void _build_read_later_call(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const f = _read_callee(c, "read_f", 10);
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Block* const n = _block(main);
+    woort_IRv2Variable* const v = _variable(main, "v");
+    _store(e, v, _int(c, 1));
+    const woort_IRv2Value* const old = _load(e, v);
+    const woort_IRv2Value* const one = _add2(e, old, _int(c, 1));
+    (void)woort_IRv2_br(e, n, NULL, 0);
+
+    /* t 只有一个用途，下沉进 f 的窗口槽，写之后才算 */
+    const woort_IRv2Value* const t = _add2(n, old, _int(c, 5));
+    _store(n, v, _int(c, 2));
+    if (f == NULL)
+        return;
+
+    const woort_IRv2Value* const results[2] = { one, _call1(n, f, t) };
+    (void)woort_IRv2_ret(n, woort_IRv2_mkvec(n, results, 2));
+}
+
+/*
+ * f(x) = { v = 1; old = v; G：once(flag, T); v = 5; flag = 2; 返回 0；T：v = 6; 返回 old + 1 }，不内联。
+ * 入口调用两次：第一次抢到初始化（flag 初值 0），第二次从 once 的边进 T。那条边在 G 里写 v 之前出去，
+ * T 里写了 v 才用到读取
+ */
+static void _build_read_once(woort_IRv2Compiler* c)
+{
+    woort_IRv2Global* const flag = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "read_flag");
+    _NOT_NULL(flag);
+    if (flag == NULL)
+        return;
+
+    woort_IRv2Block* body = NULL;
+    woort_IRv2Function* const f = _function(c, "read_once", g_one_int, 1, WOORT_IRv2_TYPE_INT, &body);
+    if (f == NULL)
+        return;
+
+    woort_IRv2_function_set_inline(f, WOORT_IRv2_INLINE_NEVER);
+    woort_IRv2Block* const g = _block(f);
+    woort_IRv2Block* const t = _block(f);
+    woort_IRv2Variable* const v = _variable(f, "v");
+    if (g == NULL || t == NULL || v == NULL)
+        return;
+
+    _store(body, v, _int(c, 1));
+    const woort_IRv2Value* const old = _load(body, v);
+    (void)woort_IRv2_br(body, g, NULL, 0);
+
+    (void)woort_IRv2_once(g, flag, t);
+    _store(g, v, _int(c, 5));
+    (void)woort_IRv2_store(g, flag, _int(c, 2));
+    (void)woort_IRv2_ret(g, _int(c, 0));
+
+    _store(t, v, _int(c, 6));
+    (void)woort_IRv2_ret(t, _add2(t, old, _int(c, 1)));
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    const woort_IRv2Value* const results[2] = { _call1(e, f, _int(c, 0)), _call1(e, f, _int(c, 0)) };
+    if (results[0] != NULL && results[1] != NULL)
+        (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+}
+
+typedef void (*_ReadBuild)(woort_IRv2Compiler*);
+
+typedef struct _ReadProgram
+{
+    const char* m_name;
+    _ReadBuild m_build;
+    const long long* m_expected;
+    int m_count;
+
+} _ReadProgram;
+
+static const long long g_expected_read_straight[5] = { 2, 3, 11, 2, 1 };
+static const long long g_expected_read_call[1] = { 111 };
+static const long long g_expected_read_cond[1] = { 1 };
+static const long long g_expected_read_blocks[4] = { 1, 2, 2, 30 };
+static const long long g_expected_read_loops[5] = { 7, 24, 10, 3, 0 };
+static const long long g_expected_read_head[3] = { 3, 3, 3 };
+static const long long g_expected_read_join[3] = { 1, 7, 3 };
+static const long long g_expected_read_later[2] = { 2, 1 };
+static const long long g_expected_read_later_call[2] = { 2, 16 };
+static const long long g_expected_read_once[2] = { 0, 2 };
+
+static const _ReadProgram g_read_programs[] = {
+    { "straight", &_build_read_straight, g_expected_read_straight, 5 },
+    { "call", &_build_read_call, g_expected_read_call, 1 },
+    { "nested", &_build_read_nested, g_expected_read_call, 1 },
+    { "cond", &_build_read_cond, g_expected_read_cond, 1 },
+    { "blocks", &_build_read_blocks, g_expected_read_blocks, 4 },
+    { "loops", &_build_read_loops, g_expected_read_loops, 5 },
+    { "head", &_build_read_head, g_expected_read_head, 3 },
+    { "join", &_build_read_join, g_expected_read_join, 3 },
+    { "later", &_build_read_later, g_expected_read_later, 2 },
+    { "later call", &_build_read_later_call, g_expected_read_later_call, 2 },
+    { "once", &_build_read_once, g_expected_read_once, 2 },
+};
+
+/* 当前要建的程序，以及要不要开调试变量模式 */
+static const _ReadProgram* g_read_program;
+static bool g_read_debug;
+
+static void _build_read(woort_IRv2Compiler* c)
+{
+    if (g_read_debug)
+        woort_IRv2_set_debug_variables(c, true);
+    g_read_program->m_build(c);
+}
+
+/* 每个程序按普通模式与调试变量模式各跑一遍（解释器与 JIT） */
+static void _test_reads(void)
+{
+    for (size_t k = 0; k < sizeof(g_read_programs) / sizeof(g_read_programs[0]); ++k)
+    {
+        g_read_program = &g_read_programs[k];
+
+        char tag[64];
+        (void)snprintf(tag, sizeof(tag), "read %s", g_read_program->m_name);
+        _run_both(tag, &_build_read, NULL, NULL, g_read_program->m_expected, g_read_program->m_count);
+
+        (void)snprintf(tag, sizeof(tag), "read %s(debug variables)", g_read_program->m_name);
+        g_read_debug = true;
+        _run_both(tag, &_build_read, NULL, NULL, g_read_program->m_expected, g_read_program->m_count);
+        g_read_debug = false;
+    }
+}
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -2560,6 +3040,7 @@ int main(int argc, char** argv)
     _run_both("aliases", _build_aliases, NULL, NULL, g_expected_aliases, 4);
     _run_both("condition", _build_condition, NULL, NULL, g_expected_condition, 3);
     _run_both("ssa exit", _build_ssa_exit, NULL, NULL, g_expected_ssa_exit, 29);
+    _test_reads();
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 

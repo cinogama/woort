@@ -71,6 +71,12 @@ typedef struct _woort_IRv2BlockInfo
     /* OPTIONAL */ const woort_IRv2Value** m_var_store;
     bool m_store_scanned;
 
+    /*
+     * 调试模式：本块里要在读取位置先从变量的寄存器里读出来的变量读取，按读取位置排好
+     * （_plan_debug_reads，见 doc/irv2.md 的「调试模式」）。
+     */
+    woort_Vector /* const woort_IRv2Value* */ m_snapshots;
+
     uint32_t m_visit_stamp;      /* 遍历用的访问标记，与 _woort_IRv2LowerFunc::m_stamp 比较 */
 
     /*
@@ -173,6 +179,21 @@ typedef struct _woort_IRv2LowerFunc
 
     /* 指令在当前块里的发射状态（按指令下标） */
     /* OPTIONAL */ _woort_IRv2OpState* m_op_state;
+
+    /* 调试模式：本块里下一个要读出来的变量读取在 m_snapshots 里的位置 */
+    size_t m_snapshot_next;
+
+    /*
+     * 调试模式：当前块的每条指令推迟发射时不能越过的位置（按指令下标，UINT32_MAX 表示不限）——
+     * 它或者已经下沉进它的定义，操作数里有直接读变量寄存器的读取。
+     */
+    /* OPTIONAL */ uint32_t* m_op_limit;
+
+    /*
+     * 调试模式：当前块里对每个变量的第一次写的位置（按变量下标，UINT32_MAX 表示没有）。
+     * 在别的块里创建的读取直接读寄存器，推迟使用时不能越过它（_read_limit）。
+     */
+    /* OPTIONAL */ uint32_t* m_first_store;
 
     /* 块参数的个数，以及活性位图（各块的 m_uses、m_live_out 与参数掩码）的存储 */
     uint32_t m_param_count;

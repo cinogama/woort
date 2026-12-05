@@ -2138,6 +2138,10 @@ static bool _phase4c_update_const_load_offsets(const woort_IRFunction* f)
  *        （且返回值不读该槽）之前，不能有任何指令读取 dst 所在栈槽，也不能
  *        遇到屏障指令。
  *
+ * src 是登记过的调试变量（woort_IRFunction_record_local_var）的 MOV 不并：调试器按名字
+ * 读那个栈槽，写进去的值得留在那里（IRv2 调试变量模式下，读取点先读出来的副本就是
+ * 这样一条 MOV）。
+ *
  * 生产者先读完源再写目的地，所以目的地所在的栈格恰好也是生产者的源没有关系
  * （若存在循环回边让生产者再次执行并读该槽，条件 3 会拦住）。
  * 外层迭代到不动点，使中间环节原本被栈槽冲突挡住的 MOV 链在后继折叠后也能
@@ -2413,6 +2417,10 @@ static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move_block, uint32_t
     {
         return false;
     }
+
+    /* 调试器按名字读登记过的变量寄存器，写进去的值要留在那里：读它的 MOV 不并进生产者 */
+    if (src->m_is_debug_variable)
+        return false;
 
     const int32_t dst_slot = dst->m_assigned_stack_offset;
     const int32_t src_slot = src->m_assigned_stack_offset;

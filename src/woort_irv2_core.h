@@ -98,7 +98,7 @@ typedef enum woort_IRv2ValueKind
     WOORT_IRv2_VALUE_BLOCK_PARAM,   /* 块参数：声明的，或变量提升时生成的 */
     WOORT_IRv2_VALUE_RESULT,        /* 指令的结果 */
     WOORT_IRv2_VALUE_ALIAS,         /* 不产生指令的 cast：同一个值换一个类型 */
-    WOORT_IRv2_VALUE_VAR_REF,       /* 变量读取：提升（或调试模式）时解析成别名 */
+    WOORT_IRv2_VALUE_VAR_REF,       /* 变量读取：提升时解析成别名；调试模式读变量的寄存器 */
     WOORT_IRv2_VALUE_SPREAD,        /* woort_IRv2_spread */
     WOORT_IRv2_VALUE_SPREAD_REST,   /* woort_IRv2_spread_rest */
     WOORT_IRv2_VALUE_SPREAD_STRUCT, /* woort_IRv2_spread_struct */
@@ -110,6 +110,12 @@ typedef enum woort_IRv2ValueKind
 #define WOORT_IRV2_VALUE_HAS_LIR      0x02 /* lowering：m_lir 已经确定 */
 #define WOORT_IRV2_VALUE_SUNK         0x04 /* lowering：结果直接写进窗口槽，没有自己的寄存器 */
 #define WOORT_IRV2_VALUE_DIRECT       0x08 /* lowering：结果直接写进块参数的寄存器，m_extra 是那个参数 */
+#define WOORT_IRV2_VALUE_SNAPSHOT     0x10 /* lowering（调试模式）：变量读取在读取点读出来，m_lir 是读出来的值 */
+
+/*
+ * 调试模式的变量读取直接读变量独占的寄存器（m_lir 就是它）；读取点之后、某个用途之前寄存器会被改写的
+ * 读取另设有 SNAPSHOT：m_lir 是发射到读取位置时从寄存器里读出来的值，使用处读的是它。
+ */
 
 struct woort_IRv2Value
 {
@@ -126,7 +132,8 @@ struct woort_IRv2Value
     /*
      * CONST：常量表里的下标；
      * PARAM / CAPTURE / BLOCK_PARAM：所在位置；
-     * SPREAD / SPREAD_REST / SPREAD_STRUCT：展开出的值的个数
+     * SPREAD / SPREAD_REST / SPREAD_STRUCT：展开出的值的个数；
+     * VAR_REF（调试模式，直接读寄存器的）：本块里读取点之后对变量的第一次写的位置，没有则 UINT32_MAX
      */
     uint32_t m_index;
 
