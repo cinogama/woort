@@ -1483,7 +1483,11 @@ static bool _emit_def(
 
     case WOORT_IRV2_OP_CAS:
     {
-        /* LIR 的 CAS 把槽原来的值写回 expected 的寄存器，IRv2 的结果是一个新值 */
+        /*
+         * LIR 的 CAS 把槽原来的值写回 expected 的寄存器，IRv2 的结果是一个新值。
+         * 先写目的地、后读 desired：直接写进块参数的寄存器时 desired 不能也在这个寄存器里，
+         * _param_read_after 不为这样的 CAS 规划直接写。
+         */
         woort_IRValue* const expected =
             into != NULL ? into : woort_IRFunction_new_vreg(lf);
         const woort_IRValue* const src = _lir(L, op->m_a);

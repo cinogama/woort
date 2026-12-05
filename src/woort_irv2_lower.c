@@ -1619,7 +1619,8 @@ static uint32_t _chain(
  * 是否还会被读。定义要占用这个寄存器，之后读它的地方拿到的就是新值，所以一处都不能有：
  *   - 定义所在块的块末还活着（链上后面的块读它，或者出了链还读它）；
  *   - 定义所在块里，定义之后的指令读它；定义之前、但要到后面的消费者处才发射的指令读它
- *     （结果只用一次、读者在定义之后的那些）；终结指令与出边上的实参读它。
+ *     （结果只用一次、读者在定义之后的那些）；终结指令与出边上的实参读它；
+ *   - 定义自己读 desired：CAS 写目的地在先（见函数里的注释）。
  * 返回 1 表示还会被读，0 表示不会，-1 表示 OOM。
  */
 static int _param_read_after(
@@ -1646,7 +1647,25 @@ static int _param_read_after(
         const int reads = _count_register_reads(op, WOORT_IRv2_TERM_NONE, param, operands);
         if (reads < 0)
             return -1;
-        if (reads == 0 || q == def_op)
+
+        /*
+         * 定义自己的读取不算：指令读完操作数才写结果槽。只有 CAS 例外，它展开成
+         * MOV(dst, expected)、CAS(slot, dst, desired)，写目的地之后才读 desired：
+         * desired 在这个寄存器里时直接写，CAS 读到的是 expected，换进去的值就错了
+         */
+        if (q == def_op)
+        {
+            if (op->m_kind == WOORT_IRV2_OP_CAS)
+            {
+                const woort_IRv2Value* const desired = _woort_IRv2_root(op->m_b);
+                if (desired->m_kind == WOORT_IRv2_VALUE_BLOCK_PARAM && desired->m_live == param->m_live)
+                    return 1;
+            }
+
+            continue;
+        }
+
+        if (reads == 0)
             continue;
 
         /* 定义之后读它 */

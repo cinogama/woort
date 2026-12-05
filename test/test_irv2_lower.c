@@ -20,7 +20,8 @@
  *   5. debug    —— 调试模式下的变量：登记进调试信息、各占一个槽；读取点先读出来的副本
  *                  不把前面的写并走，槽里始终是变量当前的值
  *   6. ssa exit —— 出 SSA：循环体与三层循环的循环体里没有搬运，新值就地写进循环体参数的寄存器；
- *                  fannkuch 的两种形状：手写的 fk，与 woolang 生成的 fk2（回边隔着两个空块，fk2 还要运行）
+ *                  fannkuch 的两种形状：手写的 fk，与 woolang 生成的 fk2（回边隔着两个空块，fk2 还要运行）；
+ *                  CAS 的结果是参数的新值时，desired 就在那个寄存器里的不直接写（回边搬一次），expected 在的照旧直接写
  *
  * 除 counts / fusion / ssa exit 的小程序只解码不运行之外，其余程序都在解释器与 JIT 下运行并核对结果。
  * 解码要在 JIT 改写字节码之前做，所以每个用例编译两遍：一遍解码，一遍运行。
@@ -2929,6 +2930,100 @@ static void _build_fk2(woort_IRv2Compiler* c)
 
 static const long long g_expected_fk2[5] = { 4004, 11007, 49010, -1, -1 };
 
+/*
+ * cas_new(n) / cas_old(n) -> int：x = 7; slot := 5; for (i = 0; i < n; ++i) x = …;   return x
+ *   cas_new：x = cas(slot, 5, x)       cas_new(0..3) = 7  5  7  7
+ *   cas_old：x = cas(slot, x, 9)       cas_old(0..4) = 7  5  5  9  9
+ * cas_new：第 1 轮 slot == 5，换成 7，x = 5；之后各轮 slot == 7 != 5，x = 7。
+ * cas_old：第 1 轮 slot != x，x = 5；第 2 轮 slot == x，换成 9，x = 5；第 3 轮起 x = 9。
+ * x 的新值是 CAS 的结果，沿着回边成为循环头参数 x 的值。CAS 展开成 MOV(dst, expected)、CAS(slot, dst, desired)：
+ *   - cas_new 里 desired 就是这个参数的寄存器里的旧值，写目的地在前，结果不能直接写进它。
+ *     直接写时发成 CAS(slot, R, R)，存回去的是 expected：slot 永远是 5，x 从第 1 轮起一直是 5；
+ *   - cas_old 里 expected 在这个寄存器里，MOV(dst, expected) 是自己搬自己，结果照旧直接写进它，
+ *     整个函数没有搬运。
+ */
+static woort_IRv2Function* _make_cas(woort_IRv2Compiler* c, const char* name, bool expected_is_x)
+{
+    woort_IRv2Global* const slot = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "slot");
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, name, g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return f;
+
+    woort_IRv2Variable* const x = _variable(f, "x");
+    woort_IRv2Variable* const i = _variable(f, "i");
+    woort_IRv2Block* const head = _block(f);
+    woort_IRv2Block* const body = _block(f);
+    woort_IRv2Block* const exit_block = _block(f);
+    _NOT_NULL(slot);
+    if (slot == NULL || x == NULL || i == NULL || head == NULL || body == NULL || exit_block == NULL)
+        return f;
+
+    _store(e, x, _int(c, 7));
+    _store(e, i, _int(c, 0));
+    (void)woort_IRv2_astore(e, slot, _int(c, 5));
+    (void)woort_IRv2_br(e, head, NULL, 0);
+
+    (void)woort_IRv2_cond_br(head, _less(head, _load(head, i), woort_IRv2_param(f, 0)),
+        body, NULL, 0, exit_block, NULL, 0);
+
+    _store(body, x, expected_is_x
+        ? woort_IRv2_cas(body, slot, _load(body, x), _int(c, 9))
+        : woort_IRv2_cas(body, slot, _int(c, 5), _load(body, x)));
+    _store(body, i, _add2(body, _load(body, i), _int(c, 1)));
+    (void)woort_IRv2_br(body, head, NULL, 0);
+
+    (void)woort_IRv2_ret(exit_block, _load(exit_block, x));
+    return f;
+}
+
+static void _build_cas(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const new_value = _make_cas(c, "cas_new", false);
+    woort_IRv2Function* const old_value = _make_cas(c, "cas_old", true);
+
+    woort_IRv2Block* e = NULL;
+    if (_entry(c, &e) == NULL || new_value == NULL || old_value == NULL)
+        return;
+
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const two = _int(c, 2);
+    const woort_IRv2Value* const three = _int(c, 3);
+    const woort_IRv2Value* const four = _int(c, 4);
+    const woort_IRv2Value* const results[9] = {
+        _call1(e, new_value, zero), _call1(e, new_value, one),
+        _call1(e, new_value, two), _call1(e, new_value, three),
+        _call1(e, old_value, zero), _call1(e, old_value, one), _call1(e, old_value, two),
+        _call1(e, old_value, three), _call1(e, old_value, four),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 9));
+}
+
+static const long long g_expected_cas[9] = { 7, 5, 7, 7, 7, 5, 5, 9, 9 };
+
+/* fn 里那条 CAS 的 DESIRED 与 EXPECTED 是同一个槽：1 是，0 不是，-1 没有这条指令 */
+static int _cas_same_slot(const _Fn* fn)
+{
+    for (size_t k = 0; k < fn->m_count; ++k)
+    {
+        const char* const text = fn->m_ins[k].m_text;
+        if (!_is_mnemonic(&fn->m_ins[k], "CAS"))
+            continue;
+
+        const char* const desired = strstr(text, "DESIRED=[SB ");
+        const char* const expected = strstr(text, "EXPECTED=[SB ");
+        if (desired == NULL || expected == NULL)
+            break;
+
+        return strtol(desired + sizeof("DESIRED=[SB ") - 1, NULL, 10) ==
+            strtol(expected + sizeof("EXPECTED=[SB ") - 1, NULL, 10);
+    }
+
+    return -1;
+}
+
 /* fn 里助记符为 mnemonic 的一元指令（操作数与目的地是它仅有的两个 [SB n]）就地写的恰好 expected 条 */
 static void _expect_in_place(const _Fn* fn, const char* mnemonic, size_t expected)
 {
@@ -3036,6 +3131,36 @@ static void _check_ssa_exit(void)
     _dispose(&fk2);
 
     _run_both("ssa exit(fk2)", &_build_fk2, NULL, NULL, g_expected_fk2, 5);
+
+    const int cas_failures = g_failures;
+
+    _Module cas;
+    _compile(&_build_cas, &cas);
+
+    const _Fn* const k = _decoded(&cas, "cas_new");
+    const _Fn* const o = _decoded(&cas, "cas_old");
+    if (k == NULL || o == NULL)
+        _fail("cas_new / cas_old not decoded");
+    else
+    {
+        /*
+         * cas_new：结果不直接写进 x 的寄存器，CAS 的 desired 与 expected 不在同一个槽，回边上搬一次；
+         * cas_old：expected 就在 x 的寄存器里，结果照旧直接写进它，整个函数没有搬运。
+         */
+        const int same = _cas_same_slot(k);
+        if (same != 0)
+            _fail("ssa exit(cas_new): %s", same < 0 ? "no CAS" : "the CAS has desired and expected in one slot");
+
+        _expect_mnemonic(k, "CAS", 1);
+        _expect_mnemonic(o, "CAS", 1);
+        _expect_mnemonic(o, "MOV", 0);
+        _simulate_all(&cas);
+    }
+
+    _report("ssa exit(cas)", cas_failures, 0);
+    _dispose(&cas);
+
+    _run_both("ssa exit(cas)", &_build_cas, NULL, NULL, g_expected_cas, 9);
 }
 
 /* 只编译，不执行：用 STRUCT 形参验证上限，无须分配 2^23 个字段。 */
