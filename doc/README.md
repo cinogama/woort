@@ -11,7 +11,7 @@ WooRT（Woolang Runtime）是 Woolang 脚本语言的 C11 运行时，包含字�
 | [runtime.md](./runtime.md) | **运行时使用指南**：初始化、CodeEnv、VM 生命周期、调用约定、原生函数编写 | 所有使用者（先读） |
 | [values.md](./values.md) | **值与装箱**：`woort_Value`/`woort_DynBox` 表示、Float63/Int62/Bool 内联装箱、容器类型、union/option/result | 使用者 / 前端实现者 |
 | [ir.md](./ir.md) | **IR（中间表示）**：无限虚拟寄存器 + Label 的字节码构建 API、`finish()` 流程、源码位置 | 前端实现者 |
-| [irv2.md](./irv2.md) | **IRv2**：LIR 之上带类型的 SSA 中间表示：类型、基本块与块参数、调用与展开、操作数窗口的 lowering、指令选择、变量提升与出 SSA | 前端实现者 |
+| [irv2.md](./irv2.md) | **IRv2**：LIR 之上带类型的 SSA 中间表示：类型、基本块与块参数、调用与展开、操作数窗口的 lowering、指令选择、变量提升与出 SSA、调用内联、层级框架（可逐项开关的优化插槽） | 前端实现者 |
 | [opcodes.md](./opcodes.md) | **指令集参考**：全部字节码指令、编码格式、操作数语义 | 前端实现者 / 调试 |
 | [gc.md](./gc.md) | **垃圾回收**：woort_mem 分层、`woort_GCUnit` 对象模型、两阶段分配、写屏障、root set | 内部实现者 / 扩展 GC 类型 |
 | [subsystems.md](./subsystems.md) | **子系统**：二进制序列化、VFS、Dylib、WAIPO 调试器与陷阱、线程与协程 | 进阶使用者 |
@@ -63,7 +63,8 @@ src/
 ├─ woort_codeenv.{h,c}       CodeEnv（代码环境）
 ├─ woort_codeenv_bin.c       CodeEnv 二进制序列化
 ├─ woort_ir_*.{h,c}          IR 编译器（compiler/function/block/op/value/srcloc）
-├─ woort_irv2_*.{h,c}        IRv2：接口实现与 lowering（CFG 与支配树、变量提升、操作数窗口、发射、校验）
+├─ woort_irv2_*.{h,c}        IRv2：接口实现、IR 基础层（分析、编辑、校验）、管线层与逐项开关的优化插槽、
+│                            下降核心（变量提升、操作数窗口、发射）
 ├─ woort_opcode*.h           字节码定义与编码格式
 ├─ woort_gc*.{h,c}           GC 对象类型（string/vec/map/struct/closure/gchandle/pin）
 ├─ woort_mem*.{h,c}          内存分配层（GC 堆 / mark-sweep，原 woomem，已内置）
@@ -75,7 +76,7 @@ src/
 ├─ woort_hashmap/ordermap    内部非 GC 容器原语
 └─ woort_utf8/path/env/...   工具
 3rd/asmjit/                  asmjit JIT 后端（git 子模块，可选，由 WOORT_BUILD_WITH_ASMJIT 控制）
-test/                        每个测试 .c 编译为独立可执行 + ctest 条目（test_irv2*.c 是 IRv2 的三组测试）
+test/                        每个测试 .c 编译为独立可执行 + ctest 条目（test_irv2*.c 是 IRv2 的七组测试）
 ```
 
 ## 构建与测试

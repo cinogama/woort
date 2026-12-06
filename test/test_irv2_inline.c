@@ -1604,11 +1604,12 @@ static void _check_guards(void)
     _report("guards", failures_before, 0);
 }
 
-/* ========== 5. 内联之后的化简 ========== */
+/* ========== 5. 化简 ========== */
 
 /*
- * 化简只对内联过的函数做。被调方标 MARKED、挡位 1：下面的形状断言都在内联之后成立。
- * 未内联的函数（挡位 0）保持原样：同样的常量表达式不折叠。
+ * 化简对每个函数都做（插槽 --woort-optimize-simplify），顺序是先被调方、后调用方。
+ * 被调方标 MARKED、挡位 1：下面的形状断言都在内联之后成立——被调方体里依赖实参的运算，
+ * 要等实参成了常量才折得动；与实参无关的常量表达式不等内联，没内联的函数照样折叠（见 5b）。
  */
 
 /* 5a. 常量折叠：被调方体里的运算在实参成为常量之后折叠掉，main 只剩一条 RETVC */
@@ -1642,7 +1643,7 @@ static void _build_fold_partial(woort_IRv2Compiler* c)
         (void)woort_IRv2_ret(e, _add2(e, _add2(e, woort_IRv2_param(f, 0), k), woort_IRv2_param(f, 1)));
     }
 
-    /* 实参来自全局槽（运行期才知道）；a 的初值是一个常量表达式（未内联时不该折叠） */
+    /* 实参来自全局槽（运行期才知道）；a 的初值是一个常量表达式，化简把它折叠成 10，与内联无关 */
     woort_IRv2Global* const a = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "a");
     woort_IRv2Global* const b = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "b");
 
@@ -1855,8 +1856,8 @@ static void _build_prune_cast(woort_IRv2Compiler* c)
  * 5l. 作废的值也不冒充常量：
  *     - pick_dead(3) 内联之后 x < 0 折叠成假，块 neg 走不到而被删掉，块里的两次变量读取
  *       （存进没人读的 t 的那次，跳转实参里的那次）各成了一个不会被读到的值；
- *     - 被调方 join 块的第二个参数没有人读，随函数体进了 main 之后被去掉，也是一个。
- *     三个都还是 INT，不挂在 nil 常量上。
+ *     - 被调方 join 块的第二个参数没有人读，化简 pick_dead 自己的时候就去掉了，也是一个。
+ *     三个都还是 INT，不挂在 nil 常量上：main 里两个，pick_dead 里一个。
  *     pick_dead(x: int) -> int：v = 0；x < 0 时块 neg 里先读 v 再写 v = x + 1，否则 v = 5；
  *     两边都带着 v + 100 与 x 跳到 join，join 返回第一个参数。
  */
@@ -2053,7 +2054,11 @@ static void _check_simplify(void)
         _dispose(&m);
     }
 
-    /* 作废的值（删掉的块里的两次读取、没人读的块参数）：三个都是不会被读到的 INT 值 */
+    /*
+     * 作废的值（删掉的块里的两次读取、没人读的块参数）：三个都是不会被读到的 INT 值。
+     * join 的第二个参数在化简 pick_dead 自己的时候就去掉了，留在 pick_dead 里；
+     * 内联进 main 的块 neg 走不到而被删掉，里面的两次读取在 main 里作废。
+     */
     {
         _Module m;
         const int saved = g_woort_settings.m_optimize_inline_call;
@@ -2065,7 +2070,9 @@ static void _check_simplify(void)
         const _Fn* const main_fn = _decoded(&m, "main");
         _check_int("dead values: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
         _check_int("dead values: never-read INT values in main",
-            _count_values(&m, "main", WOORT_IRv2_VALUE_NEVER_READ, WOORT_IRv2_TYPE_INT), 3);
+            _count_values(&m, "main", WOORT_IRv2_VALUE_NEVER_READ, WOORT_IRv2_TYPE_INT), 2);
+        _check_int("dead values: never-read INT values in pick_dead",
+            _count_values(&m, "pick_dead", WOORT_IRv2_VALUE_NEVER_READ, WOORT_IRv2_TYPE_INT), 1);
         _dispose(&m);
     }
 
@@ -2077,8 +2084,9 @@ static void _check_simplify(void)
     _expect_only_return("prune cast: main", _build_prune_cast, _before_mark_all, 1);
 
     /*
-     * 没内联的函数不折叠：挡位 2 下（内联器确实跑起来了）、mix 标 NEVER → main 有调用但一个都没内联，
-     * main 自己的 2 * 5 和 mix 自己的 2 * 3 都还是乘法指令。
+     * 没内联的函数也化简：挡位 2 下（内联器确实跑起来了）、mix 标 NEVER → main 有调用但一个都没内联。
+     * main 自己的 2 * 5 与 mix 自己的 2 * 3 都是与实参无关的常量表达式，照样折叠，两边都没有乘法指令；
+     * 依赖实参的 a + 6 + b 留在 mix 里运行。
      */
     {
         _Module m;
@@ -2093,28 +2101,31 @@ static void _check_simplify(void)
         else
         {
             _check_int("no inline: calls in main", (long long)_direct_calls(main_fn), 1);
-            _check_int("no inline: mix keeps its multiply", (long long)_count_mnemonic(mix, "MULI") + _count_mnemonic(mix, "CMULI"), 1);
-            /* main 自己的 2 * 5 也没折叠（没内联就不化简） */
-            _check_int("no inline: main keeps its multiply", (long long)(_count_mnemonic(main_fn, "MULI") + _count_mnemonic(main_fn, "CMULI")), 1);
+            _check_int("no inline: mix folds its constant multiply", (long long)_count_mnemonic(mix, "MULI") + _count_mnemonic(mix, "CMULI"), 0);
+            /* main 自己的 2 * 5 也折叠（化简不以内联为前提） */
+            _check_int("no inline: main folds its constant multiply", (long long)(_count_mnemonic(main_fn, "MULI") + _count_mnemonic(main_fn, "CMULI")), 0);
         }
         _dispose(&m);
 
-        /* 同一个函数内联之后：2 * 3 折叠掉，main 里没有乘法 */
+        /* 同一个函数内联之后：main 里没有调用，也没有乘法 */
         _Module inlined;
         const int saved = g_woort_settings.m_optimize_inline_call;
         g_woort_settings.m_optimize_inline_call = 1;
-        _compile(&_build_fold_partial, _before_mark_all, &inlined);
+        _compile(&_build_fold_partial, &_before_mark_all, &inlined);
         g_woort_settings.m_optimize_inline_call = saved;
         const _Fn* const main_inlined = _decoded(&inlined, "main");
         if (main_inlined == NULL)
             _fail("inlined: main not decoded");
         else
+        {
+            _check_int("inlined: no call in main", (long long)_direct_calls(main_inlined), 0);
             _check_int("inlined: no multiply in main", (long long)(_count_mnemonic(main_inlined, "MULI") + _count_mnemonic(main_inlined, "CMULI")), 0);
+        }
         const _Fn* const mix_inlined = _decoded(&inlined, "mix");
         if (mix_inlined == NULL)
             _fail("inlined: mix not decoded");
         else
-            _check_int("inlined: mix itself keeps its multiply", (long long)(_count_mnemonic(mix_inlined, "MULI") + _count_mnemonic(mix_inlined, "CMULI")), 1);
+            _check_int("inlined: mix itself folds its multiply", (long long)(_count_mnemonic(mix_inlined, "MULI") + _count_mnemonic(mix_inlined, "CMULI")), 0);
         _dispose(&inlined);
     }
 

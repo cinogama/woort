@@ -714,7 +714,10 @@ static const long long g_expected_never_read[1] = { 12 };
 
 /* ========== 4d. 源码位置 ========== */
 
-/* x 在第 7 行，y 在（嵌套一层的）第 20 行，pop 之后回到第 7 行 */
+/*
+ * x 在第 7 行，y 在（嵌套一层的）第 20 行，pop 之后回到第 7 行。
+ * x 读自全局槽：常量表达式会被化简在编译时算掉，这里要的是留在代码里的指令。
+ */
 static void _build_srcloc(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
@@ -722,13 +725,20 @@ static void _build_srcloc(woort_IRv2Compiler* c)
     if (e == NULL)
         return;
 
+    woort_IRv2Global* const g = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "g");
+    _NOT_NULL(g);
+    if (g == NULL)
+        return;
+
+    (void)woort_IRv2_store(e, g, _int(c, 3));
+
     const woort_IRv2Value* results[2];
 
     (void)woort_IRv2_push_srcloc(main, "irv2.wo", 7, 0, 7, 9);
-    const woort_IRv2Value* const x = _add2(e, _int(c, 1), _int(c, 2));                           /* 3 */
+    const woort_IRv2Value* const x = woort_IRv2_load(e, g);                                       /* 3 */
 
     (void)woort_IRv2_push_srcloc(main, "irv2.wo", 20, 0, 20, 9);
-    const woort_IRv2Value* const y = woort_IRv2_mul(e, x, _int(c, 3));                           /* 9 */
+    const woort_IRv2Value* const y = woort_IRv2_mul(e, x, _int(c, 3));                            /* 9 */
     woort_IRv2_pop_srcloc(main);
 
     results[0] = _sub2(e, y, x);                                                                 /* 6 */

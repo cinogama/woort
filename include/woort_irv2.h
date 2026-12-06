@@ -162,7 +162,8 @@ WOORT_LIB_API void woort_IRv2_close(
  * lifetime, exactly like a low-level virtual register. Reads and writes
  * become direct register accesses and no block parameters are created for
  * variables. The debug information can then map each variable name to its
- * slot.
+ * slot. No call is inlined in this mode and a direct self-tail call keeps
+ * its frame, so that the stack looks as written.
  *
  * A read still yields the value at its read point (see
  * woort_IRv2_load_var()). A read is taken by the instruction that uses it,
@@ -199,6 +200,17 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_entry(
  * woort_ir.h, and compiled by woort_IRCompiler_finish(). The constant pool
  * of the result is then filled in: every constant, script function, closure
  * and extern symbol referenced through this compiler.
+ *
+ * On the way, finish() runs the optional optimizations of IRv2, each in its
+ * own slot: it inlines direct calls, simplifies, turns direct self-tail calls
+ * into backedges and rotates loops, and while lowering it prunes, merges,
+ * fuses and hoists. Every slot is switched by its own runtime option
+ * `--woort-optimize-<name> <0|1>`; inlining takes the level described at
+ * woort_IRv2_function_set_inline(). All slots are on by default in Release
+ * builds; Debug builds only switch tail-recursion elimination off. A slot
+ * that is off does nothing and the code takes the plain path, so IR must not
+ * depend on an optimization to be correct: with every slot off a program
+ * computes the same result, only with more instructions.
  *
  * Once this function returns, @p c is read-only: nothing more can be built
  * with it.

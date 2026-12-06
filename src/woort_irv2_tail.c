@@ -1,23 +1,20 @@
 /*
  * woort_irv2_tail.c
  *
- * 直接自尾调用改成回边。原入口块成为循环头，原来的函数参数成为它的块参数；
- * 新入口块只把 ABI 参数传进循环头。回边上的参数交给出 SSA 做并行搬运。
+ * IRv2 的一个插槽：尾递归消除（模块层·函数层）。直接自尾调用改成回边。原入口块成为循环头，
+ * 原来的函数参数成为它的块参数；新入口块只把 ABI 参数传进循环头。回边上的参数交给出 SSA 做并行搬运。
+ * 开关是 --woort-optimize-tail-recursion；调试变量模式保留调用栈帧的结构，不运行（管线不调用它）。
  */
 
 #include "woort.h"
 
+#include "woort_irv2_cfg.h"
 #include "woort_irv2_core.h"
-#include "woort_setting.h"
+#include "woort_irv2_pipeline.h"
 
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
-
-static woort_IRv2Block* _block_at(const woort_IRv2Function* f, size_t index)
-{
-    return *(woort_IRv2Block* const*)woort_vector_at(&f->m_blocks, index);
-}
 
 static /* OPTIONAL */ woort_IRv2Op* _tail_call(const woort_IRv2Block* b)
 {
@@ -42,7 +39,7 @@ static /* OPTIONAL */ woort_IRv2Op* _tail_call(const woort_IRv2Block* b)
         return NULL;
     }
 
-    /* 静态展开也可能需要读取容器或做运行时检查，不能直接拿来当边实参。 */
+    /* 静态展开也可能需要读取容器或做运行期检查，不能直接拿来当边实参。 */
     for (uint32_t i = 0; i < call->m_argc; ++i)
     {
         const woort_IRv2Value* const arg = call->m_args[i];
@@ -54,42 +51,6 @@ static /* OPTIONAL */ woort_IRv2Op* _tail_call(const woort_IRv2Block* b)
     }
 
     return call;
-}
-
-static void _visit(woort_IRv2Block* b, bool* seen, woort_IRv2Block** blocks, size_t* count)
-{
-    if (!seen[b->m_index])
-    {
-        seen[b->m_index] = true;
-        blocks[(*count)++] = b;
-    }
-}
-
-/* 按指针收集可达块，之后插入新入口时块的下标会变。 */
-static size_t _reachable(woort_IRv2Block* entry, bool* seen, woort_IRv2Block** blocks)
-{
-    size_t count = 0;
-    _visit(entry, seen, blocks, &count);
-    for (size_t next = 0; next < count; ++next)
-    {
-        const woort_IRv2Block* const b = blocks[next];
-        for (size_t i = 0; i < woort_vector_size(&b->m_ops); ++i)
-        {
-            const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
-            if (op->m_kind == WOORT_IRV2_OP_ONCE)
-                _visit(op->m_target, seen, blocks, &count);
-        }
-
-        if (b->m_terminator == WOORT_IRv2_TERM_BR)
-            _visit(b->m_term.m_target, seen, blocks, &count);
-        else if (b->m_terminator == WOORT_IRv2_TERM_COND_BR)
-        {
-            _visit(b->m_term.m_if_true, seen, blocks, &count);
-            _visit(b->m_term.m_if_false, seen, blocks, &count);
-        }
-    }
-
-    return count;
 }
 
 static bool _add_entry(woort_IRv2Function* f, woort_IRv2Block* head)
@@ -105,9 +66,6 @@ static bool _add_entry(woort_IRv2Function* f, woort_IRv2Block* head)
         woort_vector_deinit(&entry->m_ops);
         return false;
     }
-
-    for (size_t i = 0; i < woort_vector_size(&f->m_blocks); ++i)
-        _block_at(f, i)->m_index = (uint32_t)i;
 
     /* 原值的身份不变：包括别名和展开容器在内的旧操作数自然读到本轮的参数，
        使用次数也不变。真正的 ABI 参数另建，只用在新入口的出边。 */
@@ -152,59 +110,51 @@ static void _make_backedge(woort_IRv2Block* b, woort_IRv2Op* call, woort_IRv2Blo
     (void)woort_vector_pop_back(&b->m_ops);
 }
 
-static bool _tailrec(woort_IRv2Function* f)
+WOORT_NODISCARD bool _woort_IRv2_tailrec(
+    woort_IRv2Function* f,
+    _woort_IRv2Cfg* cfg,
+    bool* out_changed)
 {
+    *out_changed = false;
+
     if (f->m_variadic || f->m_captured_count != 0)
         return true;
 
     /* 常见的无候选函数不分配遍历缓冲区。 */
     const size_t count = woort_vector_size(&f->m_blocks);
     size_t first = 0;
-    while (first < count && _tail_call(_block_at(f, first)) == NULL)
+    while (first < count && _tail_call(_woort_IRv2_block_at(f, (uint32_t)first)) == NULL)
         ++first;
     if (first == count)
         return true;
 
-    bool* const seen = (bool*)calloc(count, sizeof(bool));
-    woort_IRv2Block** const blocks = (woort_IRv2Block**)malloc(count * sizeof(*blocks));
-    bool ok = seen != NULL && blocks != NULL;
-    if (ok)
-    {
-        woort_IRv2Block* const head = _block_at(f, 0);
-        const size_t reachable = _reachable(head, seen, blocks);
-        bool changed = false;
-        for (size_t i = 0; ok && i < reachable; ++i)
-        {
-            woort_IRv2Block* const b = blocks[i];
-            woort_IRv2Op* const call = _tail_call(b);
-            if (call == NULL)
-                continue;
+    if (!_woort_IRv2_cfg_ensure(cfg, _WOORT_IRV2_ANALYSIS_REACH))
+        return false;
 
-            if (!changed)
-                ok = _add_entry(f, head);
-            if (ok)
-            {
-                _make_backedge(b, call, head);
-                changed = true;
-            }
-        }
+    /* 可达块按指针收集：插入新入口时块的下标会变。缓冲区复用分析的遍历栈。 */
+    woort_IRv2Block** const blocks = (woort_IRv2Block**)cfg->m_scratch;
+    size_t reachable = 0;
+    for (uint32_t i = 0; i < woort_vector_size(&f->m_blocks); ++i)
+    {
+        if (cfg->m_reach[i])
+            blocks[reachable++] = _woort_IRv2_block_at(f, i);
     }
 
-    free(blocks);
-    free(seen);
-    return ok;
-}
-
-WOORT_NODISCARD bool _woort_IRv2_tailrec_all(woort_IRv2Compiler* c)
-{
-    if (!g_woort_settings.m_optimize_tail_recursion || c->m_debug_variables)
-        return true;
-
-    for (size_t i = 0; i < woort_vector_size(&c->m_functions); ++i)
+    woort_IRv2Block* const head = _woort_IRv2_block_at(f, 0);
+    for (size_t i = 0; i < reachable; ++i)
     {
-        if (!_tailrec(*(woort_IRv2Function* const*)woort_vector_at(&c->m_functions, i)))
+        woort_IRv2Block* const b = blocks[i];
+        woort_IRv2Op* const call = _tail_call(b);
+        if (call == NULL)
+            continue;
+
+        if (!*out_changed && !_add_entry(f, head))
             return false;
+
+        _make_backedge(b, call, head);
+        *out_changed = true;
     }
 
+    /* 下标与分析由运行器在改动之后恢复 */
     return true;
 }

@@ -66,6 +66,40 @@ WOORT_NODISCARD uint64_t woort_version_int(void)
     return g_woort_version_int;
 }
 
+/*
+    IRv2 的可选优化（插槽）：--woort-optimize-<名字> <0|1> 逐项开关。
+    下标即 woort_irv2_pass.h 里的位号；帮助里的说明与名字一一对应。
+*/
+static const char* const _optimize_pass_names[WOORT_IRV2_PASS_COUNT] = {
+    "simplify",
+    "tail-recursion",
+    "loop-rotation",
+    "param-pruning",
+    "param-coalescing",
+    "direct-write",
+    "dead-code",
+    "load-box-fusion",
+    "sinking",
+    "branch-fusion",
+    "copy-hoisting",
+    "div-check",
+};
+
+static const char* const _optimize_pass_help[WOORT_IRV2_PASS_COUNT] = {
+    "Fold constants, prune constant branches and merge straight-line blocks.",
+    "Turn direct IRv2 self-tail calls into loop backedges.",
+    "Make a loop backedge jump to the sides of the header's condition, recomputed in the latch.",
+    "Remove trivial block parameters.",
+    "Let non-interfering block parameters share a register.",
+    "Write definitions straight into the target block parameter's register.",
+    "Remove results that nobody reads.",
+    "Fuse a boxed struct field load into the cast that boxes it.",
+    "Sink single-use definitions into the call / construction that consumes them.",
+    "Fuse the integer comparison of a conditional branch into the jump.",
+    "Hoist edge copies of a conditional branch above the branch when safe.",
+    "Skip the divide-by-zero / overflow check when the divisor is a safe constant.",
+};
+
 #undef woort_init
 void woort_init(int argc, char** argv)
 {
@@ -114,8 +148,24 @@ void woort_init(int argc, char** argv)
                     level > WOORT_SETTING_INLINE_CALL_HEURISTIC ? WOORT_SETTING_INLINE_CALL_HEURISTIC :
                     level;
             }
-            else if (strcmp(setting, "woort-optimize-tail-recursion") == 0)
-                g_woort_settings.m_optimize_tail_recursion = (bool)atoi(argv[++command_idx]);
+            else if (strncmp(setting, "woort-optimize-", 15) == 0)
+            {
+                /* --woort-optimize-<pass> <0|1>: switch one IRv2 optimization pass (inline-call is handled above) */
+                const char* const name = setting + 15;
+                uint32_t pass = 0;
+                while (pass < WOORT_IRV2_PASS_COUNT && strcmp(name, _optimize_pass_names[pass]) != 0)
+                    ++pass;
+
+                if (pass == WOORT_IRV2_PASS_COUNT)
+                    woort_log("WOORT: Unknown command line option named: `%s`.\n", current_arg);
+                else
+                {
+                    const uint32_t bit = WOORT_IRV2_PASS_BIT(pass);
+                    g_woort_settings.m_optimize_passes = atoi(argv[++command_idx]) != 0
+                        ? (g_woort_settings.m_optimize_passes | bit)
+                        : (g_woort_settings.m_optimize_passes & ~bit);
+                }
+            }
             else
                 woort_log("WOORT: Unknown command line option named: `%s`.\n", current_arg);
         }
@@ -175,9 +225,11 @@ void woort_print_runtime_help(void)
     printf("        IRv2 inlining of direct calls. Default: build-dependent.\n");
     printf("        0 = off, 1 = only functions marked for inlining, 2 = plus heuristics.\n");
     printf("        2 in Release builds (NDEBUG), 0 in Debug builds.\n");
-    printf("    --woort-optimize-tail-recursion <0|1>\n");
-    printf("        Turn direct IRv2 self-tail calls into loop backedges.\n");
-    printf("        1 in Release builds (NDEBUG), 0 in Debug builds.\n");
+    printf("    --woort-optimize-<pass> <0|1>\n");
+    printf("        Switch one IRv2 optimization pass. Default: build-dependent.\n");
+    printf("        1 in Release builds (NDEBUG); 1 in Debug builds except tail-recursion (0).\n");
+    for (uint32_t pass = 0; pass < WOORT_IRV2_PASS_COUNT; ++pass)
+        printf("        %s: %s\n", _optimize_pass_names[pass], _optimize_pass_help[pass]);
 }
 void woort_shutdown(woort_ShutdownPostCallback do_after_shutdown, void* custom_data)
 {

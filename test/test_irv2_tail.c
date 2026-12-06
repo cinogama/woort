@@ -22,6 +22,19 @@ static int g_backedges;
 static int g_wrong_target;
 static const woort_IRv2Function* g_target;
 
+/* The tail-recursion pass is one switchable slot: one bit of the pass mask. */
+static bool _tail_enabled(void)
+{
+    return (g_woort_settings.m_optimize_passes & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION)) != 0;
+}
+
+static void _set_tail(bool enabled)
+{
+    const uint32_t bit = WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION);
+    g_woort_settings.m_optimize_passes = enabled ? (g_woort_settings.m_optimize_passes | bit)
+                                                 : (g_woort_settings.m_optimize_passes & ~bit);
+}
+
 static void _expect_calls_to(const woort_IRv2Function* f, int calls_off, int calls_on,
     /* OPTIONAL */ const woort_IRv2Function* target)
 {
@@ -64,7 +77,7 @@ static int _count_opcode(const char* fmt, ...)
 /* Use the common runner's pre-bootup hook, before JIT can rewrite CALL opcodes. */
 static void _check_shapes(woort_CodeEnv* cenv)
 {
-    const bool enabled = g_woort_settings.m_optimize_tail_recursion;
+    const bool enabled = _tail_enabled();
     for (size_t i = 0; i < g_shape_count; ++i)
     {
         const _Shape* const s = &g_shapes[i];
@@ -128,7 +141,7 @@ static void _build_sum(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(step, _call(step, f, next, 2));
 
     /* Exercise many more iterations once the recursive VM/JIT frames are gone. */
-    const woort_Int depth = g_woort_settings.m_optimize_tail_recursion ? 200000 : 2000;
+    const woort_Int depth = _tail_enabled() ? 200000 : 2000;
     (void)_entry(c, &e);
     const woort_IRv2Value* const result = _call2(e, f, _int(c, depth), _int(c, 7));
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, &result, 1));
@@ -290,7 +303,7 @@ static void _build_debug(woort_IRv2Compiler* c)
 
 static void _run_at(bool enabled)
 {
-    g_woort_settings.m_optimize_tail_recursion = enabled;
+    _set_tail(enabled);
     (void)printf("\nTail recursion optimization %s:\n", enabled ? "on" : "off");
     const long long depth = enabled ? 200000 : 2000;
     const long long sum[] = { depth * (depth + 1) / 2 + 7 };
@@ -443,7 +456,7 @@ static void _run_inline_matrix(void)
         g_woort_settings.m_optimize_inline_call = level;
         for (int tail = 0; tail <= 1; ++tail)
         {
-            g_woort_settings.m_optimize_tail_recursion = tail != 0;
+            _set_tail(tail != 0);
             (void)printf("\nInlining level %d, tail recursion %s:\n", level, tail ? "on" : "off");
             _run_both("inlined recursive callee", &_build_inlined_swap, &_check_shapes, NULL,
                 (const long long[]){ 32, 56, 49 }, 3);
@@ -475,7 +488,7 @@ int main(int argc, char** argv)
     for (int i = 1; i + 1 < argc; ++i)
         if (strcmp(argv[i], "--woort-optimize-tail-recursion") == 0)
             expected_setting = atoi(argv[++i]) != 0;
-    const bool configured = g_woort_settings.m_optimize_tail_recursion;
+    const bool configured = _tail_enabled();
     _check_int("default or runtime override", configured, expected_setting);
 
     /* Isolate the tail pass from the independently configurable inliner. */

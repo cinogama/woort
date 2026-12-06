@@ -1,0 +1,37 @@
+#pragma once
+
+/*
+ * woort_irv2_pass.h
+ *
+ * IRv2 的可选优化（插槽）的编号：woort_Settings::m_optimize_passes 里的一位，命令行开关
+ * --woort-optimize-<名字> <0|1> 逐项开关（名字表在 src/woort.c）。
+ * 内联不走位：它有挡位（woort_Settings::m_optimize_inline_call）。
+ * 这个文件只有编号，哪一层都可以包含。
+ */
+
+#include <stdint.h>
+
+typedef enum _woort_IRv2Pass
+{
+    WOORT_IRV2_PASS_SIMPLIFY = 0,        /* 化简：折叠常量、剪掉常量条件分支、削减平凡的块参数、合并直线块 */
+    WOORT_IRV2_PASS_TAIL_RECURSION,      /* 尾递归消除：直接自尾调用换成回边 */
+    WOORT_IRV2_PASS_LOOP_ROTATION,       /* 循环旋转 */
+    WOORT_IRV2_PASS_PARAM_PRUNING,       /* 削减平凡的块参数 */
+    WOORT_IRV2_PASS_PARAM_COALESCING,    /* 块参数共用寄存器 */
+    WOORT_IRV2_PASS_DIRECT_WRITE,        /* 定义直接写进目标块参数的寄存器 */
+    WOORT_IRV2_PASS_DEAD_CODE,           /* 删除没人用的结果 */
+    WOORT_IRV2_PASS_LOAD_BOX_FUSION,     /* 字段读取装箱融合 */
+    WOORT_IRV2_PASS_SINKING,             /* 下沉 */
+    WOORT_IRV2_PASS_BRANCH_FUSION,       /* 分支融合 */
+    WOORT_IRV2_PASS_COPY_HOISTING,       /* 搬运提前 */
+    WOORT_IRV2_PASS_DIV_CHECK,           /* 除法检查省略 */
+
+    WOORT_IRV2_PASS_COUNT
+
+} _woort_IRv2Pass;
+
+/* 插槽 pass 对应的位 */
+#define WOORT_IRV2_PASS_BIT(pass) (UINT32_C(1) << (pass))
+
+/* 全部插槽 */
+#define WOORT_IRV2_PASS_ALL (WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_COUNT) - 1u)

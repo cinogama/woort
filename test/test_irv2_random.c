@@ -19,9 +19,16 @@
  * 固定跑 IRV2_RANDOM_SEEDS 个种子（默认 200 个）；设置 IRV2_RANDOM_SEED 可以只跑一个种子并打印程序，
  * IRV2_RANDOM_TRACE 逐个打印种子。出现不一致时先把它缩小（删语句、把表达式换成常量，最多试
  * IRV2_RANDOM_REDUCE 次，默认 20000，0 为不缩小），再打印种子、缩小后的程序清单与不一致的地方。
+ *
+ * 可选的插槽（优化）是另一个维度：每个种子先按默认设置跑，再把可选的插槽全部关掉跑一遍
+ * （内联挡位 0，12 个开关全关；强制内联的标注照旧生效），关着的插槽走朴素路径，结果必须一样。
+ * IRV2_RANDOM_OFF=<掩码> 把前一组换成关掉掩码里的插槽（位号见 woort_irv2_pass.h，0x 开头是十六进制）；
+ * IRV2_RANDOM_OFF=random 时每个种子在生成程序之后自己抽一个掩码，同一个种子抽到的一定相同。
  */
 
 #include "test_irv2_common.h"
+
+#include "woort_setting.h"
 
 #include <inttypes.h>
 
@@ -2070,6 +2077,36 @@ static const char* const g_mode_names[MODE_COUNT] =
 static bool g_trace;   /* IRV2_RANDOM_TRACE：每个种子、每次运行打印一行 */
 static bool g_list;    /* 同时打印程序清单 */
 
+/* ========== 插槽配置 ========== */
+
+enum { SLOTS_FIRST, SLOTS_ALL_OFF, SLOTS_COUNT };
+
+static uint32_t g_passes_default;      /* woort_init 之后的开关（默认值随构建不同） */
+static int g_inline_default;           /* woort_init 之后的内联挡位 */
+static uint32_t g_off[SLOTS_COUNT];    /* 各组关掉的插槽 */
+static bool g_off_random;              /* IRV2_RANDOM_OFF=random：第一组的掩码每个种子现抽 */
+static char g_slots_names[SLOTS_COUNT][48];
+
+/* 应用第 slots 组的插槽设置（finish 时读 g_woort_settings） */
+static void _apply_slots(int slots)
+{
+    g_woort_settings.m_optimize_passes = g_passes_default & ~g_off[slots];
+    g_woort_settings.m_optimize_inline_call = slots == SLOTS_ALL_OFF ? WOORT_SETTING_INLINE_CALL_OFF : g_inline_default;
+}
+
+static void _name_slots(void)
+{
+    for (int slots = 0; slots < SLOTS_COUNT; ++slots)
+    {
+        if (slots == SLOTS_ALL_OFF)
+            (void)snprintf(g_slots_names[slots], sizeof(g_slots_names[slots]), "all optional slots off");
+        else if (g_off[slots] == 0)
+            (void)snprintf(g_slots_names[slots], sizeof(g_slots_names[slots]), "default slots");
+        else
+            (void)snprintf(g_slots_names[slots], sizeof(g_slots_names[slots]), "slots off 0x%x", g_off[slots]);
+    }
+}
+
 /* 生成并求值一个种子，再按各种方式发射、在解释器与 JIT 下运行、与参考结果比较 */
 static bool _check_seed(uint64_t seed, int* jit_linked)
 {
@@ -2077,6 +2114,13 @@ static bool _check_seed(uint64_t seed, int* jit_linked)
     (void)_random();
 
     _generate(&g_program);
+
+    /* 掩码在程序生成之后抽：不改变生成器读到的那一串随机数，同一种子的程序与以前相同 */
+    if (g_off_random)
+    {
+        g_off[SLOTS_FIRST] = _below(1u << WOORT_IRV2_PASS_COUNT);
+        _name_slots();
+    }
 
     if (g_trace)
     {
@@ -2105,42 +2149,47 @@ static bool _check_seed(uint64_t seed, int* jit_linked)
     const int failures_before = g_failures;
     bool listed = false;
 
-    for (int mode = 0; mode < MODE_COUNT; ++mode)
+    for (int slots = 0; slots < SLOTS_COUNT; ++slots)
     {
-        g_mode = mode;
+        _apply_slots(slots);
 
-        for (int jit = 0; jit < 2; ++jit)
+        for (int mode = 0; mode < MODE_COUNT; ++mode)
         {
-            char tag[96];
-            (void)snprintf(tag, sizeof(tag), "random(seed %" PRIu64 ", %s, %s)", seed,
-                g_mode_names[mode], jit ? "jit" : "interpreter");
-            g_run_tag = tag;
+            g_mode = mode;
 
-            if (g_trace)
+            for (int jit = 0; jit < 2; ++jit)
             {
-                (void)printf("run %s\n", tag);
-                (void)fflush(stdout);
+                char tag[160];
+                (void)snprintf(tag, sizeof(tag), "random(seed %" PRIu64 ", %s, %s, %s)", seed,
+                    g_mode_names[mode], jit ? "jit" : "interpreter", g_slots_names[slots]);
+                g_run_tag = tag;
+
+                if (g_trace)
+                {
+                    (void)printf("run %s\n", tag);
+                    (void)fflush(stdout);
+                }
+
+                *jit_linked = _run_program(jit, &_build_random, NULL, NULL, expected, g_program.m_entry_vars) || *jit_linked;
+
+                if (g_failures != failures_before && !listed)
+                {
+                    listed = true;
+                    (void)printf("---- mismatch in %s (expected:", tag);
+                    for (int32_t k = 0; k < g_program.m_entry_vars; ++k)
+                        (void)printf(" %lld", expected[k]);
+                    (void)printf(")\n");
+
+                    /* 能用「变量 + 解释器」复现就打印缩小后的程序；不能就打印原程序 */
+                    if (!_reduce())
+                        _print_program(&g_program);
+
+                    (void)fflush(stdout);
+                }
+
+                if (g_failures != failures_before)
+                    return false;
             }
-
-            *jit_linked = _run_program(jit, &_build_random, NULL, NULL, expected, g_program.m_entry_vars) || *jit_linked;
-
-            if (g_failures != failures_before && !listed)
-            {
-                listed = true;
-                (void)printf("---- mismatch in %s (expected:", tag);
-                for (int32_t k = 0; k < g_program.m_entry_vars; ++k)
-                    (void)printf(" %lld", expected[k]);
-                (void)printf(")\n");
-
-                /* 能用「变量 + 解释器」复现就打印缩小后的程序；不能就打印原程序 */
-                if (!_reduce())
-                    _print_program(&g_program);
-
-                (void)fflush(stdout);
-            }
-
-            if (g_failures != failures_before)
-                return false;
         }
     }
 
@@ -2181,6 +2230,22 @@ int main(int argc, char** argv)
         g_list = true;
     }
 
+    /* 插槽配置：默认设置（或 IRV2_RANDOM_OFF 指定的），加上全部关掉 */
+    g_passes_default = g_woort_settings.m_optimize_passes;
+    g_inline_default = g_woort_settings.m_optimize_inline_call;
+
+    const char* const off = getenv("IRV2_RANDOM_OFF");
+    if (off != NULL && strcmp(off, "random") == 0)
+        g_off_random = true;
+    else if (off != NULL)
+        g_off[SLOTS_FIRST] = (uint32_t)strtoul(off, NULL, 0);
+
+    g_off[SLOTS_ALL_OFF] = WOORT_IRV2_PASS_ALL;
+    _name_slots();
+    (void)printf("slot settings: %s; %s\n",
+        g_off_random ? "a random mask per seed (IRV2_RANDOM_OFF=random)" : g_slots_names[SLOTS_FIRST],
+        g_slots_names[SLOTS_ALL_OFF]);
+
     int jit_linked = 0;
     uint64_t passed = 0;
 
@@ -2191,8 +2256,8 @@ int main(int argc, char** argv)
     }
 
     if (passed == seeds)
-        (void)printf("ok random: %" PRIu64 " seeds x %d emission modes%s\n", seeds, MODE_COUNT,
-            jit_linked ? " [jit linked]" : "");
+        (void)printf("ok random: %" PRIu64 " seeds x %d emission modes x %d slot settings%s\n", seeds, MODE_COUNT,
+            SLOTS_COUNT, jit_linked ? " [jit linked]" : "");
     else
         (void)printf("FAIL random: %" PRIu64 " of %" PRIu64 " seeds mismatched\n", seeds - passed, seeds);
 

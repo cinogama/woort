@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#include "woort_irv2_pass.h"
+
 typedef enum _woort_HaltPanicVMMode
 {
     WOORT_HALT_PANIC_VM_MODE_DONOT_HALT,
@@ -29,6 +31,9 @@ typedef enum _woort_HaltPanicVMMode
 #define WOORT_SETTING_INLINE_CALL_MARKED   1
 #define WOORT_SETTING_INLINE_CALL_HEURISTIC 2
 
+/*
+ * IRv2 其余的可选优化（woort_irv2_pass.h 的 _woort_IRv2Pass），一位一个：m_optimize_passes 里为 1 的运行。
+ */
 typedef struct woort_Settings
 {
     bool                    m_enable_jit;
@@ -36,7 +41,7 @@ typedef struct woort_Settings
     _woort_HaltPanicVMMode  m_halt_panic_vm_mode;
     size_t                  m_max_reserved_memory_in_mb;
     int                     m_optimize_inline_call;
-    bool                    m_optimize_tail_recursion;
+    uint32_t                m_optimize_passes;
 } woort_Settings;
 
 extern woort_Settings g_woort_settings;

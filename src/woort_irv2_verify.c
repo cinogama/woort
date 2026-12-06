@@ -1,13 +1,17 @@
 /*
  * woort_irv2_verify.c
  *
- * Debug 构建下的 IR 校验：可达块都有终结指令，入口块没有前驱，
- * 每个操作数都被它的定义支配。Release 构建不校验（误用的结果未定义）。
- * 支配树由 lowering 常规计算（出 SSA 也要用），这里只拿来查。
+ * Debug 构建下的 IR 校验：可达块都有终结指令，入口块没有前驱，每个操作数都被它的定义支配。
+ * Release 构建不校验（误用的结果未定义）。
+ *
+ *   - _woort_IRv2_verify：IR 基础层的校验，只看 IR 本身与 CFG 分析——模块层的插槽改动了 IR 之后由运行器调用
+ *     （woort_irv2_pipeline.c）；
+ *   - _woort_IRv2_verify_lowered：下降层的校验，连同变量提升追加的边实参一起查——下降核心与运行器调用。
  */
 
 #include "woort.h"
 
+#include "woort_irv2_cfg.h"
 #include "woort_irv2_core.h"
 #include "woort_irv2_lower.h"
 
@@ -15,7 +19,13 @@
 
 #ifdef NDEBUG
 
-WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2Cfg* cfg)
+{
+    (void)cfg;
+    return true;
+}
+
+WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const _woort_IRv2LowerFunc* L)
 {
     (void)L;
     return true;
@@ -28,7 +38,7 @@ WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2LowerFunc* L)
  * 当前块的值必须在 b 之前的那条指令里定义，所以 position 给出使用点的指令下标。
  */
 static bool _check_use(
-    const _woort_IRv2LowerFunc* L,
+    const _woort_IRv2Cfg* cfg,
     const woort_IRv2Block* b,
     uint32_t position,
     const woort_IRv2Value* root)
@@ -54,7 +64,7 @@ static bool _check_use(
             return root->m_def_op < position;
         }
 
-        return _woort_IRv2_dominates(L, def, b);
+        return _woort_IRv2_cfg_dominates(cfg, def->m_index, b->m_index);
     }
 
     /* 常量、参数、捕获在函数入口都有 */
@@ -62,7 +72,7 @@ static bool _check_use(
 }
 
 static bool _check_op(
-    const _woort_IRv2LowerFunc* L,
+    const _woort_IRv2Cfg* cfg,
     const woort_IRv2Block* b,
     uint32_t position,
     const woort_IRv2Op* op,
@@ -74,7 +84,7 @@ static bool _check_op(
 
     for (size_t i = 0; i < woort_vector_size(operands); ++i)
     {
-        if (!_check_use(L, b, position,
+        if (!_check_use(cfg, b, position,
                 *(const woort_IRv2Value* const*)woort_vector_at(operands, i)))
         {
             return false;
@@ -85,35 +95,65 @@ static bool _check_op(
     return true;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2Cfg* cfg)
 {
+    const woort_IRv2Function* const f = cfg->m_f;
+    assert(f != NULL);
+    assert((cfg->m_valid & _WOORT_IRV2_ANALYSIS_ALL) == _WOORT_IRV2_ANALYSIS_ALL);
+
     woort_Vector operands;
     woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
-    /* 入口块不能是跳转目标 */
-    bool ok = L->m_infos[0].m_pred_count == 0;
+    bool ok = true;
 
+    for (uint32_t i = 0; ok && i < woort_vector_size(&f->m_blocks); ++i)
+    {
+        if (!cfg->m_reach[i])
+            continue;
+
+        const woort_IRv2Block* const b = _woort_IRv2_block_at(f, i);
+
+        /* 入口块不能是跳转目标 */
+        for (uint32_t n = 0; ok; ++n)
+        {
+            const woort_IRv2Block* const target = _woort_IRv2_successor(b, n);
+            if (target == NULL)
+                break;
+
+            ok = target->m_index != 0;
+        }
+
+        ok = ok && b->m_terminator != WOORT_IRv2_TERM_NONE;
+
+        for (uint32_t k = 0; ok && k < woort_vector_size(&b->m_ops); ++k)
+        {
+            ok = _check_op(cfg, b, k, (const woort_IRv2Op*)woort_vector_at(&b->m_ops, k),
+                WOORT_IRv2_TERM_NONE, &operands);
+        }
+
+        /* 终结指令的操作数在块尾使用：块里的定义都在它之前 */
+        ok = ok && _check_op(cfg, b, UINT32_MAX, &b->m_term, b->m_terminator, &operands);
+    }
+
+    assert(ok && "invalid IRv2 function: an unterminated reachable block, "
+                 "the entry block is a branch target, or a value is used where its definition does not dominate");
+
+    woort_vector_deinit(&operands);
+    return ok;
+}
+
+WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const _woort_IRv2LowerFunc* L)
+{
+    bool ok = _woort_IRv2_verify(&L->m_cfg);
+
+    /* 变量提升追加的实参同样在块尾可用：变量提升之后才查得到 */
     for (uint32_t i = 0; ok && i < L->m_block_count; ++i)
     {
         if (!L->m_infos[i].m_reachable)
             continue;
 
-        const woort_IRv2Block* const b =
-            *(const woort_IRv2Block* const*)woort_vector_at(&L->m_f->m_blocks, i);
-
-        ok = b->m_terminator != WOORT_IRv2_TERM_NONE;
-
-        for (uint32_t k = 0; ok && k < woort_vector_size(&b->m_ops); ++k)
-        {
-            ok = _check_op(L, b, k, (const woort_IRv2Op*)woort_vector_at(&b->m_ops, k),
-                WOORT_IRv2_TERM_NONE, &operands);
-        }
-
-        /* 终结指令的操作数在块尾使用：块里的定义都在它之前 */
-        ok = ok && _check_op(L, b, UINT32_MAX, &b->m_term, b->m_terminator, &operands);
-
-        /* 变量提升追加的实参同样在块尾可用：变量提升之后才查得到 */
-        const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
+        const woort_IRv2Block* const b = _woort_IRv2_block_at(L->m_f, i);
+        const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
         for (size_t k = 0; ok && k < woort_vector_size(&info->m_edges); ++k)
         {
             const _woort_IRv2Edge* const edge =
@@ -121,16 +161,15 @@ WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2LowerFunc* L)
 
             for (size_t j = 0; ok && j < woort_vector_size(&edge->m_promoted); ++j)
             {
-                ok = _check_use(L, b, UINT32_MAX,
+                ok = _check_use(&L->m_cfg, b, UINT32_MAX,
                     _woort_IRv2_root(*(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j)));
             }
         }
     }
 
-    assert(ok && "invalid IRv2 function: an unterminated reachable block, "
-                 "the entry block is a branch target, or a value is used where its definition does not dominate");
+    assert(ok && "invalid IRv2 function: an unterminated reachable block, the entry block is a branch target, "
+                 "or a value is used where its definition does not dominate");
 
-    woort_vector_deinit(&operands);
     return ok;
 }
 

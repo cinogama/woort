@@ -391,7 +391,6 @@ struct woort_IRv2Function
     bool m_exported;
     bool m_used_as_template;        /* 被 mk_closure 当作模板：finish 时要给它分配闭包常量 */
     woort_IRv2InlineMode m_inline;  /* 调用方对它的内联标注 */
-    bool m_inlined;                 /* finish 时有调用被内联进了这个函数 */
     uint32_t m_param_count;
     uint32_t m_captured_count;
 
@@ -533,6 +532,41 @@ void _woort_IRv2_use(
     const woort_IRv2Value* value);
 
 /*
+ * 把一条指令（terminator 为 WOORT_IRV2_TERM_NONE 时是普通指令，否则是块的终结指令）
+ * 的全部操作数的根追加到 out（元素为 const woort_IRv2Value*）：展开值给被展开的容器，
+ * 别名跟到底。返回 false 表示 OOM。
+ */
+WOORT_NODISCARD bool _woort_IRv2_operands(
+    const woort_IRv2Op* op,
+    woort_IRv2Terminator terminator,
+    woort_Vector* out);
+
+/*
+ * 一条指令（或终结指令）读 value 的次数（操作数里出现几次）。operands 是调用方的缓冲区，
+ * 会被清空。返回 -1 表示 OOM。
+ */
+WOORT_NODISCARD int _woort_IRv2_count_reads(
+    const woort_IRv2Op* op,
+    woort_IRv2Terminator terminator,
+    const woort_IRv2Value* value,
+    woort_Vector* operands);
+
+/* 块列表里第 i 个块（下标必须有效） */
+WOORT_NODISCARD woort_IRv2Block* _woort_IRv2_block_at(
+    const woort_IRv2Function* f,
+    uint32_t i);
+
+/* 块里第 i 条指令 */
+WOORT_NODISCARD const woort_IRv2Op* _woort_IRv2_op_at(
+    const woort_IRv2Block* b,
+    size_t i);
+
+/* 块里第 i 条指令，可写的（改指令不改块） */
+WOORT_NODISCARD woort_IRv2Op* _woort_IRv2_op_at_mutable(
+    const woort_IRv2Block* b,
+    size_t i);
+
+/*
  * 往块里追加一条指令并清零，填好种类、源码位置，以及它之前的调用与内存写位置。
  * 块已经终结时 assert。返回 NULL 表示 OOM。
  */
@@ -575,19 +609,3 @@ WOORT_NODISCARD bool _woort_IRv2_is_consumer(woort_IRv2OpKind kind);
  * 调用的先后不能变，陷入之前已经发生的副作用也不能变。
  */
 WOORT_NODISCARD bool _woort_IRv2_is_barrier(woort_IRv2OpKind kind);
-
-/* ========================================================================
- * finish 期间的内联（woort_irv2_inline.c）
- * ======================================================================== */
-
-/*
- * 把模块里的直接调用（WOORT_IRV2_OP_CALL）按 g_woort_settings.m_optimize_inline_call 的挡位内联进调用方，
- * 再对内联过的函数折叠常量、剪掉常量条件分支、合并直线块。在 lowering 之前调用；
- * 挡位为 0、调试变量模式或者一个调用也没内联时什么都不改。返回 false 表示 OOM。
- */
-WOORT_NODISCARD bool _woort_IRv2_inline_all(
-    woort_IRv2Compiler* c);
-
-/* 内联之后、lowering 之前，把满足条件的直接自尾调用换成回边。OOM 返回 false。 */
-WOORT_NODISCARD bool _woort_IRv2_tailrec_all(
-    woort_IRv2Compiler* c);

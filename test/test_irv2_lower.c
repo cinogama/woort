@@ -1242,8 +1242,8 @@ static void _check_nested_constructs(void)
  * 它们的结果原本留在寄存器里，由一条 MOV 写进窗口槽；LIR 在栈槽分配之后把这条 MOV 并进
  * 生产者（见 doc/ir.md）。直接用 LIR 接口构造的各种边界情形在 test_ir_mov_fold.c 里。
  *
- *   q_args   bar3(v[1], 17 / 3, pair2(w[2], 17 % 5))
- *            w[2] 与 17 % 5 直接写进 pair2 的实参槽；v[1] 与 17 / 3 排在 pair2 的调用之前，
+ *   q_args   bar3(v[1], v[2] / 3, pair2(w[2], w[1] % 5))
+ *            w[2] 与 w[1] % 5 直接写进 pair2 的实参槽；v[1] 与 v[2] / 3 排在 pair2 的调用之前，
  *            调用会把窗口槽当实参读走，它们的结果仍然经 MOV 进 bar3 的实参槽
  *   q_chain  bar3(pair2(1, 2), 3, 4)
  *            pair2 的结果（RESULT）直接写进 bar3 的第 0 个实参槽
@@ -1280,7 +1280,10 @@ static woort_IRv2Function* _make_pair2(woort_IRv2Compiler* c)
     return f;
 }
 
-/* q_args: v = [10, 11, 12]; w = [20, 21, 22]; return bar3(v[1], 17 / 3, pair2(w[2], 17 % 5));   1372 */
+/*
+ * q_args: v = [10, 11, 12]; w = [20, 21, 22]; return bar3(v[1], v[2] / 3, pair2(w[2], w[1] % 5));   1361
+ * 除法与取余的被除数读自向量：常量会被化简在编译时算掉，这里要的是运行期的指令。
+ */
 static woort_IRv2Function* _build_q_args(
     woort_IRv2Compiler* c, const woort_IRv2Function* bar3, const woort_IRv2Function* pair2)
 {
@@ -1295,11 +1298,13 @@ static woort_IRv2Function* _build_q_args(
     woort_IRv2Value* const w = woort_IRv2_mk_vec(e, w_items, 3);
 
     const woort_IRv2Value* const a0 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, 1), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT); /* 11 */
-    const woort_IRv2Value* const a1 = woort_IRv2_div(e, _int(c, 17), _int(c, 3));          /* 5 */
+    const woort_IRv2Value* const a1 = woort_IRv2_div(e,
+        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, 2), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT), _int(c, 3)); /* 12 / 3 = 4 */
     const woort_IRv2Value* const p0 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, w, _int(c, 2), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT); /* 22 */
-    const woort_IRv2Value* const p1 = woort_IRv2_mod(e, _int(c, 17), _int(c, 5));          /* 2 */
+    const woort_IRv2Value* const p1 = woort_IRv2_mod(e,
+        woort_IRv2_unbox(e, woort_IRv2_index_vec(e, w, _int(c, 1), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT), _int(c, 5)); /* 21 % 5 = 1 */
     const woort_IRv2Value* const inner[2] = { p0, p1 };
-    const woort_IRv2Value* const a2 = _call(e, pair2, inner, 2);                 /* 222 */
+    const woort_IRv2Value* const a2 = _call(e, pair2, inner, 2);                 /* 221 */
 
     const woort_IRv2Value* const args[3] = { a0, a1, a2 };
     (void)woort_IRv2_ret(e, _call(e, bar3, args, 3));
@@ -1343,18 +1348,19 @@ static void _build_fold(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_fold[2] = { 1372, 1234 };
+static const long long g_expected_fold[2] = { 1361, 1234 };
 
 /*
  * q_args（入口预留 10 格：7 个寄存器 + 3 格窗口，读序 k 的槽在 [SB -9 + k]）：
- *   两个向量各构造进一个寄存器；v[1]、17 / 3 的结果留在寄存器 [SB -5]、[SB -2]；
- *   w[2]、17 % 5 直接写进 pair2 的实参槽 [SB -9]、[SB -8]；pair2 的结果写进 bar3 的读序 2；
- *   v[1]、17 / 3 的结果经两条 MOV 进 bar3 的读序 0、1。
+ *   两个向量各构造进一个寄存器；v[1]、v[2] / 3 的结果留在寄存器 [SB -6]、[SB -4]；
+ *   w[2]、w[1] % 5 直接写进 pair2 的实参槽 [SB -9]、[SB -8]；pair2 的结果写进 bar3 的读序 2；
+ *   v[1]、v[2] / 3 的结果经两条 MOV 进 bar3 的读序 0、1。
+ *   被除数是只读一次的寄存器，除法就地做（CDIVI）。
  */
 static const char* const g_seq_q_args[] =
-    { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "MKVECNP", "LOAD", "LOAD",
-      "LOAD", "MKVECNP", "LDIDVECX", "UNBOXDYN", "DIVI", "LDIDVECX", "UNBOXDYN", "MODI", "CALLNWO",
-      "RESULT", "MOV", "MOV", "CALLNWO", "RESULT", "RETVS" };
+    { "PUSHRCHK", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "LOAD", "MKVECNP", "LOAD", "LOAD",
+      "LOAD", "MKVECNP", "LDIDVECX", "UNBOXDYN", "LDIDVECX", "UNBOXDYN", "CDIVI", "LDIDVECX", "UNBOXDYN",
+      "LDIDVECX", "UNBOXDYN", "MODI", "CALLNWO", "RESULT", "MOV", "MOV", "CALLNWO", "RESULT", "RETVS" };
 
 /* q_chain（预留 4 格：2 个寄存器 + 2 格窗口）：pair2 的 RESULT 直接写进 bar3 的读序 0 [SB -3] */
 static const char* const g_seq_q_chain[] =
@@ -1408,12 +1414,18 @@ static void _check_fold(void)
             _expect_sequence(fn, g_seq_q_args, sizeof(g_seq_q_args) / sizeof(char*));
 
             /* v[1] 拆箱后留在寄存器，w[2] 拆箱时直接写进 pair2 的实参槽。 */
-            _expect_dst(fn, 15, "UNBOXDYN", -5);
-            _expect_dst(fn, 16, "DIVI", -2);
-            _expect_dst(fn, 18, "UNBOXDYN", -9);
-            _expect_dst(fn, 19, "MODI", -8);
-            _expect_dst(fn, 22, "MOV", -8);
-            _expect_dst(fn, 23, "MOV", -9);
+            _expect_dst(fn, 14, "UNBOXDYN", -6);
+
+            /* CDIVI 就地做：被除数所在的寄存器就是结果（目的地是第一个槽，不是最后一个） */
+            int32_t quotient = 0;
+            if (!_is_mnemonic(&fn->m_ins[17], "CDIVI") || !_sb_offset(&fn->m_ins[17], 0, &quotient) || quotient != -4)
+                _fail("fold: %s: instruction 17 is \"%s\", expected CDIVI with the quotient in [SB -4]",
+                    _name(fn), fn->m_ins[17].m_text);
+
+            _expect_dst(fn, 19, "UNBOXDYN", -9);
+            _expect_dst(fn, 22, "MODI", -8);
+            _expect_dst(fn, 25, "MOV", -8);
+            _expect_dst(fn, 26, "MOV", -9);
 
             if (_count_mnemonic(fn, "MOV") != 2)
                 _fail("fold(q_args): %u MOV, expected 2 (only the two results that precede pair2's call)",
@@ -2437,7 +2449,13 @@ static void _check_debug(void)
     _run_both("debug", &_build_debug, NULL, NULL, g_expected_debug, 2);
 }
 
-/* v = 1; old = v; v = 2; return [old, v]：读取点之后又写 v，old 用的是读取点先读出来的副本 */
+/*
+ * v = g; old = v; v = 2; return [old, v]：读取点之后又写 v，old 用的是读取点先读出来的副本。
+ * 第一次写进去的是全局槽里的值（运行之前由宿主放上 1）：写进去的若是常量，化简会把读取直接换成
+ * 那个常量，就没有副本了。
+ */
+static woort_IRv2Global* g_home_global;
+
 static void _build_debug_home(woort_IRv2Compiler* c)
 {
     woort_IRv2_set_debug_variables(c, true);
@@ -2447,8 +2465,13 @@ static void _build_debug_home(woort_IRv2Compiler* c)
     if (main == NULL)
         return;
 
+    g_home_global = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "g");
+    _NOT_NULL(g_home_global);
+    if (g_home_global == NULL)
+        return;
+
     woort_IRv2Variable* const v = _variable(main, "v");
-    _store(e, v, _int(c, 1));
+    _store(e, v, woort_IRv2_load(e, g_home_global));
     const woort_IRv2Value* const old = _load(e, v);
     _store(e, v, _int(c, 2));
 
@@ -2457,6 +2480,18 @@ static void _build_debug_home(woort_IRv2Compiler* c)
 }
 
 static const long long g_expected_debug_home[2] = { 1, 2 };
+
+/* 运行之前：全局槽里放上 1 */
+static void _fill_debug_home(woort_CodeEnv* cenv)
+{
+    bool locked = woort_GC_sync_marking_lock();
+
+    woort_Value value;
+    value.m_integer = 1;
+    woort_CodeEnv_set_static_value(cenv, woort_IRv2_global_index(g_home_global), &value);
+
+    if (locked) woort_GC_sync_marking_unlock();
+}
 
 /*
  * 调试模式：读取点先读出来的副本是一条读变量槽的 MOV，它不能把紧挨在前面那次写并走
@@ -2493,7 +2528,7 @@ static void _check_debug_home(void)
                 (const woort_LocalVarRecord*)woort_vector_at(records, 0);
             const int32_t home = record->m_ir_value->m_assigned_stack_offset;
 
-            size_t stores = 0;   /* 写进变量的槽的常量装载（v = 1 与 v = 2） */
+            size_t stores = 0;   /* 写进变量的槽的装载（v = g 读出来的全局槽，与 v = 2 的常量） */
             size_t copies = 0;   /* 从变量的槽读出来的 MOV（读取点的副本） */
 
             for (size_t i = 0; i < main->m_count; ++i)
@@ -2507,7 +2542,7 @@ static void _check_debug_home(void)
 
             if (stores != 2)
                 _fail("debug home(main): \"v\" lives in [SB %d], where %u constant loads write, expected 2 "
-                    "(v = 1 must land in the slot, not only in the copy taken at the read point)",
+                    "(v = g must land in the slot, not only in the copy taken at the read point)",
                     home, (unsigned)stores);
 
             if (copies != 1)
@@ -2519,7 +2554,7 @@ static void _check_debug_home(void)
     _dispose(&module);
 
     _report("debug home", failures_before, 0);
-    _run_both("debug home", &_build_debug_home, NULL, NULL, g_expected_debug_home, 2);
+    _run_both("debug home", &_build_debug_home, &_fill_debug_home, NULL, g_expected_debug_home, 2);
 }
 
 /* ========== 7. 出 SSA ========== */

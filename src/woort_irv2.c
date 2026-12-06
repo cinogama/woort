@@ -1,8 +1,9 @@
 /*
  * woort_irv2.c
  *
- * IRv2 的构建 API：编译器、常量、函数、基本块、变量，以及两个构建文件共用的内部工具。
- * 指令在 woort_irv2_ops.c；finish()（校验、变量提升、lowering）在 woort_irv2_lower.c。
+ * IRv2 的构建 API：编译器、常量、函数、基本块、变量，以及两个构建文件共用的内部工具，
+ * 另有各层都要用的指令操作数查询（_woort_IRv2_operands）。
+ * 指令在 woort_irv2_ops.c；finish() 的流程在 woort_irv2_lower.c，层级见 doc/irv2.md 的「层级框架」。
  */
 
 #include "woort.h"
@@ -317,6 +318,169 @@ void _woort_IRv2_use(
     _woort_IRv2_check_type(root->m_type);
 
     ++((woort_IRv2Value*)root)->m_use_count;
+}
+
+/* 把一个操作数的根追加到列表：展开值给被展开的容器，别名跟到底 */
+static bool _push_root(
+    woort_Vector* out,
+    const woort_IRv2Value* v)
+{
+    if (v->m_kind == WOORT_IRv2_VALUE_SPREAD ||
+        v->m_kind == WOORT_IRv2_VALUE_SPREAD_REST ||
+        v->m_kind == WOORT_IRv2_VALUE_SPREAD_STRUCT)
+    {
+        v = v->m_a;
+    }
+
+    v = _woort_IRv2_root(v);
+    return woort_vector_push_back(out, 1, &v);
+}
+
+static bool _push_roots(
+    woort_Vector* out,
+    /* OPTIONAL */ const woort_IRv2Value* const* values,
+    uint32_t count)
+{
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        if (!_push_root(out, values[i]))
+            return false;
+    }
+
+    return true;
+}
+
+WOORT_NODISCARD bool _woort_IRv2_operands(
+    const woort_IRv2Op* op,
+    woort_IRv2Terminator terminator,
+    woort_Vector* out)
+{
+    if (terminator != WOORT_IRv2_TERM_NONE)
+    {
+        switch (terminator)
+        {
+        case WOORT_IRv2_TERM_BR:
+            return _push_roots(out, op->m_args, op->m_argc);
+
+        case WOORT_IRv2_TERM_COND_BR:
+            return _push_root(out, op->m_a) &&
+                _push_roots(out, op->m_args, op->m_argc) &&
+                _push_roots(out, op->m_args2, op->m_argc2);
+
+        case WOORT_IRv2_TERM_RET:
+            return op->m_a == NULL || _push_root(out, op->m_a);
+
+        default:
+            assert(false && "unknown terminator");
+            return false;
+        }
+    }
+
+    switch (op->m_kind)
+    {
+    case WOORT_IRV2_OP_STORE_VAR:
+    case WOORT_IRV2_OP_STORE:
+    case WOORT_IRV2_OP_MKPVALUE:
+    case WOORT_IRV2_OP_LOADPVALUE:
+    case WOORT_IRV2_OP_NEG:
+    case WOORT_IRV2_OP_NOT:
+    case WOORT_IRV2_OP_CAST:
+    case WOORT_IRV2_OP_UNBOX:
+    case WOORT_IRV2_OP_CHECK:
+    case WOORT_IRV2_OP_ASSERT_TYPE:
+    case WOORT_IRV2_OP_MKUNION:
+    case WOORT_IRV2_OP_ASTORE:
+    case WOORT_IRV2_OP_PANIC:
+        return _push_root(out, op->m_a);
+
+    case WOORT_IRV2_OP_ADD:
+    case WOORT_IRV2_OP_SUB:
+    case WOORT_IRV2_OP_MUL:
+    case WOORT_IRV2_OP_DIV:
+    case WOORT_IRV2_OP_MOD:
+    case WOORT_IRV2_OP_CMP:
+    case WOORT_IRV2_OP_AND:
+    case WOORT_IRV2_OP_OR:
+    case WOORT_IRV2_OP_STOREPVALUE:
+    case WOORT_IRV2_OP_CAS:
+        return _push_root(out, op->m_a) && _push_root(out, op->m_b);
+
+    /* 结构体的字段号是立即数，没有下标值 */
+    case WOORT_IRV2_OP_GET:
+    case WOORT_IRV2_OP_SET:
+    case WOORT_IRV2_OP_SET_OR_INSERT:
+        return _push_root(out, op->m_a) && (op->m_b == NULL || _push_root(out, op->m_b)) &&
+            (op->m_c == NULL || _push_root(out, op->m_c));
+
+    case WOORT_IRV2_OP_MKVEC:
+    case WOORT_IRV2_OP_MKMAP:
+    case WOORT_IRV2_OP_MKSTRUCT:
+    case WOORT_IRV2_OP_MKCLOSURE:
+    case WOORT_IRV2_OP_CALL:
+    case WOORT_IRV2_OP_CALL_VALUE:
+        /* CALL_VALUE 的被调方在 m_a 里 */
+        return (op->m_kind != WOORT_IRV2_OP_CALL_VALUE || _push_root(out, op->m_a)) &&
+            _push_roots(out, op->m_args, op->m_argc);
+
+    case WOORT_IRV2_OP_CALL_NATIVE:
+        return _push_roots(out, op->m_args, op->m_argc);
+
+    case WOORT_IRV2_OP_LOAD:
+    case WOORT_IRV2_OP_ALOAD:
+    case WOORT_IRV2_OP_PACKARGS:
+    case WOORT_IRV2_OP_ONCE:
+    case WOORT_IRV2_OP_DEBUGTRAP:
+    case WOORT_IRV2_OP_NOP:
+        return true;
+
+    default:
+        assert(false && "unknown instruction");
+        return false;
+    }
+}
+
+/* 一条指令读 value 的次数（操作数里出现几次）；返回 -1 表示 OOM */
+WOORT_NODISCARD int _woort_IRv2_count_reads(
+    const woort_IRv2Op* op,
+    woort_IRv2Terminator terminator,
+    const woort_IRv2Value* value,
+    woort_Vector* operands)
+{
+    woort_vector_clear(operands);
+    if (!_woort_IRv2_operands(op, terminator, operands))
+        return -1;
+
+    int count = 0;
+    for (size_t k = 0; k < woort_vector_size(operands); ++k)
+    {
+        count += *(const woort_IRv2Value* const*)woort_vector_at(operands, k) == value;
+    }
+
+    return count;
+}
+
+/* 块列表里第 i 个块（下标必须有效） */
+WOORT_NODISCARD woort_IRv2Block* _woort_IRv2_block_at(
+    const woort_IRv2Function* f,
+    uint32_t i)
+{
+    return *(woort_IRv2Block* const*)woort_vector_at(&f->m_blocks, i);
+}
+
+/* 块里第 i 条指令 */
+WOORT_NODISCARD const woort_IRv2Op* _woort_IRv2_op_at(
+    const woort_IRv2Block* b,
+    size_t i)
+{
+    return (const woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
+}
+
+/* 块里第 i 条指令，可写的（改指令不改块） */
+WOORT_NODISCARD woort_IRv2Op* _woort_IRv2_op_at_mutable(
+    const woort_IRv2Block* b,
+    size_t i)
+{
+    return (woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
 }
 
 /* ========================================================================
