@@ -2257,6 +2257,71 @@ static void _check_compat(void)
     _report("compat", failures_before, 0);
 }
 
+/* ========== 常量的装箱 ========== */
+
+/* 装箱常量的检查：失败时报出是哪种常量、哪一条不成立 */
+static void _check_box(bool condition, const char* name, const char* what)
+{
+    if (!condition)
+        _fail("%s: %s", name, what);
+}
+
+/*
+ * 标量装箱才登记常量。本身就是装箱的常量（NIL、STRING、STRUCT、闭包）：woort_IRv2_const_box 得到的是
+ * 同一个常量池槽的 DYN 视图——不新增常量，每次都是同一个值。
+ */
+static void _check_const_box(void)
+{
+    const int failures_before = g_failures;
+    g_run_tag = "const box";
+
+    woort_IRv2Compiler* const c = woort_IRv2_compiler();
+    if (c == NULL)
+    {
+        _fail("compiler: out of memory");
+        return;
+    }
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "f", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    (void)woort_IRv2_ret(e, woort_IRv2_param(f, 0));
+
+    const woort_IRv2Value* const fields[1] = { _int(c, 7) };
+    const woort_IRv2Value* const originals[4] = {
+        _nil(c),
+        _string(c, "ab"),
+        woort_IRv2_const_struct(c, fields, 1),
+        woort_IRv2_const_closure(c, f),
+    };
+    const char* const names[4] = { "nil", "string", "struct", "closure" };
+
+    /* 标量：登记一条装箱的常量 */
+    const woort_IRv2Value* const one = _int(c, 1);
+    const size_t before_scalar = woort_vector_size(&c->m_constants);
+    const woort_IRv2Value* const boxed_int = woort_IRv2_const_box(c, one);
+    _check_int("int adds a constant",
+        boxed_int != NULL ? (long long)woort_vector_size(&c->m_constants) - (long long)before_scalar : -1, 1);
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const size_t before = woort_vector_size(&c->m_constants);
+        const woort_IRv2Value* const boxed = woort_IRv2_const_box(c, originals[i]);
+        if (boxed == NULL)
+        {
+            _fail("%s: out of memory", names[i]);
+            continue;
+        }
+
+        _check_box(woort_IRv2_type_of(boxed) == WOORT_IRv2_TYPE_DYN, names[i], "type is DYN");
+        _check_box(woort_vector_size(&c->m_constants) == before, names[i], "no constant added");
+        _check_box(boxed->m_index == originals[i]->m_index, names[i], "same pool slot");
+        _check_box(woort_IRv2_const_box(c, originals[i]) == boxed, names[i], "same value every time");
+    }
+
+    woort_IRv2_close(c);
+    _report("const box", failures_before, 0);
+}
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -2269,7 +2334,7 @@ int main(int argc, char** argv)
     woort_init(2, settings);
     setvbuf(stdout, NULL, _IONBF, 0);
 
-    (void)printf("\n=== IRv2 inlining: levels, shapes, nested, guards, simplify, budget, compat ===\n\n");
+    (void)printf("\n=== IRv2 inlining: levels, shapes, nested, guards, simplify, budget, compat, const box ===\n\n");
 
     _check_levels();
     _check_shapes();
@@ -2278,6 +2343,7 @@ int main(int argc, char** argv)
     _check_simplify();
     _check_budget();
     _check_compat();
+    _check_const_box();
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 

@@ -2945,10 +2945,6 @@ static bool _fill_constants(const woort_IRv2Compiler* c, woort_CodeEnv* cenv)
             woort_CodeEnv_set_const_box_bool(cenv, index, e->m_int != 0);
             break;
 
-        case WOORT_IRV2_CONST_BOX_NIL:
-            /* 装箱的 nil 是零字，常量池本来就是零 */
-            break;
-
         case WOORT_IRV2_CONST_STRUCT:
             /* 成员是数据常量或闭包常量，下标都在前面，已经填好 */
             woort_CodeEnv_set_const_struct(cenv, index, e->m_struct.m_members, e->m_struct.m_count);

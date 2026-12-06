@@ -2910,12 +2910,8 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
         /* 标量装箱：按操作数自己的类型装箱（别名带着转换之后的类型），与运行期的 BOXDYN 一致 */
         if (to == WOORT_IRv2_TYPE_DYN)
         {
-            if (a == NULL || !(a->m_kind == WOORT_IRV2_CONST_INT ||
-                a->m_kind == WOORT_IRV2_CONST_REAL || a->m_kind == WOORT_IRV2_CONST_BOOL ||
-                a->m_kind == WOORT_IRV2_CONST_NIL))
-            {
+            if (a == NULL)
                 return NULL;
-            }
 
             return woort_IRv2_const_box(c, op->m_a);
         }

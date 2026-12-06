@@ -4,6 +4,7 @@
  *   1. containers —— 向量、map、结构体、union：构造、get / set / set_or_insert、常量容器、嵌套
  *   2. spreads    —— 展开：向量与结构体展开进调用与容器、装箱与不装箱、混在静态值里
  *   3. casts      —— 转换表：INT、BOOL、REAL、STRING、DYN 的装箱 / 拆箱 / 检查；别名的装箱跟着自己的类型
+ *  3b. const box  —— 装箱常量：本身就是装箱的常量（NIL、STRING、STRUCT、闭包）放行，得到同一个常量的 DYN 视图
  *   4. memory     —— 全局槽、pvalue、原子操作、once
  *   5. misc       —— 逻辑运算、整数的加减与比较、取负、除法与取余、字符串的连接与比较、NIL、union、
  *                    nop / debug_trap、type_of
@@ -427,6 +428,72 @@ static const long long g_expected_casts[38] = {
     123, 12, 1, 0, 0, 1, 54, 1, 116, 102,
     42, 42, 1, 0, 2, 1, 1, 1, 98, 1,
     3, 1, 1, 1, 1, 1, 0, 1,
+};
+
+/* ========== 3b. 装箱常量 ========== */
+
+/*
+ * 本身就是装箱的常量（NIL、STRING、STRUCT、闭包）：woort_IRv2_const_box 放行，得到类型为 DYN 的常量，
+ * 同一个常量每次得到同一个值。结果都是 INT。
+ */
+static void _build_const_box(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Type t_int = WOORT_IRv2_TYPE_INT;
+    const woort_IRv2Type t_string = WOORT_IRv2_TYPE_STRING;
+    const woort_IRv2Type t_struct = WOORT_IRv2_TYPE_STRUCT;
+    const woort_IRv2Type t_closure = WOORT_IRv2_TYPE_CLOSURE;
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const inc = _function(c, "inc", g_one_int, 1, WOORT_IRv2_TYPE_INT, &entry);
+    (void)woort_IRv2_ret(entry, _add2(entry, woort_IRv2_param(inc, 0), _int(c, 1)));
+
+    const woort_IRv2Value* const text = _string(c, "ab");
+    const woort_IRv2Value* const fields[1] = { _int(c, 7) };
+    const woort_IRv2Value* const boxed[4] = {
+        woort_IRv2_const_box(c, text),
+        woort_IRv2_const_box(c, _nil(c)),
+        woort_IRv2_const_box(c, woort_IRv2_const_struct(c, fields, 1)),
+        woort_IRv2_const_box(c, woort_IRv2_const_closure(c, inc)),
+    };
+    for (int i = 0; i < 4; ++i)
+        _NOT_NULL(boxed[i]);
+
+    /* 四个装进向量，读出来还是各自的类型 */
+    const woort_IRv2Value* const vector = woort_IRv2_mk_vec(e, boxed, 4);
+
+    const woort_IRv2Value* const results[14] = {
+        _to_int(e, woort_IRv2_check(e, boxed[0], t_string)),                                           /* 1 */
+        woort_IRv2_index_string(e, woort_IRv2_cast(e, boxed[0], t_string), _int(c, 0)),               /* 'a' */
+        _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, woort_IRv2_cast(e, boxed[0], t_string), text)), /* 1 */
+        _to_int(e, woort_IRv2_check(e, boxed[1], WOORT_IRv2_TYPE_NIL)),                                /* 1 */
+        /* 装着 nil 的 DYN 只能转成 STRING */
+        _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
+            woort_IRv2_cast(e, boxed[1], t_string), _string(c, "nil"))),                              /* 1 */
+        _to_int(e, woort_IRv2_check(e, boxed[2], t_struct)),                                           /* 1 */
+        woort_IRv2_index_struct(e, woort_IRv2_cast(e, boxed[2], t_struct), 0, t_int),                 /* 7 */
+        _to_int(e, woort_IRv2_check(e, boxed[3], t_closure)),                                          /* 1 */
+        /* call_value 要 CLOSURE 类型的被调方：从 DYN 拆回来 */
+        _call_value(e, woort_IRv2_cast(e, boxed[3], t_closure), WOORT_IRv2_TYPE_INT, fields, 1),      /* 8 */
+        _int(c, woort_IRv2_const_box(c, text) == boxed[0] ? 1 : 0),                                    /* 1 */
+        _to_int(e, woort_IRv2_check(e,
+            woort_IRv2_index_vec(e, vector, _int(c, 0), WOORT_IRv2_TYPE_DYN), t_string)),             /* 1 */
+        _to_int(e, woort_IRv2_check(e,
+            woort_IRv2_index_vec(e, vector, _int(c, 1), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_NIL)),   /* 1 */
+        _to_int(e, woort_IRv2_check(e,
+            woort_IRv2_index_vec(e, vector, _int(c, 2), WOORT_IRv2_TYPE_DYN), t_struct)),             /* 1 */
+        _to_int(e, woort_IRv2_check(e,
+            woort_IRv2_index_vec(e, vector, _int(c, 3), WOORT_IRv2_TYPE_DYN), t_closure)),            /* 1 */
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 14));
+}
+
+static const long long g_expected_const_box[14] = {
+    1, 97, 1, 1, 1, 1, 7, 1, 8, 1, 1, 1, 1, 1,
 };
 
 /* ========== 4. 全局槽、pvalue、原子操作、once ========== */
@@ -1441,6 +1508,7 @@ int main(int argc, char** argv)
     _run_both("containers", _build_containers, NULL, NULL, g_expected_containers, 39);
     _run_both("spreads", _build_spreads, NULL, NULL, g_expected_spreads, 17);
     _run_both("casts", _build_casts, NULL, NULL, g_expected_casts, 38);
+    _run_both("const box", _build_const_box, NULL, NULL, g_expected_const_box, 14);
     _run_both("memory", _build_memory, NULL, &_after_memory, g_expected_memory, 9);
     _run_both("misc", _build_misc, NULL, NULL, g_expected_misc, 25);
     _run_both("never read", _build_never_read, NULL, NULL, g_expected_never_read, 1);

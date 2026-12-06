@@ -34,13 +34,12 @@ typedef enum woort_IRv2ConstKind
 {
     WOORT_IRV2_CONST_INT,
     WOORT_IRV2_CONST_BOOL,
-    WOORT_IRV2_CONST_NIL,       /* 零字：装箱后的 nil 与裸 nil 相同 */
+    WOORT_IRV2_CONST_NIL,       /* 零字；装箱就是它自己 */
     WOORT_IRV2_CONST_REAL,
     WOORT_IRV2_CONST_STRING,
     WOORT_IRV2_CONST_BOX_INT,
     WOORT_IRV2_CONST_BOX_REAL,
     WOORT_IRV2_CONST_BOX_BOOL,
-    WOORT_IRV2_CONST_BOX_NIL,   /* 零字，值的类型是 DYN：woort_IRv2_const_box(nil) */
     WOORT_IRV2_CONST_STRUCT,    /* 成员是常量表里的下标 */
     WOORT_IRV2_CONST_FUNCTION,  /* 脚本函数的入口地址：近调用的目标 */
     WOORT_IRV2_CONST_CLOSURE,   /* 脚本函数的闭包：作为值、模板与导出使用 */
@@ -84,6 +83,10 @@ typedef struct woort_IRv2Constant
 
     /* 交给调用方的值；常量由编译器独占，在所有函数里通用 */
     const woort_IRv2Value* m_value;
+
+    /* OPTIONAL：同一个常量的 DYN 视图——装箱就是原件的常量（NIL、STRING、STRUCT、闭包）经 woort_IRv2_const_box
+     * 得到的值：同一个常量池槽，值的类型是 DYN，按需创建 */
+    const woort_IRv2Value* m_dyn_value;
 
 } woort_IRv2Constant;
 

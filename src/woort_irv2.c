@@ -448,6 +448,7 @@ void woort_IRv2_close(
         else if (e->m_kind == WOORT_IRV2_CONST_STRUCT)
             free(e->m_struct.m_members);
         free((void*)e->m_value);
+        free((void*)e->m_dyn_value);
     }
 
     for (size_t i = 0; i < woort_vector_size(&c->m_natives); ++i)
@@ -590,6 +591,31 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_string(
     return value;
 }
 
+/*
+ * 自己就是装箱的常量的 DYN 视图：同一个常量池槽，值的类型是 DYN。挂在常量条目上，按需创建。
+ * 返回 NULL 表示 OOM。
+ */
+static /* OPTIONAL */ const woort_IRv2Value* _dyn_view(
+    woort_IRv2Compiler* c,
+    uint32_t index)
+{
+    woort_IRv2Constant* const e = (woort_IRv2Constant*)woort_vector_at(&c->m_constants, index);
+
+    if (e->m_dyn_value == NULL)
+    {
+        woort_IRv2Value* const value = (woort_IRv2Value*)calloc(1, sizeof(woort_IRv2Value));
+        if (value == NULL)
+            return NULL;
+
+        value->m_kind = WOORT_IRv2_VALUE_CONST;
+        value->m_type = WOORT_IRv2_TYPE_DYN;
+        value->m_index = index;
+        e->m_dyn_value = value;
+    }
+
+    return e->m_dyn_value;
+}
+
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
     woort_IRv2Compiler* c,
     const woort_IRv2Value* value)
@@ -619,11 +645,14 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
         e.m_int = _woort_IRv2_constant_at(c, root->m_index)->m_int;
         break;
     case WOORT_IRv2_TYPE_NIL:
-        e.m_kind = WOORT_IRV2_CONST_BOX_NIL;
-        break;
+    case WOORT_IRv2_TYPE_STRING:
+    case WOORT_IRv2_TYPE_STRUCT:
+    case WOORT_IRv2_TYPE_CLOSURE:
+        /* 本身就是装箱：装箱后的常量就是原件，只是值的类型换成 DYN（同一个常量池槽） */
+        return _dyn_view(c, root->m_index);
+
     default:
-        /* 字符串和 GC 引用本身就是装箱，用 cast 把类型改成 DYN 即可 */
-        assert(false && "const_box: not a scalar constant");
+        assert(false && "const_box: not an unboxed constant");
         return NULL;
     }
 

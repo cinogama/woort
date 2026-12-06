@@ -100,6 +100,8 @@ IRv2 是强类型的：每个操作都要求操作数恰好是规定的类型，
 
 装箱按值当前的类型进行。不产生指令的转换是同一个值换一个类型，`cast(true, INT)` 得到的是类型为 `INT` 的值：再转成 `DYN`（`woort_IRv2_cast`、常量的 `woort_IRv2_const_box`、放进向量）得到的是装箱的整数 1，不是装箱的 bool。
 
+`NIL`、`STRING`、`STRUCT` 和闭包的常量本身就是装箱：`woort_IRv2_const_box` 得到的是同一个常量池槽的 `DYN` 视图，不新增常量。
+
 涉及 `DYN` 的指令（`cast`、`unbox`、`check`、`assert_type`）把 IRv2 类型映射成装箱标签，两者同名。`PVALUE` 没有装箱标签，`DYN` 里也装不下它。
 
 ### 值的种类
@@ -127,7 +129,7 @@ IRv2 是强类型的：每个操作都要求操作数恰好是规定的类型，
 | `woort_IRv2_const_int`、`woort_IRv2_const_bool`、`woort_IRv2_const_nil` | `INT`、`BOOL`，以及存成零字的 `NIL` | `woort_CodeEnv_set_const_int` |
 | `woort_IRv2_const_real` | `REAL` | `woort_CodeEnv_set_const_real` |
 | `woort_IRv2_const_string` | `STRING` | `woort_CodeEnv_set_const_buffer` |
-| `woort_IRv2_const_box` | 标量常量的 `DYN` 装箱 | `woort_CodeEnv_set_const_box_*` |
+| `woort_IRv2_const_box` | 常量的 `DYN` 装箱：标量得到装箱的常量，`NIL`、`STRING`、`STRUCT` 和闭包常量就是原件 | `woort_CodeEnv_set_const_box_*`（只对标量） |
 | `woort_IRv2_const_struct` | `STRUCT`，字段是表里的常量 | `woort_CodeEnv_set_const_struct` |
 | `woort_IRv2_const_closure` | 不捕获的函数的 `CLOSURE` | `woort_CodeEnv_set_const_script_closure` |
 | `woort_IRv2_const_extern_closure` | 原生函数的 `CLOSURE`，`call_value` 可调 | `woort_CodeEnv_set_const_extern_closure` |
