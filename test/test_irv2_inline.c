@@ -130,6 +130,7 @@ static size_t _direct_calls(const _Fn* fn)
  * finish 之后查一遍每个函数的值。不会被读到的值是自己这个类型的值：
  *   - 没有一个别名挂在 NIL 常量上却带着别的类型（cast(nil, DYN) 除外）；
  *   - 这种值是自己这个类型的根，不指向别的值。
+ * 不返回值的调用的结果不是值：没有类型，也没有使用者。
  */
 static void _check_values(_Module* m)
 {
@@ -157,6 +158,10 @@ static void _check_values(_Module* m)
                     (int)v->m_type > WOORT_IRv2_TYPE_PVALUE))
             {
                 _fail("function %s: a never-read value points to another value or has no type", name);
+            }
+            else if (v->m_kind == WOORT_IRv2_VALUE_NO_RESULT && (v->m_type != 0 || v->m_use_count != 0))
+            {
+                _fail("function %s: a no-result value has a type or is used", name);
             }
         }
     }
@@ -750,6 +755,31 @@ static void _build_void(woort_IRv2Compiler* c)
     _ret_vec(e, woort_IRv2_load(e, g_slot)); /* 23 */
 }
 
+/*
+ * 2d 的多层版本：twice(x) 调两次 put(x)，自己也不返回值。put 不标注，挡位 1 下不内联；twice 内联进 main 时
+ * 它里面两条不返回值的调用被克隆进 main，结果跟着克隆出来的调用
+ */
+static void _build_void_nested(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    g_slot = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "slot");
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const put = _function_void(c, "put", g_one_int, 1, &e);
+    (void)woort_IRv2_store(e, g_slot, woort_IRv2_add(e, woort_IRv2_load(e, g_slot), woort_IRv2_param(put, 0)));
+    (void)woort_IRv2_ret(e, NULL);
+
+    woort_IRv2Function* const twice = _marked(c, "twice", g_one_int, 1, NULL, &e);
+    _call1_none(e, put, woort_IRv2_param(twice, 0));
+    _call1_none(e, put, woort_IRv2_param(twice, 0));
+    (void)woort_IRv2_ret(e, NULL);
+
+    e = _entry_vec(c);
+    (void)woort_IRv2_store(e, g_slot, _int(c, 5));
+    _call1_none(e, twice, _int(c, 7));
+    _ret_vec(e, woort_IRv2_load(e, g_slot)); /* 5 + 7 + 7 = 19 */
+}
+
 /* 2e. 没有可达的 RET 的被调方：只会在 panic 处结束 */
 static void _build_noreturn(woort_IRv2Compiler* c)
 {
@@ -916,6 +946,9 @@ static void _check_shapes(void)
     _expect_calls("multi", _build_multi, _before_mark_all, 1, main_inlined);
     _expect_calls("join", _build_join, _before_mark_all, 1, main_inlined);
     _expect_calls("void", _build_void, _before_mark_all, 1, main_inlined);
+    /* twice 进了 main，main 里留下它那两条对 put 的调用；put 没有标注，twice 自己不变 */
+    static const _Expect void_nested[] = { { "main", 2 }, { "twice", 2 }, _ENDexpect };
+    _expect_calls("void nested", _build_void_nested, _before_mark_all, 1, void_nested);
     _expect_calls("loop", _build_loop, _before_mark_all, 1, main_inlined);
     _expect_calls("var entry", _build_var_entry, _before_mark_all, 1, main_inlined);
     _expect_calls("var loop", _build_var_loop, _before_mark_all, 1, main_inlined);
@@ -925,10 +958,28 @@ static void _check_shapes(void)
     _run_at("multi", 1, _build_multi, _before_mark_all, -7); /* clamp(2) = 1，clamp(-2) = 8 */
     _run_at("join", 1, _build_join, _before_mark_all, 206);
     _run_at("void", 1, _build_void, _before_mark_all, 23);
+    _run_at("void nested", 1, _build_void_nested, _before_mark_all, 19);
     _run_at("loop", 1, _build_loop, _before_mark_all, 110);
     _run_at("var entry", 1, _build_var_entry, _before_mark_all, 1124);
     _run_at("var loop", 1, _build_var_loop, _before_mark_all, 1508);
     _run_at("call in loop", 1, _build_call_in_loop, _before_mark_all, 16);
+
+    /*
+     * 不返回值的调用的结果不是值：没有类型，也没有使用者（_check_values 逐个值查）。
+     * 内联时它跟着克隆出来的调用：twice 里两次对 put 的调用进了 main，main 里共三个——原来那一次加两个克隆。
+     */
+    {
+        _Module m;
+        const int saved = g_woort_settings.m_optimize_inline_call;
+        g_woort_settings.m_optimize_inline_call = 1;
+        g_run_tag = "void nested: values";
+        _compile(&_build_void_nested, &_before_mark_all, &m);
+        g_woort_settings.m_optimize_inline_call = saved;
+
+        _check_int("void nested: no-result values in main",
+            _count_values(&m, "main", WOORT_IRv2_VALUE_NO_RESULT, 0), 3);
+        _dispose(&m);
+    }
 
     /* 没有 RET 的被调方：调用点之后的代码不可达，程序在 panic 处结束 */
     /* panic 之后的 RET 在 IR 里是可达的（panic 不是终结指令）：照常内联，调用点之后的代码仍在 */

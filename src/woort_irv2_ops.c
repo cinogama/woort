@@ -95,10 +95,11 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit(
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit_result(
     woort_IRv2Block* b,
     woort_IRv2OpKind kind,
+    woort_IRv2ValueKind result_kind,
     woort_IRv2Type result_type)
 {
     woort_IRv2Value* const result =
-        _woort_IRv2_new_value(b->m_function, WOORT_IRv2_VALUE_RESULT, result_type);
+        _woort_IRv2_new_value(b->m_function, result_kind, result_type);
     if (result == NULL)
         return NULL;
 
@@ -122,7 +123,8 @@ static /* OPTIONAL */ woort_IRv2Value* _emit_typed(
 {
     _woort_IRv2_use(b->m_function, a);
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, kind, result_type);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT, result_type);
     if (op == NULL)
         return NULL;
 
@@ -161,7 +163,8 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load(
 {
     _check_global(b, g);
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_LOAD, g->m_type);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_LOAD, WOORT_IRv2_VALUE_RESULT, g->m_type);
     if (op == NULL)
         return NULL;
 
@@ -199,7 +202,8 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_pvalue(
     _woort_IRv2_use(b->m_function, value);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_MKPVALUE, WOORT_IRv2_TYPE_PVALUE);
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_MKPVALUE, WOORT_IRv2_VALUE_RESULT,
+            WOORT_IRv2_TYPE_PVALUE);
     if (op == NULL)
         return NULL;
 
@@ -262,7 +266,9 @@ static void _check_arith(woort_IRv2OpKind kind, const woort_IRv2Value* a, const 
         _check_arith(kind, lhs, rhs);                                             \
         _woort_IRv2_use(b->m_function, lhs);                                      \
         _woort_IRv2_use(b->m_function, rhs);                                      \
-        woort_IRv2Op* const op = _woort_IRv2_emit_result(b, kind, lhs->m_type);   \
+        woort_IRv2Op* const op =                                                  \
+            _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT,             \
+                lhs->m_type);                                                     \
         if (op == NULL)                                                           \
             return NULL;                                                          \
         op->m_a = lhs;                                                            \
@@ -277,7 +283,9 @@ static void _check_arith(woort_IRv2OpKind kind, const woort_IRv2Value* a, const 
         assert(a != NULL);                                                        \
         check;                                                                    \
         _woort_IRv2_use(b->m_function, a);                                        \
-        woort_IRv2Op* const op = _woort_IRv2_emit_result(b, kind, a->m_type);     \
+        woort_IRv2Op* const op =                                                  \
+            _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT,             \
+                a->m_type);                                                       \
         if (op == NULL)                                                           \
             return NULL;                                                          \
         op->m_a = a;                                                              \
@@ -319,7 +327,9 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
     _woort_IRv2_use(b->m_function, lhs);
     _woort_IRv2_use(b->m_function, rhs);
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_CMP, WOORT_IRv2_TYPE_BOOL);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_CMP, WOORT_IRv2_VALUE_RESULT,
+            WOORT_IRv2_TYPE_BOOL);
     if (op == NULL)
         return NULL;
 
@@ -340,7 +350,9 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_and(
     _woort_IRv2_use(b->m_function, lhs);
     _woort_IRv2_use(b->m_function, rhs);
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_AND, WOORT_IRv2_TYPE_BOOL);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_AND, WOORT_IRv2_VALUE_RESULT,
+            WOORT_IRv2_TYPE_BOOL);
     if (op == NULL)
         return NULL;
 
@@ -360,7 +372,8 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
     _woort_IRv2_use(b->m_function, lhs);
     _woort_IRv2_use(b->m_function, rhs);
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_OR, WOORT_IRv2_TYPE_BOOL);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_OR, WOORT_IRv2_VALUE_RESULT, WOORT_IRv2_TYPE_BOOL);
     if (op == NULL)
         return NULL;
 
@@ -378,7 +391,9 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
 
     _woort_IRv2_use(b->m_function, a);
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_NOT, WOORT_IRv2_TYPE_BOOL);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_NOT, WOORT_IRv2_VALUE_RESULT,
+            WOORT_IRv2_TYPE_BOOL);
     if (op == NULL)
         return NULL;
 
@@ -541,7 +556,8 @@ static /* OPTIONAL */ woort_IRv2Value* _emit_get(
     uint32_t field,
     woort_IRv2Type type)
 {
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_GET, type);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_GET, WOORT_IRv2_VALUE_RESULT, type);
     if (op == NULL)
         return NULL;
 
@@ -697,6 +713,12 @@ WOORT_NODISCARD bool woort_IRv2_set_struct(
  * 调用与构造
  * ======================================================================== */
 
+/* 可取地址的几个类型：_emit_consumer 的结果类型经指针给出 */
+static const woort_IRv2Type _closure_type = WOORT_IRv2_TYPE_CLOSURE;
+static const woort_IRv2Type _vec_type = WOORT_IRv2_TYPE_VEC;
+static const woort_IRv2Type _map_type = WOORT_IRv2_TYPE_MAP;
+static const woort_IRv2Type _struct_type = WOORT_IRv2_TYPE_STRUCT;
+
 /*
  * 调用与构造的公共部分。
  *
@@ -705,8 +727,9 @@ WOORT_NODISCARD bool woort_IRv2_set_struct(
  * （woort_IRv2_spread_count() 的值到这里才有了定义点）。m_static_count 是展开后的
  * 值的总个数，含运行期展开时未知。
  *
- * 各调用方的类型检查在此之前完成。返回的指令已带结果值，调用方再填写 m_aux；
- * 不返回值的调用，结果值的类型是 NONE，它没有使用者，接口也不交出去。
+ * 各调用方的类型检查在此之前完成。返回的指令已带结果值，调用方再填写 m_aux。
+ * result_type 为 NULL 的调用不返回值：它照样有一个结果值，但那不是值（NO_RESULT，没有类型），
+ * 只是这条调用的身份（内联链的键），接口也不把它交出去。
  */
 static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
     woort_IRv2Block* b,
@@ -714,7 +737,7 @@ static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
     bool element_list,
     const woort_IRv2Value* const* args,
     uint32_t argc,
-    woort_IRv2Type result_type)
+    /* OPTIONAL */ const woort_IRv2Type* result_type)
 {
     assert(args != NULL || argc == 0);
 
@@ -726,7 +749,9 @@ static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
     if (!_woort_IRv2_copy_args(args, argc, &copy))
         return NULL;
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, kind, result_type);
+    woort_IRv2Op* const op = result_type != NULL
+        ? _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT, *result_type)
+        : _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_NO_RESULT, 0);
     if (op == NULL)
     {
         free((void*)copy);
@@ -854,7 +879,7 @@ WOORT_NODISCARD bool woort_IRv2_call(
     assert(callee->m_compiler == b->m_function->m_compiler);
 
     /* 出参只在被调方返回值时才有结果可交 */
-    assert((out_result != NULL) == (callee->m_return_type != WOORT_IRv2_TYPE_NONE));
+    assert((out_result != NULL) == callee->m_returns_value);
 
     _check_args(b, args, arg_count);
 
@@ -880,8 +905,8 @@ WOORT_NODISCARD bool woort_IRv2_call(
     else
         assert(!has_rest && static_count == callee->m_param_count);
 
-    woort_IRv2Op* const op =
-        _emit_consumer(b, WOORT_IRV2_OP_CALL, false, args, arg_count, callee->m_return_type);
+    woort_IRv2Op* const op = _emit_consumer(b, WOORT_IRV2_OP_CALL, false, args, arg_count,
+        callee->m_returns_value ? &callee->m_return_type : NULL);
     if (op == NULL)
         return false;
 
@@ -912,8 +937,8 @@ WOORT_NODISCARD bool woort_IRv2_call_value(
 
     _woort_IRv2_use(b->m_function, callee);
 
-    woort_IRv2Op* const op = _emit_consumer(b, WOORT_IRV2_OP_CALL_VALUE, false, args, arg_count,
-        result_type != NULL ? *result_type : WOORT_IRv2_TYPE_NONE);
+    woort_IRv2Op* const op =
+        _emit_consumer(b, WOORT_IRV2_OP_CALL_VALUE, false, args, arg_count, result_type);
     if (op == NULL)
         return false;
 
@@ -935,12 +960,12 @@ WOORT_NODISCARD bool woort_IRv2_call_native(
     assert(callee->m_compiler == b->m_function->m_compiler);
 
     /* 出参只在原生函数返回值时才有结果可交 */
-    assert((out_result != NULL) == (callee->m_return_type != WOORT_IRv2_TYPE_NONE));
+    assert((out_result != NULL) == callee->m_returns_value);
 
     _check_args(b, args, arg_count);
 
-    woort_IRv2Op* const op =
-        _emit_consumer(b, WOORT_IRV2_OP_CALL_NATIVE, false, args, arg_count, callee->m_return_type);
+    woort_IRv2Op* const op = _emit_consumer(b, WOORT_IRV2_OP_CALL_NATIVE, false, args, arg_count,
+        callee->m_returns_value ? &callee->m_return_type : NULL);
     if (op == NULL)
         return false;
 
@@ -970,7 +995,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_closure(
 
     woort_IRv2Op* const op =
         _emit_consumer(b, WOORT_IRV2_OP_MKCLOSURE, true, captures, capture_count,
-            WOORT_IRv2_TYPE_CLOSURE);
+            &_closure_type);
     if (op == NULL)
         return NULL;
 
@@ -1017,7 +1042,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_vec(
     _check_elements(b, elements, count, true);
 
     woort_IRv2Op* const op =
-        _emit_consumer(b, WOORT_IRV2_OP_MKVEC, true, elements, count, WOORT_IRv2_TYPE_VEC);
+        _emit_consumer(b, WOORT_IRV2_OP_MKVEC, true, elements, count, &_vec_type);
     return op != NULL ? op->m_result : NULL;
 }
 
@@ -1029,7 +1054,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_map(
     _check_elements(b, items, count, true);
 
     woort_IRv2Op* const op =
-        _emit_consumer(b, WOORT_IRV2_OP_MKMAP, true, items, count, WOORT_IRv2_TYPE_MAP);
+        _emit_consumer(b, WOORT_IRV2_OP_MKMAP, true, items, count, &_map_type);
 
     /* 键值成对：展开之后的总个数得是偶数 */
     assert(op == NULL || op->m_static_count == UINT32_MAX || (op->m_static_count & 1) == 0);
@@ -1044,7 +1069,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_struct(
     _check_elements(b, fields, count, false);
 
     woort_IRv2Op* const op =
-        _emit_consumer(b, WOORT_IRV2_OP_MKSTRUCT, true, fields, count, WOORT_IRv2_TYPE_STRUCT);
+        _emit_consumer(b, WOORT_IRV2_OP_MKSTRUCT, true, fields, count, &_struct_type);
     return op != NULL ? op->m_result : NULL;
 }
 
@@ -1058,7 +1083,9 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_union(
 
     _woort_IRv2_use(b->m_function, payload);
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_MKUNION, WOORT_IRv2_TYPE_STRUCT);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_MKUNION, WOORT_IRv2_VALUE_RESULT,
+            WOORT_IRv2_TYPE_STRUCT);
     if (op == NULL)
         return NULL;
 
@@ -1073,7 +1100,9 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_pack_args(
     assert(b != NULL);
     assert(b->m_function->m_variadic);
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_PACKARGS, WOORT_IRv2_TYPE_VEC);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_PACKARGS, WOORT_IRv2_VALUE_RESULT,
+            WOORT_IRv2_TYPE_VEC);
     return op != NULL ? op->m_result : NULL;
 }
 
@@ -1092,7 +1121,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread(
     assert(count <= 255);
 
     woort_IRv2Value* const v =
-        _woort_IRv2_new_value(b->m_function, WOORT_IRv2_VALUE_SPREAD, WOORT_IRv2_TYPE_NONE);
+        _woort_IRv2_new_value(b->m_function, WOORT_IRv2_VALUE_SPREAD, 0);
     if (v == NULL)
         return NULL;
 
@@ -1113,7 +1142,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_rest(
     assert(fixed_count <= 255);
 
     woort_IRv2Value* const v =
-        _woort_IRv2_new_value(b->m_function, WOORT_IRv2_VALUE_SPREAD_REST, WOORT_IRv2_TYPE_NONE);
+        _woort_IRv2_new_value(b->m_function, WOORT_IRv2_VALUE_SPREAD_REST, 0);
     if (v == NULL)
         return NULL;
 
@@ -1147,7 +1176,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_struct(
     }
 
     woort_IRv2Value* const v =
-        _woort_IRv2_new_value(b->m_function, WOORT_IRv2_VALUE_SPREAD_STRUCT, WOORT_IRv2_TYPE_NONE);
+        _woort_IRv2_new_value(b->m_function, WOORT_IRv2_VALUE_SPREAD_STRUCT, 0);
     if (v == NULL)
     {
         free(modes);
@@ -1224,7 +1253,9 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_a_load(
     _check_global(b, g);
     assert(g->m_type == WOORT_IRv2_TYPE_INT);
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_ALOAD, WOORT_IRv2_TYPE_INT);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_ALOAD, WOORT_IRv2_VALUE_RESULT,
+            WOORT_IRv2_TYPE_INT);
     if (op == NULL)
         return NULL;
 
@@ -1266,7 +1297,8 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cas(
     _woort_IRv2_use(b->m_function, expected);
     _woort_IRv2_use(b->m_function, desired);
 
-    woort_IRv2Op* const op = _woort_IRv2_emit_result(b, WOORT_IRV2_OP_CAS, WOORT_IRv2_TYPE_INT);
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_CAS, WOORT_IRv2_VALUE_RESULT, WOORT_IRv2_TYPE_INT);
     if (op == NULL)
         return NULL;
 

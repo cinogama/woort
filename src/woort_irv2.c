@@ -307,9 +307,13 @@ void _woort_IRv2_use(
     assert(value->m_function == NULL || value->m_function == f);
 
     const woort_IRv2Value* const root = _woort_IRv2_root(value);
+
+    /* 展开值、不返回值的调用的结果不是值，不能当操作数 */
     assert(root->m_kind != WOORT_IRv2_VALUE_SPREAD);
     assert(root->m_kind != WOORT_IRv2_VALUE_SPREAD_REST);
     assert(root->m_kind != WOORT_IRv2_VALUE_SPREAD_STRUCT);
+    assert(root->m_kind != WOORT_IRv2_VALUE_NO_RESULT);
+
     _woort_IRv2_check_type(root->m_type);
 
     ++((woort_IRv2Value*)root)->m_use_count;
@@ -726,9 +730,11 @@ static const woort_IRv2Value* _extern_constant(
     woort_IRv2Constant e;
     memset(&e, 0, sizeof(e));
     e.m_kind = kind;
-    e.m_type = kind == WOORT_IRV2_CONST_EXTERN_CLOSURE
-        ? WOORT_IRv2_TYPE_CLOSURE
-        : WOORT_IRv2_TYPE_NONE;
+
+    /* 原生函数的常量不是值，没有类型 */
+    if (kind == WOORT_IRV2_CONST_EXTERN_CLOSURE)
+        e.m_type = WOORT_IRv2_TYPE_CLOSURE;
+
     e.m_extern.m_function = function;
     e.m_extern.m_library_name = library;
     e.m_extern.m_symbol_name = symbol;
@@ -758,7 +764,9 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
         return NULL;
 
     n->m_compiler = c;
-    n->m_return_type = return_type != NULL ? *return_type : WOORT_IRv2_TYPE_NONE;
+    n->m_returns_value = return_type != NULL;
+    if (return_type != NULL)
+        n->m_return_type = *return_type;
     n->m_pool_index = constant->m_index;
 
     if (!woort_vector_push_back(&c->m_natives, 1, &n))
@@ -926,7 +934,9 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
 
     f->m_compiler = c;
     f->m_variadic = variadic;
-    f->m_return_type = return_type != NULL ? *return_type : WOORT_IRv2_TYPE_NONE;
+    f->m_returns_value = return_type != NULL;
+    if (return_type != NULL)
+        f->m_return_type = *return_type;
     f->m_param_count = param_count;
     f->m_captured_count = captured_count;
     f->m_raw_const = UINT32_MAX;
@@ -1300,7 +1310,7 @@ WOORT_NODISCARD bool woort_IRv2_ret(
     woort_IRv2Function* const f = b->m_function;
 
     /* 不返回值的函数没有值可返回 */
-    if (f->m_return_type == WOORT_IRv2_TYPE_NONE)
+    if (!f->m_returns_value)
     {
         assert(value == NULL);
     }

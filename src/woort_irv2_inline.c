@@ -1517,7 +1517,9 @@ static bool _clone_prepare(
 
             if (op->m_result != NULL)
             {
-                woort_IRv2Value* const copy = _woort_IRv2_new_value(caller, WOORT_IRv2_VALUE_RESULT, op->m_result->m_type);
+                /* 按原种类克隆：不返回值的调用的结果（NO_RESULT，不是值）跟着克隆出来的调用 */
+                woort_IRv2Value* const copy =
+                    _woort_IRv2_new_value(caller, op->m_result->m_kind, op->m_result->m_type);
                 if (copy == NULL)
                     ok = false;
                 else
@@ -1860,6 +1862,7 @@ static void _shift_definitions(
             continue;
 
         if (v->m_kind == WOORT_IRv2_VALUE_RESULT ||
+            v->m_kind == WOORT_IRv2_VALUE_NO_RESULT ||
             v->m_kind == WOORT_IRv2_VALUE_VAR_REF ||
             v->m_kind == WOORT_IRv2_VALUE_SPREAD_REST)
         {
@@ -2166,8 +2169,8 @@ static bool _inline_call(
     const uint32_t old_size = (uint32_t)woort_vector_size(&call_block->m_ops);
 
     const bool single = callee_size->m_single_block;
-    /* 不返回值的调用，结果没有类型，也没有使用者 */
-    const bool returns = result->m_use_count != 0 && result->m_type != WOORT_IRv2_TYPE_NONE;
+    /* 不返回值的调用，结果不是值（NO_RESULT），也没有使用者 */
+    const bool returns = result->m_kind != WOORT_IRv2_VALUE_NO_RESULT && result->m_use_count != 0;
 
     _Clone k;
     memset(&k, 0, sizeof(k));
@@ -2199,8 +2202,8 @@ static bool _inline_call(
         /* 接续块：返回值有人要时带一个参数 */
         if (!single)
         {
-            woort_IRv2Type return_type = callee->m_return_type;
-            k.m_continue = _woort_IRv2_new_block(caller, returns ? &return_type : NULL, returns ? 1u : 0u);
+            k.m_continue = _woort_IRv2_new_block(caller, returns ? &callee->m_return_type : NULL,
+                returns ? 1u : 0u);
             if (k.m_continue == NULL)
                 ok = false;
             else if (returns)
@@ -2546,6 +2549,7 @@ static bool _erase_ops(const woort_IRv2Function* f, woort_IRv2Block* b, const ui
         {
             if (v->m_def_block != b ||
                 (v->m_kind != WOORT_IRv2_VALUE_RESULT &&
+                 v->m_kind != WOORT_IRv2_VALUE_NO_RESULT &&
                  v->m_kind != WOORT_IRv2_VALUE_VAR_REF &&
                  v->m_kind != WOORT_IRv2_VALUE_SPREAD_REST))
             {

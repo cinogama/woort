@@ -31,7 +31,7 @@ static /* OPTIONAL */ woort_IRv2Op* _tail_call(const woort_IRv2Block* b)
         return NULL;
 
     /* 不返回值的函数：返回指令不带值，调用的结果也没有人读 */
-    if (f->m_return_type == WOORT_IRv2_TYPE_NONE)
+    if (!f->m_returns_value)
     {
         if (b->m_term.m_a != NULL || call->m_result->m_use_count != 0)
             return NULL;
