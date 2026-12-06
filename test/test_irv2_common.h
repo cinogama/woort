@@ -308,6 +308,14 @@ static const woort_IRv2Type g_one_int[1] = { WOORT_IRv2_TYPE_INT };
 static const woort_IRv2Type g_two_ints[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
 static const woort_IRv2Type g_one_real[1] = { WOORT_IRv2_TYPE_REAL };
 
+/* 可取地址的返回类型：直接调用 woort_IRv2_function() 时，返回类型经指针给出 */
+static const woort_IRv2Type g_type_int = WOORT_IRv2_TYPE_INT;
+static const woort_IRv2Type g_type_real = WOORT_IRv2_TYPE_REAL;
+static const woort_IRv2Type g_type_vec = WOORT_IRv2_TYPE_VEC;
+static const woort_IRv2Type g_type_dyn = WOORT_IRv2_TYPE_DYN;
+static const woort_IRv2Type g_type_bool = WOORT_IRv2_TYPE_BOOL;
+static const woort_IRv2Type g_type_string = WOORT_IRv2_TYPE_STRING;
+
 /* 公共接口在内存不足时返回 NULL：记一次失败，调用方照常往下走 */
 #define _NOT_NULL(pointer)                                                       \
     do {                                                                        \
@@ -349,8 +357,23 @@ static woort_IRv2Function* _function(
     woort_IRv2Type result,
     woort_IRv2Block** entry)
 {
+    /* 公共接口的返回类型经指针给出：NULL 表示不返回值 */
     woort_IRv2Function* const f = woort_IRv2_function(c, name, params, param_count, false,
-        NULL, 0, result, entry);
+        NULL, 0, &result, entry);
+    _NOT_NULL(f);
+    return f;
+}
+
+/* 同上，但不返回值 */
+static woort_IRv2Function* _function_void(
+    woort_IRv2Compiler* c,
+    /* OPTIONAL */ const char* name,
+    /* OPTIONAL */ const woort_IRv2Type* params,
+    uint32_t param_count,
+    woort_IRv2Block** entry)
+{
+    woort_IRv2Function* const f = woort_IRv2_function(c, name, params, param_count, false,
+        NULL, 0, NULL, entry);
     _NOT_NULL(f);
     return f;
 }
@@ -438,16 +461,57 @@ static woort_IRv2Value* _less(woort_IRv2Block* b, const woort_IRv2Value* i, cons
     return woort_IRv2_cmp(b, WOORT_IRv2_PRED_LT, i, limit);
 }
 
+/*
+ * 有返回值的调用。公共接口返回 bool，结果经出参给出；这里把结果作为值返回，
+ * 内存不足时为 NULL。不返回值的调用直接用公共接口，出参传 NULL。
+ */
+static woort_IRv2Value* _call(
+    woort_IRv2Block* b, const woort_IRv2Function* f, const woort_IRv2Value* const* args, uint32_t count)
+{
+    woort_IRv2Value* result = NULL;
+    return woort_IRv2_call(b, f, args, count, &result) ? result : NULL;
+}
+
+static woort_IRv2Value* _call_value(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* callee,
+    woort_IRv2Type result_type,
+    const woort_IRv2Value* const* args,
+    uint32_t count)
+{
+    woort_IRv2Value* result = NULL;
+    return woort_IRv2_call_value(b, callee, &result_type, args, count, &result) ? result : NULL;
+}
+
+static woort_IRv2Value* _call_native(
+    woort_IRv2Block* b, const woort_IRv2Native* f, const woort_IRv2Value* const* args, uint32_t count)
+{
+    woort_IRv2Value* result = NULL;
+    return woort_IRv2_call_native(b, f, args, count, &result) ? result : NULL;
+}
+
+/* 不返回值的调用：出参传 NULL，内存不足记一次失败 */
+static void _call_none(woort_IRv2Block* b, const woort_IRv2Function* f, const woort_IRv2Value* const* args, uint32_t count)
+{
+    if (!woort_IRv2_call(b, f, args, count, NULL))
+        _fail("call: out of memory");
+}
+
+static void _call1_none(woort_IRv2Block* b, const woort_IRv2Function* f, const woort_IRv2Value* a)
+{
+    _call_none(b, f, &a, 1);
+}
+
 static woort_IRv2Value* _call1(woort_IRv2Block* b, const woort_IRv2Function* f, const woort_IRv2Value* a)
 {
-    return woort_IRv2_call(b, f, &a, 1);
+    return _call(b, f, &a, 1);
 }
 
 static woort_IRv2Value* _call2(
     woort_IRv2Block* b, const woort_IRv2Function* f, const woort_IRv2Value* a, const woort_IRv2Value* c)
 {
     const woort_IRv2Value* args[2] = { a, c };
-    return woort_IRv2_call(b, f, args, 2);
+    return _call(b, f, args, 2);
 }
 
 static woort_IRv2Value* _add2(woort_IRv2Block* b, const woort_IRv2Value* a, const woort_IRv2Value* c)

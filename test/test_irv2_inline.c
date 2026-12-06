@@ -2,10 +2,10 @@
  * IRv2 函数调用内联。
  *
  *   1. levels   —— 三档开关与四种标注：谁被内联、谁保留 CALL；默认值随构建
- *   2. shapes   —— 单块 / 多块 / 多返回 / VOID / 无返回 / 带变量 / 带块参数的被调方，以及被调方的变量读取换算到调用点、
+ *   2. shapes   —— 单块 / 多块 / 多返回 / 不返回值 / 无返回 / 带变量 / 带块参数的被调方，以及被调方的变量读取换算到调用点、
  *                  调用方自己的变量跨过调用点、调用在调用方的循环里：结果与指令形状
  *   3. nested   —— 多层内联与菱形调用
- *   4. guards   —— 递归只展开一层（正在内联自身就停；调用方自己写的调用不受影响）、变参、捕获、展开实参、once、debugtrap、调试变量模式：不内联；
+ *   4. guards   —— 递归只展开一层（正在内联自身就停；调用方自己写的调用不受影响）、变参、捕获、展开实参、once、debug_trap、调试变量模式：不内联；
  *                  被调方函数体里的运行期展开随函数体克隆（不问 / 读元素个数）
  *   5. simplify —— 常量折叠（含除零与 INT64_MIN / -1 保留 panic、转 DYN 的装箱按操作数自己的类型、
  *                  nil 与 nil 判等）、不会被读到的值是自己这个类型的值（穿过内联；删掉的块里的读取、
@@ -153,9 +153,10 @@ static void _check_values(_Module* m)
                 }
             }
             else if (v->m_kind == WOORT_IRv2_VALUE_NEVER_READ &&
-                (v->m_alias != NULL || v->m_type == WOORT_IRv2_TYPE_VOID))
+                (v->m_alias != NULL || (int)v->m_type < WOORT_IRv2_TYPE_INT ||
+                    (int)v->m_type > WOORT_IRv2_TYPE_PVALUE))
             {
-                _fail("function %s: a never-read value points to another value or is VOID", name);
+                _fail("function %s: a never-read value points to another value or has no type", name);
             }
         }
     }
@@ -514,7 +515,7 @@ static woort_IRv2Block* _entry_vec(woort_IRv2Compiler* c)
 static void _ret_vec(woort_IRv2Block* e, const woort_IRv2Value* x)
 {
     const woort_IRv2Value* const one[1] = { x };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, one, 1));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, one, 1));
 }
 
 /* 极小叶子 g(x) = x + 1；main = [g(41)] */
@@ -641,10 +642,12 @@ static void _check_levels(void)
 static woort_IRv2Function* g_f[8];
 static int g_f_count;
 
+/* result 是返回类型；NULL 表示不返回值（公共接口的返回类型经指针给出） */
 static woort_IRv2Function* _marked(woort_IRv2Compiler* c, const char* name, const woort_IRv2Type* params,
-    uint32_t param_count, woort_IRv2Type result, woort_IRv2Block** entry)
+    uint32_t param_count, /* OPTIONAL */ const woort_IRv2Type* result, woort_IRv2Block** entry)
 {
-    woort_IRv2Function* const f = _function(c, name, params, param_count, result, entry);
+    woort_IRv2Function* const f =
+        woort_IRv2_function(c, name, params, param_count, false, NULL, 0, result, entry);
     _NOT_NULL(f);
     if (f != NULL && g_f_count < 8)
         g_f[g_f_count++] = f;
@@ -670,7 +673,7 @@ static void _build_single(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "inc", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "inc", g_one_int, 1, &g_type_int, &e);
     (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), _int(c, 1)));
 
     e = _entry_vec(c);
@@ -684,7 +687,7 @@ static void _build_multi(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "clamp", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "clamp", g_one_int, 1, &g_type_int, &e);
     {
         /* t = x - 1; if (x > 0) return t else return x + 10 */
         woort_IRv2Block* const then_b = _block(f);
@@ -708,7 +711,7 @@ static void _build_join(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "pick", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "pick", g_two_ints, 2, &g_type_int, &e);
     {
         woort_IRv2Block* const join = _int_block(f);
         const woort_IRv2Value* const a = woort_IRv2_param(f, 0);
@@ -722,12 +725,12 @@ static void _build_join(woort_IRv2Compiler* c)
     e = _entry_vec(c);
     const woort_IRv2Value* const args1[2] = { _int(c, 3), _int(c, 9) };
     const woort_IRv2Value* const args2[2] = { _int(c, 9), _int(c, 3) };
-    const woort_IRv2Value* const a = woort_IRv2_call(e, f, args1, 2);
-    const woort_IRv2Value* const b = woort_IRv2_call(e, f, args2, 2);
+    const woort_IRv2Value* const a = _call(e, f, args1, 2);
+    const woort_IRv2Value* const b = _call(e, f, args2, 2);
     _ret_vec(e, _add2(e, a, b)); /* 103 + 103 */
 }
 
-/* 2d. 返回 VOID 的被调方（写全局槽），以及返回值没人要的调用 */
+/* 2d. 不返回值的被调方（写全局槽），以及返回值没人要的调用 */
 static woort_IRv2Global* g_slot;
 
 static void _build_void(woort_IRv2Compiler* c)
@@ -736,14 +739,14 @@ static void _build_void(woort_IRv2Compiler* c)
     g_slot = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "slot");
 
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const put = _marked(c, "put", g_one_int, 1, WOORT_IRv2_TYPE_VOID, &e);
+    woort_IRv2Function* const put = _marked(c, "put", g_one_int, 1, NULL, &e);
     (void)woort_IRv2_store(e, g_slot, woort_IRv2_add(e, woort_IRv2_load(e, g_slot), woort_IRv2_param(put, 0)));
     (void)woort_IRv2_ret(e, NULL);
 
     e = _entry_vec(c);
     (void)woort_IRv2_store(e, g_slot, _int(c, 5));
-    (void)_call1(e, put, _int(c, 7));       /* 结果丢弃 */
-    (void)_call1(e, put, _int(c, 11));      /* 结果丢弃 */
+    _call1_none(e, put, _int(c, 7));      /* 不返回值的调用 */
+    _call1_none(e, put, _int(c, 11));     /* 不返回值的调用 */
     _ret_vec(e, woort_IRv2_load(e, g_slot)); /* 23 */
 }
 
@@ -752,7 +755,7 @@ static void _build_noreturn(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const boom = _marked(c, "boom", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const boom = _marked(c, "boom", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const other = _block(boom);
         const woort_IRv2Value* const msg = _string(c, "boom");
@@ -773,7 +776,7 @@ static void _build_loop(woort_IRv2Compiler* c)
     g_f_count = 0;
     static const woort_IRv2Type two[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "sum", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "sum", g_two_ints, 2, &g_type_int, &e);
     {
         /* loop(x, acc): if (x > 0) loop(x - 1, acc + x) else exit */
         woort_IRv2Block* const loop = woort_IRv2_block(f, two, 2, NULL);
@@ -793,7 +796,7 @@ static void _build_loop(woort_IRv2Compiler* c)
 
     e = _entry_vec(c);
     const woort_IRv2Value* const args[2] = { _int(c, 4), _int(c, 100) };
-    _ret_vec(e, woort_IRv2_call(e, f, args, 2)); /* 100 + 4 + 3 + 2 + 1 = 110 */
+    _ret_vec(e, _call(e, f, args, 2)); /* 100 + 4 + 3 + 2 + 1 = 110 */
 }
 
 /*
@@ -809,7 +812,7 @@ static void _build_var_entry(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "step", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "step", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Variable* const t = _variable(f, "t");
         woort_IRv2Block* const then_b = _block(f);
@@ -840,7 +843,7 @@ static void _build_var_loop(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "count", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "count", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Variable* const i = _variable(f, "i");
         woort_IRv2Block* const head = _block(f);
@@ -877,7 +880,7 @@ static void _build_call_in_loop(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "twice", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "twice", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Variable* const t = _variable(f, "t");
         _store(e, t, _mul2(e, woort_IRv2_param(f, 0), _int(c, 2)));
@@ -945,13 +948,13 @@ static void _build_chain(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const leaf = _marked(c, "leaf", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const leaf = _marked(c, "leaf", g_one_int, 1, &g_type_int, &e);
     (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(leaf, 0), _int(c, 1)));
 
-    woort_IRv2Function* const mid = _marked(c, "mid", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const mid = _marked(c, "mid", g_one_int, 1, &g_type_int, &e);
     (void)woort_IRv2_ret(e, _mul2(e, _call1(e, leaf, woort_IRv2_param(mid, 0)), _int(c, 2)));
 
-    woort_IRv2Function* const top = _marked(c, "top", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const top = _marked(c, "top", g_one_int, 1, &g_type_int, &e);
     (void)woort_IRv2_ret(e, _sub2(e, _call1(e, mid, woort_IRv2_param(top, 0)), _call1(e, leaf, woort_IRv2_param(top, 0))));
 
     e = _entry_vec(c);
@@ -963,13 +966,13 @@ static void _build_diamond(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const leaf = _marked(c, "leaf", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const leaf = _marked(c, "leaf", g_one_int, 1, &g_type_int, &e);
     (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(leaf, 0), _int(c, 1)));
 
-    woort_IRv2Function* const left = _marked(c, "left", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const left = _marked(c, "left", g_one_int, 1, &g_type_int, &e);
     (void)woort_IRv2_ret(e, _add2(e, _call1(e, leaf, woort_IRv2_param(left, 0)), _int(c, 1)));
 
-    woort_IRv2Function* const right = _marked(c, "right", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const right = _marked(c, "right", g_one_int, 1, &g_type_int, &e);
     (void)woort_IRv2_ret(e, _mul2(e, _call1(e, leaf, woort_IRv2_param(right, 0)), _int(c, 3)));
 
     e = _entry_vec(c);
@@ -1000,7 +1003,7 @@ static void _build_recursive(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "down", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const then_b = _block(f);
         woort_IRv2Block* const else_b = _block(f);
@@ -1039,8 +1042,8 @@ static void _build_mutual(woort_IRv2Compiler* c)
     g_f_count = 0;
     woort_IRv2Block* even_entry = NULL;
     woort_IRv2Block* odd_entry = NULL;
-    woort_IRv2Function* const even = _marked(c, "even", g_one_int, 1, WOORT_IRv2_TYPE_INT, &even_entry);
-    woort_IRv2Function* const odd = _marked(c, "odd", g_one_int, 1, WOORT_IRv2_TYPE_INT, &odd_entry);
+    woort_IRv2Function* const even = _marked(c, "even", g_one_int, 1, &g_type_int, &even_entry);
+    woort_IRv2Function* const odd = _marked(c, "odd", g_one_int, 1, &g_type_int, &odd_entry);
 
     (void)woort_IRv2_ret(even_entry, _call1(even_entry, odd, _sub2(even_entry, woort_IRv2_param(even, 0), _int(c, 1))));
 
@@ -1065,7 +1068,7 @@ static void _build_recursive_nested(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "down", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const then_b = _block(f);
         woort_IRv2Block* const else_b = _block(f);
@@ -1075,11 +1078,11 @@ static void _build_recursive_nested(woort_IRv2Compiler* c)
     }
 
     woort_IRv2Block* mid_e = NULL;
-    woort_IRv2Function* const mid = _marked(c, "mid", NULL, 0, WOORT_IRv2_TYPE_INT, &mid_e);
+    woort_IRv2Function* const mid = _marked(c, "mid", NULL, 0, &g_type_int, &mid_e);
     (void)woort_IRv2_ret(mid_e, _call1(mid_e, f, _int(c, 50)));
 
     e = _entry_vec(c);
-    _ret_vec(e, woort_IRv2_call(e, mid, NULL, 0)); /* 0 */
+    _ret_vec(e, _call(e, mid, NULL, 0)); /* 0 */
 }
 
 /* 三个函数的环：a(n) = n == 0 ? 1 : b(n - 1)，b(n) = n == 0 ? 2 : c(n - 1)，c(n) = n == 0 ? 3 : a(n - 1) */
@@ -1089,9 +1092,9 @@ static void _build_cycle3(woort_IRv2Compiler* c)
     woort_IRv2Block* a_e = NULL;
     woort_IRv2Block* b_e = NULL;
     woort_IRv2Block* c_e = NULL;
-    woort_IRv2Function* const a = _marked(c, "a", g_one_int, 1, WOORT_IRv2_TYPE_INT, &a_e);
-    woort_IRv2Function* const b = _marked(c, "b", g_one_int, 1, WOORT_IRv2_TYPE_INT, &b_e);
-    woort_IRv2Function* const cc = _marked(c, "c", g_one_int, 1, WOORT_IRv2_TYPE_INT, &c_e);
+    woort_IRv2Function* const a = _marked(c, "a", g_one_int, 1, &g_type_int, &a_e);
+    woort_IRv2Function* const b = _marked(c, "b", g_one_int, 1, &g_type_int, &b_e);
+    woort_IRv2Function* const cc = _marked(c, "c", g_one_int, 1, &g_type_int, &c_e);
 
     /* a */
     {
@@ -1132,11 +1135,11 @@ static void _build_recursive_mixed(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const leaf = _marked(c, "leaf", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const leaf = _marked(c, "leaf", g_one_int, 1, &g_type_int, &e);
     (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(leaf, 0), _int(c, 1)));
 
     woort_IRv2Block* down_e = NULL;
-    woort_IRv2Function* const down = _marked(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &down_e);
+    woort_IRv2Function* const down = _marked(c, "down", g_one_int, 1, &g_type_int, &down_e);
     {
         woort_IRv2Block* const base = _block(down);
         woort_IRv2Block* const more = _block(down);
@@ -1158,7 +1161,7 @@ static void _build_fib(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "fib", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "fib", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const base = _block(f);
         woort_IRv2Block* const more = _block(f);
@@ -1179,7 +1182,7 @@ static void _build_two_callers(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const down = _marked(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const down = _marked(c, "down", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const base = _block(down);
         woort_IRv2Block* const more = _block(down);
@@ -1189,11 +1192,11 @@ static void _build_two_callers(woort_IRv2Compiler* c)
     }
 
     woort_IRv2Block* pe = NULL;
-    woort_IRv2Function* const p = _marked(c, "p", g_one_int, 1, WOORT_IRv2_TYPE_INT, &pe);
+    woort_IRv2Function* const p = _marked(c, "p", g_one_int, 1, &g_type_int, &pe);
     (void)woort_IRv2_ret(pe, _add2(pe, _call1(pe, down, woort_IRv2_param(p, 0)), _int(c, 1)));
 
     woort_IRv2Block* qe = NULL;
-    woort_IRv2Function* const q = _marked(c, "q", g_one_int, 1, WOORT_IRv2_TYPE_INT, &qe);
+    woort_IRv2Function* const q = _marked(c, "q", g_one_int, 1, &g_type_int, &qe);
     (void)woort_IRv2_ret(qe, _mul2(qe, _call1(qe, down, woort_IRv2_param(q, 0)), _int(c, 2)));
 
     e = _entry_vec(c);
@@ -1205,7 +1208,7 @@ static void _build_recursive_twice(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const down = _marked(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const down = _marked(c, "down", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const base = _block(down);
         woort_IRv2Block* const more = _block(down);
@@ -1224,12 +1227,12 @@ static void _build_variadic(woort_IRv2Compiler* c)
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const f =
-        woort_IRv2_function(c, "varargs", g_one_int, 1, true, NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+        woort_IRv2_function(c, "varargs", g_one_int, 1, true, NULL, 0, &g_type_int, &e);
     _NOT_NULL(f);
     g_f[g_f_count++] = f;
     {
         /* 多余的实参收成向量后丢掉，返回具名参数本身 */
-        (void)woort_IRv2_packargs(e);
+        (void)woort_IRv2_pack_args(e);
         (void)woort_IRv2_ret(e, woort_IRv2_param(f, 0));
     }
 
@@ -1240,7 +1243,7 @@ static void _build_variadic(woort_IRv2Compiler* c)
         woort_IRv2_const_box(c, _int(c, 2))
     };
     const woort_IRv2Value* const args[3] = { _int(c, 7), extra[0], extra[1] };
-    _ret_vec(e, woort_IRv2_call(e, f, args, 3));
+    _ret_vec(e, _call(e, f, args, 3));
 }
 
 static void _build_captured(woort_IRv2Compiler* c)
@@ -1249,14 +1252,14 @@ static void _build_captured(woort_IRv2Compiler* c)
     static const woort_IRv2Type captured[1] = { WOORT_IRv2_TYPE_INT };
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const f =
-        woort_IRv2_function(c, "captured", g_one_int, 1, false, captured, 1, WOORT_IRv2_TYPE_INT, &e);
+        woort_IRv2_function(c, "captured", g_one_int, 1, false, captured, 1, &g_type_int, &e);
     _NOT_NULL(f);
     (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), woort_IRv2_capture(f, 0)));
 
     e = _entry_vec(c);
     /* 经闭包调用（call_value）：内联器不处理这种调用，main 里留着 CALLS */
-    const woort_IRv2Value* const cl = woort_IRv2_mkclosure(e, f, (const woort_IRv2Value*[]){ _int(c, 10) }, 1);
-    _ret_vec(e, woort_IRv2_call_value(e, cl, WOORT_IRv2_TYPE_INT, (const woort_IRv2Value*[]){ _int(c, 5) }, 1));
+    const woort_IRv2Value* const cl = woort_IRv2_mk_closure(e, f, (const woort_IRv2Value*[]){ _int(c, 10) }, 1);
+    _ret_vec(e, _call_value(e, cl, WOORT_IRv2_TYPE_INT, (const woort_IRv2Value*[]){ _int(c, 5) }, 1));
 }
 
 /* 直接 call 一个带捕获的函数：IRv2 不阻止，但捕获值在直接调用下没有定义，所以只看形状、不运行 */
@@ -1266,7 +1269,7 @@ static void _build_captured_direct(woort_IRv2Compiler* c)
     static const woort_IRv2Type captured[1] = { WOORT_IRv2_TYPE_INT };
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const f =
-        woort_IRv2_function(c, "captured", g_one_int, 1, false, captured, 1, WOORT_IRv2_TYPE_INT, &e);
+        woort_IRv2_function(c, "captured", g_one_int, 1, false, captured, 1, &g_type_int, &e);
     _NOT_NULL(f);
     g_f[g_f_count++] = f;
     (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), woort_IRv2_capture(f, 0)));
@@ -1279,14 +1282,14 @@ static void _build_spread_call(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "add3", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "add3", g_two_ints, 2, &g_type_int, &e);
     (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), woort_IRv2_param(f, 1)));
 
     e = _entry_vec(c);
     const woort_IRv2Value* const elems[2] = { _int(c, 3), _int(c, 4) };
-    const woort_IRv2Value* const vec = woort_IRv2_mkvec(e, elems, 2);
+    const woort_IRv2Value* const vec = woort_IRv2_mk_vec(e, elems, 2);
     const woort_IRv2Value* const spread = woort_IRv2_spread(e, vec, 2, false);
-    _ret_vec(e, woort_IRv2_call(e, f, &spread, 1)); /* 7 */
+    _ret_vec(e, _call(e, f, &spread, 1)); /* 7 */
 }
 
 /* sink(n: int, ...rest) -> int：变参部分收成向量，n * 100 + rest[0] * 10 + rest[1]（元素是装箱的整数） */
@@ -1294,10 +1297,10 @@ static woort_IRv2Function* _make_sink(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const sink =
-        woort_IRv2_function(c, "sink", g_one_int, 1, true, NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+        woort_IRv2_function(c, "sink", g_one_int, 1, true, NULL, 0, &g_type_int, &e);
     _NOT_NULL(sink);
 
-    const woort_IRv2Value* const rest = woort_IRv2_packargs(e);
+    const woort_IRv2Value* const rest = woort_IRv2_pack_args(e);
     const woort_IRv2Value* const first =
         woort_IRv2_unbox(e, woort_IRv2_index_vec(e, rest, _int(c, 0), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT);
     const woort_IRv2Value* const second =
@@ -1321,18 +1324,18 @@ static void _build_spread_body(woort_IRv2Compiler* c)
     const woort_IRv2Function* const sink = _make_sink(c);
 
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const wrapper = _marked(c, "wrapper", NULL, 0, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const wrapper = _marked(c, "wrapper", NULL, 0, &g_type_int, &e);
     {
         const woort_IRv2Value* const items[2] = {
             woort_IRv2_const_box(c, _int(c, 4)), woort_IRv2_const_box(c, _int(c, 10))
         };
         /* 具名参数是展开值之前的静态实参：计数槽 = 1 + 元素个数 */
-        const woort_IRv2Value* const args[2] = { _int(c, 3), woort_IRv2_spread_rest(e, woort_IRv2_mkvec(e, items, 2), 0, true) };
-        (void)woort_IRv2_ret(e, woort_IRv2_call(e, sink, args, 2));
+        const woort_IRv2Value* const args[2] = { _int(c, 3), woort_IRv2_spread_rest(e, woort_IRv2_mk_vec(e, items, 2), 0, true) };
+        (void)woort_IRv2_ret(e, _call(e, sink, args, 2));
     }
 
     e = _entry_vec(c);
-    _ret_vec(e, woort_IRv2_call(e, wrapper, NULL, 0));
+    _ret_vec(e, _call(e, wrapper, NULL, 0));
 }
 
 /*
@@ -1348,7 +1351,7 @@ static void _build_spread_body_count(woort_IRv2Compiler* c)
     const woort_IRv2Function* const sink = _make_sink(c);
 
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const wrapper = _marked(c, "wrapper", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const wrapper = _marked(c, "wrapper", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const negative = _block(wrapper);
         woort_IRv2Block* const more = _block(wrapper);
@@ -1359,9 +1362,9 @@ static void _build_spread_body_count(woort_IRv2Compiler* c)
         const woort_IRv2Value* const items[2] = {
             woort_IRv2_const_box(c, _int(c, 4)), woort_IRv2_const_box(c, _int(c, 10))
         };
-        const woort_IRv2Value* const rest = woort_IRv2_spread_rest(more, woort_IRv2_mkvec(more, items, 2), 0, true);
+        const woort_IRv2Value* const rest = woort_IRv2_spread_rest(more, woort_IRv2_mk_vec(more, items, 2), 0, true);
         const woort_IRv2Value* const args[2] = { _int(c, 3), rest };
-        (void)woort_IRv2_ret(more, _add2(more, woort_IRv2_call(more, sink, args, 2), woort_IRv2_spread_count(more, rest)));
+        (void)woort_IRv2_ret(more, _add2(more, _call(more, sink, args, 2), woort_IRv2_spread_count(more, rest)));
     }
 
     woort_IRv2Global* const x = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "x");
@@ -1372,13 +1375,13 @@ static void _build_spread_body_count(woort_IRv2Compiler* c)
     _ret_vec(e, _add2(e, a, _call1(e, wrapper, woort_IRv2_load(e, x))));
 }
 
-/* once 与 debugtrap：挡位 2 下不内联（策略门禁），标 MARKED 则照常内联 */
+/* once 与 debug_trap：挡位 2 下不内联（策略门禁），标 MARKED 则照常内联 */
 static void _build_once(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Global* const flag = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "flag");
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "once_fn", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "once_fn", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const done = _block(f);
         (void)woort_IRv2_once(e, flag, done);
@@ -1395,8 +1398,8 @@ static void _build_debugtrap(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "trapped", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
-    (void)woort_IRv2_debugtrap(e);
+    woort_IRv2Function* const f = _marked(c, "trapped", g_one_int, 1, &g_type_int, &e);
+    (void)woort_IRv2_debug_trap(e);
     (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), _int(c, 1)));
 
     e = _entry_vec(c);
@@ -1518,12 +1521,12 @@ static void _check_guards(void)
     _check_int("spread body count: unpacks in main (never)",
         _unpack_count(_build_spread_body_count, _before_never_all, 2), 0);
 
-    /* once / debugtrap：挡位 2 不内联（策略），标 MARKED 在挡位 1 下照常内联 */
+    /* once / debug_trap：挡位 2 不内联（策略），标 MARKED 在挡位 1 下照常内联 */
     _expect_calls("once", _build_once, NULL, 2, main_call);
-    _expect_calls("debugtrap", _build_debugtrap, NULL, 2, main_call);
+    _expect_calls("debug_trap", _build_debugtrap, NULL, 2, main_call);
     static const _Expect main_inlined[] = { { "main", 0 }, _ENDexpect };
     _expect_calls("once(marked)", _build_once, _before_mark_all, 1, main_inlined);
-    _expect_calls("debugtrap(marked)", _build_debugtrap, _before_mark_all, 1, main_inlined);
+    _expect_calls("debug_trap(marked)", _build_debugtrap, _before_mark_all, 1, main_inlined);
 
     /* 调试变量模式：整体不内联 */
     _expect_calls("debug variables", _build_single, _before_debug_variables, 2, main_call);
@@ -1545,7 +1548,7 @@ static void _check_guards(void)
     _run_at("spread body count", 2, _build_spread_body_count, _before_always_all, 351);
     _run_at("spread body count (never)", 2, _build_spread_body_count, _before_never_all, 351);
     _run_at("once", 1, _build_once, _before_mark_all, 4);
-    _run_at("debugtrap", 1, _build_debugtrap, _before_mark_all, 5);
+    _run_at("debug_trap", 1, _build_debugtrap, _before_mark_all, 5);
 
     _report("guards", failures_before, 0);
 }
@@ -1562,7 +1565,7 @@ static void _build_fold(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "calc", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "calc", g_two_ints, 2, &g_type_int, &e);
     {
         const woort_IRv2Value* const a = woort_IRv2_param(f, 0);
         const woort_IRv2Value* const b = woort_IRv2_param(f, 1);
@@ -1573,7 +1576,7 @@ static void _build_fold(woort_IRv2Compiler* c)
 
     e = _entry_vec(c);
     const woort_IRv2Value* const args[2] = { _int(c, 5), _int(c, 4) };
-    _ret_vec(e, woort_IRv2_call(e, f, args, 2)); /* (20 + 7) / 2 - 2 = 11 */
+    _ret_vec(e, _call(e, f, args, 2)); /* (20 + 7) / 2 - 2 = 11 */
 }
 
 /* 5b. 实参里有非常量：折叠能算的那部分，留下算不了的 */
@@ -1581,7 +1584,7 @@ static void _build_fold_partial(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "mix", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "mix", g_two_ints, 2, &g_type_int, &e);
     {
         /* a + 2 * 3 + b：2 * 3 折叠成 6，a + 6 + b 留下 */
         const woort_IRv2Value* const k = _mul2(e, _int(c, 2), _int(c, 3));
@@ -1596,7 +1599,7 @@ static void _build_fold_partial(woort_IRv2Compiler* c)
     (void)woort_IRv2_store(e, a, _mul2(e, _int(c, 2), _int(c, 5)));
     (void)woort_IRv2_store(e, b, _int(c, 20));
     const woort_IRv2Value* const args[2] = { woort_IRv2_load(e, a), woort_IRv2_load(e, b) };
-    _ret_vec(e, woort_IRv2_call(e, f, args, 2)); /* 36 */
+    _ret_vec(e, _call(e, f, args, 2)); /* 36 */
 }
 
 /* 5c. 实参带变量：变量在被调方体里传播成常量（被调方自己用局部变量） */
@@ -1604,7 +1607,7 @@ static void _build_fold_vars(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "vars", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "vars", g_one_int, 1, &g_type_int, &e);
     {
         /* t = x * 2; u = t + 1; return u - x */
         woort_IRv2Variable* const t = _variable(f, "t");
@@ -1623,7 +1626,7 @@ static void _build_prune(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "abs", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "abs", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const neg = _block(f);
         woort_IRv2Block* const pos = _block(f);
@@ -1641,7 +1644,7 @@ static void _build_prune_runtime(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "abs2", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "abs2", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const neg = _block(f);
         woort_IRv2Block* const pos = _block(f);
@@ -1661,39 +1664,39 @@ static void _build_div_zero(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "div_by", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "div_by", g_two_ints, 2, &g_type_int, &e);
     (void)woort_IRv2_ret(e, woort_IRv2_div(e, woort_IRv2_param(f, 0), woort_IRv2_param(f, 1)));
 
     e = _entry_vec(c);
     const woort_IRv2Value* const args[2] = { _int(c, 10), _int(c, 0) };
-    _ret_vec(e, woort_IRv2_call(e, f, args, 2));
+    _ret_vec(e, _call(e, f, args, 2));
 }
 
 static void _build_div_overflow(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "mod_by", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "mod_by", g_two_ints, 2, &g_type_int, &e);
     (void)woort_IRv2_ret(e, woort_IRv2_mod(e, woort_IRv2_param(f, 0), woort_IRv2_param(f, 1)));
 
     e = _entry_vec(c);
     const woort_IRv2Value* const args[2] = { _int(c, INT64_MIN), _int(c, -1) };
-    _ret_vec(e, woort_IRv2_call(e, f, args, 2));
+    _ret_vec(e, _call(e, f, args, 2));
 }
 
-/* 5g. 实数与布尔折叠，安全转换 */
+/* 5g. 实数与布尔折叠，安全转换；BOOL 只判等：(a == b) 与 (a != b) 在实参成为常量之后同样折叠 */
 static void _build_fold_misc(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "misc", g_one_real, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "misc", g_one_real, 1, &g_type_int, &e);
     {
         /* to_int(x) = int((x * 2.0 + 0.5) / 2.0) */
         const woort_IRv2Value* const t = _add2(e, _mul2(e, woort_IRv2_param(f, 0), _real(c, 2.0)), _real(c, 0.5));
         (void)woort_IRv2_ret(e, _to_int(e, woort_IRv2_div(e, t, _real(c, 2.0))));
     }
 
-    woort_IRv2Function* const g = _marked(c, "logic", g_one_int, 1, WOORT_IRv2_TYPE_BOOL, &e);
+    woort_IRv2Function* const g = _marked(c, "logic", g_one_int, 1, &g_type_bool, &e);
     {
         /* (x > 0) && true || false */
         const woort_IRv2Value* const positive = _less(e, _int(c, 0), woort_IRv2_param(g, 0));
@@ -1701,10 +1704,25 @@ static void _build_fold_misc(woort_IRv2Compiler* c)
         (void)woort_IRv2_ret(e, woort_IRv2_or(e, both, _bool(c, false)));
     }
 
+    /* same(a, b) = int(a == b)、diff(a, b) = int(a != b)，a、b 都是 BOOL */
+    static const woort_IRv2Type two_bools[2] = { WOORT_IRv2_TYPE_BOOL, WOORT_IRv2_TYPE_BOOL };
+    woort_IRv2Function* const same = _marked(c, "same", two_bools, 2, &g_type_int, &e);
+    (void)woort_IRv2_ret(e, _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
+        woort_IRv2_param(same, 0), woort_IRv2_param(same, 1))));
+    woort_IRv2Function* const diff = _marked(c, "diff", two_bools, 2, &g_type_int, &e);
+    (void)woort_IRv2_ret(e, _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_NE,
+        woort_IRv2_param(diff, 0), woort_IRv2_param(diff, 1))));
+
     e = _entry_vec(c);
     const woort_IRv2Value* const a = _call1(e, f, _real(c, 3.25));  /* int(7.0 / 2.0) = 3 */
     const woort_IRv2Value* const b = _to_int(e, _call1(e, g, _int(c, 4))); /* 1 */
-    _ret_vec(e, _add2(e, a, b)); /* 4 */
+
+    /* same(true, true) + same(true, false) + diff(true, true) + diff(true, false) = 1 + 0 + 0 + 1 = 2 */
+    const woort_IRv2Value* const both_true[2] = { _bool(c, true), _bool(c, true) };
+    const woort_IRv2Value* const true_false[2] = { _bool(c, true), _bool(c, false) };
+    const woort_IRv2Value* const eq_sum = _add2(e, _call(e, same, both_true, 2), _call(e, same, true_false, 2));
+    const woort_IRv2Value* const ne_sum = _add2(e, _call(e, diff, both_true, 2), _call(e, diff, true_false, 2));
+    _ret_vec(e, _add2(e, _add2(e, _add2(e, a, b), eq_sum), ne_sum)); /* 3 + 1 + 2 = 6 */
 }
 
 /*
@@ -1716,7 +1734,7 @@ static void _build_fold_box(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "box", g_one_int, 1, WOORT_IRv2_TYPE_DYN, &e);
+    woort_IRv2Function* const f = _marked(c, "box", g_one_int, 1, &g_type_dyn, &e);
     (void)woort_IRv2_ret(e, woort_IRv2_cast(e, woort_IRv2_param(f, 0), WOORT_IRv2_TYPE_DYN));
 
     e = _entry_vec(c);
@@ -1726,7 +1744,7 @@ static void _build_fold_box(woort_IRv2Compiler* c)
         _to_int(e, woort_IRv2_check(e, _call1(e, f, true_as_int), WOORT_IRv2_TYPE_INT)),   /* 1 */
         _to_int(e, woort_IRv2_check(e, _call1(e, f, true_as_int), WOORT_IRv2_TYPE_BOOL)),  /* 0 */
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, items, 2));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, items, 2));
 }
 
 /*
@@ -1738,9 +1756,9 @@ static void _build_never_read_inline(woort_IRv2Compiler* c)
     g_f_count = 0;
 
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const boom_real = _marked(c, "boom_real", NULL, 0, WOORT_IRv2_TYPE_REAL, &e);
+    woort_IRv2Function* const boom_real = _marked(c, "boom_real", NULL, 0, &g_type_real, &e);
     woort_IRv2Block* s = NULL;
-    woort_IRv2Function* const boom_text = _marked(c, "boom_text", NULL, 0, WOORT_IRv2_TYPE_STRING, &s);
+    woort_IRv2Function* const boom_text = _marked(c, "boom_text", NULL, 0, &g_type_string, &s);
     if (boom_real == NULL || boom_text == NULL)
         return;
 
@@ -1750,14 +1768,14 @@ static void _build_never_read_inline(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(s, woort_IRv2_never_read_value(boom_text, WOORT_IRv2_TYPE_STRING));
 
     e = _entry_vec(c);
-    const woort_IRv2Value* const x = woort_IRv2_call(e, boom_real, NULL, 0);
-    const woort_IRv2Value* const text = woort_IRv2_call(e, boom_text, NULL, 0);
+    const woort_IRv2Value* const x = _call(e, boom_real, NULL, 0);
+    const woort_IRv2Value* const text = _call(e, boom_text, NULL, 0);
     const woort_IRv2Value* const items[3] = {
         _to_int(e, woort_IRv2_add(e, x, _real(c, 1.5))),
         _to_int(e, woort_IRv2_check(e, woort_IRv2_cast(e, x, WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_REAL)),
         _to_int(e, woort_IRv2_check(e, woort_IRv2_cast(e, text, WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_STRING)),
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, items, 3));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, items, 3));
 }
 
 /*
@@ -1768,7 +1786,7 @@ static void _build_prune_cast(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "pick", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "pick", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const yes = _block(f);
         woort_IRv2Block* const no = _block(f);
@@ -1780,25 +1798,6 @@ static void _build_prune_cast(woort_IRv2Compiler* c)
 
     e = _entry_vec(c);
     _ret_vec(e, _add2(e, _mul2(e, _call1(e, f, _int(c, 1)), _int(c, 10)), _call1(e, f, _int(c, 0)))); /* 71 */
-}
-
-/*
- * 5k. nil 与 nil 判等：NIL 是独立的类型，不按整数 0 比较，两个 nil 常量就是同一个值。
- *     调用方内联之后两次比较都折叠成常量，main 里不剩比较指令。
- *     pick(x: int) = x；(nil == nil) + 2 * (nil != nil) + pick(4) = 1 + 0 + 4 = 5
- */
-static void _build_fold_nil(woort_IRv2Compiler* c)
-{
-    g_f_count = 0;
-    woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "pick_nil", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
-    (void)woort_IRv2_ret(e, woort_IRv2_param(f, 0));
-
-    e = _entry_vec(c);
-    const woort_IRv2Value* const nil = _nil(c);
-    const woort_IRv2Value* const same = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ, nil, nil));     /* 1 */
-    const woort_IRv2Value* const differs = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_NE, nil, nil)); /* 0 */
-    _ret_vec(e, _add2(e, _add2(e, same, _mul2(e, _int(c, 2), differs)), _call1(e, f, _int(c, 4)))); /* 5 */
 }
 
 /*
@@ -1814,7 +1813,7 @@ static void _build_dead_values(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "pick_dead", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "pick_dead", g_one_int, 1, &g_type_int, &e);
     {
         woort_IRv2Block* const neg = _block(f);
         woort_IRv2Block* const pos = _block(f);
@@ -1942,9 +1941,12 @@ static void _check_simplify(void)
     _expect_panic_at("div by zero", _build_div_zero, _before_mark_all, 1, WOORT_PANIC_INTEGER_DIV_FAIL);
     _expect_panic_at("INT64_MIN % -1", _build_div_overflow, _before_mark_all, 1, WOORT_PANIC_INTEGER_DIV_FAIL);
 
-    /* 实数截断与布尔恒等式 */
+    /* 实数截断与布尔恒等式；BOOL 只判等：实参为常量时 (a == b)、(a != b) 折叠 */
     _expect_only_return("fold misc: main", _build_fold_misc, _before_mark_all, 1);
-    _run_at("fold misc", 1, _build_fold_misc, _before_mark_all, 4);
+    _run_at("fold misc", 1, _build_fold_misc, _before_mark_all, 6);
+
+    /* 不内联：BOOL 的比较留在被调方里运行，结果相同 */
+    _run_at("fold misc: not inlined", 0, _build_fold_misc, _before_mark_all, 6);
 
     /*
      * 装箱按操作数自己的类型：挡位 0 不内联（MARKED 要到挡位 1），装箱发生在被调方的 BOXDYN 里；
@@ -2022,10 +2024,6 @@ static void _check_simplify(void)
     _run_at("prune cast", 1, _build_prune_cast, _before_mark_all, 71);
     _check_int("prune cast: jumps in main", _jump_count(_build_prune_cast, _before_mark_all, 1), 0);
     _expect_only_return("prune cast: main", _build_prune_cast, _before_mark_all, 1);
-
-    /* nil 与 nil 判等：两个 nil 是同一个值，折叠成常量，main 里不剩比较指令 */
-    _run_at("fold nil", 1, _build_fold_nil, _before_mark_all, 5);
-    _expect_only_return("fold nil: main", _build_fold_nil, _before_mark_all, 1);
 
     /*
      * 没内联的函数不折叠：挡位 2 下（内联器确实跑起来了）、mix 标 NEVER → main 有调用但一个都没内联，
@@ -2155,7 +2153,7 @@ static void _build_compat(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "located", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _marked(c, "located", g_one_int, 1, &g_type_int, &e);
     (void)woort_IRv2_push_srcloc(f, "located.wo", 10, 1, 10, 20);
     (void)woort_IRv2_ret(e, _add2(e, woort_IRv2_param(f, 0), _int(c, 1)));
     (void)woort_IRv2_pop_srcloc(f);

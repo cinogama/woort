@@ -139,12 +139,12 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     case WOORT_IRV2_OP_CAS:
         return _push_root(out, op->m_a) && _push_root(out, op->m_b);
 
+    /* 结构体的字段号是立即数，没有下标值 */
     case WOORT_IRV2_OP_GET:
-        return _push_root(out, op->m_a) && (op->m_b == NULL || _push_root(out, op->m_b));
-
     case WOORT_IRV2_OP_SET:
     case WOORT_IRV2_OP_SET_OR_INSERT:
-        return _push_root(out, op->m_a) && _push_root(out, op->m_b) && _push_root(out, op->m_c);
+        return _push_root(out, op->m_a) && (op->m_b == NULL || _push_root(out, op->m_b)) &&
+            (op->m_c == NULL || _push_root(out, op->m_c));
 
     case WOORT_IRV2_OP_MKVEC:
     case WOORT_IRV2_OP_MKMAP:
@@ -2868,7 +2868,7 @@ static void _alloc_statics(const woort_IRv2Compiler* c)
 }
 
 /*
- * 以闭包的形式出现的函数（作为值、作为 mkclosure 的模板、作为导出符号）各占一个
+ * 以闭包的形式出现的函数（作为值、作为 mk_closure 的模板、作为导出符号）各占一个
  * 常量池槽。woort_IRv2_const_closure() 建过值的已经有了；其余的（导出、模板与入口函数）
  * 在这里补上，排在数据常量之后；近调用的目标常量在 lowering 期间按需创建，排在最后。
  */

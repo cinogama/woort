@@ -125,13 +125,13 @@ static void _build_sum(woort_IRv2Compiler* c)
     _split_zero(c, e, n, base, step);
     (void)woort_IRv2_ret(base, acc);
     const woort_IRv2Value* const next[2] = { _sub2(step, n, _int(c, 1)), _add2(step, acc, n) };
-    (void)woort_IRv2_ret(step, woort_IRv2_call(step, f, next, 2));
+    (void)woort_IRv2_ret(step, _call(step, f, next, 2));
 
     /* Exercise many more iterations once the recursive VM/JIT frames are gone. */
     const woort_Int depth = g_woort_settings.m_optimize_tail_recursion ? 200000 : 2000;
     (void)_entry(c, &e);
     const woort_IRv2Value* const result = _call2(e, f, _int(c, depth), _int(c, 7));
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, &result, 1));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, &result, 1));
 }
 
 /* swap(n, a, b) = n == 0 ? 10*a + b : swap(n - 1, b, a). */
@@ -148,7 +148,7 @@ static woort_IRv2Function* _make_swap(woort_IRv2Compiler* c)
     _split_zero(c, e, n, base, step);
     (void)woort_IRv2_ret(base, _add2(base, _mul2(base, _int(c, 10), a), b));
     const woort_IRv2Value* const next[3] = { _sub2(step, n, _int(c, 1)), b, a };
-    (void)woort_IRv2_ret(step, woort_IRv2_call(step, f, next, 3));
+    (void)woort_IRv2_ret(step, _call(step, f, next, 3));
     return f;
 }
 
@@ -186,19 +186,19 @@ static void _build_parameter_moves(woort_IRv2Compiler* c)
     const woort_IRv2Value* const odd[3] = { _int(c, 7), _int(c, 2), _int(c, 3) };
     const woort_IRv2Value* const even[3] = { _int(c, 8), _int(c, 2), _int(c, 3) };
     const woort_IRv2Value* const results[3] = {
-        woort_IRv2_call(e, swap, odd, 3), woort_IRv2_call(e, swap, even, 3),
+        _call(e, swap, odd, 3), _call(e, swap, even, 3),
         _call2(e, locals, _int(c, 5), _int(c, 3)),
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 3));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 3));
 }
 
-/* Two VOID tail sites, plus a site with observable code after the call.
+/* Two tail sites of a function that returns nothing, plus a site with observable code after the call.
  * mixed(5) visits 5 -> 3 -> 2 -> 1 -> 0, then appends 1 and 2 to the base's 7. */
 static void _build_mixed(woort_IRv2Compiler* c)
 {
     woort_IRv2Global* const out = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "out");
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "mixed", g_one_int, 1, WOORT_IRv2_TYPE_VOID, &e);
+    woort_IRv2Function* const f = _function_void(c, "mixed", g_one_int, 1, &e);
     _expect_shape(f, 3, 1);
     woort_IRv2Block* const base = _block(f);
     woort_IRv2Block* const step = _block(f);
@@ -213,20 +213,20 @@ static void _build_mixed(woort_IRv2Compiler* c)
     (void)woort_IRv2_cond_br(step, _less(step, n, _int(c, 3)), unwind, NULL, 0, tail, NULL, 0);
     (void)woort_IRv2_cond_br(tail, _less(tail, n, _int(c, 4)), by_one, NULL, 0, by_two, NULL, 0);
 
-    (void)_call1(unwind, f, _sub2(unwind, n, _int(c, 1)));
+    _call1_none(unwind, f, _sub2(unwind, n, _int(c, 1)));
     const woort_IRv2Value* const previous = woort_IRv2_load(unwind, out);
     const woort_IRv2Value* const digit = _add2(unwind, _mul2(unwind, previous, _int(c, 10)), n);
     (void)woort_IRv2_store(unwind, out, digit);
     (void)woort_IRv2_ret(unwind, NULL);
-    (void)_call1(by_one, f, _sub2(by_one, n, _int(c, 1)));
+    _call1_none(by_one, f, _sub2(by_one, n, _int(c, 1)));
     (void)woort_IRv2_ret(by_one, NULL);
-    (void)_call1(by_two, f, _sub2(by_two, n, _int(c, 2)));
+    _call1_none(by_two, f, _sub2(by_two, n, _int(c, 2)));
     (void)woort_IRv2_ret(by_two, NULL);
 
     (void)_entry(c, &e);
-    (void)_call1(e, f, _int(c, 5));
+    _call1_none(e, f, _int(c, 5));
     const woort_IRv2Value* const result = woort_IRv2_load(e, out);
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, &result, 1));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, &result, 1));
 }
 
 typedef enum _Guard
@@ -239,7 +239,7 @@ static woort_IRv2Function* _make_guard(woort_IRv2Compiler* c, const char* name, 
     woort_IRv2Block* e = NULL;
     const bool captured = guard == CAPTURED;
     woort_IRv2Function* const f = woort_IRv2_function(c, name, g_one_int, 1, guard == VARIADIC,
-        captured ? g_one_int : NULL, captured ? 1 : 0, WOORT_IRv2_TYPE_INT, &e);
+        captured ? g_one_int : NULL, captured ? 1 : 0, &g_type_int, &e);
     _NOT_NULL(f);
     _expect_shape(f, 1, 1);
     woort_IRv2Block* const base = _block(f);
@@ -252,11 +252,11 @@ static woort_IRv2Function* _make_guard(woort_IRv2Compiler* c, const char* name, 
     const woort_IRv2Value* result;
     if (guard == SPREAD)
     {
-        const woort_IRv2Value* const vec = woort_IRv2_mkvec(step, &next, 1);
+        const woort_IRv2Value* const vec = woort_IRv2_mk_vec(step, &next, 1);
         result = _call1(step, f, woort_IRv2_spread(step, vec, 1, false));
     }
     else if (guard == CALL_VALUE)
-        result = woort_IRv2_call_value(step, woort_IRv2_const_closure(c, f), WOORT_IRv2_TYPE_INT, &next, 1);
+        result = _call_value(step, woort_IRv2_const_closure(c, f), WOORT_IRv2_TYPE_INT, &next, 1);
     else
         result = _call1(step, f, next);
     (void)woort_IRv2_ret(step, guard == DIFFERENT_RESULT ? n : result);
@@ -278,7 +278,7 @@ static void _build_guards(woort_IRv2Compiler* c)
         _call1(e, variadic, start), _call1(e, spread, start),
         _call1(e, indirect, start), _call1(e, different, start),
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 4));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 4));
 }
 
 static void _build_debug(woort_IRv2Compiler* c)
@@ -299,7 +299,7 @@ static void _run_at(bool enabled)
     static const long long guards[] = { 11, 11, 11, 5 };
     _run_both("deep accumulator", &_build_sum, &_check_shapes, NULL, sum, 1);
     _run_both("swaps and locals", &_build_parameter_moves, &_check_shapes, NULL, moves, 3);
-    _run_both("mixed tail and non-tail VOID sites", &_build_mixed, &_check_shapes, NULL, mixed, 1);
+    _run_both("mixed tail and non-tail no-result sites", &_build_mixed, &_check_shapes, NULL, mixed, 1);
     _run_both("ineligible calls", &_build_guards, &_check_shapes, NULL, guards, 4);
     _run_both("debug variables", &_build_debug, &_check_shapes, NULL, mixed, 1);
 }
@@ -324,9 +324,9 @@ static void _build_swap_calls(woort_IRv2Compiler* c, woort_IRv2InlineMode mode, 
     const woort_IRv2Value* const b[3] = { _int(c, 8), _int(c, 5), _int(c, 6) };
     const woort_IRv2Value* const z[3] = { _int(c, 0), _int(c, 4), _int(c, 9) };
     const woort_IRv2Value* const results[] = {
-        woort_IRv2_call(e, f, a, 3), woort_IRv2_call(e, f, b, 3), woort_IRv2_call(e, f, z, 3),
+        _call(e, f, a, 3), _call(e, f, b, 3), _call(e, f, z, 3),
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 3));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 3));
 }
 
 static void _build_inlined_swap(woort_IRv2Compiler* c)
@@ -371,11 +371,11 @@ static void _build_inlined_cycle(woort_IRv2Compiler* c)
     _split_zero(c, e, n, base, step);
     (void)woort_IRv2_ret(base, acc);
     const woort_IRv2Value* const args[] = { _sub2(step, n, _int(c, 1)), _add2(step, acc, n), _int(c, 1) };
-    (void)woort_IRv2_ret(step, woort_IRv2_call(step, relay, args, 3));
+    (void)woort_IRv2_ret(step, _call(step, relay, args, 3));
 
     (void)_entry(c, &e);
     const woort_IRv2Value* const result = _call2(e, f, _int(c, 100), _int(c, 7));
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, &result, 1));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, &result, 1));
 }
 
 /* An inlined identity leaves an alias of the recursive result. This exposes
@@ -422,7 +422,7 @@ static void _build_forwarded(woort_IRv2Compiler* c, woort_IRv2InlineMode mode, b
     const woort_IRv2Function* const shared = _make_forwarded(c, identity, true, inlined);
     (void)_entry(c, &e);
     const woort_IRv2Value* const results[] = { _call1(e, direct, _int(c, 9)), _call1(e, shared, _int(c, 9)) };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
 static void _build_forwarded_returns(woort_IRv2Compiler* c)

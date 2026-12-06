@@ -29,7 +29,9 @@
  * Conventions:
  *  - An instruction is appended to the block passed as its first argument.
  *  - An instruction that produces a value returns it; the result is NULL only
- *    on out-of-memory. An instruction without a result returns bool.
+ *    on out-of-memory. An instruction without a result returns bool. A call
+ *    returns bool and hands its result over through an out-parameter, because
+ *    its callee may return nothing (see Calls and Closures).
  *  - An array parameter marked OPTIONAL may be NULL exactly when the count
  *    that follows it is zero.
  *  - Misuse is a programming error and is reported by assert() in debug
@@ -56,10 +58,18 @@ extern "C" {
  * with zero. NIL is a type of its own, related to no other: it is neither a
  * number nor a truth value, by convention it stores the zero word whether or
  * not it is boxed, and it converts to STRING and DYN only.
+ *
+ * Every type is one the VM has; there is no type for "no value". A function
+ * or a native function that returns nothing has no return type, and a value
+ * that nobody reads still has one of these types (woort_IRv2_never_read_value()).
+ *
+ * The types serve the basic checks of the IR itself. The complete type
+ * checking is the front-end's job: the members of a struct and the value kept
+ * in a heap cell (PVALUE) therefore have no declared type here, and the
+ * front-end states the type where it reads or writes one.
  */
 typedef enum woort_IRv2Type
 {
-    WOORT_IRv2_TYPE_VOID,     /**< @brief No value. Only valid as a function return type. */
     WOORT_IRv2_TYPE_INT,      /**< @brief 64-bit signed integer. */
     WOORT_IRv2_TYPE_BOOL,     /**< @brief Boolean stored as 0 or 1 in an integer slot. */
     WOORT_IRv2_TYPE_NIL,      /**< @brief Nil: the zero word. */
@@ -339,7 +349,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
  * @param c             The compiler. Must not be NULL.
  * @param function      The native function. Must not be NULL.
  * @param return_type   The type of the value the function leaves in its
- *                      return slot, or VOID if it leaves none.
+ *                      return slot. May be NULL if it leaves none.
  * @param library_name  Library name recorded for serialization. May be NULL.
  * @param symbol_name   Function name recorded for serialization. May be NULL.
  * @return The handle, or NULL on out-of-memory.
@@ -347,7 +357,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
     woort_IRv2Compiler* c,
     woort_NativeFunction function,
-    woort_IRv2Type return_type,
+    /* OPTIONAL */ const woort_IRv2Type* return_type,
     /* OPTIONAL */ const char* library_name,
     /* OPTIONAL */ const char* symbol_name);
 
@@ -395,7 +405,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
  * Slots are allocated in the order of creation. The slot starts out nil.
  *
  * @param c     The compiler. Must not be NULL.
- * @param type  The type of the value kept in the slot. Must not be VOID.
+ * @param type  The type of the value kept in the slot.
  * @param name  Variable name for debug information. May be NULL.
  * @return The slot handle, or NULL on out-of-memory.
  */
@@ -459,8 +469,8 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_store(
  * @param captured_types        The type of each captured value. May be NULL if
  *                              @p captured_count is 0.
  * @param captured_count        Number of captured values. At most 1023.
- * @param return_type           The type of the value the function returns, or
- *                              VOID if it returns nothing.
+ * @param return_type           The type of the value the function returns.
+ *                              May be NULL if it returns nothing.
  * @param[out] out_entry_block  Pointer that receives the entry block. Must not be NULL.
  * @return The function, or NULL on out-of-memory.
  */
@@ -472,7 +482,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Function* woort_IRv2_func
     bool variadic,
     /* OPTIONAL */ const woort_IRv2Type* captured_types,
     uint32_t captured_count,
-    woort_IRv2Type return_type,
+    /* OPTIONAL */ const woort_IRv2Type* return_type,
     woort_IRv2Block** out_entry_block);
 
 /**
@@ -492,7 +502,7 @@ WOORT_NODISCARD WOORT_LIB_API const woort_IRv2Value* woort_IRv2_param(
  * @brief Get a value captured by the function being built.
  *
  * The result is the value that was passed as capture @p index to
- * woort_IRv2_mkclosure() when the closure was created.
+ * woort_IRv2_mk_closure() when the closure was created.
  *
  * @param f      The function. Must not be NULL.
  * @param index  Zero-based capture index.
@@ -511,7 +521,7 @@ WOORT_NODISCARD WOORT_LIB_API const woort_IRv2Value* woort_IRv2_capture(
  * content is unspecified: reading it is a misuse.
  *
  * @param f      The function. Must not be NULL.
- * @param type   The type of the value. Must not be VOID.
+ * @param type   The type of the value.
  * @return The value, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_never_read_value(
@@ -603,7 +613,7 @@ WOORT_LIB_API void woort_IRv2_function_set_inline(
  * code.
  *
  * @param f     The function the variable belongs to. Must not be NULL.
- * @param type  The type of the values stored in it. Must not be VOID.
+ * @param type  The type of the values stored in it.
  * @param name  Variable name for debug information. May be NULL.
  * @return The variable, or NULL on out-of-memory.
  */
@@ -735,9 +745,9 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_cond_br(
  *
  * @param b      The block to terminate. Must not be NULL.
  * @param value  The value to return. Its type must equal the return type of
- *               the function; it is NULL exactly when that return type is VOID.
- *               After a woort_IRv2_panic() the block still ends with a return:
- *               take its value from woort_IRv2_never_read_value().
+ *               the function; it is NULL exactly when the function returns
+ *               nothing. After a woort_IRv2_panic() the block still ends with
+ *               a return: take its value from woort_IRv2_never_read_value().
  * @return true on success, false on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_ret(
@@ -749,17 +759,21 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_ret(
 /** @name Memory
  * @brief Heap cells reached through a PVALUE.
  *
- * A cell is created by woort_IRv2_mkpvalue() and holds one value.
+ * A cell is created by woort_IRv2_mk_pvalue() and holds one value. The cell
+ * has no declared type, by design: as with the members of a struct, IRv2
+ * leaves the complete type checking to the front-end and relies on it to
+ * state the type of the content at each access. Nothing checks at run time
+ * that the value read has the type given to woort_IRv2_load_pvalue().
  * @{
  */
 
 /**
  * @brief Allocate a cell holding @p value.
  * @param b      The block the instruction is appended to. Must not be NULL.
- * @param value  The initial content of the cell. Any type but VOID. Must not be NULL.
+ * @param value  The initial content of the cell. Must not be NULL.
  * @return The PVALUE pointing to the cell, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkpvalue(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_pvalue(
     woort_IRv2Block* b,
     const woort_IRv2Value* value);
 
@@ -767,10 +781,10 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkpvalu
  * @brief Read the cell a PVALUE points to.
  * @param b     The block the instruction is appended to. Must not be NULL.
  * @param ptr   The PVALUE. Must not be NULL.
- * @param type  The type of the value kept in the cell. Must not be VOID.
+ * @param type  The type of the value kept in the cell, as the front-end knows it.
  * @return The value read, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_loadpvalue(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load_pvalue(
     woort_IRv2Block* b,
     const woort_IRv2Value* ptr,
     woort_IRv2Type type);
@@ -782,7 +796,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_loadpva
  * @param value  The new content. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_storepvalue(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_store_pvalue(
     woort_IRv2Block* b,
     const woort_IRv2Value* ptr,
     const woort_IRv2Value* value);
@@ -862,11 +876,10 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_neg(
 /**
  * @brief Compare two values.
  *
- * @p lhs and @p rhs must have the same type. INT compares as a signed 64-bit
- * integer, REAL as doubles and STRING by their contents; all six predicates
- * apply to them. A value of any other type supports EQ and NE only: two such
- * values are equal when their stack slots are identical, so strings, dynamic
- * values and GC references compare by identity.
+ * @p lhs and @p rhs must have the same type, and it must be INT, REAL, STRING
+ * or BOOL. INT compares as a signed 64-bit integer, REAL as doubles and
+ * STRING by their contents; all six predicates apply to them. BOOL supports
+ * EQ and NE only.
  *
  * @param b          The block the instruction is appended to. Must not be NULL.
  * @param predicate  The comparison.
@@ -944,7 +957,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
  *
  * @param b      The block the instruction is appended to. Must not be NULL.
  * @param value  The value to convert. Must not be NULL.
- * @param type   The target type. Must not be VOID.
+ * @param type   The target type.
  * @return The converted value, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
@@ -960,8 +973,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
  *
  * @param b     The block the instruction is appended to. Must not be NULL.
  * @param value  The dynamic value. Must be of type DYN. Must not be NULL.
- * @param type  The type the content must have. Any type but VOID, DYN and
- *              PVALUE.
+ * @param type  The type the content must have. Any type but DYN and PVALUE.
  * @return The content, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
@@ -974,7 +986,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
  *
  * @param b     The block the instruction is appended to. Must not be NULL.
  * @param value  The dynamic value. Must be of type DYN. Must not be NULL.
- * @param type  The type to test for. Any type but VOID, DYN and PVALUE.
+ * @param type  The type to test for. Any type but DYN and PVALUE.
  * @return A BOOL that is true when the dynamic value holds a value of exactly
  *         @p type, or NULL on out-of-memory.
  */
@@ -991,8 +1003,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_check(
  *
  * @param b     The block the instruction is appended to. Must not be NULL.
  * @param value  The dynamic value. Must be of type DYN. Must not be NULL.
- * @param type  The type the content must have. Any type but VOID, DYN and
- *             PVALUE.
+ * @param type  The type the content must have. Any type but DYN and PVALUE.
  * @return true on success, false on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_assert_type(
@@ -1012,7 +1023,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_assert_type(
  * @param vec        The vector. Must be of type VEC. Must not be NULL.
  * @param index      The index. Must be of type INT. Must not be NULL.
  * @param value_type The element type guaranteed by the caller, or DYN to
- *                   read the box. Must not be VOID or PVALUE.
+ *                   read the box. Must not be PVALUE.
  * @return The element as @p value_type, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_vec(
@@ -1029,9 +1040,9 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_v
  *
  * @param b          The block the instruction is appended to. Must not be NULL.
  * @param map        The map. Must be of type MAP. Must not be NULL.
- * @param key        The key. Any type but VOID and PVALUE. Must not be NULL.
+ * @param key        The key. Any type but PVALUE. Must not be NULL.
  * @param value_type The value type guaranteed by the caller, or DYN to
- *                   read the box. Must not be VOID or PVALUE.
+ *                   read the box. Must not be PVALUE.
  * @return The value as @p value_type, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_map(
@@ -1057,7 +1068,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_s
  * @param b         The block the instruction is appended to. Must not be NULL.
  * @param structure The struct. Must be of type STRUCT. Must not be NULL.
  * @param field     The immediate field index, 0..8388607 (INT24_MAX). It must exist in the struct.
- * @param type      The stored field's type. Must not be VOID.
+ * @param type      The stored field's type, as the front-end knows it.
  * @return The field value, or NULL on out-of-memory.
  * @note The field's existence and type are not checked at runtime.
  */
@@ -1068,29 +1079,42 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_s
     woort_IRv2Type type);
 
 /**
- * @brief Overwrite an element, a value under a key or a field.
+ * @brief Overwrite a vector element. An out-of-range index panics (index out
+ * of range).
  *
- * | container | index | stored value |
- * |-----------|-------|---------------|
- * | VEC       | INT value | @p value: INT, REAL and BOOL are boxed, other types are stored as their box. |
- * | MAP       | A key of any type but VOID and PVALUE | Same rule as VEC. The key must exist. |
- * | STRUCT    | A constant INT in 0..8388607 (INT24_MAX) | @p value, as given. |
+ * INT, REAL and BOOL are boxed; other types are stored as their box. A PVALUE
+ * cannot be stored.
  *
- * An index outside the vector, or a key missing from the map, panics (index
- * out of range). A field index is not checked. A PVALUE cannot be stored in a
- * vector or map. To store under a key that may be missing, use
- * woort_IRv2_set_or_insert().
- *
- * @param b          The block the instruction is appended to. Must not be NULL.
- * @param container  The container: a VEC, MAP or STRUCT value. Must not be NULL.
- * @param index      The index or key. Must not be NULL.
- * @param value      The value to store. Must not be NULL.
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param vec    The vector. Must be of type VEC. Must not be NULL.
+ * @param index  The index. Must be of type INT. Must not be NULL.
+ * @param value  The value to store. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_vec(
     woort_IRv2Block* b,
-    const woort_IRv2Value* container,
+    const woort_IRv2Value* vec,
     const woort_IRv2Value* index,
+    const woort_IRv2Value* value);
+
+/**
+ * @brief Overwrite the value under a map key. A missing key panics (index
+ * out of range).
+ *
+ * @p value is stored like the elements of a vector: INT, REAL and BOOL are
+ * boxed, other types are stored as their box. To store under a key that may
+ * be missing, use woort_IRv2_set_or_insert_map().
+ *
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param map    The map. Must be of type MAP. Must not be NULL.
+ * @param key    The key. Any type but PVALUE. Must not be NULL.
+ * @param value  The value to store. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_map(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* map,
+    const woort_IRv2Value* key,
     const woort_IRv2Value* value);
 
 /**
@@ -1101,14 +1125,30 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set(
  *
  * @param b      The block the instruction is appended to. Must not be NULL.
  * @param map    The map. Must be of type MAP. Must not be NULL.
- * @param key    The key. Any type but VOID and PVALUE. Must not be NULL.
+ * @param key    The key. Any type but PVALUE. Must not be NULL.
  * @param value  The value to store. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_or_insert(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_or_insert_map(
     woort_IRv2Block* b,
     const woort_IRv2Value* map,
     const woort_IRv2Value* key,
+    const woort_IRv2Value* value);
+
+/**
+ * @brief Overwrite a struct field, storing @p value as given.
+ *
+ * @param b         The block the instruction is appended to. Must not be NULL.
+ * @param structure The struct. Must be of type STRUCT. Must not be NULL.
+ * @param field     The immediate field index, 0..8388607 (INT24_MAX). It must exist in the struct.
+ * @param value     The value to store. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ * @note The field index is not checked at runtime.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_struct(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* structure,
+    uint32_t field,
     const woort_IRv2Value* value);
 
 /* ========== Containers ========== */
@@ -1132,7 +1172,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_or_insert(
  * @param count    Number of elements.
  * @return The new vector of type VEC, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkvec(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_vec(
     woort_IRv2Block* b,
     /* OPTIONAL */ const woort_IRv2Value* const* elements,
     uint32_t count);
@@ -1150,7 +1190,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkvec(
  * @param count  Number of items in @p items.
  * @return The new map of type MAP, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkmap(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_map(
     woort_IRv2Block* b,
     /* OPTIONAL */ const woort_IRv2Value* const* items,
     uint32_t count);
@@ -1165,7 +1205,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkmap(
  * @param count    Number of fields.
  * @return The new struct of type STRUCT, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkstruct(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_struct(
     woort_IRv2Block* b,
     /* OPTIONAL */ const woort_IRv2Value* const* fields,
     uint32_t count);
@@ -1182,7 +1222,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkstruc
  * @param tag      The number identifying the variant.
  * @return The new value of type STRUCT, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkunion(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_union(
     woort_IRv2Block* b,
     const woort_IRv2Value* payload,
     uint32_t tag);
@@ -1200,46 +1240,52 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkunion
  * Ordinary extra arguments must be DYN. Spread items follow the caller-supplied
  * representation contract (see Spreads).
  *
- * The result has the return type of @p callee. When that type is VOID the
- * result cannot be used.
+ * The result has the return type of @p callee.
  *
  * Placing the arguments on the VM stack is handled by the lowering; see
  * doc/irv2.md.
  *
- * @param b          The block the call is appended to. Must not be NULL.
- * @param callee     The function to call. Must not be NULL.
- * @param args       The arguments. May be NULL if @p arg_count is 0.
- * @param arg_count  Number of arguments.
- * @return The return value, or NULL on out-of-memory.
+ * @param b                The block the call is appended to. Must not be NULL.
+ * @param callee           The function to call. Must not be NULL.
+ * @param args             The arguments. May be NULL if @p arg_count is 0.
+ * @param arg_count        Number of arguments.
+ * @param[out] out_result  Receives the return value. May be NULL exactly when
+ *                         @p callee returns nothing.
+ * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_call(
     woort_IRv2Block* b,
     const woort_IRv2Function* callee,
     /* OPTIONAL */ const woort_IRv2Value* const* args,
-    uint32_t arg_count);
+    uint32_t arg_count,
+    /* OPTIONAL */ woort_IRv2Value** out_result);
 
 /**
  * @brief Call a closure.
  *
  * The callee is a CLOSURE value, for example the result of
- * woort_IRv2_mkclosure(), woort_IRv2_const_closure() or
+ * woort_IRv2_mk_closure(), woort_IRv2_const_closure() or
  * woort_IRv2_const_extern_closure().
- * Its signature is not known here, so @p result_type is given by the caller
- * and the arguments are not checked.
+ * Its signature is not known here, so the type of the result is given by the
+ * caller and the arguments are not checked.
  *
- * @param b            The block the call is appended to. Must not be NULL.
- * @param callee       The closure to call. Must be of type CLOSURE. Must not be NULL.
- * @param result_type  The type of the return value, or VOID.
- * @param args         The arguments. May be NULL if @p arg_count is 0.
- * @param arg_count    Number of arguments.
- * @return The return value, or NULL on out-of-memory.
+ * @param b                The block the call is appended to. Must not be NULL.
+ * @param callee           The closure to call. Must be of type CLOSURE. Must not be NULL.
+ * @param result_type      The type of the return value. May be NULL if the
+ *                         closure returns nothing.
+ * @param args             The arguments. May be NULL if @p arg_count is 0.
+ * @param arg_count        Number of arguments.
+ * @param[out] out_result  Receives the return value. May be NULL exactly when
+ *                         @p result_type is NULL.
+ * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_value(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_call_value(
     woort_IRv2Block* b,
     const woort_IRv2Value* callee,
-    woort_IRv2Type result_type,
+    /* OPTIONAL */ const woort_IRv2Type* result_type,
     /* OPTIONAL */ const woort_IRv2Value* const* args,
-    uint32_t arg_count);
+    uint32_t arg_count,
+    /* OPTIONAL */ woort_IRv2Value** out_result);
 
 /**
  * @brief Call a native function.
@@ -1247,17 +1293,20 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_va
  * The arguments are not checked: a native function has no signature in IRv2.
  * The result has the return type declared by woort_IRv2_native().
  *
- * @param b          The block the call is appended to. Must not be NULL.
- * @param callee     The native function. Must not be NULL.
- * @param args       The arguments. May be NULL if @p arg_count is 0.
- * @param arg_count  Number of arguments.
- * @return The return value, or NULL on out-of-memory.
+ * @param b                The block the call is appended to. Must not be NULL.
+ * @param callee           The native function. Must not be NULL.
+ * @param args             The arguments. May be NULL if @p arg_count is 0.
+ * @param arg_count        Number of arguments.
+ * @param[out] out_result  Receives the return value. May be NULL exactly when
+ *                         @p callee returns nothing.
+ * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_native(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_call_native(
     woort_IRv2Block* b,
     const woort_IRv2Native* callee,
     /* OPTIONAL */ const woort_IRv2Value* const* args,
-    uint32_t arg_count);
+    uint32_t arg_count,
+    /* OPTIONAL */ woort_IRv2Value** out_result);
 
 /**
  * @brief Create a closure of @p function.
@@ -1273,7 +1322,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_call_na
  *                       equal the captured value count of @p function.
  * @return The new closure of type CLOSURE, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkclosure(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_closure(
     woort_IRv2Block* b,
     const woort_IRv2Function* function,
     /* OPTIONAL */ const woort_IRv2Value* const* captures,
@@ -1288,7 +1337,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mkclosu
  * @param b  The block the instruction is appended to. Must not be NULL.
  * @return The vector of extra arguments, of type VEC, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packargs(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_pack_args(
     woort_IRv2Block* b);
 
 /* ========== Spreads ========== */
@@ -1298,8 +1347,8 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_packarg
  *
  * A spread is created in a block but is not a value of its own: it may only
  * appear in the argument or element list of woort_IRv2_call(),
- * woort_IRv2_call_value(), woort_IRv2_call_native(), woort_IRv2_mkvec(),
- * woort_IRv2_mkmap(), woort_IRv2_mkstruct() and woort_IRv2_mkclosure(), where
+ * woort_IRv2_call_value(), woort_IRv2_call_native(), woort_IRv2_mk_vec(),
+ * woort_IRv2_mk_map(), woort_IRv2_mk_struct() and woort_IRv2_mk_closure(), where
  * it is replaced by the values it stands for. Using one anywhere else is an
  * error.
  *
@@ -1406,7 +1455,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_s
  * @param g  An INT slot. Must not be NULL.
  * @return The value read, of type INT, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_aload(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_a_load(
     woort_IRv2Block* b,
     const woort_IRv2Global* g);
 
@@ -1417,7 +1466,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_aload(
  * @param value  An INT value. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_astore(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_a_store(
     woort_IRv2Block* b,
     const woort_IRv2Global* g,
     const woort_IRv2Value* value);
@@ -1490,7 +1539,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_panic(
  * @param b  The block the instruction is appended to. Must not be NULL.
  * @return true on success, false on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_debugtrap(
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_debug_trap(
     woort_IRv2Block* b);
 
 /**

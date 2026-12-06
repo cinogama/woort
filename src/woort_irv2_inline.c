@@ -2166,7 +2166,8 @@ static bool _inline_call(
     const uint32_t old_size = (uint32_t)woort_vector_size(&call_block->m_ops);
 
     const bool single = callee_size->m_single_block;
-    const bool returns = result->m_use_count != 0 && result->m_type != WOORT_IRv2_TYPE_VOID;
+    /* 不返回值的调用，结果没有类型，也没有使用者 */
+    const bool returns = result->m_use_count != 0 && result->m_type != WOORT_IRv2_TYPE_NONE;
 
     _Clone k;
     memset(&k, 0, sizeof(k));
@@ -2857,18 +2858,10 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
         if (_is_real_constant(a) && _is_real_constant(b))
             return woort_IRv2_const_bool(c, _compare_real(a->m_real, op->m_predicate, b->m_real));
 
-        if (_is_int_constant(a) && _is_int_constant(b))
-            return woort_IRv2_const_bool(c, _compare_int(a->m_int, op->m_predicate, b->m_int));
-
-        /* NIL 与 NIL：只能判等。NIL 是独立的类型，不读它槽里的字：两个 nil 常量就是同一个值 */
-        const bool nils = a != NULL && b != NULL &&
-            a->m_kind == WOORT_IRV2_CONST_NIL && b->m_kind == WOORT_IRV2_CONST_NIL;
-        const bool equality =
-            op->m_predicate == WOORT_IRv2_PRED_EQ || op->m_predicate == WOORT_IRv2_PRED_NE;
-        if (!nils || !equality)
+        if (!_is_int_constant(a) || !_is_int_constant(b))
             return NULL;
 
-        return woort_IRv2_const_bool(c, op->m_predicate == WOORT_IRv2_PRED_EQ);
+        return woort_IRv2_const_bool(c, _compare_int(a->m_int, op->m_predicate, b->m_int));
     }
 
     case WOORT_IRV2_OP_AND:

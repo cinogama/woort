@@ -292,6 +292,12 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_alias(
     return alias;
 }
 
+void _woort_IRv2_check_type(woort_IRv2Type type)
+{
+    (void)type;
+    assert((int)type >= WOORT_IRv2_TYPE_INT && (int)type <= WOORT_IRv2_TYPE_PVALUE);
+}
+
 void _woort_IRv2_use(
     const woort_IRv2Function* f,
     const woort_IRv2Value* value)
@@ -304,7 +310,7 @@ void _woort_IRv2_use(
     assert(root->m_kind != WOORT_IRv2_VALUE_SPREAD);
     assert(root->m_kind != WOORT_IRv2_VALUE_SPREAD_REST);
     assert(root->m_kind != WOORT_IRv2_VALUE_SPREAD_STRUCT);
-    assert(root->m_type != WOORT_IRv2_TYPE_VOID);
+    _woort_IRv2_check_type(root->m_type);
 
     ++((woort_IRv2Value*)root)->m_use_count;
 }
@@ -722,7 +728,7 @@ static const woort_IRv2Value* _extern_constant(
     e.m_kind = kind;
     e.m_type = kind == WOORT_IRV2_CONST_EXTERN_CLOSURE
         ? WOORT_IRv2_TYPE_CLOSURE
-        : WOORT_IRv2_TYPE_VOID;
+        : WOORT_IRv2_TYPE_NONE;
     e.m_extern.m_function = function;
     e.m_extern.m_library_name = library;
     e.m_extern.m_symbol_name = symbol;
@@ -733,11 +739,13 @@ static const woort_IRv2Value* _extern_constant(
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
     woort_IRv2Compiler* c,
     woort_NativeFunction function,
-    woort_IRv2Type return_type,
+    /* OPTIONAL */ const woort_IRv2Type* return_type,
     /* OPTIONAL */ const char* library_name,
     /* OPTIONAL */ const char* symbol_name)
 {
     assert(c != NULL && function != NULL);
+    if (return_type != NULL)
+        _woort_IRv2_check_type(*return_type);
 
     /* 同一个原生函数只占一个常量池槽；返回类型是这次调用声明的，句柄各带各的 */
     const woort_IRv2Value* const constant =
@@ -750,7 +758,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
         return NULL;
 
     n->m_compiler = c;
-    n->m_return_type = return_type;
+    n->m_return_type = return_type != NULL ? *return_type : WOORT_IRv2_TYPE_NONE;
     n->m_pool_index = constant->m_index;
 
     if (!woort_vector_push_back(&c->m_natives, 1, &n))
@@ -796,7 +804,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Global* woort_IRv2_global(
     /* OPTIONAL */ const char* name)
 {
     assert(c != NULL);
-    assert(type != WOORT_IRv2_TYPE_VOID);
+    _woort_IRv2_check_type(type);
     assert(!c->m_finished);
 
     woort_IRv2Global* const g = (woort_IRv2Global*)calloc(1, sizeof(woort_IRv2Global));
@@ -896,7 +904,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
     bool variadic,
     /* OPTIONAL */ const woort_IRv2Type* captured_types,
     uint32_t captured_count,
-    woort_IRv2Type return_type,
+    /* OPTIONAL */ const woort_IRv2Type* return_type,
     woort_IRv2Block** out_entry_block)
 {
     assert(c != NULL && out_entry_block != NULL);
@@ -906,9 +914,11 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
     assert(captured_count <= 1023);
 
     for (uint32_t i = 0; i < param_count; ++i)
-        assert(param_types[i] != WOORT_IRv2_TYPE_VOID);
+        _woort_IRv2_check_type(param_types[i]);
     for (uint32_t i = 0; i < captured_count; ++i)
-        assert(captured_types[i] != WOORT_IRv2_TYPE_VOID);
+        _woort_IRv2_check_type(captured_types[i]);
+    if (return_type != NULL)
+        _woort_IRv2_check_type(*return_type);
 
     woort_IRv2Function* const f = (woort_IRv2Function*)calloc(1, sizeof(woort_IRv2Function));
     if (f == NULL)
@@ -916,7 +926,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
 
     f->m_compiler = c;
     f->m_variadic = variadic;
-    f->m_return_type = return_type;
+    f->m_return_type = return_type != NULL ? *return_type : WOORT_IRv2_TYPE_NONE;
     f->m_param_count = param_count;
     f->m_captured_count = captured_count;
     f->m_raw_const = UINT32_MAX;
@@ -1000,7 +1010,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_never_read_valu
     woort_IRv2Type type)
 {
     assert(f != NULL);
-    assert(type != WOORT_IRv2_TYPE_VOID);
+    _woort_IRv2_check_type(type);
 
     /* 它就是自己这个类型的一个值，不挂在 NIL 常量上；内容到派发 LIR 时才是零字 */
     return _woort_IRv2_new_value(f, WOORT_IRv2_VALUE_NEVER_READ, type);
@@ -1085,7 +1095,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Block* _woort_IRv2_new_block(
 
     for (uint32_t i = 0; i < param_count; ++i)
     {
-        assert(param_types[i] != WOORT_IRv2_TYPE_VOID);
+        _woort_IRv2_check_type(param_types[i]);
 
         woort_IRv2Value* const v =
             _woort_IRv2_new_value(f, WOORT_IRv2_VALUE_BLOCK_PARAM, param_types[i]);
@@ -1133,7 +1143,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Block* woort_IRv2_block(
     assert(param_types != NULL || param_count == 0);
 
     for (uint32_t i = 0; i < param_count; ++i)
-        assert(param_types[i] != WOORT_IRv2_TYPE_VOID);
+        _woort_IRv2_check_type(param_types[i]);
 
     woort_IRv2Block* const b = _woort_IRv2_new_block(f, param_types, param_count);
     if (b == NULL)
@@ -1289,7 +1299,8 @@ WOORT_NODISCARD bool woort_IRv2_ret(
 
     woort_IRv2Function* const f = b->m_function;
 
-    if (f->m_return_type == WOORT_IRv2_TYPE_VOID)
+    /* 不返回值的函数没有值可返回 */
+    if (f->m_return_type == WOORT_IRv2_TYPE_NONE)
     {
         assert(value == NULL);
     }
@@ -1318,7 +1329,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* woort_IRv2_variable(
     /* OPTIONAL */ const char* name)
 {
     assert(f != NULL);
-    assert(type != WOORT_IRv2_TYPE_VOID);
+    _woort_IRv2_check_type(type);
     assert(!f->m_compiler->m_finished);
 
     woort_IRv2Variable* v;

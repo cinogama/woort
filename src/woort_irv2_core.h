@@ -21,6 +21,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* ========== 类型 ========== */
+
+/*
+ * 没有类型。IRv2 的类型只有运行时实际存在的那些，没有表示「无值」的类型；不是值的东西在内部记成 NONE：
+ * 展开值（只出现在实参或元素列表里）、原生函数的常量（近调用的目标，不是值）、
+ * 不返回值的调用的结果（没有人读，接口也不交出去），以及不返回值的函数、原生函数的返回类型。
+ * 它只在内部使用：公共接口收到的类型都经过 _woort_IRv2_check_type。
+ */
+#define WOORT_IRv2_TYPE_NONE ((woort_IRv2Type)(-1))
+
 /* ========== 常量 ========== */
 
 /*
@@ -53,7 +63,7 @@ typedef enum woort_IRv2ConstKind
 typedef struct woort_IRv2Constant
 {
     woort_IRv2ConstKind m_kind;
-    woort_IRv2Type m_type;  /* 值的 IRv2 类型 */
+    woort_IRv2Type m_type;  /* 值的 IRv2 类型；原生函数常量不是值，为 NONE */
     uint32_t m_pool_index;  /* 常量池下标，即常量表里的下标 */
 
     /* 去重用的哈希：种类加上值的全部字节 */
@@ -98,9 +108,9 @@ typedef enum woort_IRv2ValueKind
     WOORT_IRv2_VALUE_RESULT,        /* 指令的结果 */
     WOORT_IRv2_VALUE_ALIAS,         /* 不产生指令的 cast：同一个值换一个类型 */
     WOORT_IRv2_VALUE_VAR_REF,       /* 变量读取：提升时解析成别名；调试模式读变量的寄存器 */
-    WOORT_IRv2_VALUE_SPREAD,        /* woort_IRv2_spread */
-    WOORT_IRv2_VALUE_SPREAD_REST,   /* woort_IRv2_spread_rest */
-    WOORT_IRv2_VALUE_SPREAD_STRUCT, /* woort_IRv2_spread_struct */
+    WOORT_IRv2_VALUE_SPREAD,        /* woort_IRv2_spread：不是值，没有类型（NONE） */
+    WOORT_IRv2_VALUE_SPREAD_REST,   /* woort_IRv2_spread_rest：同上 */
+    WOORT_IRv2_VALUE_SPREAD_STRUCT, /* woort_IRv2_spread_struct：同上 */
     WOORT_IRv2_VALUE_NEVER_READ,    /* 不会被读到的值：自己的类型，没有定义点；lowering 时是零字 */
 
 } woort_IRv2ValueKind;
@@ -120,7 +130,7 @@ typedef enum woort_IRv2ValueKind
 struct woort_IRv2Value
 {
     woort_IRv2ValueKind m_kind;
-    woort_IRv2Type m_type;
+    woort_IRv2Type m_type; /* 展开值没有类型（NONE）；不返回值的调用的结果也是，它没有使用者 */
     uint8_t m_flags;     /* 掩码：WOORT_IRV2_VALUE_* */
 
     /* 被用作操作数的次数。别名只计在根上：跟随 m_alias 到头的那一个 */
@@ -244,8 +254,8 @@ typedef enum woort_IRv2OpKind
  *   CMP          m_result，m_a，m_b，m_predicate；AND / OR  m_result，m_a，m_b；NOT  m_result，m_a
  *   CAST         m_result，m_a，m_type = 目标类型
  *   UNBOX        m_result，m_a，m_type；CHECK  同；ASSERT_TYPE  m_a，m_type
- *   GET          m_result，m_a = 容器，m_b = 下标（STRUCT 用 m_immediate = 字段号）
- *   SET / SET_OR_INSERT  m_a = 容器，m_b = 下标，m_c = 值
+ *   GET          m_result，m_a = 容器，m_b = 下标（STRUCT 用 m_immediate = 字段号，m_b 为 NULL）
+ *   SET / SET_OR_INSERT  m_a = 容器，m_b = 下标（STRUCT 同 GET），m_c = 值
  *   MKVEC / MKMAP / MKSTRUCT / MKCLOSURE / CALL*   m_result，m_args[0..m_argc)，见下
  *   MKUNION      m_result，m_a = 负载，m_immediate = 标签
  *   PACKARGS     m_result
@@ -363,7 +373,7 @@ struct woort_IRv2Global
 struct woort_IRv2Native
 {
     woort_IRv2Compiler* m_compiler;
-    woort_IRv2Type m_return_type;
+    woort_IRv2Type m_return_type; /* 返回值的类型；不返回值时为 NONE */
     uint32_t m_pool_index; /* 原生函数常量在常量池里的下标 */
 };
 
@@ -376,9 +386,9 @@ struct woort_IRv2Function
     /* OPTIONAL */ const char* m_name;
 
     bool m_variadic;
-    woort_IRv2Type m_return_type;
+    woort_IRv2Type m_return_type;      /* 返回值的类型；不返回值时为 NONE */
     bool m_exported;
-    bool m_used_as_template;        /* 被 mkclosure 当作模板：finish 时要给它分配闭包常量 */
+    bool m_used_as_template;        /* 被 mk_closure 当作模板：finish 时要给它分配闭包常量 */
     woort_IRv2InlineMode m_inline;  /* 调用方对它的内联标注 */
     bool m_inlined;                 /* finish 时有调用被内联进了这个函数 */
     uint32_t m_param_count;
@@ -507,8 +517,14 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* _woort_IRv2_new_variable(
     woort_IRv2Type type);
 
 /*
- * 把一个操作数的使用记在它的根上。value 属于另一个函数、类型为 VOID、
- * 或在实参 / 元素列表之外使用展开值，都是误用。
+ * 类型是一种实际存在的类型：既不是 NONE，也不在枚举范围之外。
+ * 公共接口收到的类型、以及当作操作数的值的类型，都经过它；Release 构建不检查。
+ */
+void _woort_IRv2_check_type(woort_IRv2Type type);
+
+/*
+ * 把一个操作数的使用记在它的根上。value 属于另一个函数、没有类型（展开值、
+ * 不返回值的调用的结果）、类型越界，都是误用。
  */
 void _woort_IRv2_use(
     const woort_IRv2Function* f,

@@ -353,7 +353,7 @@ static uint32_t _read_index(
         return (pos & 1) != 0 ? pos - 1 : pos + 1;
 
     default:
-        /* mkvec / mkstruct / mkclosure：第一个值最靠近 sp */
+        /* mk_vec / mk_struct / mk_closure：第一个值最靠近 sp */
         return count - 1 - pos;
     }
 }
@@ -628,9 +628,11 @@ static bool _emit_set(
     woort_IRFunction* const lf = L->m_lir;
 
     woort_IRValue* const container = _lir(L, op->m_a);
-    woort_IRValue* const index = _lir(L, op->m_b);
+
+    /* 结构体没有下标值：字段号是指令里的立即数 */
+    /* OPTIONAL */ woort_IRValue* const index = op->m_b != NULL ? _lir(L, op->m_b) : NULL;
     woort_IRValue* const value = _lir(L, op->m_c);
-    if (container == NULL || index == NULL || value == NULL)
+    if (container == NULL || (op->m_b != NULL && index == NULL) || value == NULL)
         return false;
 
     switch (op->m_a->m_type)
@@ -646,9 +648,7 @@ static bool _emit_set(
     {
         assert(op->m_a->m_type == WOORT_IRv2_TYPE_STRUCT);
 
-        const woort_Int field =
-            _woort_IRv2_constant_at(L->m_compiler, _woort_IRv2_root(op->m_b)->m_index)->m_int;
-        return woort_IR_STIDSTRUCT(lf, container, (uint32_t)field, value);
+        return woort_IR_STIDSTRUCT(lf, container, op->m_immediate, value);
     }
     }
 }
@@ -1571,7 +1571,7 @@ static bool _emit_def(
         if (type == WOORT_IRv2_TYPE_STRING)
             return _CMP(lf, into, a, b, op->m_predicate, S);
 
-        /* 其余类型只比较是否相同：比较栈槽本身 */
+        /* BOOL 只判等：比较栈槽本身（INT 走到这里也是整数比较） */
         return _CMP(lf, into, a, b, op->m_predicate, I);
     }
 

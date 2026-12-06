@@ -616,21 +616,21 @@ static void _expect_sequence(const _Fn* fn, const char* const* expected, size_t 
 
 /* ========== 2. 指令数 ========== */
 
-/* func f(a: int) {}；main(x: int) { f(x); } —— 结果丢弃的调用 */
+/* func f(a: int) {}；main(x: int) { f(x); } —— 不返回值的调用，没有结果可取 */
 static void _build_discard(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* entry = NULL;
-    woort_IRv2Function* const f = _function(c, "f", g_one_int, 1, WOORT_IRv2_TYPE_VOID, &entry);
+    woort_IRv2Function* const f = _function_void(c, "f", g_one_int, 1, &entry);
     if (f != NULL)
         (void)woort_IRv2_ret(entry, NULL);
 
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const main = _function(c, "main", g_one_int, 1, WOORT_IRv2_TYPE_VOID, &e);
+    woort_IRv2Function* const main = _function_void(c, "main", g_one_int, 1, &e);
     if (main == NULL)
         return;
 
     (void)woort_IRv2_set_entry(c, main);
-    (void)_call1(e, f, woort_IRv2_param(main, 0));
+    _call1_none(e, f, woort_IRv2_param(main, 0));
     (void)woort_IRv2_ret(e, NULL);
 }
 
@@ -699,7 +699,7 @@ static void _build_vector(woort_IRv2Compiler* c)
     (void)woort_IRv2_set_entry(c, main);
 
     const woort_IRv2Value* const items[2] = { woort_IRv2_param(main, 0), woort_IRv2_param(main, 1) };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, items, 2));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, items, 2));
 }
 
 /*
@@ -709,7 +709,7 @@ static void _build_vector(woort_IRv2Compiler* c)
 static void _build_loop_ex(woort_IRv2Compiler* c, woort_IRv2Type result)
 {
     woort_IRv2Block* f_entry = NULL;
-    woort_IRv2Function* const f = _function(c, "f", g_one_int, 1, WOORT_IRv2_TYPE_VOID, &f_entry);
+    woort_IRv2Function* const f = _function_void(c, "f", g_one_int, 1, &f_entry);
     if (f != NULL)
         (void)woort_IRv2_ret(f_entry, NULL);
 
@@ -734,7 +734,7 @@ static void _build_loop_ex(woort_IRv2Compiler* c, woort_IRv2Type result)
     (void)woort_IRv2_br(e, loop, NULL, 0);
     (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, i), ten), body, NULL, 0, exit_block, NULL, 0);
 
-    (void)_call1(body, f, _load(body, i));
+    _call1_none(body, f, _load(body, i));
     _store(body, i, _add2(body, _load(body, i), one));
     (void)woort_IRv2_br(body, loop, NULL, 0);
 
@@ -742,7 +742,7 @@ static void _build_loop_ex(woort_IRv2Compiler* c, woort_IRv2Type result)
     if (result == WOORT_IRv2_TYPE_VEC)
     {
         const woort_IRv2Value* const results[1] = { last };
-        (void)woort_IRv2_ret(exit_block, woort_IRv2_mkvec(exit_block, results, 1));
+        (void)woort_IRv2_ret(exit_block, woort_IRv2_mk_vec(exit_block, results, 1));
     }
     else
     {
@@ -978,7 +978,7 @@ static woort_IRv2Function* _make_add(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* entry = NULL;
     woort_IRv2Function* const f =
-        woort_IRv2_function(c, "add", NULL, 0, false, g_two_ints, 2, WOORT_IRv2_TYPE_INT, &entry);
+        woort_IRv2_function(c, "add", NULL, 0, false, g_two_ints, 2, &g_type_int, &entry);
     _NOT_NULL(f);
     if (f != NULL)
         (void)woort_IRv2_ret(entry, _add2(entry, woort_IRv2_capture(f, 0), woort_IRv2_capture(f, 1)));
@@ -993,7 +993,7 @@ static woort_IRv2Function* _make_callc2(woort_IRv2Compiler* c)
     if (f != NULL)
     {
         const woort_IRv2Value* const called =
-            woort_IRv2_call_value(entry, woort_IRv2_param(f, 1), WOORT_IRv2_TYPE_INT, NULL, 0);
+            _call_value(entry, woort_IRv2_param(f, 1), WOORT_IRv2_TYPE_INT, NULL, 0);
         (void)woort_IRv2_ret(entry, _add2(entry, woort_IRv2_param(f, 0), called));
     }
     return f;
@@ -1014,10 +1014,10 @@ static woort_IRv2Function* _build_p_vec(woort_IRv2Compiler* c, const woort_IRv2F
 
     const woort_IRv2Value* const first[2] = { _int(c, 1), _int(c, 2) };
     const woort_IRv2Value* const second[2] = { _int(c, 3), _int(c, 4) };
-    woort_IRv2Value* const a = woort_IRv2_mkvec(e, first, 2);
-    woort_IRv2Value* const b = woort_IRv2_mkvec(e, second, 2);
+    woort_IRv2Value* const a = woort_IRv2_mk_vec(e, first, 2);
+    woort_IRv2Value* const b = woort_IRv2_mk_vec(e, second, 2);
     const woort_IRv2Value* const args[2] = { a, b };
-    (void)woort_IRv2_ret(e, woort_IRv2_call(e, vec2, args, 2));
+    (void)woort_IRv2_ret(e, _call(e, vec2, args, 2));
     return f;
 }
 
@@ -1031,13 +1031,13 @@ static woort_IRv2Function* _build_p_nested(woort_IRv2Compiler* c, const woort_IR
 
     const woort_IRv2Value* const inner0[2] = { _int(c, 1), _int(c, 2) };
     const woort_IRv2Value* const inner1[2] = { _int(c, 3), _int(c, 4) };
-    woort_IRv2Value* const v0 = woort_IRv2_mkvec(e, inner0, 2);
-    woort_IRv2Value* const v1 = woort_IRv2_mkvec(e, inner1, 2);
+    woort_IRv2Value* const v0 = woort_IRv2_mk_vec(e, inner0, 2);
+    woort_IRv2Value* const v1 = woort_IRv2_mk_vec(e, inner1, 2);
     const woort_IRv2Value* const outer_items[2] = { v0, v1 };
-    woort_IRv2Value* const outer = woort_IRv2_mkvec(e, outer_items, 2);
+    woort_IRv2Value* const outer = woort_IRv2_mk_vec(e, outer_items, 2);
     const woort_IRv2Value* const first = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, outer, _int(c, 0), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_VEC);
     const woort_IRv2Value* const args[1] = { first };
-    (void)woort_IRv2_ret(e, woort_IRv2_call(e, one, args, 1));
+    (void)woort_IRv2_ret(e, _call(e, one, args, 1));
     return f;
 }
 
@@ -1051,9 +1051,9 @@ static woort_IRv2Function* _build_p_map(woort_IRv2Compiler* c, const woort_IRv2F
 
     /* 键、值、键、值 */
     const woort_IRv2Value* const pairs[4] = { _int(c, 10), _int(c, 5), _int(c, 20), _int(c, 6) };
-    woort_IRv2Value* const m = woort_IRv2_mkmap(e, pairs, 4);
+    woort_IRv2Value* const m = woort_IRv2_mk_map(e, pairs, 4);
     const woort_IRv2Value* const args[4] = { _int(c, 7), _int(c, 8), _int(c, 9), m };
-    (void)woort_IRv2_ret(e, woort_IRv2_call(e, map_last, args, 4));
+    (void)woort_IRv2_ret(e, _call(e, map_last, args, 4));
     return f;
 }
 
@@ -1066,9 +1066,9 @@ static woort_IRv2Function* _build_p_struct(woort_IRv2Compiler* c, const woort_IR
         return NULL;
 
     const woort_IRv2Value* const fields[2] = { _int(c, 3), _int(c, 4) };
-    woort_IRv2Value* const s = woort_IRv2_mkstruct(e, fields, 2);
+    woort_IRv2Value* const s = woort_IRv2_mk_struct(e, fields, 2);
     const woort_IRv2Value* const args[3] = { _int(c, 7), s, _int(c, 8) };
-    (void)woort_IRv2_ret(e, woort_IRv2_call(e, struct_mid, args, 3));
+    (void)woort_IRv2_ret(e, _call(e, struct_mid, args, 3));
     return f;
 }
 
@@ -1082,9 +1082,9 @@ static woort_IRv2Function* _build_p_closure(woort_IRv2Compiler* c, const woort_I
         return NULL;
 
     const woort_IRv2Value* const captures[2] = { _int(c, 40), _int(c, 2) };
-    woort_IRv2Value* const closure = woort_IRv2_mkclosure(e, add, captures, 2);
+    woort_IRv2Value* const closure = woort_IRv2_mk_closure(e, add, captures, 2);
     const woort_IRv2Value* const args[2] = { _int(c, 7), closure };
-    (void)woort_IRv2_ret(e, woort_IRv2_call(e, callc2, args, 2));
+    (void)woort_IRv2_ret(e, _call(e, callc2, args, 2));
     return f;
 }
 
@@ -1097,9 +1097,9 @@ static woort_IRv2Function* _build_p_first(woort_IRv2Compiler* c, const woort_IRv
         return NULL;
 
     const woort_IRv2Value* const items[1] = { _int(c, 9) };
-    woort_IRv2Value* const v = woort_IRv2_mkvec(e, items, 1);
+    woort_IRv2Value* const v = woort_IRv2_mk_vec(e, items, 1);
     const woort_IRv2Value* const args[1] = { v };
-    (void)woort_IRv2_ret(e, woort_IRv2_call(e, first, args, 1));
+    (void)woort_IRv2_ret(e, _call(e, first, args, 1));
     return f;
 }
 
@@ -1132,9 +1132,9 @@ static void _build_nested_constructs(woort_IRv2Compiler* c)
 
     const woort_IRv2Value* results[NESTED_PROBES];
     for (size_t k = 0; k < NESTED_PROBES; ++k)
-        results[k] = woort_IRv2_call(e, probes[k], NULL, 0);
+        results[k] = _call(e, probes[k], NULL, 0);
 
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, NESTED_PROBES));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, NESTED_PROBES));
 }
 
 static const long long g_expected_nested[NESTED_PROBES] = { 1234, 12, 80, 22, 49, 9 };
@@ -1291,18 +1291,18 @@ static woort_IRv2Function* _build_q_args(
 
     const woort_IRv2Value* const v_items[3] = { _int(c, 10), _int(c, 11), _int(c, 12) };
     const woort_IRv2Value* const w_items[3] = { _int(c, 20), _int(c, 21), _int(c, 22) };
-    woort_IRv2Value* const v = woort_IRv2_mkvec(e, v_items, 3);
-    woort_IRv2Value* const w = woort_IRv2_mkvec(e, w_items, 3);
+    woort_IRv2Value* const v = woort_IRv2_mk_vec(e, v_items, 3);
+    woort_IRv2Value* const w = woort_IRv2_mk_vec(e, w_items, 3);
 
     const woort_IRv2Value* const a0 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, _int(c, 1), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT); /* 11 */
     const woort_IRv2Value* const a1 = woort_IRv2_div(e, _int(c, 17), _int(c, 3));          /* 5 */
     const woort_IRv2Value* const p0 = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, w, _int(c, 2), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT); /* 22 */
     const woort_IRv2Value* const p1 = woort_IRv2_mod(e, _int(c, 17), _int(c, 5));          /* 2 */
     const woort_IRv2Value* const inner[2] = { p0, p1 };
-    const woort_IRv2Value* const a2 = woort_IRv2_call(e, pair2, inner, 2);                 /* 222 */
+    const woort_IRv2Value* const a2 = _call(e, pair2, inner, 2);                 /* 222 */
 
     const woort_IRv2Value* const args[3] = { a0, a1, a2 };
-    (void)woort_IRv2_ret(e, woort_IRv2_call(e, bar3, args, 3));
+    (void)woort_IRv2_ret(e, _call(e, bar3, args, 3));
     return f;
 }
 
@@ -1316,9 +1316,9 @@ static woort_IRv2Function* _build_q_chain(
         return NULL;
 
     const woort_IRv2Value* const inner[2] = { _int(c, 1), _int(c, 2) };
-    const woort_IRv2Value* const p = woort_IRv2_call(e, pair2, inner, 2); /* 12 */
+    const woort_IRv2Value* const p = _call(e, pair2, inner, 2); /* 12 */
     const woort_IRv2Value* const args[3] = { p, _int(c, 3), _int(c, 4) };
-    (void)woort_IRv2_ret(e, woort_IRv2_call(e, bar3, args, 3));
+    (void)woort_IRv2_ret(e, _call(e, bar3, args, 3));
     return f;
 }
 
@@ -1338,9 +1338,9 @@ static void _build_fold(woort_IRv2Compiler* c)
     const woort_IRv2Function* const probes[2] = { q_args, q_chain };
     const woort_IRv2Value* results[2];
     for (size_t k = 0; k < 2; ++k)
-        results[k] = woort_IRv2_call(e, probes[k], NULL, 0);
+        results[k] = _call(e, probes[k], NULL, 0);
 
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
 static const long long g_expected_fold[2] = { 1372, 1234 };
@@ -1487,7 +1487,7 @@ static woort_IRv2Function* _make_sum(woort_IRv2Compiler* c, const char* name, ui
 
     woort_IRv2Block* entry = NULL;
     woort_IRv2Function* const f =
-        woort_IRv2_function(c, name, types, count, false, NULL, 0, WOORT_IRv2_TYPE_INT, &entry);
+        woort_IRv2_function(c, name, types, count, false, NULL, 0, &g_type_int, &entry);
     free(types);
 
     if (f == NULL)
@@ -1518,7 +1518,7 @@ static woort_IRv2Function* _make_caps_sum(woort_IRv2Compiler* c, const woort_IRv
 
     woort_IRv2Block* entry = NULL;
     woort_IRv2Function* const f =
-        woort_IRv2_function(c, "caps_sum", params, 1, false, types, N130, WOORT_IRv2_TYPE_INT, &entry);
+        woort_IRv2_function(c, "caps_sum", params, 1, false, types, N130, &g_type_int, &entry);
     free(types);
 
     if (f == NULL)
@@ -1687,15 +1687,15 @@ static void _build_sink(woort_IRv2Compiler* c)
 
     /* 嵌套调用：mix(1 + 2, 2.5, true) */
     const woort_IRv2Value* const mix_args[3] = { _add2(e, one, two), _real(c, 2.5), _bool(c, true) };
-    const woort_IRv2Value* const r_nested = woort_IRv2_call(e, mix, mix_args, 3);             /* 6 */
+    const woort_IRv2Value* const r_nested = _call(e, mix, mix_args, 3);             /* 6 */
 
     /* 向量与 map */
     const woort_IRv2Value* const v_items[3] = { one, two, three };
-    woort_IRv2Value* const v = woort_IRv2_mkvec(e, v_items, 3);
+    woort_IRv2Value* const v = woort_IRv2_mk_vec(e, v_items, 3);
     const woort_IRv2Value* const r_vec = woort_IRv2_unbox(e, woort_IRv2_index_vec(e, v, two, WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT); /* 3 */
 
     const woort_IRv2Value* const map_items[4] = { one, ten, two, twenty };
-    woort_IRv2Value* const m = woort_IRv2_mkmap(e, map_items, 4);
+    woort_IRv2Value* const m = woort_IRv2_mk_map(e, map_items, 4);
     const woort_IRv2Value* const r_map = woort_IRv2_unbox(e, woort_IRv2_index_map(e, m, two, WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT); /* 20 */
 
     /* struct 的字段展开成 mix 的三个实参 */
@@ -1703,9 +1703,9 @@ static void _build_sink(woort_IRv2Compiler* c)
         WOORT_IRv2_SPREAD_FIELD_COPY, WOORT_IRv2_SPREAD_FIELD_COPY, WOORT_IRv2_SPREAD_FIELD_COPY
     };
     const woort_IRv2Value* const fields[3] = { seven, _real(c, 2.5), _bool(c, true) };
-    woort_IRv2Value* const s = woort_IRv2_mkstruct(e, fields, 3);
+    woort_IRv2Value* const s = woort_IRv2_mk_struct(e, fields, 3);
     const woort_IRv2Value* const unpacked[1] = { woort_IRv2_spread_struct(e, s, field_modes, 3) };
-    const woort_IRv2Value* const r_fields = woort_IRv2_call(e, mix, unpacked, 1);             /* 10 */
+    const woort_IRv2Value* const r_fields = _call(e, mix, unpacked, 1);             /* 10 */
 
     /* 带变量的循环：i 从 0 到 4，acc 累加 countdown(i) */
     woort_IRv2Variable* const i = _variable(main, "i");
@@ -1756,57 +1756,57 @@ static void _build_sink(woort_IRv2Compiler* c)
     for (uint32_t k = 0; k < N40; ++k)
         big_items[k] = woort_IRv2_const_box(c, _int(c, (woort_Int)k + 1));
 
-    woort_IRv2Value* const big = woort_IRv2_mkvec(c3, big_items, N40);
+    woort_IRv2Value* const big = woort_IRv2_mk_vec(c3, big_items, N40);
     const woort_IRv2Value* const r_big =
         woort_IRv2_unbox(c3, woort_IRv2_index_vec(c3, big, _int(c, (woort_Int)N40 - 1), WOORT_IRv2_TYPE_DYN), WOORT_IRv2_TYPE_INT); /* 40 */
 
     /* 运行期展开：元素个数、计数槽都到运行时才知道 */
-    woort_IRv2Native* const native = woort_IRv2_native(c, &_sink_native, WOORT_IRv2_TYPE_INT, NULL, NULL);
+    woort_IRv2Native* const native = woort_IRv2_native(c, &_sink_native, &g_type_int, NULL, NULL);
     _NOT_NULL(native);
 
     const woort_IRv2Value* const rest_args[1] = { woort_IRv2_spread_rest(c3, v, 0, false) };
-    const woort_IRv2Value* const r_rest = woort_IRv2_call_native(c3, native, rest_args, 1);   /* 6 */
+    const woort_IRv2Value* const r_rest = _call_native(c3, native, rest_args, 1);   /* 6 */
 
     /* 130 个捕获的闭包：超出窗口的 98 个槽临时预留 */
     const woort_IRv2Value* captures[N130];
     for (uint32_t k = 0; k < N130; ++k)
         captures[k] = _int(c, (woort_Int)k);
 
-    woort_IRv2Value* const closure = woort_IRv2_mkclosure(c3, caps_sum, captures, N130);
+    woort_IRv2Value* const closure = woort_IRv2_mk_closure(c3, caps_sum, captures, N130);
     const woort_IRv2Value* const hundred[1] = { _int(c, 100) };
     const woort_IRv2Value* const r_caps =
-        woort_IRv2_call_value(c3, closure, WOORT_IRv2_TYPE_INT, hundred, 1);                  /* 8485 */
+        _call_value(c3, closure, WOORT_IRv2_TYPE_INT, hundred, 1);                  /* 8485 */
 
     /* 40 个常量实参 */
     const woort_IRv2Value* args40[N40];
     for (uint32_t k = 0; k < N40; ++k)
         args40[k] = _int(c, (woort_Int)k + 1);
 
-    const woort_IRv2Value* const r_sum40 = woort_IRv2_call(c3, sum40, args40, N40);           /* 820 */
+    const woort_IRv2Value* const r_sum40 = _call(c3, sum40, args40, N40);           /* 820 */
 
     /* 130 个算出来的实参：每个都读一次全局槽再加常量 */
     const woort_IRv2Value* args130[N130];
     for (uint32_t k = 0; k < N130; ++k)
         args130[k] = _add2(c3, woort_IRv2_load(c3, counter), _int(c, (woort_Int)k));
 
-    const woort_IRv2Value* const r_sum130 = woort_IRv2_call(c3, sum130, args130, N130);       /* 9035 */
+    const woort_IRv2Value* const r_sum130 = _call(c3, sum130, args130, N130);       /* 9035 */
 
     const woort_IRv2Value* const low[2] = { three, ten };
-    const woort_IRv2Value* const r_max1 = woort_IRv2_call(c3, max, low, 2);                  /* 10 */
+    const woort_IRv2Value* const r_max1 = _call(c3, max, low, 2);                  /* 10 */
     const woort_IRv2Value* const high[2] = { twenty, eleven };
-    const woort_IRv2Value* const r_max2 = woort_IRv2_call(c3, max, high, 2);                 /* 20 */
+    const woort_IRv2Value* const r_max2 = _call(c3, max, high, 2);                 /* 20 */
 
     /* once：抢到初始化的线程接着执行，把 inited 置成 7、flag 置成 2，再去 after */
     (void)woort_IRv2_once(c3, flag, after);
     (void)woort_IRv2_store(c3, inited, seven);
-    (void)woort_IRv2_astore(c3, flag, two);
+    (void)woort_IRv2_a_store(c3, flag, two);
     (void)woort_IRv2_br(c3, after, NULL, 0);
 
     const woort_IRv2Value* const results[16] = {
         r_nested, r_vec, r_map, r_fields, r_acc, r_i, r_diamond, r_self,
         r_big, r_rest, r_caps, r_sum40, r_sum130, r_max1, r_max2, woort_IRv2_load(after, inited),
     };
-    (void)woort_IRv2_ret(after, woort_IRv2_mkvec(after, results, 16));
+    (void)woort_IRv2_ret(after, woort_IRv2_mk_vec(after, results, 16));
 }
 
 /* ===== 第二段（续）：大程序的检查 ===== */
@@ -1849,11 +1849,11 @@ static void _build_acquire_then_load(woort_IRv2Compiler* c)
     woort_IRv2Block* e = NULL;
     (void)_entry(c, &e);
 
-    const woort_IRv2Value* const acquired = woort_IRv2_aload(e, flag);
+    const woort_IRv2Value* const acquired = woort_IRv2_a_load(e, flag);
     const woort_IRv2Value* const loaded = woort_IRv2_load(e, data);
     /* 普通 LOAD 用两次，排除它自己下沉对检查的影响。这里只检查字节码，不执行。 */
     const woort_IRv2Value* const values[] = { acquired, loaded, loaded };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, values, 3));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, values, 3));
 }
 
 /* 前面的调用改写同一个槽；若调用下沉越过 acquire，单线程就会读到旧值。 */
@@ -1865,17 +1865,17 @@ static void _build_call_then_acquire(woort_IRv2Compiler* c)
     woort_IRv2Block* body = NULL;
     woort_IRv2Function* const write = _function(c, "write_flag", NULL, 0, WOORT_IRv2_TYPE_INT, &body);
     woort_IRv2_function_set_inline(write, WOORT_IRv2_INLINE_NEVER);
-    (void)woort_IRv2_astore(body, flag, twenty);
+    (void)woort_IRv2_a_store(body, flag, twenty);
     (void)woort_IRv2_ret(body, twenty);
 
     woort_IRv2Block* e = NULL;
     (void)_entry(c, &e);
-    (void)woort_IRv2_astore(e, flag, ten);
-    const woort_IRv2Value* const written = woort_IRv2_call(e, write, NULL, 0);
-    const woort_IRv2Value* const acquired = woort_IRv2_aload(e, flag);
+    (void)woort_IRv2_a_store(e, flag, ten);
+    const woort_IRv2Value* const written = _call(e, write, NULL, 0);
+    const woort_IRv2Value* const acquired = woort_IRv2_a_load(e, flag);
     /* 先填 acquire 的槽，再填调用结果；两个值都只用一次。 */
     const woort_IRv2Value* const values[] = { acquired, written };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, values, 2));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, values, 2));
 }
 
 static void _check_atomics(void)
@@ -2000,10 +2000,10 @@ static void _build_fusion(woort_IRv2Compiler* c)
     const woort_IRv2Value* const low[2] = { _int(c, 3), _int(c, 9) };
     const woort_IRv2Value* const high[2] = { _int(c, 20), _int(c, 11) };
     const woort_IRv2Value* const results[2] = {
-        woort_IRv2_call(e, max, low, 2),
-        woort_IRv2_call(e, max, high, 2),
+        _call(e, max, low, 2),
+        _call(e, max, high, 2),
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
 /*
@@ -2039,10 +2039,10 @@ static void _build_cast_cond(woort_IRv2Compiler* c)
     const woort_IRv2Value* const five[1] = { _int(c, 5) };
     const woort_IRv2Value* const zero[1] = { _int(c, 0) };
     const woort_IRv2Value* const results[2] = {
-        woort_IRv2_call(e, nonzero, five, 1),
-        woort_IRv2_call(e, nonzero, zero, 1),
+        _call(e, nonzero, five, 1),
+        _call(e, nonzero, zero, 1),
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
 /*
@@ -2090,11 +2090,11 @@ static void _build_cast_loop(woort_IRv2Compiler* c)
     const woort_IRv2Value* const zero[1] = { _int(c, 0) };
     const woort_IRv2Value* const two[1] = { _int(c, 2) };
     const woort_IRv2Value* const results[3] = {
-        woort_IRv2_call(e, down, five, 1),
-        woort_IRv2_call(e, down, zero, 1),
-        woort_IRv2_call(e, down, two, 1),
+        _call(e, down, five, 1),
+        _call(e, down, zero, 1),
+        _call(e, down, two, 1),
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 3));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 3));
 }
 
 static const long long g_expected_fusion[2] = { 9, 20 };
@@ -2282,7 +2282,7 @@ static void _build_debug_loop(woort_IRv2Compiler* c)
     (void)woort_IRv2_br(body, loop, NULL, 0);
 
     const woort_IRv2Value* const results[2] = { _load(exit_block, acc), _load(exit_block, i) };
-    (void)woort_IRv2_ret(exit_block, woort_IRv2_mkvec(exit_block, results, 2));
+    (void)woort_IRv2_ret(exit_block, woort_IRv2_mk_vec(exit_block, results, 2));
 }
 
 static void _build_debug(woort_IRv2Compiler* c)
@@ -2453,7 +2453,7 @@ static void _build_debug_home(woort_IRv2Compiler* c)
     _store(e, v, _int(c, 2));
 
     const woort_IRv2Value* const results[2] = { old, _load(e, v) };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 2));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
 static const long long g_expected_debug_home[2] = { 1, 2 };
@@ -2575,7 +2575,7 @@ static void _build_leib(woort_IRv2Compiler* c)
 
     woort_IRv2Block* ent = NULL;
     if (_entry(c, &ent) != NULL)
-        (void)woort_IRv2_ret(ent, woort_IRv2_mkvec(ent, NULL, 0));
+        (void)woort_IRv2_ret(ent, woort_IRv2_mk_vec(ent, NULL, 0));
 }
 
 /*
@@ -2679,8 +2679,8 @@ static void _build_fk(woort_IRv2Compiler* c)
         b3, NULL, 0, post3, NULL, 0);
     const woort_IRv2Value* const first = woort_IRv2_index_vec(b3, v, _load(b3, i), WOORT_IRv2_TYPE_DYN);
     const woort_IRv2Value* const second = woort_IRv2_index_vec(b3, v, _load(b3, j), WOORT_IRv2_TYPE_DYN);
-    (void)woort_IRv2_set(b3, v, _load(b3, i), second);
-    (void)woort_IRv2_set(b3, v, _load(b3, j), first);
+    (void)woort_IRv2_set_vec(b3, v, _load(b3, i), second);
+    (void)woort_IRv2_set_vec(b3, v, _load(b3, j), first);
     _store(b3, i, _add2(b3, _load(b3, i), one));
     _store(b3, j, _sub2(b3, _load(b3, j), one));
     (void)woort_IRv2_br(b3, h3, NULL, 0);
@@ -2699,7 +2699,7 @@ static void _build_fk(woort_IRv2Compiler* c)
 
     woort_IRv2Block* ent = NULL;
     if (_entry(c, &ent) != NULL)
-        (void)woort_IRv2_ret(ent, woort_IRv2_mkvec(ent, NULL, 0));
+        (void)woort_IRv2_ret(ent, woort_IRv2_mk_vec(ent, NULL, 0));
 }
 
 /*
@@ -2762,7 +2762,7 @@ static woort_IRv2Function* _make_fk2(woort_IRv2Compiler* c)
 #define FK2_LD(w) _load(blk, w)
 #define FK2_ST(w, value) _store(blk, w, value)
 #define FK2_GET(vec, index) woort_IRv2_index_vec(blk, vec, index, integer)
-#define FK2_SET(vec, index, value) (void)woort_IRv2_set(blk, vec, index, value)
+#define FK2_SET(vec, index, value) (void)woort_IRv2_set_vec(blk, vec, index, value)
 #define FK2_BR(target) (void)woort_IRv2_br(blk, b[target], NULL, 0)
 #define FK2_CB(cond, yes, no) (void)woort_IRv2_cond_br(blk, cond, b[yes], NULL, 0, b[no], NULL, 0)
 #define FK2_BLOCK(index) woort_IRv2Block* const blk = b[index]; (void)blk
@@ -3052,34 +3052,34 @@ static void _build_fk2(woort_IRv2Compiler* c)
 
     /* 三个向量都是 n + 1 个 0（下标 0 不用），函数自己把 1..n 填成 1..n */
     const woort_IRv2Value* const args4[5] = {
-        _int(c, 4), woort_IRv2_mkvec(e, zeros, 5), woort_IRv2_mkvec(e, zeros, 5), woort_IRv2_mkvec(e, zeros, 5),
+        _int(c, 4), woort_IRv2_mk_vec(e, zeros, 5), woort_IRv2_mk_vec(e, zeros, 5), woort_IRv2_mk_vec(e, zeros, 5),
         _int(c, 1000)
     };
     const woort_IRv2Value* const args5[5] = {
-        _int(c, 5), woort_IRv2_mkvec(e, zeros, 6), woort_IRv2_mkvec(e, zeros, 6), woort_IRv2_mkvec(e, zeros, 6),
+        _int(c, 5), woort_IRv2_mk_vec(e, zeros, 6), woort_IRv2_mk_vec(e, zeros, 6), woort_IRv2_mk_vec(e, zeros, 6),
         _int(c, 1000)
     };
     const woort_IRv2Value* const args6[5] = {
-        _int(c, 6), woort_IRv2_mkvec(e, zeros, 7), woort_IRv2_mkvec(e, zeros, 7), woort_IRv2_mkvec(e, zeros, 7),
+        _int(c, 6), woort_IRv2_mk_vec(e, zeros, 7), woort_IRv2_mk_vec(e, zeros, 7), woort_IRv2_mk_vec(e, zeros, 7),
         _int(c, 10000)
     };
     const woort_IRv2Value* const args5b[5] = {
-        _int(c, 5), woort_IRv2_mkvec(e, zeros, 6), woort_IRv2_mkvec(e, zeros, 6), woort_IRv2_mkvec(e, zeros, 6),
+        _int(c, 5), woort_IRv2_mk_vec(e, zeros, 6), woort_IRv2_mk_vec(e, zeros, 6), woort_IRv2_mk_vec(e, zeros, 6),
         _int(c, 3)
     };
     const woort_IRv2Value* const args4b[5] = {
-        _int(c, 4), woort_IRv2_mkvec(e, zeros, 5), woort_IRv2_mkvec(e, zeros, 5), woort_IRv2_mkvec(e, zeros, 5),
+        _int(c, 4), woort_IRv2_mk_vec(e, zeros, 5), woort_IRv2_mk_vec(e, zeros, 5), woort_IRv2_mk_vec(e, zeros, 5),
         _int(c, 2)
     };
 
     const woort_IRv2Value* const results[5] = {
-        woort_IRv2_call(e, fk2, args4, 5),      /* 4004 */
-        woort_IRv2_call(e, fk2, args5, 5),      /* 11007 */
-        woort_IRv2_call(e, fk2, args6, 5),      /* 49010 */
-        woort_IRv2_call(e, fk2, args5b, 5),     /* -1 */
-        woort_IRv2_call(e, fk2, args4b, 5),     /* -1 */
+        _call(e, fk2, args4, 5),      /* 4004 */
+        _call(e, fk2, args5, 5),      /* 11007 */
+        _call(e, fk2, args6, 5),      /* 49010 */
+        _call(e, fk2, args5b, 5),     /* -1 */
+        _call(e, fk2, args4b, 5),     /* -1 */
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 5));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 5));
 }
 
 static const long long g_expected_fk2[5] = { 4004, 11007, 49010, -1, -1 };
@@ -3116,7 +3116,7 @@ static woort_IRv2Function* _make_cas(woort_IRv2Compiler* c, const char* name, bo
 
     _store(e, x, _int(c, 7));
     _store(e, i, _int(c, 0));
-    (void)woort_IRv2_astore(e, slot, _int(c, 5));
+    (void)woort_IRv2_a_store(e, slot, _int(c, 5));
     (void)woort_IRv2_br(e, head, NULL, 0);
 
     (void)woort_IRv2_cond_br(head, _less(head, _load(head, i), woort_IRv2_param(f, 0)),
@@ -3152,7 +3152,7 @@ static void _build_cas(woort_IRv2Compiler* c)
         _call1(e, old_value, zero), _call1(e, old_value, one), _call1(e, old_value, two),
         _call1(e, old_value, three), _call1(e, old_value, four),
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mkvec(e, results, 9));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 9));
 }
 
 static const long long g_expected_cas[9] = { 7, 5, 7, 7, 7, 5, 5, 9, 9 };
@@ -3332,9 +3332,9 @@ static void _build_field_encoding(woort_IRv2Compiler* c)
     const woort_IRv2Value* const a = woort_IRv2_index_struct(b, s, 255, integer);
     const woort_IRv2Value* const d = woort_IRv2_index_struct(b, s, 256, integer);
     const woort_IRv2Value* const m = woort_IRv2_index_struct(b, s, 0x7fffff, integer);
-    (void)woort_IRv2_set(b, s, _int(c, 1023), a);
-    (void)woort_IRv2_set(b, s, _int(c, 1024), d);
-    (void)woort_IRv2_set(b, s, _int(c, 0x7fffff), m);
+    (void)woort_IRv2_set_struct(b, s, 1023, a);
+    (void)woort_IRv2_set_struct(b, s, 1024, d);
+    (void)woort_IRv2_set_struct(b, s, 0x7fffff, m);
     (void)woort_IRv2_ret(b, m);
 }
 
@@ -3427,7 +3427,7 @@ static void _build_index_encoding(woort_IRv2Compiler* c)
     fields[10] = woort_IRv2_index_map(b, m, r, WOORT_IRv2_TYPE_NIL);
     fields[11] = woort_IRv2_index_map(b, m, flag, WOORT_IRv2_TYPE_MAP);
     fields[12] = woort_IRv2_index_map(b, m, dyn, WOORT_IRv2_TYPE_DYN);
-    (void)woort_IRv2_ret(b, woort_IRv2_mkstruct(b, fields, 13));
+    (void)woort_IRv2_ret(b, woort_IRv2_mk_struct(b, fields, 13));
 }
 
 static void _check_index_encoding(void)

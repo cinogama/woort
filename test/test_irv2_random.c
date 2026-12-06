@@ -1590,11 +1590,11 @@ static const woort_IRv2Value* _emit_int(_State* s, woort_IRv2Block* b, int32_t e
         }
 
         if (x->m_op == OP_CALL)
-            return woort_IRv2_call(b, g_program.m_funcs[x->m_index].m_function, args, x->m_arg_count);
+            return _call(b, g_program.m_funcs[x->m_index].m_function, args, x->m_arg_count);
 
         const woort_IRv2Value* const closure = _read_var(s, b, KIND_CLOSURE, x->m_index);
         return closure != NULL
-            ? woort_IRv2_call_value(b, closure, WOORT_IRv2_TYPE_INT, args, x->m_arg_count) : NULL;
+            ? _call_value(b, closure, WOORT_IRv2_TYPE_INT, args, x->m_arg_count) : NULL;
     }
 
     default:
@@ -1764,7 +1764,7 @@ static woort_IRv2Block* _emit_range(_State* s, woort_IRv2Block* b, int32_t begin
 
             if (!s->m_failed)
             {
-                woort_IRv2Value* const vector = woort_IRv2_mkvec(b, elements, t->m_count);
+                woort_IRv2Value* const vector = woort_IRv2_mk_vec(b, elements, t->m_count);
                 if (vector == NULL)
                     s->m_failed = true;
                 else
@@ -1796,7 +1796,7 @@ static woort_IRv2Block* _emit_range(_State* s, woort_IRv2Block* b, int32_t begin
 
             if (!s->m_failed)
             {
-                woort_IRv2Value* const closure = woort_IRv2_mkclosure(
+                woort_IRv2Value* const closure = woort_IRv2_mk_closure(
                     b, g_program.m_funcs[t->m_index].m_function, captures, t->m_count);
                 if (closure == NULL)
                     s->m_failed = true;
@@ -1845,7 +1845,7 @@ static void _build_random(woort_IRv2Compiler* c)
 
         f->m_entry = NULL;
         f->m_function = woort_IRv2_function(c, name, types, f->m_params, false,
-            types, f->m_captures, entry ? WOORT_IRv2_TYPE_VEC : WOORT_IRv2_TYPE_INT, &f->m_entry);
+            types, f->m_captures, entry ? &g_type_vec : &g_type_int, &f->m_entry);
 
         if (f->m_function == NULL)
             return;
@@ -1906,7 +1906,7 @@ static void _build_random(woort_IRv2Compiler* c)
             results[k] = woort_IRv2_mod(end, value, modulus);
         }
 
-        (void)woort_IRv2_ret(end, woort_IRv2_mkvec(end, results, f->m_var_count));
+        (void)woort_IRv2_ret(end, woort_IRv2_mk_vec(end, results, f->m_var_count));
     }
 }
 
