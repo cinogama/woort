@@ -155,7 +155,8 @@ static uint32_t* _latest_emission(
 
         const bool window = sinking && _woort_IRv2_is_consumer(op->m_kind) &&
             op->m_static_count != UINT32_MAX && _woort_IRv2_consumer_count(op) <= WOORT_IRV2_WINDOW_MAX;
-        const bool box = load_box && op->m_kind == WOORT_IRV2_OP_CAST && op->m_type == WOORT_IRv2_TYPE_DYN;
+        const bool box = load_box && op->m_kind == WOORT_IRV2_OP_CAST && op->m_type == WOORT_IRv2_TYPE_DYN &&
+            _woort_IRv2_type_needs_boxing(op->m_a->m_type);
         const bool passthrough = sinking && latest[i] > i && latest[i] < count &&
             (op->m_kind == WOORT_IRV2_OP_COPY ||
              (op->m_kind == WOORT_IRV2_OP_CAST && _woort_IRv2_cast_is_free(op->m_a->m_type, op->m_type)));

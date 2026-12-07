@@ -951,23 +951,41 @@ typedef struct _DirectSink
 {
     const woort_IRv2Value* m_old;
     const woort_IRv2Value* m_inner;
+    const woort_IRv2Value* m_boxed;
     const woort_IRv2Value* m_next;
 
 } _DirectSink;
 
-enum { _DIRECT_SINK_CROSSING, _DIRECT_SINK_DEAD, _DIRECT_SINK_SAFE, _DIRECT_SINK_CASES };
-static const char* const g_direct_sink_names[_DIRECT_SINK_CASES] = { "direct_sink", "direct_sink_dead", "direct_sink_safe" };
+enum
+{
+    _DIRECT_SINK_CROSSING,
+    _DIRECT_SINK_DEAD,
+    _DIRECT_SINK_CAST_DYN,
+    _DIRECT_SINK_SAFE,
+    _DIRECT_SINK_CASES
+};
+static const char* const g_direct_sink_names[_DIRECT_SINK_CASES] =
+{
+    "direct_sink", "direct_sink_dead", "direct_sink_cast_dyn", "direct_sink_safe"
+};
 static _DirectSink g_direct_sink[_DIRECT_SINK_CASES];
 
 /*
- * loop(p): old = p + 1; inner = struct(old); next = p + 10; result = field(inner);
- *          next < 20 ? loop(next) : result
- * 两级下沉把 old 和 inner 都推迟到 field 的调用处。回边的 next 不能直接写进 p 的寄存器，
- * 否则 old 会读到 next。第二个用例给 old 多加一个无用的读，逐块死代码删除后才只用一次。
+ * loop(p): old = p + 1; inner = struct(old); [boxed = cast(inner, DYN);] next = p + 10;
+ *          result = field(arg); next < 20 ? loop(next) : result
+ * 两级下沉把 old 和 inner（连同跨类型到 DYN 的自由转换 boxed）都推迟到 field 的调用处。
+ * 回边的 next 不能直接写进 p 的寄存器，否则 old 会读到 next。第二个用例给 old 多加一个无用的读，
+ * 逐块死代码删除后才只用一次。第三个用例经自由 CAST 到 DYN 透传下沉。
  * 最后一个用例把 next 移到调用之后：两级下沉仍发生，但不再跨过写点。
  */
 static woort_IRv2Function* _direct_sink_loop(
-    woort_IRv2Compiler* c, const char* name, const woort_IRv2Function* field, bool crossing, bool dead_use, _DirectSink* values)
+    woort_IRv2Compiler* c,
+    const char* name,
+    const woort_IRv2Function* callee,
+    bool crossing,
+    bool dead_use,
+    bool cast_dyn,
+    _DirectSink* values)
 {
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const f = _function(c, name, g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
@@ -985,22 +1003,24 @@ static woort_IRv2Function* _direct_sink_loop(
     const woort_IRv2Value* const p = woort_IRv2_block_param(loop, 0);
     const woort_IRv2Value* const old = _add2(loop, p, _int(c, 1));
     const woort_IRv2Value* const inner = woort_IRv2_mk_struct(loop, &old, 1);
+    const woort_IRv2Value* const boxed = cast_dyn ? woort_IRv2_cast(loop, inner, WOORT_IRv2_TYPE_DYN) : NULL;
     if (dead_use)
         (void)woort_IRv2_neg(loop, old);
     const woort_IRv2Value* next = crossing ? _add2(loop, p, _int(c, 10)) : NULL;
-    const woort_IRv2Value* const result = _call1(loop, field, inner);
+    const woort_IRv2Value* const result = _call1(loop, callee, cast_dyn ? boxed : inner);
     if (!crossing)
         next = _add2(loop, p, _int(c, 10));
     (void)woort_IRv2_cond_br(loop, _less(loop, next, _int(c, 20)), loop, &next, 1, exit_block, NULL, 0);
     (void)woort_IRv2_ret(exit_block, result);
 
-    *values = (_DirectSink){ old, inner, next };
+    *values = (_DirectSink){ old, inner, boxed, next };
     return f;
 }
 
 static void _build_direct_sinks(woort_IRv2Compiler* c)
 {
     static const woort_IRv2Type params[1] = { WOORT_IRv2_TYPE_STRUCT };
+    static const woort_IRv2Type dyn_params[1] = { WOORT_IRv2_TYPE_DYN };
     memset(g_direct_sink, 0, sizeof(g_direct_sink));
 
     woort_IRv2Block* e = NULL;
@@ -1009,11 +1029,19 @@ static void _build_direct_sinks(woort_IRv2Compiler* c)
         return;
     (void)woort_IRv2_ret(e, woort_IRv2_index_struct(e, woort_IRv2_param(field, 0), 0, WOORT_IRv2_TYPE_INT));
 
+    e = NULL;
+    woort_IRv2Function* const field_dyn = _function(c, "field_dyn", dyn_params, 1, WOORT_IRv2_TYPE_INT, &e);
+    if (field_dyn == NULL)
+        return;
+    (void)woort_IRv2_ret(e, woort_IRv2_index_struct(
+        e, woort_IRv2_unbox(e, woort_IRv2_param(field_dyn, 0), WOORT_IRv2_TYPE_STRUCT), 0, WOORT_IRv2_TYPE_INT));
+
     woort_IRv2Function* loops[_DIRECT_SINK_CASES];
     for (size_t i = 0; i < _DIRECT_SINK_CASES; ++i)
     {
-        loops[i] = _direct_sink_loop(c, g_direct_sink_names[i], field,
-            i != _DIRECT_SINK_SAFE, i == _DIRECT_SINK_DEAD, &g_direct_sink[i]);
+        const bool cast_dyn = i == _DIRECT_SINK_CAST_DYN;
+        loops[i] = _direct_sink_loop(c, g_direct_sink_names[i], cast_dyn ? field_dyn : field,
+            i != _DIRECT_SINK_SAFE, i == _DIRECT_SINK_DEAD, cast_dyn, &g_direct_sink[i]);
         if (loops[i] == NULL)
             return;
     }
@@ -1031,7 +1059,7 @@ static void _build_direct_sinks(woort_IRv2Compiler* c)
 
 static void _run_direct_sinks(void)
 {
-    static const long long expected[_DIRECT_SINK_CASES] = { 14, 14, 14 };
+    static const long long expected[_DIRECT_SINK_CASES] = { 14, 14, 14, 14 };
     g_woort_settings.m_optimize_inline_call = WOORT_SETTING_INLINE_CALL_OFF;
     for (int direct = 0; direct < 2; ++direct)
     {
@@ -1062,6 +1090,8 @@ static void _run_direct_sinks(void)
                     direct && (!sink || i == _DIRECT_SINK_SAFE));
                 _check_int("old sunk", (g_direct_sink[i].m_old->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
                 _check_int("inner sunk", (g_direct_sink[i].m_inner->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
+                if (g_direct_sink[i].m_boxed != NULL)
+                    _check_int("boxed sunk", (g_direct_sink[i].m_boxed->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
             }
             _dispose(&m);
             _run_both(tag, &_build_direct_sinks, NULL, NULL, expected, _DIRECT_SINK_CASES);
