@@ -1069,6 +1069,26 @@ static int _later_use_clobbered(
     return 0;
 }
 
+typedef struct _woort_IRv2DebugRead
+{
+    woort_IRv2Value* m_read;
+
+} _woort_IRv2DebugRead;
+
+static int _compare_debug_reads(const void* a, const void* b)
+{
+    const woort_IRv2Value* const lhs = ((const _woort_IRv2DebugRead*)a)->m_read;
+    const woort_IRv2Value* const rhs = ((const _woort_IRv2DebugRead*)b)->m_read;
+
+    if (lhs->m_def_block->m_index != rhs->m_def_block->m_index)
+        return lhs->m_def_block->m_index < rhs->m_def_block->m_index ? -1 : 1;
+
+    if (lhs->m_def_op != rhs->m_def_op)
+        return lhs->m_def_op < rhs->m_def_op ? -1 : 1;
+
+    return 0;
+}
+
 /*
  * 调试模式的变量读取在使用它的指令里读变量的寄存器，读到的是那时的值；而读取的值是读取点的值
  * （woort_IRv2_load_var），所以从读取点到用途之间这个寄存器不能被改写。
@@ -1079,6 +1099,9 @@ static int _later_use_clobbered(
  * 记进所在块的 m_snapshots，发射到读取位置时读出来。其余的读取直接读寄存器，m_index 记下本块里
  * 读取点之后第一次写的位置：读它的指令推迟到后面发射（下沉、融进条件跳转的比较）时不能越过它，
  * 在别的块里推迟时看那个块里的第一次写（m_first_store，_read_limit）。
+ *
+ * 块合并或插块之后，f->m_values 里的读取顺序不一定与块内 m_def_op 递增顺序一致，
+ * 因此先按 (m_def_block->m_index, m_def_op) 排好再扫描。
  * 返回 false 表示 OOM。
  */
 static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
@@ -1094,8 +1117,10 @@ static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
     } _NextStore;
 
     _NextStore* const found = (_NextStore*)calloc(f->m_variable_count, sizeof(_NextStore));
+    woort_Vector reads;
     woort_Vector operands;
     woort_Vector queue;
+    woort_vector_init(&reads, sizeof(_woort_IRv2DebugRead));
     woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
     woort_vector_init(&queue, sizeof(_woort_IRv2Reach));
 
@@ -1111,6 +1136,16 @@ static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
             continue;
         }
 
+        const _woort_IRv2DebugRead entry = { w };
+        ok = woort_vector_push_back(&reads, 1, &entry);
+    }
+
+    if (ok && woort_vector_size(&reads) > 1)
+        qsort(reads.m_data, woort_vector_size(&reads), sizeof(_woort_IRv2DebugRead), &_compare_debug_reads);
+
+    for (size_t idx = 0; ok && idx < woort_vector_size(&reads); ++idx)
+    {
+        woort_IRv2Value* const w = ((const _woort_IRv2DebugRead*)woort_vector_at(&reads, idx))->m_read;
         const woort_IRv2Block* const b = w->m_def_block;
         const woort_IRv2Variable* const v = (const woort_IRv2Variable*)w->m_extra;
         const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
@@ -1128,11 +1163,11 @@ static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
         uint32_t safe = 0;
         for (uint32_t i = w->m_def_op; ok && i < end && safe != w->m_use_count; ++i)
         {
-            const int reads = _woort_IRv2_count_reads(&ops[i], WOORT_IRv2_TERM_NONE, w, &operands);
-            if (reads < 0)
+            const int op_reads = _woort_IRv2_count_reads(&ops[i], WOORT_IRv2_TERM_NONE, w, &operands);
+            if (op_reads < 0)
                 ok = false;
             else
-                safe += (uint32_t)reads;
+                safe += (uint32_t)op_reads;
         }
 
         bool snapshot = false;
@@ -1145,12 +1180,12 @@ static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
             }
             else
             {
-                const int reads = _woort_IRv2_count_reads(&b->m_term, b->m_terminator, w, &operands);
-                if (reads < 0)
+                const int term_reads = _woort_IRv2_count_reads(&b->m_term, b->m_terminator, w, &operands);
+                if (term_reads < 0)
                 {
                     ok = false;
                 }
-                else if (safe + (uint32_t)reads != w->m_use_count)
+                else if (safe + (uint32_t)term_reads != w->m_use_count)
                 {
                     /* 用途在别的块里 */
                     const int clobbered = _later_use_clobbered(L, w, &operands, &queue);
@@ -1172,7 +1207,7 @@ static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
         _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
         const size_t kept = woort_vector_size(&info->m_snapshots);
 
-        /* 同一块里的读取按创建顺序排，创建顺序就是读取位置的顺序 */
+        /* 同一块里的读取已按读取位置升序排列 */
         assert(kept == 0 ||
             (*(const woort_IRv2Value* const*)woort_vector_at(&info->m_snapshots, kept - 1))->m_def_op <=
                 w->m_def_op);
@@ -1185,6 +1220,7 @@ static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
     }
 
     free(found);
+    woort_vector_deinit(&reads);
     woort_vector_deinit(&operands);
     woort_vector_deinit(&queue);
     return ok;

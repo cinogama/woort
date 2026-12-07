@@ -3074,6 +3074,80 @@ static void _build_read_once(woort_IRv2Compiler* c)
         (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
+/*
+ * 后继块 b 比入口块 e 先构建并先创建变量读取：_merge_blocks 把 b 并入 e 之后，
+ * f->m_values 里位于块后半段的读取（m_def_op 更大）排在前半段的读取之前。
+ *   - merged order cache：同一变量在 b 里读取（后面不再写），在 e 里读取之后有写并紧跟使用；
+ *     found[] 缓存不能因先看到 b 的 UINT32_MAX 而漏掉 e 里的写。
+ *   - merged order snapshot：两个需要保留读取点值的读取分别放在 b 与 e 里（不同变量），
+ *     b 的读取创建在前、位置在后；m_snapshots 仍须按读取位置排序。
+ */
+static void _build_read_merged_order_cache(woort_IRv2Compiler* c)
+{
+    woort_IRv2Global* const g = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "read_merge_cache_g");
+    _NOT_NULL(g);
+    if (g == NULL)
+        return;
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_store(e, g, _int(c, 100));
+
+    woort_IRv2Block* const b = _block(main);
+    woort_IRv2Variable* const v = _variable(main, "v");
+    if (b == NULL || v == NULL)
+        return;
+
+    const woort_IRv2Value* const r_b = _load(b, v);
+    const woort_IRv2Value* const g_out = woort_IRv2_load(b, g);
+    const woort_IRv2Value* const tail[2] = { g_out, r_b };
+    (void)woort_IRv2_ret(b, woort_IRv2_mk_vec(b, tail, 2));
+
+    _store(e, v, woort_IRv2_load(e, g));
+    const woort_IRv2Value* const r_a = _load(e, v);
+    _store(e, v, _add2(e, woort_IRv2_load(e, g), _int(c, 5)));
+    (void)woort_IRv2_store(e, g, r_a);
+    (void)woort_IRv2_br(e, b, NULL, 0);
+}
+
+static void _build_read_merged_order_snapshot(woort_IRv2Compiler* c)
+{
+    woort_IRv2Global* const g = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "read_merge_snap_g");
+    _NOT_NULL(g);
+    if (g == NULL)
+        return;
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_store(e, g, _int(c, 100));
+
+    woort_IRv2Block* const b = _block(main);
+    woort_IRv2Variable* const v1 = _variable(main, "v1");
+    woort_IRv2Variable* const v2 = _variable(main, "v2");
+    if (b == NULL || v1 == NULL || v2 == NULL)
+        return;
+
+    const woort_IRv2Value* const r_b = _load(b, v2);
+    _store(b, v2, _add2(b, woort_IRv2_load(b, g), _int(c, 7)));
+    const woort_IRv2Value* const g_out = woort_IRv2_load(b, g);
+    const woort_IRv2Value* const tail[2] = { g_out, r_b };
+    (void)woort_IRv2_ret(b, woort_IRv2_mk_vec(b, tail, 2));
+
+    const woort_IRv2Value* const init = woort_IRv2_load(e, g);
+    _store(e, v1, init);
+    _store(e, v2, init);
+    const woort_IRv2Value* const r_a = _load(e, v1);
+    _store(e, v1, _add2(e, woort_IRv2_load(e, g), _int(c, 5)));
+    (void)woort_IRv2_store(e, g, r_a);
+    (void)woort_IRv2_br(e, b, NULL, 0);
+}
+
 typedef void (*_ReadBuild)(woort_IRv2Compiler*);
 
 typedef struct _ReadProgram
@@ -3095,6 +3169,8 @@ static const long long g_expected_read_join[3] = { 1, 7, 3 };
 static const long long g_expected_read_later[2] = { 2, 1 };
 static const long long g_expected_read_later_call[2] = { 2, 16 };
 static const long long g_expected_read_once[2] = { 0, 2 };
+static const long long g_expected_read_merged_order_cache[2] = { 100, 105 };
+static const long long g_expected_read_merged_order_snapshot[2] = { 100, 100 };
 
 static const _ReadProgram g_read_programs[] = {
     { "straight", &_build_read_straight, g_expected_read_straight, 5 },
@@ -3109,6 +3185,8 @@ static const _ReadProgram g_read_programs[] = {
     { "later", &_build_read_later, g_expected_read_later, 2 },
     { "later call", &_build_read_later_call, g_expected_read_later_call, 2 },
     { "once", &_build_read_once, g_expected_read_once, 2 },
+    { "merged order cache", &_build_read_merged_order_cache, g_expected_read_merged_order_cache, 2 },
+    { "merged order snapshot", &_build_read_merged_order_snapshot, g_expected_read_merged_order_snapshot, 2 },
 };
 
 /* 当前要建的程序，以及要不要开调试变量模式 */
