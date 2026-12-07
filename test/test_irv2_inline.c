@@ -1945,23 +1945,51 @@ static void _build_fold_box(woort_IRv2Compiler* c)
 }
 
 /*
- * id_cast(x: INT) = cast(x, INT)，main 返回 [id_cast(cast(true, INT))]。
- * 两次转换都不发指令。被调方别名的根是形参，换成实参后仍是别名，重建时要再次取根。
+ * id_cast(x: INT) = cast(x, INT)，box_dyn(x: INT) = cast(x, DYN)。
+ * id_cast 不发指令：被调方别名的根是形参，换成实参后仍是别名，重建时要再次取根；
+ * 这里同时覆盖常量别名实参（cast(true, INT)）、非常量跨类型别名实参（cast(BOOL, INT)）、
+ * 非常量同类型自由转换实参（cast(dyn_flag, INT)），以及经非自由 cast(x, DYN) 装箱校验类型。
  */
 static void _build_alias_inline(woort_IRv2Compiler* c)
 {
     g_f_count = 0;
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _marked(c, "id_cast", g_one_int, 1, &g_type_int, &e);
-    (void)woort_IRv2_ret(e, woort_IRv2_cast(e, woort_IRv2_param(f, 0), WOORT_IRv2_TYPE_INT));
+    woort_IRv2Function* const id_cast = _marked(c, "id_cast", g_one_int, 1, &g_type_int, &e);
+    (void)woort_IRv2_ret(e, woort_IRv2_cast(e, woort_IRv2_param(id_cast, 0), WOORT_IRv2_TYPE_INT));
+
+    woort_IRv2Function* const box_dyn = _marked(c, "box_dyn", g_one_int, 1, &g_type_dyn, &e);
+    (void)woort_IRv2_ret(e, woort_IRv2_cast(e, woort_IRv2_param(box_dyn, 0), WOORT_IRv2_TYPE_DYN));
+
+    woort_IRv2Global* const g_flag = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "flag");
 
     e = _entry_vec(c);
+    (void)woort_IRv2_store(e, g_flag, _int(c, 5));
+    const woort_IRv2Value* const dyn_flag = woort_IRv2_load(e, g_flag);
+
+    /* 1) 常量别名实参：cast(true, INT) -> id_cast -> 1 */
     const woort_IRv2Value* const true_as_int = _to_int(e, _bool(c, true));
-    _ret_vec(e, _call1(e, f, true_as_int)); /* 1 */
+    const woort_IRv2Value* const r0 = _call1(e, id_cast, true_as_int); /* 1 */
+
+    /* 2) 非常量跨类型别名实参：cast(dyn_flag != 0, INT) -> id_cast -> 1 */
+    const woort_IRv2Value* const is_nonzero = woort_IRv2_cast(e, dyn_flag, WOORT_IRv2_TYPE_BOOL);
+    const woort_IRv2Value* const runtime_int_alias = _to_int(e, is_nonzero);
+    const woort_IRv2Value* const r1 = _call1(e, id_cast, runtime_int_alias); /* 1 */
+
+    /* 3) 非常量同类型自由转换实参：cast(dyn_flag, INT) -> id_cast -> 5 */
+    const woort_IRv2Value* const runtime_same_alias = woort_IRv2_cast(e, dyn_flag, WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const r2 = _call1(e, id_cast, runtime_same_alias); /* 5 */
+
+    /* 4) 非别名非常量经 box_dyn（内部非自由 cast(x, DYN)）后校验类型：1 */
+    const woort_IRv2Value* const boxed = _call1(e, box_dyn, runtime_int_alias);
+    const woort_IRv2Value* const r3 = _to_int(e, woort_IRv2_check(e, boxed, WOORT_IRv2_TYPE_INT)); /* 1 */
+
+    const woort_IRv2Value* const items[4] = { r0, r1, r2, r3 };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, items, 4));
 }
 
 static void _check_alias_inline(void)
 {
+    static const long long expected[4] = { 1, 1, 5, 1 };
     const int saved = g_woort_settings.m_optimize_inline_call;
     for (int level = 0; level <= 1; ++level)
     {
@@ -1972,7 +2000,7 @@ static void _check_alias_inline(void)
         _compile(&_build_alias_inline, &_before_mark_all, &m);
 
         const _Fn* const main_fn = _decoded(&m, "main");
-        _check_int("direct calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 1 - level);
+        _check_int("direct calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, level == 0 ? 4 : 0);
         if (main_fn != NULL && level == 1)
         {
             /* Release 不会在构造时断言；这里直接检查指针，不用会跟完整条链的 _woort_IRv2_root。 */
@@ -1984,7 +2012,11 @@ static void _check_alias_inline(void)
             }
         }
         _dispose(&m);
-        _run_at("alias mapping", level, &_build_alias_inline, &_before_mark_all, 1);
+
+        g_woort_settings.m_optimize_inline_call = level;
+        g_run_build = _build_alias_inline;
+        g_run_before = &_before_mark_all;
+        _run_both(tag, &_build_with_before, NULL, NULL, expected, 4);
     }
     g_woort_settings.m_optimize_inline_call = saved;
 }
