@@ -10,6 +10,7 @@
 #include "woort_irv2_core.h"
 #include "woort_irv2_cfg.h"
 #include "woort_irv2_edit.h"
+#include "woort_util.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -91,7 +92,7 @@ void _woort_IRv2_dispose_block_contents(woort_IRv2Block* b, bool keep_args)
  * 它的次数跟着指令走：指令被克隆、被删除、实参被移走时在这里加减。本函数的值由 _woort_IRv2_recompute
  * 按可达块重算，这里不管。
  *
- * 减到 0 就不再减，这个保护是必要的：化简把一个值改成指向常量的别名时不记账（被替换掉的值
+ * 减到 0 就不再减，这个保护是必要的：化简把一个值替换成常量时不记账（被替换掉的值
  * 不是常量，没有来源可退），之后读它的指令再被删除，就会在这里退一次从未记过的使用，账面偏低。
  * _woort_IRv2_recount_constants 最后按实际引用重算，偏低由此修正；若没有这里的保护，账面会下溢。
  */
@@ -186,7 +187,7 @@ bool _woort_IRv2_recompute(const woort_IRv2Function* f, const bool* reach)
 
                 if (_woort_IRv2_is_consumer(op->m_kind))
                     b->m_last_consumer = k;
-                if (_woort_IRv2_is_barrier(op->m_kind))
+                if (_woort_IRv2_is_barrier(op))
                     b->m_last_effect = k;
             }
 
@@ -347,10 +348,7 @@ void _woort_IRv2_detach_values(woort_IRv2Function* f, const woort_IRv2Block* blo
         v->m_extra = NULL;
 
         if (v->m_kind == WOORT_IRv2_VALUE_VAR_REF)
-        {
             v->m_kind = WOORT_IRv2_VALUE_NEVER_READ;
-            v->m_alias = NULL;
-        }
     }
 }
 
@@ -519,4 +517,108 @@ bool _woort_IRv2_merge_block(woort_IRv2Function* f, uint32_t a_index, uint32_t b
         _woort_IRv2_block_at(f, (uint32_t)j)->m_index = (uint32_t)j;
 
     return ok;
+}
+
+void _woort_IRv2_replace_init(
+    woort_HashMap* map)
+{
+    woort_hashmap_init(
+        map,
+        sizeof(const void*),
+        sizeof(const void*),
+        &woort_util_ptr_hash,
+        &woort_util_ptr_equal);
+}
+
+WOORT_NODISCARD bool _woort_IRv2_replace_put(
+    woort_HashMap* map,
+    const woort_IRv2Value* from,
+    const woort_IRv2Value* to)
+{
+    void* slot;
+    if (woort_hashmap_get_or_emplace(map, &from, &slot) == WOORT_HASHMAP_RESULT_OUT_OF_MEMORY)
+        return false;
+
+    *(const void**)slot = to;
+    return true;
+}
+
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* _woort_IRv2_replace_resolve(
+    const woort_HashMap* map,
+    /* OPTIONAL */ const woort_IRv2Value* v)
+{
+    if (v == NULL || map->m_size == 0)
+        return v;
+
+    for (;;)
+    {
+        void* slot;
+        if (!woort_hashmap_find(map, &v, &slot))
+            break;
+
+        const woort_IRv2Value* const next = *(const woort_IRv2Value* const*)slot;
+        if (next == NULL || next == v)
+            break;
+
+        v = next;
+    }
+
+    return v;
+}
+
+static void _rewrite_op_uses(
+    woort_IRv2Op* op,
+    const woort_HashMap* map)
+{
+    if (op->m_a != NULL)
+        op->m_a = _woort_IRv2_replace_resolve(map, op->m_a);
+    if (op->m_b != NULL)
+        op->m_b = _woort_IRv2_replace_resolve(map, op->m_b);
+    if (op->m_c != NULL)
+        op->m_c = _woort_IRv2_replace_resolve(map, op->m_c);
+
+    if (op->m_argc != 0)
+    {
+        const woort_IRv2Value** const args = (const woort_IRv2Value**)op->m_args;
+        for (uint32_t a = 0; a < op->m_argc; ++a)
+            args[a] = _woort_IRv2_replace_resolve(map, args[a]);
+    }
+
+    if (op->m_argc2 != 0)
+    {
+        const woort_IRv2Value** const args2 = (const woort_IRv2Value**)op->m_args2;
+        for (uint32_t a = 0; a < op->m_argc2; ++a)
+            args2[a] = _woort_IRv2_replace_resolve(map, args2[a]);
+    }
+}
+
+void _woort_IRv2_rewrite_uses(
+    woort_IRv2Function* f,
+    const woort_HashMap* map)
+{
+    if (map->m_size == 0)
+        return;
+
+    const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
+    for (uint32_t i = 0; i < blocks; ++i)
+    {
+        woort_IRv2Block* const b = _woort_IRv2_block_at(f, i);
+        const uint32_t ops = (uint32_t)woort_vector_size(&b->m_ops);
+        for (uint32_t k = 0; k < ops; ++k)
+            _rewrite_op_uses(_woort_IRv2_op_at_mutable(b, k), map);
+
+        _rewrite_op_uses(&b->m_term, map);
+    }
+
+    for (woort_IRv2Value* v = (woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
+         v != NULL; v = (woort_IRv2Value*)woort_linklist_next(v))
+    {
+        if ((v->m_kind == WOORT_IRv2_VALUE_SPREAD ||
+             v->m_kind == WOORT_IRv2_VALUE_SPREAD_REST ||
+             v->m_kind == WOORT_IRv2_VALUE_SPREAD_STRUCT) &&
+            v->m_a != NULL)
+        {
+            v->m_a = _woort_IRv2_replace_resolve(map, v->m_a);
+        }
+    }
 }

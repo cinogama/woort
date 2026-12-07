@@ -30,21 +30,50 @@ WOORT_NODISCARD bool _woort_IRv2_is_consumer(woort_IRv2OpKind kind)
         kind == WOORT_IRV2_OP_CALL_NATIVE;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_is_barrier(woort_IRv2OpKind kind)
+WOORT_NODISCARD bool _woort_IRv2_cast_is_free(
+    woort_IRv2Type from,
+    woort_IRv2Type to)
 {
+    if (from == to)
+        return true;
+
+    switch (to)
+    {
+    case WOORT_IRv2_TYPE_INT:
+        /* BOOL 的 0 / 1 就是整数的 0 / 1 */
+        return from == WOORT_IRv2_TYPE_BOOL;
+
+    case WOORT_IRv2_TYPE_DYN:
+        /* 零字就是装箱后的 nil；GC 引用本身就是它的装箱 */
+        return from == WOORT_IRv2_TYPE_NIL || from == WOORT_IRv2_TYPE_STRING ||
+            from == WOORT_IRv2_TYPE_VEC || from == WOORT_IRv2_TYPE_MAP ||
+            from == WOORT_IRv2_TYPE_STRUCT || from == WOORT_IRv2_TYPE_GCHANDLE ||
+            from == WOORT_IRv2_TYPE_CLOSURE;
+
+    default:
+        return false;
+    }
+}
+
+WOORT_NODISCARD bool _woort_IRv2_is_barrier(const woort_IRv2Op* op)
+{
+    const woort_IRv2OpKind kind = op->m_kind;
+
     /*
      * 内存写与调用之外的几类：
-     * - CAST / UNBOX / GET / LOADPVALUE 可能陷入；
+     * - 非自由 CAST / UNBOX / GET / LOADPVALUE 可能陷入；
      * - DIV / MOD 的整数形式带除法检查（REAL 形式一并算上，保守无害）；
      * - ASSERT_TYPE / DEBUGTRAP 本身就是停下来的地方；
      * - ALOAD 是 acquire 读，不能让前面的读取或调用下沉越过它。
      */
+    if (kind == WOORT_IRV2_OP_CAST)
+        return !_woort_IRv2_cast_is_free(op->m_a->m_type, op->m_type);
+
     return kind == WOORT_IRV2_OP_STORE ||
         kind == WOORT_IRV2_OP_STOREPVALUE ||
         kind == WOORT_IRV2_OP_LOADPVALUE ||
         kind == WOORT_IRV2_OP_DIV ||
         kind == WOORT_IRV2_OP_MOD ||
-        kind == WOORT_IRV2_OP_CAST ||
         kind == WOORT_IRV2_OP_UNBOX ||
         kind == WOORT_IRV2_OP_ASSERT_TYPE ||
         kind == WOORT_IRV2_OP_GET ||
@@ -82,7 +111,8 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit(
     const uint32_t index = (uint32_t)(woort_vector_size(&b->m_ops) - 1);
     if (_woort_IRv2_is_consumer(kind))
         b->m_last_consumer = index;
-    if (_woort_IRv2_is_barrier(kind))
+    /* OP_CAST 的操作数与目标类型尚未写入，在 _emit_typed 填完后再判断是否更新 m_last_effect */
+    if (kind != WOORT_IRV2_OP_CAST && _woort_IRv2_is_barrier(op))
         b->m_last_effect = index;
 
     return op;
@@ -130,10 +160,29 @@ static /* OPTIONAL */ woort_IRv2Value* _emit_typed(
 
     op->m_a = a;
     op->m_type = type;
+    if (kind == WOORT_IRV2_OP_CAST && _woort_IRv2_is_barrier(op))
+        b->m_last_effect = (uint32_t)(woort_vector_size(&b->m_ops) - 1);
     return op->m_result;
 }
 
-/* 值的静态类型：调用方看到的类型。别名带的是转换之后的类型，所以不跟到根上 */
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_copy(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* value)
+{
+    assert(b != NULL && value != NULL);
+    _woort_IRv2_use(b->m_function, value);
+
+    woort_IRv2Op* const op =
+        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_COPY, WOORT_IRv2_VALUE_RESULT, value->m_type);
+    if (op == NULL)
+        return NULL;
+
+    op->m_a = value;
+    op->m_type = value->m_type;
+    return op->m_result;
+}
+
+/* 值的静态类型 */
 static woort_IRv2Type _type_of(const woort_IRv2Value* v)
 {
     return v->m_type;
@@ -434,30 +483,6 @@ static bool _cast_allowed(woort_IRv2Type from, woort_IRv2Type to)
     }
 }
 
-/* 不产生指令的转换：同一个值换一个类型 */
-static bool _cast_is_free(woort_IRv2Type from, woort_IRv2Type to)
-{
-    if (from == to)
-        return true;
-
-    switch (to)
-    {
-    case WOORT_IRv2_TYPE_INT:
-        /* BOOL 的 0 / 1 就是整数的 0 / 1 */
-        return from == WOORT_IRv2_TYPE_BOOL;
-
-    case WOORT_IRv2_TYPE_DYN:
-        /* 零字就是装箱后的 nil；GC 引用本身就是它的装箱 */
-        return from == WOORT_IRv2_TYPE_NIL || from == WOORT_IRv2_TYPE_STRING ||
-            from == WOORT_IRv2_TYPE_VEC || from == WOORT_IRv2_TYPE_MAP ||
-            from == WOORT_IRv2_TYPE_STRUCT || from == WOORT_IRv2_TYPE_GCHANDLE ||
-            from == WOORT_IRv2_TYPE_CLOSURE;
-
-    default:
-        return false;
-    }
-}
-
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
     woort_IRv2Block* b,
     const woort_IRv2Value* value,
@@ -469,12 +494,6 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cast(
     _woort_IRv2_check_type(from);
     _woort_IRv2_check_type(type);
     assert(_cast_allowed(from, type));
-
-    if (_cast_is_free(from, type))
-    {
-        /* 值本来就是这个类型时也走别名：结果是一个新的值，原值不变 */
-        return _woort_IRv2_new_alias(b->m_function, _woort_IRv2_root(value), type);
-    }
 
     return _emit_typed(b, WOORT_IRV2_OP_CAST, value, type, type);
 }

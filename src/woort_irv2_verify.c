@@ -162,7 +162,7 @@ WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const _woort_IRv2LowerFunc* L)
             for (size_t j = 0; ok && j < woort_vector_size(&edge->m_promoted); ++j)
             {
                 ok = _check_use(&L->m_cfg, b, UINT32_MAX,
-                    _woort_IRv2_root(*(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j)));
+                    *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j));
             }
         }
     }

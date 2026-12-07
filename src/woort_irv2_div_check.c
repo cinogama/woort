@@ -29,8 +29,7 @@ WOORT_NODISCARD bool _woort_IRv2_div_check(_woort_IRv2LowerFunc* L)
         if (ops[i].m_a->m_type != WOORT_IRv2_TYPE_INT)
             continue;
 
-        const woort_IRv2Value* const constant =
-            _woort_IRv2_as_constant(L, _woort_IRv2_root(ops[i].m_b));
+        const woort_IRv2Value* const constant = _woort_IRv2_as_constant(L, ops[i].m_b);
         if (constant == NULL)
             continue;
 

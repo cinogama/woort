@@ -15,9 +15,9 @@
 #include <assert.h>
 
 /* 结果没有人用时可以整条去掉的指令：不写内存、不会陷入 */
-static bool _is_removable(woort_IRv2OpKind kind)
+static bool _is_removable(const woort_IRv2Op* op)
 {
-    switch (kind)
+    switch (op->m_kind)
     {
     case WOORT_IRV2_OP_LOAD:
     case WOORT_IRV2_OP_MKPVALUE:
@@ -29,6 +29,7 @@ static bool _is_removable(woort_IRv2OpKind kind)
     case WOORT_IRV2_OP_AND:
     case WOORT_IRV2_OP_OR:
     case WOORT_IRV2_OP_NOT:
+    case WOORT_IRV2_OP_COPY:
     case WOORT_IRV2_OP_CHECK:
     case WOORT_IRV2_OP_MKVEC:
     case WOORT_IRV2_OP_MKMAP:
@@ -36,6 +37,9 @@ static bool _is_removable(woort_IRv2OpKind kind)
     case WOORT_IRV2_OP_MKUNION:
     case WOORT_IRV2_OP_MKCLOSURE:
         return true;
+
+    case WOORT_IRV2_OP_CAST:
+        return _woort_IRv2_cast_is_free(op->m_a->m_type, op->m_type);
 
     default:
         return false;
@@ -55,7 +59,7 @@ static bool _remove_dead(
         const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
 
         if (L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL ||
-            op->m_result == NULL || op->m_result->m_use_count != 0 || !_is_removable(op->m_kind))
+            op->m_result == NULL || op->m_result->m_use_count != 0 || !_is_removable(op))
         {
             continue;
         }
@@ -68,9 +72,9 @@ static bool _remove_dead(
 
         for (size_t k = 0; k < woort_vector_size(operands); ++k)
         {
-            const woort_IRv2Value* const root = *(const woort_IRv2Value* const*)woort_vector_at(operands, k);
-            assert(root->m_use_count != 0);
-            --((woort_IRv2Value*)root)->m_use_count;
+            const woort_IRv2Value* const val = *(const woort_IRv2Value* const*)woort_vector_at(operands, k);
+            assert(val->m_use_count != 0);
+            --((woort_IRv2Value*)val)->m_use_count;
         }
     }
 

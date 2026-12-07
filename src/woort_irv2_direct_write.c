@@ -54,8 +54,8 @@ static int _count_register_exit_reads(
         const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, e);
         for (size_t j = 0; j < woort_vector_size(&edge->m_promoted); ++j)
         {
-            const woort_IRv2Value* const arg = _woort_IRv2_root(
-                *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j));
+            const woort_IRv2Value* const arg =
+                *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j);
             count += arg->m_kind == WOORT_IRv2_VALUE_BLOCK_PARAM && arg->m_live == param->m_live;
         }
     }
@@ -134,7 +134,7 @@ static uint32_t* _latest_emission(
 
     if (branch && b->m_terminator == WOORT_IRv2_TERM_COND_BR && b->m_term.m_if_true != b->m_term.m_if_false)
     {
-        const woort_IRv2Value* const cond = _woort_IRv2_root(b->m_term.m_a);
+        const woort_IRv2Value* const cond = b->m_term.m_a;
         if (cond->m_kind == WOORT_IRv2_VALUE_RESULT && cond->m_def_block == b &&
             cond->m_cond_use_count == 1 && (dead || cond->m_use_count == 1))
         {
@@ -156,7 +156,10 @@ static uint32_t* _latest_emission(
         const bool window = sinking && _woort_IRv2_is_consumer(op->m_kind) &&
             op->m_static_count != UINT32_MAX && _woort_IRv2_consumer_count(op) <= WOORT_IRV2_WINDOW_MAX;
         const bool box = load_box && op->m_kind == WOORT_IRV2_OP_CAST && op->m_type == WOORT_IRv2_TYPE_DYN;
-        if (!window && !box)
+        const bool passthrough = sinking && latest[i] > i && latest[i] < count &&
+            (op->m_kind == WOORT_IRV2_OP_COPY ||
+             (op->m_kind == WOORT_IRV2_OP_CAST && _woort_IRv2_cast_is_free(op->m_a->m_type, op->m_type)));
+        if (!window && !box && !passthrough)
             continue;
 
         woort_vector_clear(operands);
@@ -165,6 +168,8 @@ static uint32_t* _latest_emission(
             free(latest);
             return NULL;
         }
+
+        const uint32_t consumer_prev_effect = passthrough ? ops[latest[i]].m_prev_effect : op->m_prev_effect;
 
         for (size_t k = 0; k < woort_vector_size(operands); ++k)
         {
@@ -187,12 +192,12 @@ static uint32_t* _latest_emission(
             {
                 /* 内层消费者本身不能带运行期展开，也不能越过屏障。 */
                 if (source->m_static_count == UINT32_MAX ||
-                    (op->m_prev_effect != UINT32_MAX && op->m_prev_effect > def))
+                    (consumer_prev_effect != UINT32_MAX && consumer_prev_effect > def))
                 {
                     continue;
                 }
             }
-            else if (_woort_IRv2_is_barrier(source->m_kind))
+            else if (_woort_IRv2_is_barrier(source))
             {
                 continue;
             }
@@ -246,7 +251,7 @@ static int _param_read_after(
         {
             if (op->m_kind == WOORT_IRV2_OP_CAS)
             {
-                const woort_IRv2Value* const desired = _woort_IRv2_root(op->m_b);
+                const woort_IRv2Value* const desired = op->m_b;
                 if (desired->m_kind == WOORT_IRv2_VALUE_BLOCK_PARAM && desired->m_live == param->m_live)
                     return 1;
             }
@@ -341,7 +346,7 @@ static bool _other_edge_writes(
                 *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_target->m_params, k);
 
             if (q->m_use_count != 0 && q->m_live == param->m_live &&
-                _woort_IRv2_root(_woort_IRv2_edge_arg(edge, (uint32_t)k)) != src)
+                _woort_IRv2_edge_arg(edge, (uint32_t)k) != src)
             {
                 return true;
             }

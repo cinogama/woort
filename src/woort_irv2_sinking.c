@@ -15,9 +15,9 @@
 #include <assert.h>
 
 /* 纯粹且不会陷入的指令：结果可以推迟到使用它的地方再算 */
-static bool _is_pure(woort_IRv2OpKind kind)
+static bool _is_pure(const woort_IRv2Op* op)
 {
-    switch (kind)
+    switch (op->m_kind)
     {
     case WOORT_IRV2_OP_ADD:
     case WOORT_IRV2_OP_SUB:
@@ -27,12 +27,22 @@ static bool _is_pure(woort_IRv2OpKind kind)
     case WOORT_IRV2_OP_AND:
     case WOORT_IRV2_OP_OR:
     case WOORT_IRV2_OP_NOT:
+    case WOORT_IRV2_OP_COPY:
     case WOORT_IRV2_OP_CHECK:
         return true;
+
+    case WOORT_IRV2_OP_CAST:
+        return _woort_IRv2_cast_is_free(op->m_a->m_type, op->m_type);
 
     default:
         return false;
     }
+}
+
+static bool _is_passthrough(const woort_IRv2Op* op)
+{
+    return op->m_kind == WOORT_IRV2_OP_COPY ||
+        (op->m_kind == WOORT_IRV2_OP_CAST && _woort_IRv2_cast_is_free(op->m_a->m_type, op->m_type));
 }
 
 /*
@@ -92,69 +102,73 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L, woort_Vector* operands)
             if (item->m_from_spread)
                 continue;
 
-            const woort_IRv2Value* const root = _woort_IRv2_root(item->m_value);
-            if (root->m_kind != WOORT_IRv2_VALUE_RESULT ||
-                root->m_use_count != 1 ||
-                root->m_cond_use_count != 0 ||
-                root->m_def_block != b)
+            const woort_IRv2Value* cur = item->m_value;
+            while (cur != NULL &&
+                cur->m_kind == WOORT_IRv2_VALUE_RESULT &&
+                cur->m_use_count == 1 &&
+                cur->m_cond_use_count == 0 &&
+                cur->m_def_block == b)
             {
-                continue;
-            }
+                const uint32_t def = cur->m_def_op;
+                if (L->m_op_state[def] != WOORT_IRV2_OP_STATE_NORMAL)
+                    break;
 
-            const uint32_t def = root->m_def_op;
-            if (L->m_op_state[def] != WOORT_IRV2_OP_STATE_NORMAL)
-                continue;
+                const woort_IRv2OpKind kind = ops[def].m_kind;
+                bool sink;
 
-            const woort_IRv2OpKind kind = ops[def].m_kind;
-            bool sink;
-
-            /* 融合字段读取的 CAST 留在原位；ALOAD 也留在原位，必须先于后续的内存访问。 */
-            if (_is_pure(kind))
-            {
-                sink = true;
-            }
-            else if (kind == WOORT_IRV2_OP_LOAD || _woort_IRv2_is_consumer(kind))
-            {
-                /* 没有屏障时 m_prev_effect 是 UINT32_MAX；内层调用自己是屏障，下标不大于它即可。 */
-                sink = op->m_prev_effect == UINT32_MAX || op->m_prev_effect <= def;
-
-                if (sink && _woort_IRv2_is_consumer(kind))
+                /* 融合字段读取的 CAST 留在原位；ALOAD 也留在原位，必须先于后续的内存访问。 */
+                if (_is_pure(&ops[def]))
                 {
-                    /*
-                     * 外层按读序从靠后的槽写起：这个值之前已经写好的是读序更大的槽，
-                     * 它们不能落在内层占用的 [0, inner) 里。内层自己的目的槽（读序 index）
-                     * 是它读完之后才写的，可以是它用过的槽。
-                     */
-                    const uint32_t index = _woort_IRv2_read_index(op->m_kind, pos, count);
-                    const uint32_t inner = _woort_IRv2_consumer_count(&ops[def]);
-                    sink = ops[def].m_static_count != UINT32_MAX &&
-                        (inner > window || inner <= index + 1);
+                    sink = true;
                 }
-            }
-            else
-            {
-                sink = false;
-            }
+                else if (kind == WOORT_IRV2_OP_LOAD || _woort_IRv2_is_consumer(kind))
+                {
+                    /* 没有屏障时 m_prev_effect 是 UINT32_MAX；内层调用自己是屏障，下标不大于它即可。 */
+                    sink = op->m_prev_effect == UINT32_MAX || op->m_prev_effect <= def;
 
-            /*
-             * 调试变量模式：推迟到消费者处不能越过操作数里直接读变量寄存器的读取的有效范围，
-             * 已经下沉进这条定义里的指令带进来的范围（m_op_limit）也一样；下沉之后范围带给消费者。
-             */
-            if (sink && debug_variables)
-            {
-                uint32_t until = L->m_op_limit[def];
-                if (!_woort_IRv2_read_window(L, &ops[def], &until, operands))
-                    return false;
+                    if (sink && _woort_IRv2_is_consumer(kind))
+                    {
+                        /*
+                         * 外层按读序从靠后的槽写起：这个值之前已经写好的是读序更大的槽，
+                         * 它们不能落在内层占用的 [0, inner) 里。内层自己的目的槽（读序 index）
+                         * 是它读完之后才写的，可以是它用过的槽。
+                         */
+                        const uint32_t index = _woort_IRv2_read_index(op->m_kind, pos, count);
+                        const uint32_t inner = _woort_IRv2_consumer_count(&ops[def]);
+                        sink = ops[def].m_static_count != UINT32_MAX &&
+                            (inner > window || inner <= index + 1);
+                    }
+                }
+                else
+                {
+                    sink = false;
+                }
 
-                sink = (uint32_t)i < until;
-                if (sink && until < L->m_op_limit[i])
-                    L->m_op_limit[i] = until;
-            }
+                /*
+                 * 调试变量模式：推迟到消费者处不能越过操作数里直接读变量寄存器的读取的有效范围，
+                 * 已经下沉进这条定义里的指令带进来的范围（m_op_limit）也一样；下沉之后范围带给消费者。
+                 */
+                if (sink && debug_variables)
+                {
+                    uint32_t until = L->m_op_limit[def];
+                    if (!_woort_IRv2_read_window(L, &ops[def], &until, operands))
+                        return false;
 
-            if (sink)
-            {
+                    sink = (uint32_t)i < until;
+                    if (sink && until < L->m_op_limit[i])
+                        L->m_op_limit[i] = until;
+                }
+
+                if (!sink)
+                    break;
+
                 L->m_op_state[def] = WOORT_IRV2_OP_STATE_SUNK;
-                ((woort_IRv2Value*)root)->m_flags |= WOORT_IRV2_VALUE_SUNK;
+                ((woort_IRv2Value*)cur)->m_flags |= WOORT_IRV2_VALUE_SUNK;
+
+                if (!_is_passthrough(&ops[def]))
+                    break;
+
+                cur = ops[def].m_a;
             }
         }
 

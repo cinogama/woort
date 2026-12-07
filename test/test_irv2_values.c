@@ -403,8 +403,8 @@ static void _build_casts(woort_IRv2Compiler* c)
     woort_IRv2Value* const k34 = _to_int(e, woort_IRv2_cmp(e, WOORT_IRv2_PRED_EQ,
         woort_IRv2_cast(e, woort_IRv2_load(e, nil_slot), t_string), _string(c, "nil")));               /* 1 */
 
-    /* 不产生指令的转换是同一个值换一个类型：装箱跟着别名自己的类型走，不跟根 */
-    const woort_IRv2Value* const aliased = woort_IRv2_const_box(c, woort_IRv2_cast(e, _bool(c, true), t_int));
+    /* cast(true, INT) 是一条正常的 OP_CAST：再装箱跟着转换后的类型 INT 走，不跟原来的 BOOL */
+    const woort_IRv2Value* const aliased = woort_IRv2_cast(e, woort_IRv2_cast(e, _bool(c, true), t_int), t_dyn);
     _NOT_NULL(aliased);
     woort_IRv2Value* const k35 = _to_int(e, woort_IRv2_check(e, aliased, t_int));                      /* 1 */
     woort_IRv2Value* const k36 = _to_int(e, woort_IRv2_check(e, aliased, t_bool));                     /* 0 */

@@ -324,7 +324,7 @@ static bool _estimate(
                 write.m_variable = ((const woort_IRv2Variable*)op->m_aux)->m_index;
                 write.m_block = b->m_index;
                 write.m_position = k;
-                write.m_value = _woort_IRv2_root(op->m_a);
+                write.m_value = op->m_a;
                 ok = woort_vector_push_back(&writes, 1, &write);
             }
 
@@ -567,7 +567,7 @@ static bool _has_const_arg(const woort_IRv2Op* call)
 {
     for (uint32_t i = 0; i < call->m_argc; ++i)
     {
-        if (_woort_IRv2_root(call->m_args[i])->m_kind == WOORT_IRv2_VALUE_CONST)
+        if (call->m_args[i]->m_kind == WOORT_IRv2_VALUE_CONST)
             return true;
     }
 
@@ -811,7 +811,7 @@ static const woort_IRv2Value* _map_never_read(_Clone* k, const woort_IRv2Value* 
 
 /*
  * 被调方的值 value 在调用方里对应的值。常量原样使用；函数参数换成实参；不会被读到的值换成调用方
- * 自己的；指令的结果、块参数、展开值、别名查表；变量读取换成对克隆变量的另一次读取，读取的时刻
+ * 自己的；指令的结果、块参数、展开值查表；变量读取换成对克隆变量的另一次读取，读取的时刻
  * 照原样换算（见 _map_read）。返回 NULL 表示 OOM。
  */
 static const woort_IRv2Value* _mapped(_Clone* k, const woort_IRv2Value* value, const woort_IRv2Block* into)
@@ -836,25 +836,8 @@ static const woort_IRv2Value* _mapped(_Clone* k, const woort_IRv2Value* value, c
         break;
     }
 
-    const woort_IRv2Value* mapped = (const woort_IRv2Value*)_map_get(&k->m_values, value);
-    if (mapped == NULL)
-    {
-        /* 别名：同一个根值换一个类型 */
-        assert(value->m_kind == WOORT_IRv2_VALUE_ALIAS);
-
-        const woort_IRv2Value* const mapped_root = _mapped(k, _woort_IRv2_root(value), into);
-        if (mapped_root == NULL)
-            return NULL;
-
-        /* 被调方的根若是形参，换过来的实参仍可能是别名。 */
-        mapped = _woort_IRv2_new_alias(k->m_caller, _woort_IRv2_root(mapped_root), value->m_type);
-        if (mapped == NULL)
-            return NULL;
-
-        if (!_map_put(&k->m_values, value, mapped))
-            return NULL;
-    }
-
+    const woort_IRv2Value* const mapped = (const woort_IRv2Value*)_map_get(&k->m_values, value);
+    assert(mapped != NULL);
     return mapped;
 }
 
@@ -1382,15 +1365,34 @@ static bool _inline_call(
 
     if (ok)
     {
-        /* 接续块：返回值有人要时带一个参数 */
+        /* 接续块：返回值有人要时直接把原调用结果复用为它的第 0 个参数 */
         if (!single)
         {
-            k.m_continue = _woort_IRv2_new_block(caller, returns ? &callee->m_return_type : NULL,
-                returns ? 1u : 0u);
+            k.m_continue = _woort_IRv2_new_block(caller, NULL, 0);
             if (k.m_continue == NULL)
                 ok = false;
             else if (returns)
-                k.m_return = *(const woort_IRv2Value* const*)woort_vector_at(&k.m_continue->m_params, 0);
+            {
+                if (!woort_vector_push_back(&k.m_continue->m_params, 1, &result))
+                {
+                    ok = false;
+                }
+                else
+                {
+                    result->m_kind = WOORT_IRv2_VALUE_BLOCK_PARAM;
+                    result->m_index = 0;
+                    result->m_def_block = k.m_continue;
+                    result->m_def_op = 0;
+                    result->m_extra = NULL;
+                    k.m_return = result;
+                }
+            }
+        }
+
+        if (ok && !returns && result->m_kind == WOORT_IRv2_VALUE_RESULT)
+        {
+            result->m_def_block = NULL;
+            result->m_def_op = 0;
         }
 
         /* 调用的实参不再使用（数组留着，克隆还要读） */
@@ -1404,11 +1406,11 @@ static bool _inline_call(
     /*
      * 切开调用块。两种情况都先把后半段（调用点之后的指令）拿出去，再把块截到调用点、去掉终结指令：
      *   - 多块：后半段成为接续块的内容，它的终结指令也是接续块的；
-     *   - 单块：后半段先放进临时数组，入口块的指令克隆进来之后再接回去。
+     *   - 单块：后半段先放进临时数组，入口块的指令克隆进来（有返回值时再接一条 COPY）之后再接回去。
      * 调用块先去掉终结指令，克隆入口块的指令时才能在里面重新读变量。
      */
     woort_IRv2Op* saved_tail = NULL;    /* OPTIONAL：单块时后半段的临时数组 */
-    const uint32_t single_shift = entry_ops - 1u;
+    const int32_t single_shift = (int32_t)entry_ops + (returns ? 1 : 0) - 1;
 
     if (ok && !single)
     {
@@ -1457,7 +1459,7 @@ static bool _inline_call(
         if (single)
         {
             if (tail != 0)
-                _woort_IRv2_shift_definitions(caller, call_block, position + 1u, call_block, (int32_t)single_shift);
+                _woort_IRv2_shift_definitions(caller, call_block, position + 1u, call_block, single_shift);
         }
         else
         {
@@ -1474,32 +1476,36 @@ static bool _inline_call(
         ok = _clone_ops(&k, entry, 0, entry_ops, call_block);
 
     /*
-     * 单块：调用的结果改成指向返回值的别名。返回值就是被调方 RET 的那个值映射过来的样子，
-     * 在调用块的这一段末尾可用。要在终结指令恢复之前做：映射时可能在块里重新读变量。
+     * 单块：有返回值时在克隆出的入口指令之后追加一条 WOORT_IRV2_OP_COPY，结果仍用原 result。
+     * 返回值就是被调方 RET 的那个值映射过来的样子，要在终结指令恢复之前做：映射时可能在块里重新读变量。
      */
     if (ok && single && returns)
     {
         const woort_IRv2Value* const value = _mapped(&k, entry->m_term.m_a, call_block);
-        ok = value != NULL;
+        woort_IRv2Op* const copy_op = value != NULL ? _woort_IRv2_emit(call_block, WOORT_IRV2_OP_COPY) : NULL;
+        ok = copy_op != NULL;
 
         if (ok)
         {
-            result->m_kind = WOORT_IRv2_VALUE_ALIAS;
-            result->m_alias = _woort_IRv2_root(value);
-            result->m_def_block = NULL;
-            result->m_def_op = 0;
+            copy_op->m_a = value;
+            copy_op->m_type = result->m_type;
+            copy_op->m_result = result;
+            copy_op->m_srcloc = _map_srcloc(&k, entry->m_term.m_srcloc);
+            result->m_def_block = call_block;
+            result->m_def_op = position + entry_ops;
         }
     }
 
     /* 单块：后半段接回去，终结指令恢复 */
     if (ok && single)
     {
+        const uint32_t inserted = entry_ops + (returns ? 1u : 0u);
         if (tail != 0)
         {
-            if (!woort_vector_resize(&call_block->m_ops, position + entry_ops + tail))
+            if (!woort_vector_resize(&call_block->m_ops, position + inserted + tail))
                 ok = false;
             else
-                memcpy(_woort_IRv2_op_at_mutable(call_block, position + entry_ops), saved_tail, tail * sizeof(woort_IRv2Op));
+                memcpy(_woort_IRv2_op_at_mutable(call_block, position + inserted), saved_tail, tail * sizeof(woort_IRv2Op));
         }
 
         call_block->m_term = saved_term;
@@ -1532,24 +1538,13 @@ static bool _inline_call(
     }
 
     /*
-     * 多块：调用的结果改成指向接续块参数的别名。接续块被调用块支配，原来能用调用结果的地方
-     * 都在它的后面。单块的情况在上面克隆入口块时已经处理。
-     */
-    if (ok && returns && !single)
-    {
-        result->m_kind = WOORT_IRv2_VALUE_ALIAS;
-        result->m_alias = _woort_IRv2_root(k.m_return);
-        result->m_def_block = NULL;
-        result->m_def_op = 0;
-    }
-
-    /*
      * 克隆出来的指令对常量的使用记上（本函数的值在 _woort_IRv2_recompute 里重算）。
      * 接续块里搬过来的后半段是调用方自己的指令，不算；终结指令是经公共接口建的，接口已经登记过使用。
      */
     if (ok)
     {
-        for (uint32_t p = position; ok && p < position + entry_ops; ++p)
+        const uint32_t inserted = entry_ops + (single && returns ? 1u : 0u);
+        for (uint32_t p = position; ok && p < position + inserted; ++p)
             ok = _woort_IRv2_touch_operands(_woort_IRv2_op_at(call_block, p), WOORT_IRv2_TERM_NONE, true, &operands);
 
         for (uint32_t i = 0; ok && i < clone_count; ++i)

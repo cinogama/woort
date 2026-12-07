@@ -295,20 +295,15 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
 /**
  * @brief Get the DYN constant that is @p value boxed.
  *
- * The value is boxed under its own type, the type the caller sees. An alias,
- * the result of a cast that emits no code, is boxed as that target type: the
- * BOOL constant true cast to INT is boxed as the integer 1, exactly as casting
- * it on to DYN boxes it at run time.
- *
  * INT, REAL and BOOL get a constant of their own. NIL, STRING, STRUCT and
  * closure constants are their own box: the result is the same constant pool
  * slot seen as a DYN value, no constant is added, and the same value is
  * returned every time.
  *
  * @param c      The compiler. Must not be NULL.
- * @param value  An INT, REAL, BOOL, NIL, STRING or STRUCT constant, a closure
- *               constant, or an alias of one under one of these types. It must
- *               not be boxed already. Must not be NULL.
+ * @param value  An INT, REAL, BOOL, NIL, STRING or STRUCT constant, or a
+ *               closure constant. It must not be boxed already. Must not be
+ *               NULL.
  * @return The constant of type DYN, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(

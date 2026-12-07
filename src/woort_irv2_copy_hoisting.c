@@ -82,7 +82,7 @@ static bool _hoist_group(
     {
         const uint32_t kind = copies[i].m_param->m_live;
         const woort_IRValue* const reg = _woort_IRv2_lir(L, copies[i].m_param);
-        const woort_IRv2Value* const value = _woort_IRv2_root(copies[i].m_src);
+        const woort_IRv2Value* const value = copies[i].m_src;
         bool owned = false;
 
         for (size_t k = 0; k < woort_vector_size(&target->m_params); ++k)
@@ -95,7 +95,7 @@ static bool _hoist_group(
             const woort_IRv2Value* const arg = _woort_IRv2_edge_arg(other, (uint32_t)k);
             owned = owned || param->m_live == kind;
 
-            if (_woort_IRv2_root(arg) != value &&
+            if (arg != value &&
                 ((arg->m_kind != WOORT_IRv2_VALUE_CONST && _woort_IRv2_lir(L, arg) == reg) ||
                     (param->m_live == kind && _woort_IRv2_hoisted(L, param, arg))))
             {
@@ -127,7 +127,7 @@ static bool _same_expectation(
             *(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, k);
 
         if (param->m_use_count != 0 && param->m_live == copy->m_param->m_live &&
-            _woort_IRv2_root(_woort_IRv2_edge_arg(first, (uint32_t)k)) != _woort_IRv2_root(copy->m_src))
+            _woort_IRv2_edge_arg(first, (uint32_t)k) != copy->m_src)
         {
             return false;
         }

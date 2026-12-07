@@ -47,11 +47,11 @@ static const woort_IRv2Op* _last_store(const woort_IRv2Block* b, const woort_IRv
 }
 
 /*
- * 常量变量传播：读到的值是常量时，变量读取改成指向那个常量的别名。
+ * 常量变量传播：读到的值是常量时，把这次变量读取替换成那个常量。
  *   - 同一块里读取之前有写，写进去的是常量；
  *   - 否则，这个变量在整个函数里所有的写写进去的都是同一个常量（那就一定是它）。
  */
-static bool _propagate_constants(const woort_IRv2Function* f, const bool* reach, bool* changed)
+static bool _propagate_constants(woort_IRv2Function* f, const bool* reach, woort_HashMap* replace, bool* changed)
 {
     const uint32_t variables = f->m_variable_count;
     const woort_IRv2Value** const constant = (const woort_IRv2Value**)calloc(variables + 1, sizeof(const woort_IRv2Value*));
@@ -63,6 +63,7 @@ static bool _propagate_constants(const woort_IRv2Function* f, const bool* reach,
         return false;
     }
 
+    bool ok = true;
     bool any = false;
 
     /* 各变量的写：全部是同一个常量吗 */
@@ -80,19 +81,19 @@ static bool _propagate_constants(const woort_IRv2Function* f, const bool* reach,
                 continue;
 
             const uint32_t v = ((const woort_IRv2Variable*)op->m_aux)->m_index;
-            const woort_IRv2Value* const root = _woort_IRv2_root(op->m_a);
+            const woort_IRv2Value* const val = op->m_a;
 
-            if (root->m_kind != WOORT_IRv2_VALUE_CONST || conflicting[v] != 0)
+            if (val->m_kind != WOORT_IRv2_VALUE_CONST || conflicting[v] != 0)
                 conflicting[v] = 1;
             else if (constant[v] == NULL)
-                constant[v] = root;
-            else if (constant[v] != root)
+                constant[v] = val;
+            else if (constant[v] != val)
                 conflicting[v] = 1;
         }
     }
 
     for (woort_IRv2Value* w = (woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
-         w != NULL; w = (woort_IRv2Value*)woort_linklist_next(w))
+         ok && w != NULL; w = (woort_IRv2Value*)woort_linklist_next(w))
     {
         if (w->m_kind != WOORT_IRv2_VALUE_VAR_REF || w->m_def_block == NULL ||
             !reach[w->m_def_block->m_index])
@@ -106,9 +107,8 @@ static bool _propagate_constants(const woort_IRv2Function* f, const bool* reach,
         const woort_IRv2Value* known = NULL;
         if (store != NULL)
         {
-            const woort_IRv2Value* const root = _woort_IRv2_root(store->m_a);
-            if (root->m_kind == WOORT_IRv2_VALUE_CONST)
-                known = root;
+            if (store->m_a->m_kind == WOORT_IRv2_VALUE_CONST)
+                known = store->m_a;
         }
         else
         {
@@ -119,32 +119,38 @@ static bool _propagate_constants(const woort_IRv2Function* f, const bool* reach,
         if (known == NULL)
             continue;
 
-        w->m_kind = WOORT_IRv2_VALUE_ALIAS;
-        w->m_alias = known;
+        if (!_woort_IRv2_replace_put(replace, w, known))
+        {
+            ok = false;
+            break;
+        }
+
+        w->m_kind = WOORT_IRv2_VALUE_DEAD;
         w->m_extra = NULL;
         w->m_def_block = NULL;
         w->m_def_op = 0;
         any = true;
     }
 
+    if (ok && any)
+    {
+        _woort_IRv2_rewrite_uses(f, replace);
+        woort_hashmap_clear(replace);
+    }
+
     free(constant);
     free(conflicting);
     *changed = *changed || any;
-    return true;
+    return ok;
 }
 
-/* 值的常量：是常量（或常量的别名）时返回常量表里的条目；NULL 或者不是常量时返回 NULL */
+/* 值的常量：是常量时返回常量表里的条目；NULL 或者不是常量时返回 NULL */
 static const woort_IRv2Constant* _constant_of(const woort_IRv2Compiler* c, const woort_IRv2Value* v)
 {
-    (void)c;
-    if (v == NULL)
+    if (v == NULL || v->m_kind != WOORT_IRv2_VALUE_CONST)
         return NULL;
 
-    const woort_IRv2Value* const root = _woort_IRv2_root(v);
-    if (root->m_kind != WOORT_IRv2_VALUE_CONST)
-        return NULL;
-
-    return _woort_IRv2_constant_at(c, root->m_index);
+    return _woort_IRv2_constant_at(c, v->m_index);
 }
 
 /*
@@ -200,12 +206,18 @@ static bool _compare_real(woort_Real a, woort_IRv2Predicate predicate, woort_Rea
  * 整数除法与取余只在除数非 0、且不是 INT64_MIN 除以 -1 时折叠，其余保留运行时的检查。
  * 每种实数运算单独算一次，不与别的运算合并成融合乘加。
  */
-static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op* op)
+static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op* op, const woort_HashMap* replace)
 {
     const woort_IRv2OpKind kind = op->m_kind;
 
-    const woort_IRv2Constant* const a = _constant_of(c, op->m_a);
-    const woort_IRv2Constant* const b = op->m_b != NULL ? _constant_of(c, op->m_b) : NULL;
+    const woort_IRv2Value* const op_a = _woort_IRv2_replace_resolve(replace, op->m_a);
+    const woort_IRv2Value* const op_b = _woort_IRv2_replace_resolve(replace, op->m_b);
+
+    if (kind == WOORT_IRV2_OP_COPY)
+        return op_a;
+
+    const woort_IRv2Constant* const a = _constant_of(c, op_a);
+    const woort_IRv2Constant* const b = op_b != NULL ? _constant_of(c, op_b) : NULL;
 
     switch (kind)
     {
@@ -300,16 +312,16 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
         {
             /* false && x 就是 false；true && x 就是 x */
             if (left_known)
-                return left ? _woort_IRv2_root(op->m_b) : woort_IRv2_const_bool(c, false);
+                return left ? op_b : woort_IRv2_const_bool(c, false);
 
-            return right ? _woort_IRv2_root(op->m_a) : woort_IRv2_const_bool(c, false);
+            return right ? op_a : woort_IRv2_const_bool(c, false);
         }
 
         /* true || x 就是 true；false || x 就是 x */
         if (left_known)
-            return left ? woort_IRv2_const_bool(c, true) : _woort_IRv2_root(op->m_b);
+            return left ? woort_IRv2_const_bool(c, true) : op_b;
 
-        return right ? woort_IRv2_const_bool(c, true) : _woort_IRv2_root(op->m_a);
+        return right ? woort_IRv2_const_bool(c, true) : op_a;
     }
 
     case WOORT_IRV2_OP_NOT:
@@ -324,13 +336,17 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
     {
         const woort_IRv2Type to = op->m_type;
 
-        /* 标量装箱：按操作数自己的类型装箱（别名带着转换之后的类型），与运行期的 BOXDYN 一致 */
+        /* 同类型转换直接消除 */
+        if (op_a->m_type == to)
+            return op_a;
+
+        /* 常量装箱：按操作数自己的类型装箱 */
         if (to == WOORT_IRv2_TYPE_DYN)
         {
             if (a == NULL)
                 return NULL;
 
-            return woort_IRv2_const_box(c, op->m_a);
+            return woort_IRv2_const_box(c, op_a);
         }
 
         if (a != NULL && a->m_kind == WOORT_IRV2_CONST_REAL)
@@ -354,9 +370,12 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
             return NULL;
         }
 
-        /* INT 常量，以及经 cast 以整数身份出现的 BOOL 常量：按整数值转成 BOOL 或 REAL */
+        /* INT 常量与 BOOL 常量按整数值转换 */
         if (_is_int_constant(a))
         {
+            if (to == WOORT_IRv2_TYPE_INT)
+                return woort_IRv2_const_int(c, a->m_int);
+
             if (to == WOORT_IRv2_TYPE_BOOL)
                 return woort_IRv2_const_bool(c, a->m_int != 0);
 
@@ -373,10 +392,10 @@ static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op
 }
 
 /*
- * 常量折叠：操作数都是常量的运算、比较、逻辑与转换在编译时算出，结果改成指向常量的别名，
- * 指令本身删掉。布尔运算单侧是常量的恒等式（true && x 就是 x）也在这里。
+ * 常量折叠与复制传播：操作数都是常量的运算、比较、逻辑与转换在编译时算出，
+ * COPY 与同类型 CAST 直接折叠为源值，指令本身删掉，随后重写函数内的操作数指针。
  */
-static bool _fold_constants(const woort_IRv2Function* f, const bool* reach, woort_Vector* operands, bool* changed)
+static bool _fold_constants(woort_IRv2Function* f, const bool* reach, woort_Vector* operands, woort_HashMap* replace, bool* changed)
 {
     woort_IRv2Compiler* const c = f->m_compiler;
     const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
@@ -399,12 +418,17 @@ static bool _fold_constants(const woort_IRv2Function* f, const bool* reach, woor
             if (op->m_result == NULL)
                 continue;
 
-            const woort_IRv2Value* const value = _fold_op(c, op);
+            const woort_IRv2Value* const value = _fold_op(c, op, replace);
             if (value == NULL)
                 continue;
 
-            op->m_result->m_kind = WOORT_IRv2_VALUE_ALIAS;
-            op->m_result->m_alias = _woort_IRv2_root(value);
+            if (!_woort_IRv2_replace_put(replace, op->m_result, value))
+            {
+                ok = false;
+                break;
+            }
+
+            op->m_result->m_kind = WOORT_IRv2_VALUE_DEAD;
             op->m_result->m_def_block = NULL;
             op->m_result->m_def_op = 0;
 
@@ -416,6 +440,12 @@ static bool _fold_constants(const woort_IRv2Function* f, const bool* reach, woor
             ok = _woort_IRv2_erase_ops(f, b, dead, operands);
 
         free(dead);
+    }
+
+    if (ok && replace->m_size != 0)
+    {
+        _woort_IRv2_rewrite_uses(f, replace);
+        woort_hashmap_clear(replace);
     }
 
     return ok;
@@ -515,8 +545,6 @@ static bool _edge_to(
  */
 static bool _defined_at_entry(const _woort_IRv2Cfg* cfg, const woort_IRv2Value* v, uint32_t block)
 {
-    v = _woort_IRv2_root(v);
-
     if (v->m_kind == WOORT_IRv2_VALUE_CONST || v->m_kind == WOORT_IRv2_VALUE_PARAM ||
         v->m_kind == WOORT_IRv2_VALUE_CAPTURE || v->m_kind == WOORT_IRv2_VALUE_NEVER_READ)
     {
@@ -531,8 +559,8 @@ static bool _defined_at_entry(const _woort_IRv2Cfg* cfg, const woort_IRv2Value* 
 
 /*
  * 削减平凡的块参数：各条可达入边上，不是这个参数自己的实参都是同一个值，并且那个值在块入口
- * 一定有定义（常量、函数参数，或者定义点支配本块）时，参数处处等于那个值：参数改成指向它的别名，
- * 从参数表与各条入边的实参里去掉。没人读的参数也去掉。
+ * 一定有定义（常量、函数参数，或者定义点支配本块）时，参数处处等于那个值：参数从参数表与各条
+ * 入边的实参里去掉，并把所有用途改写为那个值。没人读的参数也去掉。
  * 内联出来的接续块只有一个前驱时，它的返回值参数就是这样削掉的，接续块随之可以并进前驱。
  * 「各边实参相同」不够：两个前驱各自算出同一个值对象的情况不存在，但实参可以是定义在其中一个
  * 前驱里的值——另一条路上它没有定义，所以还要看支配。
@@ -540,6 +568,7 @@ static bool _defined_at_entry(const _woort_IRv2Cfg* cfg, const woort_IRv2Value* 
 static bool _prune_params(
     woort_IRv2Function* f,
     _woort_IRv2Cfg* cfg,
+    woort_HashMap* replace,
     bool* changed)
 {
     const bool* const reach = cfg->m_reach;
@@ -579,7 +608,7 @@ static bool _prune_params(
 
                     has_edge = true;
 
-                    const woort_IRv2Value* const arg = _woort_IRv2_root(args[k]);
+                    const woort_IRv2Value* const arg = _woort_IRv2_replace_resolve(replace, args[k]);
                     if (arg == param)
                         continue;
 
@@ -615,9 +644,10 @@ static bool _prune_params(
                     uint32_t* const count = e == 0 ? &pred->m_term.m_argc : &pred->m_term.m_argc2;
 
                     /* 只退被移除的这个实参（实参就是参数自己时不算使用）：常量的次数要跟着走；
-                       本函数的值由 _woort_IRv2_recompute 重算，这里不动，后面转移使用时还要靠它身上的次数 */
-                    if (_woort_IRv2_root(args[k]) != param)
-                        _woort_IRv2_touch_operand(_woort_IRv2_root(args[k]), false);
+                       本函数的值由 _woort_IRv2_recompute 重算，这里不动 */
+                    const woort_IRv2Value* const arg = _woort_IRv2_replace_resolve(replace, args[k]);
+                    if (arg != param)
+                        _woort_IRv2_touch_operand(arg, false);
 
                     memmove(args + k, args + k + 1, (argc - k - 1) * sizeof(const woort_IRv2Value*));
                     --*count;
@@ -628,17 +658,20 @@ static bool _prune_params(
                 break;
 
             /*
-             * 参数不再是块参数，定义点不再属于这个块：有人读时是指向各边共同的那个值的别名，
-             * 没人读时是一个不会被读到的值。
+             * 参数不再是块参数，定义点不再属于这个块：有人读时改写成各边共同的那个值，
+             * 没人读时改成不会被读到的值。
              */
             param->m_def_block = NULL;
             param->m_extra = NULL;
-            param->m_alias = NULL;
 
             if (used)
             {
-                param->m_kind = WOORT_IRv2_VALUE_ALIAS;
-                param->m_alias = other;
+                if (!_woort_IRv2_replace_put(replace, param, other))
+                {
+                    ok = false;
+                    break;
+                }
+                param->m_kind = WOORT_IRv2_VALUE_DEAD;
             }
             else
             {
@@ -651,6 +684,12 @@ static bool _prune_params(
 
             *changed = true;
         }
+    }
+
+    if (ok && replace->m_size != 0)
+    {
+        _woort_IRv2_rewrite_uses(f, replace);
+        woort_hashmap_clear(replace);
     }
 
     return ok;
@@ -746,6 +785,9 @@ WOORT_NODISCARD bool _woort_IRv2_simplify(
     woort_Vector operands;
     woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
+    woort_HashMap replace;
+    _woort_IRv2_replace_init(&replace);
+
     bool ok = true;
     bool again = true;
 
@@ -764,7 +806,7 @@ WOORT_NODISCARD bool _woort_IRv2_simplify(
 
         /* 顺序：先削减参数、合并直线块（内联出来的接续块这样融进前驱），再折叠、剪枝 */
         bool stage = false;
-        ok = ok && _prune_params(f, cfg, &stage);
+        ok = ok && _prune_params(f, cfg, &replace, &stage);
         again = again || stage;
 
         /* 合并会删块：后面的步骤要用可达块，先按新的块列表重标 */
@@ -775,11 +817,11 @@ WOORT_NODISCARD bool _woort_IRv2_simplify(
             ok = _reach(f, cfg);
 
         stage = false;
-        ok = ok && _fold_constants(f, cfg->m_reach, &operands, &stage);
+        ok = ok && _fold_constants(f, cfg->m_reach, &operands, &replace, &stage);
         again = again || stage;
 
         stage = false;
-        ok = ok && _propagate_constants(f, cfg->m_reach, &stage);
+        ok = ok && _propagate_constants(f, cfg->m_reach, &replace, &stage);
         again = again || stage;
 
         stage = false;
@@ -795,6 +837,7 @@ WOORT_NODISCARD bool _woort_IRv2_simplify(
         *out_changed = *out_changed || again;
     }
 
+    woort_hashmap_deinit(&replace);
     woort_vector_deinit(&operands);
     return ok;
 }

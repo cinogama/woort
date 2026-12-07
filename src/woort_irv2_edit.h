@@ -8,6 +8,7 @@
  * 只做机械的搬动与记账，不做任何判断：判断留给插槽。
  */
 
+#include "woort_hashmap.h"
 #include "woort_irv2_core.h"
 
 #include "woort_vector.h"
@@ -131,3 +132,23 @@ bool _woort_IRv2_merge_block(
     uint32_t a_index,
     uint32_t b_index,
     woort_Vector* operands);
+
+/*
+ * 值替换映射（from -> to）及操作数重写：
+ * 收集一批被消除/解析的旧值到替代值的映射后，统一改写函数内所有指令、终结指令与展开值的操作数指针。
+ */
+void _woort_IRv2_replace_init(
+    woort_HashMap* map);
+
+WOORT_NODISCARD bool _woort_IRv2_replace_put(
+    woort_HashMap* map,
+    const woort_IRv2Value* from,
+    const woort_IRv2Value* to);
+
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* _woort_IRv2_replace_resolve(
+    const woort_HashMap* map,
+    /* OPTIONAL */ const woort_IRv2Value* v);
+
+void _woort_IRv2_rewrite_uses(
+    woort_IRv2Function* f,
+    const woort_HashMap* map);

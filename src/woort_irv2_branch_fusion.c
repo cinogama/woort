@@ -29,7 +29,7 @@ WOORT_NODISCARD bool _woort_IRv2_branch_fusion(_woort_IRv2LowerFunc* L)
     if (b->m_terminator != WOORT_IRv2_TERM_COND_BR || b->m_term.m_if_true == b->m_term.m_if_false)
         return true;
 
-    const woort_IRv2Value* const cond = _woort_IRv2_root(b->m_term.m_a);
+    const woort_IRv2Value* const cond = b->m_term.m_a;
     if (cond->m_kind != WOORT_IRv2_VALUE_RESULT ||
         cond->m_use_count != 1 ||
         cond->m_cond_use_count != 1 ||
@@ -50,8 +50,7 @@ WOORT_NODISCARD bool _woort_IRv2_branch_fusion(_woort_IRv2LowerFunc* L)
 
     for (uint32_t j = 0; j < (cast ? 1u : 2u); ++j)
     {
-        const woort_IRv2Value* const operand =
-            _woort_IRv2_root(j == 0 ? cmp->m_a : cmp->m_b);
+        const woort_IRv2Value* const operand = (j == 0 ? cmp->m_a : cmp->m_b);
 
         if (operand->m_kind == WOORT_IRv2_VALUE_BLOCK_PARAM &&
             (operand->m_def_block == b->m_term.m_if_true ||

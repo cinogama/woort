@@ -365,38 +365,36 @@ static const woort_IRv2Value* _value_at_entry(
 }
 
 /*
- * 解析一次变量读取：把它变成指向那个值的别名，使用次数转给那个值。
+ * 解析一次变量读取：记录 read -> 最终值 的映射，并把使用次数转给那个值。
  * 返回 1 表示已解析，0 表示读到的值自己还没解析（有效的 IR 下不会发生），
- * -1 表示没有值可读。
+ * -1 表示没有值可读或 OOM。
  */
 static int _resolve_read(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* b,
-    woort_IRv2Value* read)
+    woort_IRv2Value* read,
+    woort_HashMap* resolved)
 {
     const woort_IRv2Variable* const v = (const woort_IRv2Variable*)read->m_extra;
     const woort_IRv2Op* const store = _last_store(b, v, read->m_def_op);
 
-    const woort_IRv2Value* const root =
+    const woort_IRv2Value* const raw =
         store != NULL
-            ? _woort_IRv2_root(store->m_a)
+            ? store->m_a
             : _woort_IRv2_info(L, b)->m_var_in[v->m_index];
 
-    if (root == NULL)
+    if (raw == NULL)
     {
         assert(false && "a variable is read where no write reaches it");
         return -1;
     }
 
-    if (root->m_kind == WOORT_IRv2_VALUE_VAR_REF)
+    const woort_IRv2Value* const value = _woort_IRv2_replace_resolve(resolved, raw);
+    if (value->m_kind == WOORT_IRv2_VALUE_VAR_REF)
         return 0;
 
-    /* 块入口的值可能自己也是一次读取、已经解析成了别名：使用次数要记到最终的根上，删除时减的才是同一个值 */
-    const woort_IRv2Value* const value = _woort_IRv2_root(root);
-
-    read->m_kind = WOORT_IRv2_VALUE_ALIAS;
-    read->m_alias = value;
-    read->m_extra = NULL;
+    if (!_woort_IRv2_replace_put(resolved, read, value))
+        return -1;
 
     woort_IRv2Value* const target = (woort_IRv2Value*)value;
     target->m_use_count += read->m_use_count;
@@ -414,8 +412,10 @@ static bool _resolve_reads(_woort_IRv2LowerFunc* L)
     woort_Vector* const lists = (woort_Vector*)calloc(count, sizeof(woort_Vector));
     woort_Vector pending;
     woort_Vector later;
+    woort_HashMap resolved;
     woort_vector_init(&pending, sizeof(woort_IRv2Value*));
     woort_vector_init(&later, sizeof(woort_IRv2Value*));
+    _woort_IRv2_replace_init(&resolved);
 
     bool ok = lists != NULL;
 
@@ -454,7 +454,7 @@ static bool _resolve_reads(_woort_IRv2LowerFunc* L)
             {
                 woort_IRv2Value* const w = *(woort_IRv2Value* const*)woort_vector_at(list, i);
 
-                const int result = _resolve_read(L, b, w);
+                const int result = _resolve_read(L, b, w, &resolved);
                 if (result < 0 || (result == 0 && !woort_vector_push_back(&pending, 1, &w)))
                 {
                     ok = false;
@@ -474,7 +474,7 @@ static bool _resolve_reads(_woort_IRv2LowerFunc* L)
             {
                 woort_IRv2Value* const w = *(woort_IRv2Value* const*)woort_vector_at(&pending, i);
 
-                const int result = _resolve_read(L, w->m_def_block, w);
+                const int result = _resolve_read(L, w->m_def_block, w, &resolved);
                 if (result < 0 || (result == 0 && !woort_vector_push_back(&later, 1, &w)))
                 {
                     ok = false;
@@ -490,6 +490,49 @@ static bool _resolve_reads(_woort_IRv2LowerFunc* L)
         }
 
         ok = ok && woort_vector_size(&pending) == 0;
+
+        if (ok && resolved.m_size != 0)
+        {
+            _woort_IRv2_rewrite_uses(f, &resolved);
+
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                _woort_IRv2BlockInfo* const info = &L->m_infos[i];
+                if (!info->m_reachable)
+                    continue;
+
+                for (size_t e = 0; e < woort_vector_size(&info->m_edges); ++e)
+                {
+                    _woort_IRv2Edge* const edge = (_woort_IRv2Edge*)woort_vector_at(&info->m_edges, e);
+                    for (size_t j = 0; j < woort_vector_size(&edge->m_promoted); ++j)
+                    {
+                        const woort_IRv2Value** const slot =
+                            (const woort_IRv2Value**)woort_vector_at(&edge->m_promoted, j);
+                        *slot = _woort_IRv2_replace_resolve(&resolved, *slot);
+                    }
+                }
+
+                if (info->m_var_in != NULL)
+                {
+                    for (uint32_t v = 0; v < f->m_variable_count; ++v)
+                        info->m_var_in[v] = _woort_IRv2_replace_resolve(&resolved, info->m_var_in[v]);
+                }
+            }
+
+            for (woort_IRv2Value* w = (woort_IRv2Value*)woort_linklist_iter(&f->m_values);
+                 w != NULL;
+                 w = (woort_IRv2Value*)woort_linklist_next(w))
+            {
+                if (w->m_kind == WOORT_IRv2_VALUE_VAR_REF &&
+                    woort_hashmap_contains(&resolved, &w))
+                {
+                    w->m_kind = WOORT_IRv2_VALUE_DEAD;
+                    w->m_extra = NULL;
+                    w->m_def_block = NULL;
+                    w->m_def_op = 0;
+                }
+            }
+        }
     } while (0);
 
     if (lists != NULL)
@@ -499,6 +542,7 @@ static bool _resolve_reads(_woort_IRv2LowerFunc* L)
         free(lists);
     }
 
+    woort_hashmap_deinit(&resolved);
     woort_vector_deinit(&pending);
     woort_vector_deinit(&later);
     return ok;
@@ -565,14 +609,14 @@ WOORT_NODISCARD uint32_t _woort_IRv2_declared_count(
     return edge->m_explicit_count;
 }
 
-/* 边上第 k 个参数的实参（声明的在前，提升追加的在后），已经是根 */
+/* 边上第 k 个参数的实参（声明的在前，提升追加的在后） */
 WOORT_NODISCARD const woort_IRv2Value* _woort_IRv2_edge_arg(
     const _woort_IRv2Edge* edge,
     uint32_t k)
 {
-    return _woort_IRv2_root(k < edge->m_explicit_count
+    return k < edge->m_explicit_count
         ? edge->m_explicit[k]
-        : *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, k - edge->m_explicit_count));
+        : *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, k - edge->m_explicit_count);
 }
 
 /* SSA 模式下写变量不产生代码：这些指令对操作数的使用在这里一次性去掉 */
@@ -589,9 +633,9 @@ static void _forget_stores(const _woort_IRv2LowerFunc* L)
             const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&b->m_ops, k);
             if (op->m_kind == WOORT_IRV2_OP_STORE_VAR)
             {
-                woort_IRv2Value* const root = (woort_IRv2Value*)_woort_IRv2_root(op->m_a);
-                assert(root->m_use_count != 0);
-                --root->m_use_count;
+                woort_IRv2Value* const val = (woort_IRv2Value*)op->m_a;
+                assert(val->m_use_count != 0);
+                --val->m_use_count;
             }
         }
     }
@@ -699,8 +743,8 @@ static bool _collect_uses(_woort_IRv2LowerFunc* L)
 
         for (size_t j = 0; ok && j < woort_vector_size(&operands); ++j)
         {
-            const woort_IRv2Value* const value = _woort_IRv2_root(
-                *(const woort_IRv2Value* const*)woort_vector_at(&operands, j));
+            const woort_IRv2Value* const value =
+                *(const woort_IRv2Value* const*)woort_vector_at(&operands, j);
             if (value->m_kind == WOORT_IRv2_VALUE_BLOCK_PARAM)
                 _BIT_SET(info->m_uses, value->m_live);
         }
@@ -832,8 +876,7 @@ WOORT_NODISCARD int _woort_IRv2_count_exit_reads(
         const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, e);
         for (size_t j = 0; j < woort_vector_size(&edge->m_promoted); ++j)
         {
-            count += _woort_IRv2_root(
-                *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j)) == value;
+            count += *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j) == value;
         }
     }
 

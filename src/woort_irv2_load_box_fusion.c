@@ -26,7 +26,7 @@ static const woort_IRv2Op* _fused_field_box(
     if (cast->m_type != WOORT_IRv2_TYPE_DYN)
         return NULL;
 
-    const woort_IRv2Value* const field = _woort_IRv2_root(cast->m_a);
+    const woort_IRv2Value* const field = cast->m_a;
     if (field->m_kind != WOORT_IRv2_VALUE_RESULT ||
         field->m_use_count != 1 ||
         field->m_def_block != L->m_block ||
@@ -50,7 +50,7 @@ static const woort_IRv2Op* _fused_field_box(
         return NULL;
 
     /* 调试变量的寄存器可被 STORE_VAR 改写，而 STORE_VAR 不记作屏障。 */
-    if (_woort_IRv2_root(get->m_a)->m_kind == WOORT_IRv2_VALUE_VAR_REF)
+    if (get->m_a->m_kind == WOORT_IRv2_VALUE_VAR_REF)
         return NULL;
 
     return get;

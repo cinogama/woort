@@ -33,7 +33,7 @@ static /* OPTIONAL */ woort_IRv2Op* _tail_call(const woort_IRv2Block* b)
         if (b->m_term.m_a != NULL || call->m_result->m_use_count != 0)
             return NULL;
     }
-    else if (b->m_term.m_a == NULL || _woort_IRv2_root(b->m_term.m_a) != call->m_result ||
+    else if (b->m_term.m_a == NULL || b->m_term.m_a != call->m_result ||
         call->m_result->m_use_count != 1)
     {
         return NULL;
@@ -67,7 +67,7 @@ static bool _add_entry(woort_IRv2Function* f, woort_IRv2Block* head)
         return false;
     }
 
-    /* 原值的身份不变：包括别名和展开容器在内的旧操作数自然读到本轮的参数，
+    /* 原值的身份不变：旧操作数自然读到本轮的参数，
        使用次数也不变。真正的 ABI 参数另建，只用在新入口的出边。 */
     if (count != 0 && !woort_vector_push_back(&head->m_params, count, f->m_param_values))
         return false;

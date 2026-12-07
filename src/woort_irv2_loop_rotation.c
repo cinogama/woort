@@ -31,7 +31,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* 可以搬到最后再算一遍的指令：运算、比较与逻辑，INT 转 BOOL 的 cast（与 0 比较），不会陷入、没有副作用 */
+/* 可以搬到最后再算一遍的指令：运算、比较与逻辑、COPY、INT 转 BOOL 的 cast 与免费 cast，不会陷入、没有副作用 */
 static bool _recomputable(const woort_IRv2Op* op)
 {
     switch (op->m_kind)
@@ -44,10 +44,12 @@ static bool _recomputable(const woort_IRv2Op* op)
     case WOORT_IRV2_OP_AND:
     case WOORT_IRV2_OP_OR:
     case WOORT_IRV2_OP_NOT:
+    case WOORT_IRV2_OP_COPY:
         return true;
 
     case WOORT_IRV2_OP_CAST:
-        return op->m_type == WOORT_IRv2_TYPE_BOOL && op->m_a->m_type == WOORT_IRv2_TYPE_INT;
+        return (op->m_type == WOORT_IRv2_TYPE_BOOL && op->m_a->m_type == WOORT_IRv2_TYPE_INT) ||
+            _woort_IRv2_cast_is_free(op->m_a->m_type, op->m_type);
 
     default:
         return false;
@@ -64,46 +66,34 @@ typedef struct _woort_IRv2Rotation
 } _woort_IRv2Rotation;
 
 /*
- * head 里用的值，在 latch 里对应什么。别名换成同样类型的别名。NULL 表示出错（不认识的值或 OOM）。
+ * head 里用的值，在 latch 里对应什么。NULL 表示出错（不认识的值或 OOM）。
  * 变量读取按读取位置区分：在 head 里创建的是每轮进 head 时的重读，换成 latch 末尾的读取；
  * 在别的块（循环之前）创建的读取只发生过一次，照用那个值。
  */
 static const woort_IRv2Value* _at_latch(const _woort_IRv2Rotation* r, const woort_IRv2Value* value)
 {
-    const woort_IRv2Value* const root = _woort_IRv2_root(value);
-    const woort_IRv2Value* mapped = NULL;
-
-    switch (root->m_kind)
+    switch (value->m_kind)
     {
     case WOORT_IRv2_VALUE_RESULT:
-        mapped = root->m_def_block == r->m_head ? r->m_copies[root->m_def_op] : value;
-        break;
+        return value->m_def_block == r->m_head ? r->m_copies[value->m_def_op] : value;
 
     case WOORT_IRv2_VALUE_BLOCK_PARAM:
         /* head 声明的参数：回边上的实参 */
-        if (root->m_def_block != r->m_head || root->m_index >= r->m_back->m_argc)
-            mapped = value;
-        else
-            mapped = _woort_IRv2_root(r->m_back->m_args[root->m_index]);
-        break;
+        if (value->m_def_block != r->m_head || value->m_index >= r->m_back->m_argc)
+            return value;
+
+        return r->m_back->m_args[value->m_index];
 
     case WOORT_IRv2_VALUE_VAR_REF:
         /* 读取位置在 head 里才是下一轮进 head 时的重读 */
-        mapped = root->m_def_block == r->m_head
-                     ? woort_IRv2_load_var(r->m_latch, (const woort_IRv2Variable*)root->m_extra)
-                     : value;
-        break;
+        return value->m_def_block == r->m_head
+                   ? woort_IRv2_load_var(r->m_latch, (const woort_IRv2Variable*)value->m_extra)
+                   : value;
 
     default:
         /* 常量、函数参数、捕获值、别的块的参数：latch 里照用 */
-        mapped = value;
-        break;
+        return value;
     }
-
-    if (mapped == NULL)
-        return NULL;
-
-    return value == root ? mapped : woort_IRv2_cast(r->m_latch, mapped, value->m_type);
 }
 
 /* 在 latch 里照 op 的样子再算一遍，操作数已经换好 */
@@ -136,8 +126,10 @@ static const woort_IRv2Value* _copy_op(
     case WOORT_IRV2_OP_OR:
         return woort_IRv2_or(latch, a, b);
 
+    case WOORT_IRV2_OP_COPY:
+        return _woort_IRv2_copy(latch, a);
+
     case WOORT_IRV2_OP_CAST:
-        /* 只有 INT 转 BOOL 会到这里（_recomputable） */
         return woort_IRv2_cast(latch, a, op->m_type);
 
     default:
@@ -156,7 +148,7 @@ static int _uses_in_head(
     const woort_IRv2Value* value,
     woort_Vector* operands)
 {
-    int uses = _woort_IRv2_root(head->m_term.m_a) == value;
+    int uses = head->m_term.m_a == value;
 
     for (uint32_t k = 0; k < woort_vector_size(&head->m_ops) && uses >= 0; ++k)
     {
@@ -169,10 +161,10 @@ static int _uses_in_head(
         return -1;
 
     for (uint32_t j = 0; j < head->m_term.m_argc; ++j)
-        uses += _woort_IRv2_root(head->m_term.m_args[j]) == value;
+        uses += head->m_term.m_args[j] == value;
 
     for (uint32_t j = 0; j < head->m_term.m_argc2; ++j)
-        uses += _woort_IRv2_root(head->m_term.m_args2[j]) == value;
+        uses += head->m_term.m_args2[j] == value;
 
     return uses;
 }
@@ -293,7 +285,7 @@ static bool _rotate(
 
     /* 回边原来的实参不再使用（映射还要读它们，数组等映射完再放掉） */
     for (uint32_t k = 0; k < latch->m_term.m_argc; ++k)
-        --((woort_IRv2Value*)_woort_IRv2_root(latch->m_term.m_args[k]))->m_use_count;
+        --((woort_IRv2Value*)latch->m_term.m_args[k])->m_use_count;
 
     /* 拿掉终结指令，拷贝追加在 latch 的指令后面 */
     latch->m_terminator = WOORT_IRv2_TERM_NONE;

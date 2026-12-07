@@ -105,12 +105,12 @@ typedef enum woort_IRv2ValueKind
     WOORT_IRv2_VALUE_BLOCK_PARAM,   /* 块参数：声明的，或变量提升时生成的 */
     WOORT_IRv2_VALUE_RESULT,        /* 指令的结果 */
     WOORT_IRv2_VALUE_NO_RESULT,     /* 不返回值的调用的结果：不是值，只是这条调用的身份（内联链的键） */
-    WOORT_IRv2_VALUE_ALIAS,         /* 不产生指令的 cast：同一个值换一个类型 */
-    WOORT_IRv2_VALUE_VAR_REF,       /* 变量读取：提升时解析成别名；调试模式读变量的寄存器 */
+    WOORT_IRv2_VALUE_VAR_REF,       /* 变量读取：提升时解析成对应的值；调试模式读变量的寄存器 */
     WOORT_IRv2_VALUE_SPREAD,        /* woort_IRv2_spread：不是值，只出现在实参或元素列表里 */
     WOORT_IRv2_VALUE_SPREAD_REST,   /* woort_IRv2_spread_rest：同上 */
     WOORT_IRv2_VALUE_SPREAD_STRUCT, /* woort_IRv2_spread_struct：同上 */
     WOORT_IRv2_VALUE_NEVER_READ,    /* 不会被读到的值：自己的类型，没有定义点；lowering 时是零字 */
+    WOORT_IRv2_VALUE_DEAD,          /* 已被折叠、传播或参数削减替换并退场的旧值 */
 
 } woort_IRv2ValueKind;
 
@@ -132,7 +132,7 @@ struct woort_IRv2Value
     woort_IRv2Type m_type; /* 值的类型；展开值与不返回值的调用的结果（NO_RESULT）不是值，没有类型（0），不读 */
     uint8_t m_flags;     /* 掩码：WOORT_IRV2_VALUE_* */
 
-    /* 被用作操作数的次数。别名只计在根上：跟随 m_alias 到头的那一个 */
+    /* 被用作操作数的次数 */
     uint32_t m_use_count;
 
     /* 其中作为 cond_br 条件的次数：比较与分支融合的依据 */
@@ -152,9 +152,6 @@ struct woort_IRv2Value
     /* RESULT：定义它的指令；BLOCK_PARAM：参数所在的块 */
     woort_IRv2Block* m_def_block;
     uint32_t m_def_op;
-
-    /* ALIAS / VAR_REF：指向的根；其余为 NULL */
-    const woort_IRv2Value* m_alias;
 
     /*
      * VAR_REF：读的变量；BLOCK_PARAM（变量提升生成的）：所属的变量，出 SSA 据此让同一个变量的
@@ -204,6 +201,7 @@ typedef enum woort_IRv2OpKind
     WOORT_IRV2_OP_NOT,
 
     /* 转换与动态类型 */
+    WOORT_IRV2_OP_COPY,
     WOORT_IRV2_OP_CAST,
     WOORT_IRV2_OP_UNBOX,
     WOORT_IRV2_OP_CHECK,
@@ -251,6 +249,7 @@ typedef enum woort_IRv2OpKind
  *   STOREPVALUE  m_a = 指针，m_b = 值
  *   ADD..MOD     m_result，m_a，m_b；NEG  m_result，m_a
  *   CMP          m_result，m_a，m_b，m_predicate；AND / OR  m_result，m_a，m_b；NOT  m_result，m_a
+ *   COPY         m_result，m_a = 源值（同类型内部赋值）
  *   CAST         m_result，m_a，m_type = 目标类型
  *   UNBOX        m_result，m_a，m_type；CHECK  同；ASSERT_TYPE  m_a，m_type
  *   GET          m_result，m_a = 容器，m_b = 下标（STRUCT 用 m_immediate = 字段号，m_b 为 NULL）
@@ -471,10 +470,6 @@ struct woort_IRv2Compiler
  * 构建侧的内部接口（woort_irv2.c）
  * ======================================================================== */
 
-/* 跟随别名链到根 */
-WOORT_NODISCARD const woort_IRv2Value* _woort_IRv2_root(
-    const woort_IRv2Value* v);
-
 /* 常量表里下标为 index 的常量 */
 WOORT_NODISCARD const woort_IRv2Constant* _woort_IRv2_constant_at(
     const woort_IRv2Compiler* c,
@@ -503,12 +498,6 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_value(
     woort_IRv2ValueKind kind,
     woort_IRv2Type type);
 
-/* 创建一个不产生指令的 cast：同一个根值换一个类型 */
-WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_alias(
-    woort_IRv2Function* f,
-    const woort_IRv2Value* root,
-    woort_IRv2Type type);
-
 /*
  * 在 f 里声明一个变量（不带名字）。finish 之后（m_finished 为真）公共接口不再允许建变量，
  * 内联器用这个给克隆进来的指令建变量。
@@ -524,7 +513,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* _woort_IRv2_new_variable(
 void _woort_IRv2_check_type(woort_IRv2Type type);
 
 /*
- * 把一个操作数的使用记在它的根上。value 属于另一个函数、不是值（展开值、
+ * 记一次对 value 的使用。value 属于另一个函数、不是值（展开值、
  * 不返回值的调用的结果）、类型越界，都是误用。
  */
 void _woort_IRv2_use(
@@ -532,9 +521,9 @@ void _woort_IRv2_use(
     const woort_IRv2Value* value);
 
 /*
- * 把一条指令（terminator 为 WOORT_IRV2_TERM_NONE 时是普通指令，否则是块的终结指令）
- * 的全部操作数的根追加到 out（元素为 const woort_IRv2Value*）：展开值给被展开的容器，
- * 别名跟到底。返回 false 表示 OOM。
+ * 把一条指令（terminator 为 WOORT_IRv2_TERM_NONE 时是普通指令，否则是块的终结指令）
+ * 的全部操作数追加到 out（元素为 const woort_IRv2Value*）：展开值给被展开的容器。
+ * 返回 false 表示 OOM。
  */
 WOORT_NODISCARD bool _woort_IRv2_operands(
     const woort_IRv2Op* op,
@@ -608,4 +597,14 @@ WOORT_NODISCARD bool _woort_IRv2_is_consumer(woort_IRv2OpKind kind);
  * 指令是否可能写内存或者陷入。下沉的定义不能跨过这样的指令：
  * 调用的先后不能变，陷入之前已经发生的副作用也不能变。
  */
-WOORT_NODISCARD bool _woort_IRv2_is_barrier(woort_IRv2OpKind kind);
+WOORT_NODISCARD bool _woort_IRv2_is_barrier(const woort_IRv2Op* op);
+
+/* 在不产生字节码的表示层上等价的类型转换（BOOL -> INT，GC 引用 / NIL -> DYN，同类型） */
+WOORT_NODISCARD bool _woort_IRv2_cast_is_free(
+    woort_IRv2Type from,
+    woort_IRv2Type to);
+
+/* 追加一条内部同类型复制指令 WOORT_IRV2_OP_COPY；返回 NULL 表示 OOM */
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_copy(
+    woort_IRv2Block* b,
+    const woort_IRv2Value* value);

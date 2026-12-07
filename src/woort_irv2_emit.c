@@ -53,30 +53,30 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* _woort_IRv2_lir(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Value* v)
 {
-    woort_IRv2Value* const root = (woort_IRv2Value*)_woort_IRv2_root(v);
+    woort_IRv2Value* const val = (woort_IRv2Value*)v;
 
-    const woort_IRv2Value* const constant = _woort_IRv2_as_constant(L, root);
+    const woort_IRv2Value* const constant = _woort_IRv2_as_constant(L, val);
     if (constant != NULL)
     {
         assert(constant->m_index != UINT32_MAX);
         return (woort_IRValue*)woort_IRFunction_fetch_const(L->m_lir, constant->m_index);
     }
 
-    if ((root->m_flags & WOORT_IRV2_VALUE_HAS_LIR) != 0)
-        return root->m_lir;
+    if ((val->m_flags & WOORT_IRV2_VALUE_HAS_LIR) != 0)
+        return val->m_lir;
 
     /* 下沉的结果只由消费它的那条指令写进窗口槽，不能当寄存器用 */
-    assert((root->m_flags & WOORT_IRV2_VALUE_SUNK) == 0);
+    assert((val->m_flags & WOORT_IRV2_VALUE_SUNK) == 0);
 
     woort_IRValue* lir = NULL;
-    switch (root->m_kind)
+    switch (val->m_kind)
     {
     case WOORT_IRv2_VALUE_PARAM:
-        lir = woort_IRFunction_get_argument(L->m_lir, root->m_index + L->m_variadic_shift);
+        lir = woort_IRFunction_get_argument(L->m_lir, val->m_index + L->m_variadic_shift);
         break;
 
     case WOORT_IRv2_VALUE_CAPTURE:
-        lir = woort_IRFunction_get_captured(L->m_lir, root->m_index);
+        lir = woort_IRFunction_get_captured(L->m_lir, val->m_index);
         break;
 
     case WOORT_IRv2_VALUE_BLOCK_PARAM:
@@ -87,7 +87,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* _woort_IRv2_lir(
     case WOORT_IRv2_VALUE_VAR_REF:
     {
         /* 调试模式：直接读变量独占的寄存器（在读取点读出来的读取设有 SNAPSHOT，上面已经返回） */
-        woort_IRv2Variable* const var = (woort_IRv2Variable*)root->m_extra;
+        woort_IRv2Variable* const var = (woort_IRv2Variable*)val->m_extra;
         if (var->m_home == NULL)
             var->m_home = woort_IRFunction_new_vreg(L->m_lir);
         lir = var->m_home;
@@ -102,8 +102,8 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* _woort_IRv2_lir(
     if (lir == NULL)
         return NULL;
 
-    root->m_flags |= WOORT_IRV2_VALUE_HAS_LIR;
-    root->m_lir = lir;
+    val->m_flags |= WOORT_IRV2_VALUE_HAS_LIR;
+    val->m_lir = lir;
     return lir;
 }
 
@@ -429,8 +429,7 @@ static bool _emit_div_check(
     if ((L->m_op_flags[index] & _WOORT_IRV2_OP_NO_DIV_CHECK) != 0)
         return true;
 
-    const woort_IRv2Value* const root = _woort_IRv2_root(op->m_b);
-    const woort_IRv2Value* const constant = _woort_IRv2_as_constant(L, root);
+    const woort_IRv2Value* const constant = _woort_IRv2_as_constant(L, op->m_b);
     if (constant == NULL)
         return woort_IR_CHKDIVILR(L->m_lir, _woort_IRv2_lir(L, op->m_a), divisor);
 
@@ -622,8 +621,65 @@ static bool _emit_set(
     }
 }
 
+static bool _emit_def(
+    _woort_IRv2LowerFunc* L,
+    const woort_IRv2Op* op,
+    /* OPTIONAL */ woort_IRValue* into);
+
+static bool _can_reuse_lir(const woort_IRv2Value* v)
+{
+    if ((v->m_flags & WOORT_IRV2_VALUE_SUNK) != 0)
+        return false;
+
+    switch (v->m_kind)
+    {
+    case WOORT_IRv2_VALUE_CONST:
+    case WOORT_IRv2_VALUE_PARAM:
+    case WOORT_IRv2_VALUE_CAPTURE:
+    case WOORT_IRv2_VALUE_NEVER_READ:
+        return true;
+
+    case WOORT_IRv2_VALUE_RESULT:
+        return (v->m_flags & WOORT_IRV2_VALUE_DIRECT) == 0;
+
+    case WOORT_IRv2_VALUE_VAR_REF:
+        return (v->m_flags & WOORT_IRV2_VALUE_SNAPSHOT) != 0;
+
+    default:
+        return false;
+    }
+}
+
+static bool _emit_copy_into(
+    _woort_IRv2LowerFunc* L,
+    woort_IRValue* dst,
+    const woort_IRv2Value* src_val)
+{
+    woort_IRFunction* const lf = L->m_lir;
+
+    const woort_IRv2Value* const constant = _woort_IRv2_as_constant(L, src_val);
+    if (constant != NULL)
+        return _woort_IR_LOADCONST(lf, dst, constant->m_index);
+
+    if ((src_val->m_flags & WOORT_IRV2_VALUE_SUNK) != 0)
+    {
+        const woort_IRv2Op* const def =
+            (const woort_IRv2Op*)L->m_block->m_ops.m_data + src_val->m_def_op;
+        return _emit_def(L, def, dst);
+    }
+
+    const woort_IRValue* const src = _woort_IRv2_lir(L, src_val);
+    if (src == NULL)
+        return false;
+
+    if (src == dst)
+        return true;
+
+    return woort_IR_MOV(lf, dst, src);
+}
+
 static bool _emit_cast(
-    const _woort_IRv2LowerFunc* L,
+    _woort_IRv2LowerFunc* L,
     woort_IRValue* dst,
     const woort_IRv2Op* op)
 {
@@ -637,7 +693,7 @@ static bool _emit_cast(
 
     if (op->m_type == WOORT_IRv2_TYPE_DYN)
     {
-        const woort_IRv2Value* const field = _woort_IRv2_root(op->m_a);
+        const woort_IRv2Value* const field = op->m_a;
         if (field->m_kind == WOORT_IRv2_VALUE_RESULT && field->m_def_block == L->m_block &&
             (L->m_op_flags[field->m_def_op] & _WOORT_IRV2_OP_BOXED_GET) != 0)
         {
@@ -665,6 +721,9 @@ static bool _emit_cast(
             return woort_IR_LDIDSTBOXI(lf, dst, structure, field);
         }
     }
+
+    if (_woort_IRv2_cast_is_free(op->m_a->m_type, op->m_type))
+        return _emit_copy_into(L, dst, op->m_a);
 
     woort_IRValue* const src = _woort_IRv2_lir(L, op->m_a);
     if (src == NULL)
@@ -820,22 +879,22 @@ static bool _write_item(
     if (item->m_from_spread)
         return _emit_spread_item(L, item, slot);
 
-    const woort_IRv2Value* const root = _woort_IRv2_root(item->m_value);
-    const woort_IRv2Type type = item->m_value->m_type;
+    const woort_IRv2Value* const val = item->m_value;
+    const woort_IRv2Type type = val->m_type;
     const bool box = _needs_boxing(op, type);
 
-    if (root->m_kind == WOORT_IRv2_VALUE_CONST)
+    if (val->m_kind == WOORT_IRv2_VALUE_CONST)
     {
         const woort_IRv2Value* const constant =
-            box ? woort_IRv2_const_box(L->m_compiler, item->m_value) : root;
+            box ? woort_IRv2_const_box(L->m_compiler, val) : val;
         return constant != NULL && _woort_IR_LOADCONST(lf, slot, constant->m_index);
     }
 
-    if ((root->m_flags & WOORT_IRV2_VALUE_SUNK) != 0)
+    if ((val->m_flags & WOORT_IRV2_VALUE_SUNK) != 0)
     {
         /* 定义推迟到这里，直接算进槽；要装箱的再就地装箱 */
         const woort_IRv2Op* const def =
-            (const woort_IRv2Op*)L->m_block->m_ops.m_data + root->m_def_op;
+            (const woort_IRv2Op*)L->m_block->m_ops.m_data + val->m_def_op;
 
         if (!_emit_def(L, def, slot))
             return false;
@@ -843,7 +902,7 @@ static bool _write_item(
         return !box || woort_IR_BOXDYN(lf, slot, _t8(type), slot);
     }
 
-    const woort_IRValue* const src = _woort_IRv2_lir(L, root);
+    const woort_IRValue* const src = _woort_IRv2_lir(L, val);
     if (src == NULL)
         return false;
 
@@ -865,19 +924,19 @@ static bool _push_item(
         return tmp != NULL && _emit_spread_item(L, item, tmp) && woort_IR_PUSHCHK(lf, tmp);
     }
 
-    const woort_IRv2Value* const root = _woort_IRv2_root(item->m_value);
-    const woort_IRv2Type type = item->m_value->m_type;
+    const woort_IRv2Value* const val = item->m_value;
+    const woort_IRv2Type type = val->m_type;
 
-    if (root->m_kind == WOORT_IRv2_VALUE_CONST)
+    if (val->m_kind == WOORT_IRv2_VALUE_CONST)
     {
         const woort_IRv2Value* const constant =
-            _needs_boxing(op, type) ? woort_IRv2_const_box(L->m_compiler, item->m_value) : root;
+            _needs_boxing(op, type) ? woort_IRv2_const_box(L->m_compiler, val) : val;
 
         woort_IRValue* const src = constant != NULL ? _woort_IRv2_lir(L, constant) : NULL;
         return src != NULL && woort_IR_PUSHCHK(lf, src);
     }
 
-    woort_IRValue* const src = _woort_IRv2_lir(L, root);
+    woort_IRValue* const src = _woort_IRv2_lir(L, val);
     if (src == NULL)
         return false;
 
@@ -1403,6 +1462,29 @@ static bool _emit_def(
         return false;
 
     /*
+     * COPY 与表示上免费的 CAST：在非直接写/非下沉路径上，只要源值的 LIR 值不可被覆写，
+     * 直接让结果共享同一个 LIR 值，不分配寄存器、不发指令；否则回退到正常 MOV / 加载。
+     */
+    if (into == NULL &&
+        (op->m_kind == WOORT_IRV2_OP_COPY ||
+         (op->m_kind == WOORT_IRV2_OP_CAST && _woort_IRv2_cast_is_free(op->m_a->m_type, op->m_type))))
+    {
+        if (op->m_result->m_use_count == 0)
+            return true;
+
+        if (_can_reuse_lir(op->m_a))
+        {
+            woort_IRValue* const src = _woort_IRv2_lir(L, op->m_a);
+            if (src == NULL)
+                return false;
+
+            op->m_result->m_flags |= WOORT_IRV2_VALUE_HAS_LIR;
+            op->m_result->m_lir = src;
+            return true;
+        }
+    }
+
+    /*
      * 有结果的指令：目的地是指定的，或者是结果自己的寄存器（有人用时）。
      * 结果没人用的调用不需要目的地（不取返回值）；其余结果没人用却还留着的指令——会陷入的除法、
      * 索引读取、拆箱，删掉会丢掉 panic——算进一个没人读的寄存器。
@@ -1577,6 +1659,9 @@ static bool _emit_def(
         const woort_IRValue* const src = _woort_IRv2_lir(L, op->m_a);
         return src != NULL && woort_IR_LNOT(lf, into, src);
     }
+
+    case WOORT_IRV2_OP_COPY:
+        return _emit_copy_into(L, into, op->m_a);
 
     case WOORT_IRV2_OP_CAST:
         return _emit_cast(L, into, op);

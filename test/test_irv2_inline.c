@@ -127,9 +127,7 @@ static size_t _direct_calls(const _Fn* fn)
 }
 
 /*
- * finish 之后查一遍每个函数的值。不会被读到的值是自己这个类型的值：
- *   - 没有一个别名挂在 NIL 常量上却带着别的类型（cast(nil, DYN) 除外）；
- *   - 这种值是自己这个类型的根，不指向别的值。
+ * finish 之后查一遍每个函数的值。不会被读到的值是自己这个类型的值，
  * 不返回值的调用的结果不是值：没有类型，也没有使用者。
  */
 static void _check_values(_Module* m)
@@ -143,21 +141,10 @@ static void _check_values(_Module* m)
         for (woort_IRv2Value* v = (woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
              v != NULL; v = (woort_IRv2Value*)woort_linklist_next(v))
         {
-            if (v->m_kind == WOORT_IRv2_VALUE_ALIAS)
+            if (v->m_kind == WOORT_IRv2_VALUE_NEVER_READ &&
+                ((int)v->m_type < WOORT_IRv2_TYPE_INT || (int)v->m_type > WOORT_IRv2_TYPE_PVALUE))
             {
-                const woort_IRv2Value* const root = _woort_IRv2_root(v);
-                if (root->m_kind == WOORT_IRv2_VALUE_CONST && root->m_type == WOORT_IRv2_TYPE_NIL &&
-                    v->m_type != WOORT_IRv2_TYPE_NIL && v->m_type != WOORT_IRv2_TYPE_DYN)
-                {
-                    _fail("function %s: a value of type %d is aliased to the nil constant",
-                        name, (int)v->m_type);
-                }
-            }
-            else if (v->m_kind == WOORT_IRv2_VALUE_NEVER_READ &&
-                (v->m_alias != NULL || (int)v->m_type < WOORT_IRv2_TYPE_INT ||
-                    (int)v->m_type > WOORT_IRv2_TYPE_PVALUE))
-            {
-                _fail("function %s: a never-read value points to another value or has no type", name);
+                _fail("function %s: a never-read value has no type", name);
             }
             else if (v->m_kind == WOORT_IRv2_VALUE_NO_RESULT && (v->m_type != 0 || v->m_use_count != 0))
             {
@@ -2001,16 +1988,6 @@ static void _check_alias_inline(void)
 
         const _Fn* const main_fn = _decoded(&m, "main");
         _check_int("direct calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, level == 0 ? 4 : 0);
-        if (main_fn != NULL && level == 1)
-        {
-            /* Release 不会在构造时断言；这里直接检查指针，不用会跟完整条链的 _woort_IRv2_root。 */
-            for (woort_IRv2Value* v = (woort_IRv2Value*)woort_linklist_iter(&main_fn->m_function->m_values);
-                 v != NULL; v = (woort_IRv2Value*)woort_linklist_next(v))
-            {
-                if (v->m_kind == WOORT_IRv2_VALUE_ALIAS && (v->m_alias == NULL || v->m_alias->m_alias != NULL))
-                    _fail("an alias in main does not point directly to its root");
-            }
-        }
         _dispose(&m);
 
         g_woort_settings.m_optimize_inline_call = level;

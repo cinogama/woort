@@ -253,14 +253,6 @@ WOORT_NODISCARD uint32_t _woort_IRv2_function_raw_const(
  * 值
  * ======================================================================== */
 
-WOORT_NODISCARD const woort_IRv2Value* _woort_IRv2_root(const woort_IRv2Value* v)
-{
-    assert(v != NULL);
-    while (v->m_alias != NULL)
-        v = v->m_alias;
-    return v;
-}
-
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_value(
     woort_IRv2Function* f,
     woort_IRv2ValueKind kind,
@@ -277,22 +269,6 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_value(
     return v;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_new_alias(
-    woort_IRv2Function* f,
-    const woort_IRv2Value* root,
-    woort_IRv2Type type)
-{
-    assert(root->m_alias == NULL);
-
-    woort_IRv2Value* const alias =
-        _woort_IRv2_new_value(f, WOORT_IRv2_VALUE_ALIAS, type);
-    if (alias == NULL)
-        return NULL;
-
-    alias->m_alias = root;
-    return alias;
-}
-
 void _woort_IRv2_check_type(woort_IRv2Type type)
 {
     (void)type;
@@ -307,21 +283,19 @@ void _woort_IRv2_use(
     assert(value != NULL);
     assert(value->m_function == NULL || value->m_function == f);
 
-    const woort_IRv2Value* const root = _woort_IRv2_root(value);
-
     /* 展开值、不返回值的调用的结果不是值，不能当操作数 */
-    assert(root->m_kind != WOORT_IRv2_VALUE_SPREAD);
-    assert(root->m_kind != WOORT_IRv2_VALUE_SPREAD_REST);
-    assert(root->m_kind != WOORT_IRv2_VALUE_SPREAD_STRUCT);
-    assert(root->m_kind != WOORT_IRv2_VALUE_NO_RESULT);
+    assert(value->m_kind != WOORT_IRv2_VALUE_SPREAD);
+    assert(value->m_kind != WOORT_IRv2_VALUE_SPREAD_REST);
+    assert(value->m_kind != WOORT_IRv2_VALUE_SPREAD_STRUCT);
+    assert(value->m_kind != WOORT_IRv2_VALUE_NO_RESULT);
 
-    _woort_IRv2_check_type(root->m_type);
+    _woort_IRv2_check_type(value->m_type);
 
-    ++((woort_IRv2Value*)root)->m_use_count;
+    ++((woort_IRv2Value*)value)->m_use_count;
 }
 
-/* 把一个操作数的根追加到列表：展开值给被展开的容器，别名跟到底 */
-static bool _push_root(
+/* 把一个操作数追加到列表：展开值给被展开的容器 */
+static bool _push_operand(
     woort_Vector* out,
     const woort_IRv2Value* v)
 {
@@ -332,18 +306,17 @@ static bool _push_root(
         v = v->m_a;
     }
 
-    v = _woort_IRv2_root(v);
     return woort_vector_push_back(out, 1, &v);
 }
 
-static bool _push_roots(
+static bool _push_operands(
     woort_Vector* out,
     /* OPTIONAL */ const woort_IRv2Value* const* values,
     uint32_t count)
 {
     for (uint32_t i = 0; i < count; ++i)
     {
-        if (!_push_root(out, values[i]))
+        if (!_push_operand(out, values[i]))
             return false;
     }
 
@@ -360,15 +333,15 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
         switch (terminator)
         {
         case WOORT_IRv2_TERM_BR:
-            return _push_roots(out, op->m_args, op->m_argc);
+            return _push_operands(out, op->m_args, op->m_argc);
 
         case WOORT_IRv2_TERM_COND_BR:
-            return _push_root(out, op->m_a) &&
-                _push_roots(out, op->m_args, op->m_argc) &&
-                _push_roots(out, op->m_args2, op->m_argc2);
+            return _push_operand(out, op->m_a) &&
+                _push_operands(out, op->m_args, op->m_argc) &&
+                _push_operands(out, op->m_args2, op->m_argc2);
 
         case WOORT_IRv2_TERM_RET:
-            return op->m_a == NULL || _push_root(out, op->m_a);
+            return op->m_a == NULL || _push_operand(out, op->m_a);
 
         default:
             assert(false && "unknown terminator");
@@ -384,6 +357,7 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     case WOORT_IRV2_OP_LOADPVALUE:
     case WOORT_IRV2_OP_NEG:
     case WOORT_IRV2_OP_NOT:
+    case WOORT_IRV2_OP_COPY:
     case WOORT_IRV2_OP_CAST:
     case WOORT_IRV2_OP_UNBOX:
     case WOORT_IRV2_OP_CHECK:
@@ -391,7 +365,7 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     case WOORT_IRV2_OP_MKUNION:
     case WOORT_IRV2_OP_ASTORE:
     case WOORT_IRV2_OP_PANIC:
-        return _push_root(out, op->m_a);
+        return _push_operand(out, op->m_a);
 
     case WOORT_IRV2_OP_ADD:
     case WOORT_IRV2_OP_SUB:
@@ -403,14 +377,14 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     case WOORT_IRV2_OP_OR:
     case WOORT_IRV2_OP_STOREPVALUE:
     case WOORT_IRV2_OP_CAS:
-        return _push_root(out, op->m_a) && _push_root(out, op->m_b);
+        return _push_operand(out, op->m_a) && _push_operand(out, op->m_b);
 
     /* 结构体的字段号是立即数，没有下标值 */
     case WOORT_IRV2_OP_GET:
     case WOORT_IRV2_OP_SET:
     case WOORT_IRV2_OP_SET_OR_INSERT:
-        return _push_root(out, op->m_a) && (op->m_b == NULL || _push_root(out, op->m_b)) &&
-            (op->m_c == NULL || _push_root(out, op->m_c));
+        return _push_operand(out, op->m_a) && (op->m_b == NULL || _push_operand(out, op->m_b)) &&
+            (op->m_c == NULL || _push_operand(out, op->m_c));
 
     case WOORT_IRV2_OP_MKVEC:
     case WOORT_IRV2_OP_MKMAP:
@@ -419,11 +393,11 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     case WOORT_IRV2_OP_CALL:
     case WOORT_IRV2_OP_CALL_VALUE:
         /* CALL_VALUE 的被调方在 m_a 里 */
-        return (op->m_kind != WOORT_IRV2_OP_CALL_VALUE || _push_root(out, op->m_a)) &&
-            _push_roots(out, op->m_args, op->m_argc);
+        return (op->m_kind != WOORT_IRV2_OP_CALL_VALUE || _push_operand(out, op->m_a)) &&
+            _push_operands(out, op->m_args, op->m_argc);
 
     case WOORT_IRV2_OP_CALL_NATIVE:
-        return _push_roots(out, op->m_args, op->m_argc);
+        return _push_operands(out, op->m_args, op->m_argc);
 
     case WOORT_IRV2_OP_LOAD:
     case WOORT_IRV2_OP_ALOAD:
@@ -785,35 +759,32 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
     const woort_IRv2Value* value)
 {
     assert(c != NULL && value != NULL);
-
-    const woort_IRv2Value* const root = _woort_IRv2_root(value);
-    assert(root->m_kind == WOORT_IRv2_VALUE_CONST);
+    assert(value->m_kind == WOORT_IRv2_VALUE_CONST);
 
     woort_IRv2Constant e;
     memset(&e, 0, sizeof(e));
     e.m_type = WOORT_IRv2_TYPE_DYN;
 
-    /* 按值自己的类型装箱：别名带着转换之后的类型，装箱跟着它走，与运行期的 BOXDYN 一致 */
     switch (value->m_type)
     {
     case WOORT_IRv2_TYPE_INT:
         e.m_kind = WOORT_IRV2_CONST_BOX_INT;
-        e.m_int = _woort_IRv2_constant_at(c, root->m_index)->m_int;
+        e.m_int = _woort_IRv2_constant_at(c, value->m_index)->m_int;
         break;
     case WOORT_IRv2_TYPE_REAL:
         e.m_kind = WOORT_IRV2_CONST_BOX_REAL;
-        e.m_real = _woort_IRv2_constant_at(c, root->m_index)->m_real;
+        e.m_real = _woort_IRv2_constant_at(c, value->m_index)->m_real;
         break;
     case WOORT_IRv2_TYPE_BOOL:
         e.m_kind = WOORT_IRV2_CONST_BOX_BOOL;
-        e.m_int = _woort_IRv2_constant_at(c, root->m_index)->m_int;
+        e.m_int = _woort_IRv2_constant_at(c, value->m_index)->m_int;
         break;
     case WOORT_IRv2_TYPE_NIL:
     case WOORT_IRv2_TYPE_STRING:
     case WOORT_IRv2_TYPE_STRUCT:
     case WOORT_IRv2_TYPE_CLOSURE:
         /* 本身就是装箱：装箱后的常量就是原件，只是值的类型换成 DYN（同一个常量池槽） */
-        return _dyn_view(c, root->m_index);
+        return _dyn_view(c, value->m_index);
 
     default:
         assert(false && "const_box: not an unboxed constant");
@@ -838,9 +809,8 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_struct(
 
     for (uint32_t i = 0; i < field_count; ++i)
     {
-        const woort_IRv2Value* const root = _woort_IRv2_root(fields[i]);
-        assert(root->m_kind == WOORT_IRv2_VALUE_CONST);
-        members[i] = root->m_index;
+        assert(fields[i]->m_kind == WOORT_IRv2_VALUE_CONST);
+        members[i] = fields[i]->m_index;
     }
 
     woort_IRv2Constant e;
@@ -1418,7 +1388,6 @@ static uint32_t _check_branch(
     {
         _woort_IRv2_use(b->m_function, args[i]);
 
-        /* 看值自己的类型，不看它别名的根：经 cast 换了类型的别名是合法的实参 */
         assert(woort_IRv2_type_of(args[i]) ==
             (*(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, i))->m_type);
     }
@@ -1476,7 +1445,7 @@ WOORT_NODISCARD bool woort_IRv2_cond_br(
     }
 
     _woort_IRv2_use(b->m_function, cond);
-    ++((woort_IRv2Value*)_woort_IRv2_root(cond))->m_cond_use_count;
+    ++((woort_IRv2Value*)cond)->m_cond_use_count;
 
     (void)_check_branch(b, if_true, true_args, true_arg_count);
     (void)_check_branch(b, if_false, false_args, false_arg_count);
@@ -1512,7 +1481,6 @@ WOORT_NODISCARD bool woort_IRv2_ret(
         assert(value != NULL);
         _woort_IRv2_use(f, value);
 
-        /* 看值自己的类型，不看它别名的根：经 cast 换了类型的别名是合法的返回值 */
         assert(woort_IRv2_type_of(value) == f->m_return_type);
     }
 
