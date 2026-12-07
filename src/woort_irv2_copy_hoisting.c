@@ -150,11 +150,15 @@ static bool _straight_after(
 
     const _woort_IRv2PredRef* const pred =
         (const _woort_IRv2PredRef*)woort_vector_at(&info->m_preds, 0);
+    /* m_edge 是实际前驱的出边下标，先确认它就是 from。 */
+    if (pred->m_block != from->m_index)
+        return false;
+
     const _woort_IRv2BlockInfo* const pred_info = _woort_IRv2_info(L, from);
     const _woort_IRv2Edge* const in =
         (const _woort_IRv2Edge*)woort_vector_at(&pred_info->m_edges, pred->m_edge);
 
-    if (pred->m_block != from->m_index || in->m_position != UINT32_MAX)
+    if (in->m_position != UINT32_MAX)
         return false;
 
     for (size_t k = 0; k < woort_vector_size(&info->m_edges); ++k)
