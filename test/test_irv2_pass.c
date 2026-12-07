@@ -945,6 +945,130 @@ static void _check_div(const char* tag, const _Fn* on, const _Fn* off)
     _shape(tag, "divide checks (CHKDIV)", _count_prefix(on, "CHKDIV"), 0, _count_prefix(off, "CHKDIV"), 1);
 }
 
+/* ========== 直接写入与多级下沉 ========== */
+
+typedef struct _DirectSink
+{
+    const woort_IRv2Value* m_old;
+    const woort_IRv2Value* m_inner;
+    const woort_IRv2Value* m_next;
+
+} _DirectSink;
+
+enum { _DIRECT_SINK_CROSSING, _DIRECT_SINK_DEAD, _DIRECT_SINK_SAFE, _DIRECT_SINK_CASES };
+static const char* const g_direct_sink_names[_DIRECT_SINK_CASES] = { "direct_sink", "direct_sink_dead", "direct_sink_safe" };
+static _DirectSink g_direct_sink[_DIRECT_SINK_CASES];
+
+/*
+ * loop(p): old = p + 1; inner = struct(old); next = p + 10; result = field(inner);
+ *          next < 20 ? loop(next) : result
+ * 两级下沉把 old 和 inner 都推迟到 field 的调用处。回边的 next 不能直接写进 p 的寄存器，
+ * 否则 old 会读到 next。第二个用例给 old 多加一个无用的读，逐块死代码删除后才只用一次。
+ * 最后一个用例把 next 移到调用之后：两级下沉仍发生，但不再跨过写点。
+ */
+static woort_IRv2Function* _direct_sink_loop(
+    woort_IRv2Compiler* c, const char* name, const woort_IRv2Function* field, bool crossing, bool dead_use, _DirectSink* values)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, name, g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return NULL;
+
+    woort_IRv2Block* const loop = _int_block(f);
+    woort_IRv2Block* const exit_block = _block(f);
+    if (loop == NULL || exit_block == NULL)
+        return NULL;
+
+    const woort_IRv2Value* const start = woort_IRv2_param(f, 0);
+    (void)woort_IRv2_br(e, loop, &start, 1);
+
+    const woort_IRv2Value* const p = woort_IRv2_block_param(loop, 0);
+    const woort_IRv2Value* const old = _add2(loop, p, _int(c, 1));
+    const woort_IRv2Value* const inner = woort_IRv2_mk_struct(loop, &old, 1);
+    if (dead_use)
+        (void)woort_IRv2_neg(loop, old);
+    const woort_IRv2Value* next = crossing ? _add2(loop, p, _int(c, 10)) : NULL;
+    const woort_IRv2Value* const result = _call1(loop, field, inner);
+    if (!crossing)
+        next = _add2(loop, p, _int(c, 10));
+    (void)woort_IRv2_cond_br(loop, _less(loop, next, _int(c, 20)), loop, &next, 1, exit_block, NULL, 0);
+    (void)woort_IRv2_ret(exit_block, result);
+
+    *values = (_DirectSink){ old, inner, next };
+    return f;
+}
+
+static void _build_direct_sinks(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[1] = { WOORT_IRv2_TYPE_STRUCT };
+    memset(g_direct_sink, 0, sizeof(g_direct_sink));
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const field = _function(c, "field", params, 1, WOORT_IRv2_TYPE_INT, &e);
+    if (field == NULL)
+        return;
+    (void)woort_IRv2_ret(e, woort_IRv2_index_struct(e, woort_IRv2_param(field, 0), 0, WOORT_IRv2_TYPE_INT));
+
+    woort_IRv2Function* loops[_DIRECT_SINK_CASES];
+    for (size_t i = 0; i < _DIRECT_SINK_CASES; ++i)
+    {
+        loops[i] = _direct_sink_loop(c, g_direct_sink_names[i], field,
+            i != _DIRECT_SINK_SAFE, i == _DIRECT_SINK_DEAD, &g_direct_sink[i]);
+        if (loops[i] == NULL)
+            return;
+    }
+
+    e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* results[_DIRECT_SINK_CASES];
+    for (size_t i = 0; i < _DIRECT_SINK_CASES; ++i)
+        results[i] = _call1(e, loops[i], _int(c, 3));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, _DIRECT_SINK_CASES));
+}
+
+static void _run_direct_sinks(void)
+{
+    static const long long expected[_DIRECT_SINK_CASES] = { 14, 14, 14 };
+    g_woort_settings.m_optimize_inline_call = WOORT_SETTING_INLINE_CALL_OFF;
+    for (int direct = 0; direct < 2; ++direct)
+    {
+        for (int sink = 0; sink < 2; ++sink)
+        {
+            g_woort_settings.m_optimize_passes = WOORT_IRV2_PASS_ALL & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_COPY_HOISTING);
+            if (!direct)
+                g_woort_settings.m_optimize_passes &= ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DIRECT_WRITE);
+            if (!sink)
+                g_woort_settings.m_optimize_passes &= ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SINKING);
+
+            char tag[80];
+            (void)snprintf(tag, sizeof(tag), "direct-sinking (direct=%d, sink=%d)", direct, sink);
+            g_run_tag = tag;
+            _Module m;
+            _compile(&_build_direct_sinks, &m);
+            for (size_t i = 0; i < _DIRECT_SINK_CASES; ++i)
+            {
+                const _Fn* const fn = _decoded(&m, g_direct_sink_names[i]);
+                if (fn == NULL || g_direct_sink[i].m_next == NULL)
+                {
+                    _fail("function %s not decoded", g_direct_sink_names[i]);
+                    continue;
+                }
+
+                _dump(tag, g_direct_sink_names[i], fn);
+                _check_int(g_direct_sink_names[i], (g_direct_sink[i].m_next->m_flags & WOORT_IRV2_VALUE_DIRECT) != 0,
+                    direct && (!sink || i == _DIRECT_SINK_SAFE));
+                _check_int("old sunk", (g_direct_sink[i].m_old->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
+                _check_int("inner sunk", (g_direct_sink[i].m_inner->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
+            }
+            _dispose(&m);
+            _run_both(tag, &_build_direct_sinks, NULL, NULL, expected, _DIRECT_SINK_CASES);
+        }
+    }
+}
+
 /* ========== Main ========== */
 
 int main(int argc, char** argv)
@@ -982,6 +1106,7 @@ int main(int argc, char** argv)
     _check_int("slots", (long long)(sizeof(cases) / sizeof(cases[0])), WOORT_IRV2_PASS_COUNT);
 
     _run_hoist_conflicts();
+    _run_direct_sinks();
 
     g_woort_settings = saved;
 

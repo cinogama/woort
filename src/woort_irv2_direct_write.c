@@ -110,23 +110,117 @@ static uint32_t _chain(
 }
 
 /*
- * param 的寄存器（连同与它共用寄存器的块参数），从链的第 j 块里第 def_op 条指令之后
- * 是否还会被读。定义要占用这个寄存器，之后读它的地方拿到的就是新值，所以一处都不能有：
+ * 直写在逐块规划之前决定，此时还没有下沉和融合的注记。逆序求每条指令最晚发射位置的上界：
+ * 下沉进消费者的定义跟着消费者走，消费者若又下沉，也要带上已经下沉进它的定义。
+ * 这里只用必要条件：例如操作数查询也包含被展开的容器、闭包调用的被调方，不必从中排除。
+ * 后续删除死代码可能让多用途的值变成单用途。UINT32_MAX 是块尾。
+ * 按需计算，每个块至多算一次；NULL 表示 OOM。
+ */
+static uint32_t* _latest_emission(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Block* b,
+    woort_Vector* operands)
+{
+    const uint32_t slots = L->m_slots;
+    const bool sinking = (slots & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SINKING)) != 0;
+    const bool load_box = (slots & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_LOAD_BOX_FUSION)) != 0;
+    const bool branch = (slots & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_BRANCH_FUSION)) != 0;
+    const bool dead = (slots & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DEAD_CODE)) != 0;
+    const size_t count = woort_vector_size(&b->m_ops);
+    const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
+    uint32_t* const latest = (uint32_t*)calloc(count, sizeof(uint32_t));
+    if (latest == NULL)
+        return NULL;
+
+    if (branch && b->m_terminator == WOORT_IRv2_TERM_COND_BR && b->m_term.m_if_true != b->m_term.m_if_false)
+    {
+        const woort_IRv2Value* const cond = _woort_IRv2_root(b->m_term.m_a);
+        if (cond->m_kind == WOORT_IRv2_VALUE_RESULT && cond->m_def_block == b &&
+            cond->m_cond_use_count == 1 && (dead || cond->m_use_count == 1))
+        {
+            const woort_IRv2Op* const cmp = &ops[cond->m_def_op];
+            if ((cmp->m_kind == WOORT_IRV2_OP_CMP || cmp->m_kind == WOORT_IRV2_OP_CAST) &&
+                cmp->m_a->m_type == WOORT_IRv2_TYPE_INT)
+            {
+                latest[cond->m_def_op] = UINT32_MAX;
+            }
+        }
+    }
+
+    for (size_t i = count; i-- > 0;)
+    {
+        const woort_IRv2Op* const op = &ops[i];
+        if (latest[i] < i)
+            latest[i] = (uint32_t)i;
+
+        const bool window = sinking && _woort_IRv2_is_consumer(op->m_kind) &&
+            op->m_static_count != UINT32_MAX && _woort_IRv2_consumer_count(op) <= WOORT_IRV2_WINDOW_MAX;
+        const bool box = load_box && op->m_kind == WOORT_IRV2_OP_CAST && op->m_type == WOORT_IRv2_TYPE_DYN;
+        if (!window && !box)
+            continue;
+
+        woort_vector_clear(operands);
+        if (!_woort_IRv2_operands(op, WOORT_IRv2_TERM_NONE, operands))
+        {
+            free(latest);
+            return NULL;
+        }
+
+        for (size_t k = 0; k < woort_vector_size(operands); ++k)
+        {
+            const woort_IRv2Value* const value =
+                *(const woort_IRv2Value* const*)woort_vector_at(operands, k);
+            if (value->m_kind != WOORT_IRv2_VALUE_RESULT || value->m_def_block != b ||
+                value->m_cond_use_count != 0 || (!dead && value->m_use_count != 1))
+            {
+                continue;
+            }
+
+            const uint32_t def = value->m_def_op;
+            const woort_IRv2Op* const source = &ops[def];
+            if (box)
+            {
+                if (source->m_kind != WOORT_IRV2_OP_GET || op->m_prev_effect != def)
+                    continue;
+            }
+            else if (_woort_IRv2_is_consumer(source->m_kind))
+            {
+                /* 内层消费者本身不能带运行期展开，也不能越过屏障。 */
+                if (source->m_static_count == UINT32_MAX ||
+                    (op->m_prev_effect != UINT32_MAX && op->m_prev_effect > def))
+                {
+                    continue;
+                }
+            }
+            else if (_woort_IRv2_is_barrier(source->m_kind))
+            {
+                continue;
+            }
+
+            if (latest[def] < latest[i])
+                latest[def] = latest[i];
+        }
+    }
+
+    return latest;
+}
+
+/*
+ * param 的寄存器（连同与它共用寄存器的块参数）从第 def_op 条指令之后是否还会被读。
+ * 定义要占用这个寄存器，之后读它的地方拿到的就是新值，所以一处都不能有：
  *   - 定义所在块的块末还活着（链上后面的块读它，或者出了链还读它）；
- *   - 定义所在块里，定义之后的指令读它；定义之前、但要到后面的消费者处才发射的指令读它
- *     （结果只用一次、读者在定义之后的那些）；终结指令与出边上的实参读它；
+ *   - 本块里晚于定义发射的指令读它（含下沉和融合）；终结指令与出边上的实参读它；
  *   - 定义自己读 desired：CAS 写目的地在先（见函数里的注释）。
  * 返回 1 表示还会被读，0 表示不会，-1 表示 OOM。
  */
 static int _param_read_after(
-    _woort_IRv2LowerFunc* L,
-    const woort_IRv2Block* const* chain,
-    uint32_t j,
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Block* c,
     uint32_t def_op,
     const woort_IRv2Value* param,
+    uint32_t** latest,
     woort_Vector* operands)
 {
-    const woort_IRv2Block* const c = chain[j];
     const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, c);
 
     if (_BIT_TEST(info->m_live_out, param->m_live))
@@ -167,34 +261,19 @@ static int _param_read_after(
         if (q > def_op)
             return 1;
 
-        /* 定义之前读它：结果只用一次时这条指令可能推迟到读者那里才发射，读者在定义之后才算 */
-        if (op->m_result == NULL || op->m_result->m_use_count != 1)
-            continue;
-
-        /* 读者是终结指令的条件：块尾才读 */
-        if (op->m_result->m_cond_use_count == 1)
-            return 1;
-
-        size_t reader = woort_vector_size(&c->m_ops);
-        for (size_t r = q + 1; r < woort_vector_size(&c->m_ops); ++r)
+        /* 定义之前读它，但整条指令可能推迟到写点之后发射 */
+        if (latest != NULL)
         {
-            if (ops[r].m_kind == WOORT_IRV2_OP_STORE_VAR)
-                continue;
-
-            const int n = _woort_IRv2_count_reads(&ops[r], WOORT_IRv2_TERM_NONE, op->m_result, operands);
-            if (n < 0)
-                return -1;
-
-            if (n != 0)
+            if (*latest == NULL)
             {
-                reader = r;
-                break;
+                *latest = _latest_emission(L, c, operands);
+                if (*latest == NULL)
+                    return -1;
             }
-        }
 
-        /* 读者是终结指令或边上的实参（块尾），或者在定义之后 */
-        if (reader == woort_vector_size(&c->m_ops) || reader > def_op)
-            return 1;
+            if ((*latest)[q] > def_op)
+                return 1;
+        }
     }
 
     const int exits = _count_register_exit_reads(L, c, param, operands);
@@ -295,10 +374,15 @@ static bool _plan_direct(_woort_IRv2LowerFunc* L)
         (const woort_IRv2Value**)malloc(L->m_param_count * sizeof(woort_IRv2Value*));
     /* 各块里已经有定义直接写进去的寄存器（位图，按块） */
     uint64_t* const taken_in = (uint64_t*)calloc(blocks * words, sizeof(uint64_t));
+    const bool delays = (L->m_slots & (WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SINKING) |
+        WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_LOAD_BOX_FUSION) |
+        WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_BRANCH_FUSION))) != 0;
+    /* 每个块的发射位置上界，不随直写候选而变 */
+    uint32_t** const latest = delays ? (uint32_t**)calloc(blocks, sizeof(uint32_t*)) : NULL;
     woort_Vector operands;
     woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
-    bool ok = chain != NULL && taken != NULL && taken_in != NULL;
+    bool ok = chain != NULL && taken != NULL && taken_in != NULL && (!delays || latest != NULL);
 
     for (uint32_t i = 0; ok && i < blocks; ++i)
     {
@@ -358,8 +442,8 @@ static bool _plan_direct(_woort_IRv2LowerFunc* L)
                 if (already)
                     continue;
 
-                const int read_after =
-                    _param_read_after(L, chain, j, src->m_def_op, param, &operands);
+                const int read_after = _param_read_after(L, chain[j], src->m_def_op, param,
+                    latest != NULL ? &latest[src->m_def_block->m_index] : NULL, &operands);
                 const int reads =
                     read_after == 0 ? _chain_reads(L, chain, count, j, src->m_def_op, src, &operands) : 0;
 
@@ -381,6 +465,12 @@ static bool _plan_direct(_woort_IRv2LowerFunc* L)
     }
 
     woort_vector_deinit(&operands);
+    if (latest != NULL)
+    {
+        for (size_t i = 0; i < blocks; ++i)
+            free(latest[i]);
+        free(latest);
+    }
     free(taken_in);
     free((void*)chain);
     free((void*)taken);
