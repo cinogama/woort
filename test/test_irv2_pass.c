@@ -835,6 +835,88 @@ static void _check_hoist(const char* tag, const _Fn* on, const _Fn* off)
     _shape(tag, "instructions", on->m_count, 12, off->m_count, 18);
 }
 
+/*
+ * 前驱 P 提前搬了 J.p := 5；紧跟着的 B 没有参数，但它的两条边分别传新值与 5。
+ * 新值是常量时不能再提前覆盖 5；新值直接写进 J.p 时必须重新搬 5。
+ */
+static void _build_hoist_conflict(woort_IRv2Compiler* c, bool direct)
+{
+    woort_IRv2Block* p = NULL;
+    woort_IRv2Function* const f = _function(c, "conflict", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &p);
+    if (f == NULL)
+        return;
+
+    woort_IRv2Block* const b = _block(f);
+    woort_IRv2Block* const j = _int_block(f);
+    if (b == NULL || j == NULL)
+        return;
+
+    const woort_IRv2Value* const old = _int(c, 5);
+    const woort_IRv2Value* const x = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const y = woort_IRv2_param(f, 1);
+    (void)woort_IRv2_cond_br(p, _less(p, _int(c, 0), x), b, NULL, 0, j, &old, 1);
+    const woort_IRv2Value* const next = direct ? _add2(b, x, _int(c, 8)) : _int(c, 9);
+    (void)woort_IRv2_cond_br(b, _less(b, _int(c, 0), y), j, &next, 1, j, &old, 1);
+    (void)woort_IRv2_ret(j, woort_IRv2_block_param(j, 0));
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const results[] = {
+        _call2(e, f, _int(c, 1), _int(c, 1)),
+        _call2(e, f, _int(c, 1), _int(c, 0)),
+        _call2(e, f, _int(c, 0), _int(c, 1)),
+        _call2(e, f, _int(c, 0), _int(c, 0)),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 4));
+}
+
+static void _build_hoist_overwrite(woort_IRv2Compiler* c)
+{
+    _build_hoist_conflict(c, false);
+}
+
+static void _build_hoist_direct(woort_IRv2Compiler* c)
+{
+    _build_hoist_conflict(c, true);
+}
+
+static void _run_hoist_conflicts(void)
+{
+    static const long long expected[] = { 9, 5, 5, 5 };
+    for (int direct = 0; direct < 2; ++direct)
+    {
+        for (int hoist = 0; hoist < 2; ++hoist)
+        {
+            g_woort_settings.m_optimize_passes = WOORT_IRV2_PASS_ALL;
+            if (!direct)
+                g_woort_settings.m_optimize_passes &= ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DIRECT_WRITE);
+            if (!hoist)
+                g_woort_settings.m_optimize_passes &= ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_COPY_HOISTING);
+
+            for (int use_result = 0; use_result < 2; ++use_result)
+            {
+                char tag[96];
+                (void)snprintf(tag, sizeof(tag), "hoist-%s (hoist=%d, direct=%d)",
+                    use_result ? "direct" : "overwrite", hoist, direct);
+                const _Build build = use_result ? &_build_hoist_direct : &_build_hoist_overwrite;
+                if (getenv("IRV2_PASS_DUMP") != NULL)
+                {
+                    _Module m;
+                    _compile(build, &m);
+                    const _Fn* const fn = _decoded(&m, "conflict");
+                    if (fn != NULL)
+                        _dump(tag, "", fn);
+                    _dispose(&m);
+                }
+                _run_both(tag, build, NULL, NULL, expected, 4);
+            }
+        }
+    }
+}
+
 /* ========== 12. 除法检查省略 ========== */
 
 /* third(x) = x / 3：除数是非 0、非 -1 的常量，不发除法检查 */
@@ -898,6 +980,8 @@ int main(int argc, char** argv)
         _run_case(&cases[k]);
 
     _check_int("slots", (long long)(sizeof(cases) / sizeof(cases[0])), WOORT_IRV2_PASS_COUNT);
+
+    _run_hoist_conflicts();
 
     g_woort_settings = saved;
 

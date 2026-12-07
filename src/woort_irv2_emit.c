@@ -1144,7 +1144,7 @@ static bool _emit_consumer(
  * 本块里已经做过「参数 := 实参」这条搬运（前驱的条件跳转提前到分支之前的，见搬运提前的插槽）。
  * 按值比，不按寄存器比：另一个值即使算进了同一个寄存器，也是后来的事，提前的那条搬运搬的不是它。
  */
-static bool _hoisted(
+bool _woort_IRv2_hoisted(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Value* param,
     const woort_IRv2Value* src)
@@ -1196,7 +1196,7 @@ static bool _collect_edge(
         }
 
         /* 前驱提前到分支之前的搬运，本块里已经做过 */
-        if (_hoisted(L, param, src))
+        if (_woort_IRv2_hoisted(L, param, src))
             continue;
 
         const _woort_IRv2Copy copy = { param, src, NULL, false };

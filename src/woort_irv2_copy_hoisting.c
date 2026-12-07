@@ -5,8 +5,8 @@
  *
  *   - 发射一个块之前（_woort_IRv2_hoist_begin）：上一个块以条件跳转结尾、把一些搬运提前到了分支之前，
  *     两条路都做过它们；本块只从它进来、没有参数、出边也都在块末（中间没有搬运）时，这些搬运在本块里
- *     仍然有效。能改写参数寄存器的只有直接写进它的定义，而那样的定义是本块末尾这个变量的值，
- *     边上搬的就是它、不是原来那个实参了。挑出仍然有效的记在 L->m_hoisted 里，发射核心收集边上的搬运时
+ *     仍然有效，除非本块有定义直接写进同一个参数寄存器。挑出仍然有效的记在 L->m_hoisted 里，
+ *     发射核心收集边上的搬运时
  *     不再收它们；
  *   - 发射条件跳转之前（_woort_IRv2_hoist_plan）：两条边各要的搬运放在跳转之前还是单开的块里，
  *     结果写在 L->m_cond 里，发射核心照它发。两组里多余的搬运在这里就去掉。
@@ -63,8 +63,8 @@ static size_t _drop_redundant(
  * 把一条边上的一组搬运（L->m_copies 里从 begin 起 count 条）提前到分支之前，对另一条边 other 是否安全。
  * 提前的搬运两条路都会执行：
  * - other 的目标块有同一个寄存器的参数（它自己接管这个寄存器）时，它在这条边上的实参要么就是
- *   现在写进去的值，要么它的搬运到分支之后真的会发（实参不在寄存器里）；「已经在寄存器里」
- *   省掉的那条搬运就错了；
+ *   现在写进去的值，要么它的搬运到分支之后真的会发；实参已经在寄存器里、或前驱提前搬过而省掉
+ *   的搬运都不会再发；
  * - other 上别的参数的实参若是这个寄存器里的另一个值，分支之后的那条搬运读到的就是新写进去的值；
  * - 目标块不接管这个寄存器时，它的后面不能再读它：共用寄存器的别的块参数（比如循环头的）不被
  *   任何一个目标支配，支配关系看不出来。
@@ -95,8 +95,9 @@ static bool _hoist_group(
             const woort_IRv2Value* const arg = _woort_IRv2_edge_arg(other, (uint32_t)k);
             owned = owned || param->m_live == kind;
 
-            if (_woort_IRv2_root(arg) != value && arg->m_kind != WOORT_IRv2_VALUE_CONST &&
-                _woort_IRv2_lir(L, arg) == reg)
+            if (_woort_IRv2_root(arg) != value &&
+                ((arg->m_kind != WOORT_IRv2_VALUE_CONST && _woort_IRv2_lir(L, arg) == reg) ||
+                    (param->m_live == kind && _woort_IRv2_hoisted(L, param, arg))))
             {
                 return false;
             }
@@ -276,8 +277,34 @@ WOORT_NODISCARD bool _woort_IRv2_hoist_begin(_woort_IRv2LowerFunc* L)
         woort_vector_size(&b->m_params) == 0 &&
         _straight_after(L, _woort_IRv2_info(L, b), L->m_hoisted_block))
     {
-        L->m_hoisted = (const woort_IRv2Value* const*)L->m_hoisted_pairs.m_data;
-        L->m_hoisted_count = woort_vector_size(&L->m_hoisted_pairs);
+        const woort_IRv2Value** const pairs = (const woort_IRv2Value**)L->m_hoisted_pairs.m_data;
+        const size_t count = woort_vector_size(&L->m_hoisted_pairs);
+        const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
+        const size_t op_count = woort_vector_size(&b->m_ops);
+        size_t kept = 0;
+
+        for (size_t i = 0; i < count; i += 2)
+        {
+            bool overwritten = false;
+            for (size_t k = 0; k < op_count && !overwritten; ++k)
+            {
+                const woort_IRv2Value* const result = ops[k].m_result;
+                if (result != NULL && (result->m_flags & WOORT_IRV2_VALUE_DIRECT) != 0)
+                {
+                    const woort_IRv2Value* const dst = (const woort_IRv2Value*)result->m_extra;
+                    overwritten = dst->m_live == pairs[i]->m_live;
+                }
+            }
+
+            if (!overwritten)
+            {
+                pairs[kept++] = pairs[i];
+                pairs[kept++] = pairs[i + 1];
+            }
+        }
+
+        L->m_hoisted = pairs;
+        L->m_hoisted_count = kept;
     }
 
     return true;

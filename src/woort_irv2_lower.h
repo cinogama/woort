@@ -351,6 +351,12 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* _woort_IRv2_as_constant(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Value* root);
 
+/* 前驱提前的「param := src」在本块末仍然有效，边上不用再搬 */
+WOORT_NODISCARD bool _woort_IRv2_hoisted(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Value* param,
+    const woort_IRv2Value* src);
+
 /* L->m_copies 里从 begin 起 count 条搬运中，有没有写寄存器 reg 的 */
 WOORT_NODISCARD bool _woort_IRv2_copies_write(
     _woort_IRv2LowerFunc* L,
