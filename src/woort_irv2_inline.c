@@ -842,11 +842,12 @@ static const woort_IRv2Value* _mapped(_Clone* k, const woort_IRv2Value* value, c
         /* 别名：同一个根值换一个类型 */
         assert(value->m_kind == WOORT_IRv2_VALUE_ALIAS);
 
-        const woort_IRv2Value* const root = _mapped(k, _woort_IRv2_root(value), into);
-        if (root == NULL)
+        const woort_IRv2Value* const mapped_root = _mapped(k, _woort_IRv2_root(value), into);
+        if (mapped_root == NULL)
             return NULL;
 
-        mapped = _woort_IRv2_new_alias(k->m_caller, root, value->m_type);
+        /* 被调方的根若是形参，换过来的实参仍可能是别名。 */
+        mapped = _woort_IRv2_new_alias(k->m_caller, _woort_IRv2_root(mapped_root), value->m_type);
         if (mapped == NULL)
             return NULL;
 

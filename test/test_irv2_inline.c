@@ -1945,6 +1945,51 @@ static void _build_fold_box(woort_IRv2Compiler* c)
 }
 
 /*
+ * id_cast(x: INT) = cast(x, INT)，main 返回 [id_cast(cast(true, INT))]。
+ * 两次转换都不发指令。被调方别名的根是形参，换成实参后仍是别名，重建时要再次取根。
+ */
+static void _build_alias_inline(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _marked(c, "id_cast", g_one_int, 1, &g_type_int, &e);
+    (void)woort_IRv2_ret(e, woort_IRv2_cast(e, woort_IRv2_param(f, 0), WOORT_IRv2_TYPE_INT));
+
+    e = _entry_vec(c);
+    const woort_IRv2Value* const true_as_int = _to_int(e, _bool(c, true));
+    _ret_vec(e, _call1(e, f, true_as_int)); /* 1 */
+}
+
+static void _check_alias_inline(void)
+{
+    const int saved = g_woort_settings.m_optimize_inline_call;
+    for (int level = 0; level <= 1; ++level)
+    {
+        const char* const tag = level == 0 ? "alias mapping: not inlined" : "alias mapping: inlined";
+        g_run_tag = tag;
+        _Module m;
+        g_woort_settings.m_optimize_inline_call = level;
+        _compile(&_build_alias_inline, &_before_mark_all, &m);
+
+        const _Fn* const main_fn = _decoded(&m, "main");
+        _check_int("direct calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 1 - level);
+        if (main_fn != NULL && level == 1)
+        {
+            /* Release 不会在构造时断言；这里直接检查指针，不用会跟完整条链的 _woort_IRv2_root。 */
+            for (woort_IRv2Value* v = (woort_IRv2Value*)woort_linklist_iter(&main_fn->m_function->m_values);
+                 v != NULL; v = (woort_IRv2Value*)woort_linklist_next(v))
+            {
+                if (v->m_kind == WOORT_IRv2_VALUE_ALIAS && (v->m_alias == NULL || v->m_alias->m_alias != NULL))
+                    _fail("an alias in main does not point directly to its root");
+            }
+        }
+        _dispose(&m);
+        _run_at("alias mapping", level, &_build_alias_inline, &_before_mark_all, 1);
+    }
+    g_woort_settings.m_optimize_inline_call = saved;
+}
+
+/*
  * 5i. 不会被读到的值穿过内联：被调方 panic 之后 ret never_read_value 的值（REAL / STRING）。
  * 运行时走不到调用之后的指令，这里只看编译结果。
  */
@@ -2174,6 +2219,8 @@ static void _check_simplify(void)
         _check_int("fold box: boxed bool", _has_boxed_constant(&m, WOORT_IRV2_CONST_BOX_BOOL, 1), 0);
         _dispose(&m);
     }
+
+    _check_alias_inline();
 
     /*
      * 不会被读到的值穿过内联：挡位 1 下被调方进了 main，它的返回值成了 main 里的别名，后面的指令
