@@ -1110,6 +1110,144 @@ static void _build_mutual(woort_IRv2Compiler* c)
     _ret_vec(e, _call1(e, even, _int(c, 10))); /* 1 */
 }
 
+static void _heuristic_recursive_body(woort_IRv2Compiler* c, woort_IRv2Function* f, woort_IRv2Block* entry,
+    const woort_IRv2Function* other, bool add)
+{
+    woort_IRv2Block* const base = _block(f);
+    woort_IRv2Block* const more = _block(f);
+    const woort_IRv2Value* const n = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const k = woort_IRv2_param(f, 1);
+    (void)woort_IRv2_cond_br(entry, _less(entry, _int(c, 0), n), more, NULL, 0, base, NULL, 0);
+    (void)woort_IRv2_ret(base, k);
+
+    const woort_IRv2Value* const args[2] = { _sub2(more, n, _int(c, 1)), k };
+    const woort_IRv2Value* const value = _call(more, other, args, 2);
+    (void)woort_IRv2_ret(more, add ? _add2(more, value, _int(c, 1)) : _mul2(more, value, _int(c, 2)));
+}
+
+/* drive(n) = f(n,7)，保留 drive 让 n 在被检查的函数里不是常量。 */
+static void _recursive_driver(woort_IRv2Compiler* c, const woort_IRv2Function* f)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const drive = _function(c, "drive", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2_function_set_inline(drive, WOORT_IRv2_INLINE_NEVER);
+    const woort_IRv2Value* const args[2] = { woort_IRv2_param(drive, 0), _int(c, 7) };
+    (void)woort_IRv2_ret(e, _call(e, f, args, 2));
+
+    e = _entry_vec(c);
+    _ret_vec(e, _call1(e, drive, _int(c, 3)));
+}
+
+/*
+ * x(n,k) = n > 0 ? a(n-1,k)+1 : k；a(n,k) = n > 0 ? 2*x(n-1,k) : k。
+ * 两个函数都有三块，又不是私有函数；彼此调用时没有常量实参，过不了非叶函数的两块上限。
+ * drive(n) 调 x(n,7)：常量 k 沿克隆出来的调用传递，两条边都能靠常量实参加成内联。
+ */
+static void _build_mutual_heuristic(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* x_entry = NULL;
+    woort_IRv2Block* a_entry = NULL;
+    woort_IRv2Function* const x = _function(c, "x", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &x_entry);
+    woort_IRv2Function* const a = _function(c, "a", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &a_entry);
+    if (!woort_IRv2_function_export(x, "x") || !woort_IRv2_function_export(a, "a"))
+        _fail("exporting mutually recursive functions failed");
+    _heuristic_recursive_body(c, x, x_entry, a, true);
+    _heuristic_recursive_body(c, a, a_entry, x, false);
+    _recursive_driver(c, x); /* x(3,7) = 17 */
+}
+
+/*
+ * drive → outer → mid → down。mid 先内联 down，留下带链 {down} 的递归调用；outer 没有常量实参，
+ * 不内联多块的 mid。drive 先内联 outer，再凭常量 k 内联 mid，此时外层链 {outer} 和源链 {down}
+ * 都非空。如果合并时漏掉源链，down 会再展开一次。
+ */
+static void _build_recursive_merge_chains(woort_IRv2Compiler* c)
+{
+    g_f_count = 0;
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const down = _function(c, "down", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2_function_set_inline(down, WOORT_IRv2_INLINE_MARKED);
+    _heuristic_recursive_body(c, down, e, down, false);
+
+    woort_IRv2Function* const mid = _function(c, "mid", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    if (!woort_IRv2_function_export(mid, "mid"))
+        _fail("exporting mid failed");
+    const woort_IRv2Value* const mid_args[2] = { woort_IRv2_param(mid, 0), woort_IRv2_param(mid, 1) };
+    (void)woort_IRv2_ret(e, _call(e, down, mid_args, 2));
+
+    woort_IRv2Function* const outer = _function(c, "outer", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    const woort_IRv2Value* const outer_args[2] = { woort_IRv2_param(outer, 0), woort_IRv2_param(outer, 1) };
+    (void)woort_IRv2_ret(e, _call(e, mid, outer_args, 2));
+    _recursive_driver(c, outer); /* down(3,7) = 56 */
+}
+
+/* 展开多少层都只剩一次调用；数保留的条件分支才能分开没展开、恰好展开和过度展开。 */
+static void _check_recursive_inline_shape(const _Module* m, const char* name, const char* target, size_t expected_branches)
+{
+    const _Fn* const fn = _decoded(m, name);
+    const _Fn* const callee = _decoded(m, target);
+    if (fn == NULL || callee == NULL)
+    {
+        _fail("%s or %s not decoded", name, target);
+        return;
+    }
+
+    const woort_IRv2Function* const f = fn->m_function;
+    size_t branches = 0, calls = 0, to_target = 0;
+    const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
+    for (uint32_t i = 0; i < blocks; ++i)
+    {
+        const woort_IRv2Block* const b = _woort_IRv2_block_at(f, i);
+        branches += b->m_terminator == WOORT_IRv2_TERM_COND_BR;
+        for (size_t j = 0; j < woort_vector_size(&b->m_ops); ++j)
+        {
+            const woort_IRv2Op* const op = _woort_IRv2_op_at(b, j);
+            if (op->m_kind == WOORT_IRV2_OP_CALL)
+            {
+                ++calls;
+                to_target += op->m_aux == callee->m_function;
+            }
+        }
+    }
+
+    if (branches != expected_branches)
+        _fail("%s has %zu conditional branches, expected %zu", name, branches, expected_branches);
+    if (calls != 1 || to_target != 1)
+        _fail("%s has %zu calls (%zu to %s), expected exactly one to %s", name, calls, to_target, target, target);
+}
+
+static void _check_mutual_heuristic(int level)
+{
+    _Module m;
+    g_run_tag = level == 0 ? "mutual heuristic(level 0)" : "mutual heuristic(level 2)";
+    const int saved = g_woort_settings.m_optimize_inline_call;
+    g_woort_settings.m_optimize_inline_call = level;
+    _compile(_build_mutual_heuristic, NULL, &m);
+    g_woort_settings.m_optimize_inline_call = saved;
+
+    _check_recursive_inline_shape(&m, "x", "a", 1);
+    _check_recursive_inline_shape(&m, "a", "x", 1);
+    /* 挡位 2 只展开 x、a 各一层，a 里带出来的 x 已在链上；挡位 0 对照不展开。 */
+    _check_recursive_inline_shape(&m, "drive", "x", level == 0 ? 0 : 2);
+    _dispose(&m);
+}
+
+static void _check_recursive_merge_chains(void)
+{
+    _Module m;
+    g_run_tag = "recursive merge chains";
+    const int saved = g_woort_settings.m_optimize_inline_call;
+    g_woort_settings.m_optimize_inline_call = 2;
+    _compile(_build_recursive_merge_chains, NULL, &m);
+    g_woort_settings.m_optimize_inline_call = saved;
+
+    _check_recursive_inline_shape(&m, "mid", "down", 1);
+    _check_recursive_inline_shape(&m, "outer", "mid", 0);
+    _check_recursive_inline_shape(&m, "drive", "down", 1);
+    _dispose(&m);
+}
+
 /*
  * 递归函数之上有两层调用方：main → mid → down(50)，down 同上。
  * 链有两节：mid 里那条 down(49) 是随 down 的函数体进来的（链 {down}），main 内联 mid 之后它再随 mid 的函数体进来
@@ -1500,6 +1638,10 @@ static void _check_guards(void)
     _expect_calls("mutual", _build_mutual, _before_always_all, 2, mutual_calls);
     _expect_calls("mutual", _build_mutual, _before_always_all, 2, main_one_call);
 
+    _check_mutual_heuristic(0);
+    _check_mutual_heuristic(2);
+    _check_recursive_merge_chains();
+
     /*
      * 递归函数之上有两层调用方：main → mid → down(50)。
      * mid 内联 down 一层，留 down(49)；main 内联 mid，带进来的 down(49) 的链是 {down, mid}，被调方 down 在链的深处，停。
@@ -1585,6 +1727,9 @@ static void _check_guards(void)
     /* 守卫住的程序照常运行正确 */
     _run_at("recursive", 2, _build_recursive, _before_always_all, 0);
     _run_at("mutual", 2, _build_mutual, _before_always_all, 1);
+    _run_at("mutual heuristic", 0, _build_mutual_heuristic, NULL, 17);
+    _run_at("mutual heuristic", 2, _build_mutual_heuristic, NULL, 17);
+    _run_at("recursive merge chains", 2, _build_recursive_merge_chains, NULL, 56);
     _run_at("recursive nested", 2, _build_recursive_nested, _before_always_all, 0);
     _run_at("cycle3", 2, _build_cycle3, _before_always_all, 2);
     _run_at("recursive mixed", 2, _build_recursive_mixed, _before_always_all, 3);

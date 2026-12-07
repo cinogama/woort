@@ -436,16 +436,27 @@ static bool _estimate(
 }
 
 /*
- * 内联链的一节：这段函数体是被 m_function 内联带进来的，再往外是 m_parent。
- * 所有节点串在 _woort_IRv2Inline::m_chains 上，统一释放。
+ * 内联链的一节：这条调用是随 m_function 的函数体展开出来的，m_parent 串起其余已展开的函数。
+ * 链只查成员，不区分先后。所有节点串在 _woort_IRv2Inline::m_chains 上，统一释放。
  */
 typedef struct _woort_IRv2Chain
 {
     const woort_IRv2Function* m_function;
-    struct _woort_IRv2Chain* m_parent;
+    const struct _woort_IRv2Chain* m_parent;
     struct _woort_IRv2Chain* m_next;
 
 } _woort_IRv2Chain;
+
+static bool _chain_contains(const _woort_IRv2Chain* chain, const woort_IRv2Function* f)
+{
+    for (; chain != NULL; chain = chain->m_parent)
+    {
+        if (chain->m_function == f)
+            return true;
+    }
+
+    return false;
+}
 
 /*
  * 这个调用点是不是正在内联自身：要内联的函数就是调用方自己，或者已经在调用点的链上
@@ -454,35 +465,53 @@ typedef struct _woort_IRv2Chain
 static bool _inlining_self(const _woort_IRv2Inline* g, const woort_IRv2Function* caller, const woort_IRv2Op* call,
     const woort_IRv2Function* callee)
 {
-    if (callee == caller)
-        return true;
-
-    for (const _woort_IRv2Chain* chain = (const _woort_IRv2Chain*)_map_get(&g->m_call_chains, call->m_result); chain != NULL;
-         chain = chain->m_parent)
-    {
-        if (chain->m_function == callee)
-            return true;
-    }
-
-    return false;
+    return callee == caller ||
+        _chain_contains((const _woort_IRv2Chain*)_map_get(&g->m_call_chains, call->m_result), callee);
 }
 
-/*
- * 调用点所在的那段函数体正被 inlined 内联进调用方：克隆出来的调用（结果是 result）的链 = {inlined} + 原来的链。
- * 原来的链是这条调用在被调方里的链，为空时（前端写的调用）新链只有 inlined 一节。OOM 返回 false。
- */
-static bool _extend_chain(_woort_IRv2Inline* g, const woort_IRv2Op* call, const woort_IRv2Function* inlined,
-    const woort_IRv2Value* result)
+static const _woort_IRv2Chain* _chain_push(_woort_IRv2Inline* g, const woort_IRv2Function* f,
+    const _woort_IRv2Chain* parent)
 {
     _woort_IRv2Chain* const chain = (_woort_IRv2Chain*)malloc(sizeof(_woort_IRv2Chain));
     if (chain == NULL)
-        return false;
+        return NULL;
 
-    chain->m_function = inlined;
-    chain->m_parent = (_woort_IRv2Chain*)_map_get(&g->m_call_chains, call->m_result);
+    chain->m_function = f;
+    chain->m_parent = parent;
     chain->m_next = g->m_chains;
     g->m_chains = chain;
+    return chain;
+}
 
+/*
+ * 克隆出来的调用要保留被替换调用点的链 outer、源调用点在被调方里的链，以及当前的被调方 inlined。
+ * 两条链都不改动；有外层链时共享它，只补上源链里不重复的函数。OOM 返回 false。
+ */
+static bool _extend_chain(_woort_IRv2Inline* g, const woort_IRv2Op* source_call, const woort_IRv2Function* inlined,
+    const _woort_IRv2Chain* outer, const woort_IRv2Value* result)
+{
+    const _woort_IRv2Chain* const source = (const _woort_IRv2Chain*)_map_get(&g->m_call_chains, source_call->m_result);
+    const _woort_IRv2Chain* chain = outer != NULL ? outer : source;
+    if (outer != NULL)
+    {
+        for (const _woort_IRv2Chain* node = source; node != NULL; node = node->m_parent)
+        {
+            if (_chain_contains(outer, node->m_function))
+                continue;
+
+            chain = _chain_push(g, node->m_function, chain);
+            if (chain == NULL)
+                return false;
+        }
+    }
+
+    /* 决策已确认外层链没有 inlined，但源链可能已有。 */
+    if (!_chain_contains(source, inlined))
+    {
+        chain = _chain_push(g, inlined, chain);
+        if (chain == NULL)
+            return false;
+    }
     return _map_put(&g->m_call_chains, result, chain);
 }
 
@@ -666,8 +695,9 @@ typedef struct _Clone
     woort_IRv2Function* m_caller;
     const woort_IRv2Function* m_callee;
 
-    /* 内联链（_woort_IRv2Inline::m_call_chains）：克隆出来的调用要延链 */
+    /* 内联链：克隆出来的调用要继承被替换调用点的链 */
     _woort_IRv2Inline* m_graph;
+    const _woort_IRv2Chain* m_outer_chain;
 
     /* 调用点的实参：被调方的函数参数换成它们 */
     const woort_IRv2Value* const* m_args;
@@ -1156,7 +1186,7 @@ static bool _clone_ops(_Clone* k, const woort_IRv2Block* source, uint32_t begin,
         /* 直接调用：克隆出来的那条记进内联链（它是随被调方的函数体进来的） */
         else if (op->m_kind == WOORT_IRV2_OP_CALL)
         {
-            if (!_extend_chain(k->m_graph, op, k->m_callee, copy.m_result))
+            if (!_extend_chain(k->m_graph, op, k->m_callee, k->m_outer_chain, copy.m_result))
             {
                 _woort_IRv2_free_array(copy.m_args);
                 return false;
@@ -1329,6 +1359,7 @@ static bool _inline_call(
     k.m_caller = caller;
     k.m_callee = callee;
     k.m_graph = g;
+    k.m_outer_chain = (const _woort_IRv2Chain*)_map_get(&g->m_call_chains, result);
 
     /* 调用的实参数组：被调方的函数参数换成它们，克隆期间归这里所有，最后放掉 */
     const woort_IRv2Value* const* const call_args = call->m_args;
