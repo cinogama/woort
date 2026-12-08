@@ -90,7 +90,7 @@ enum
     ST_FIRST_DELETED = ST_DELETED
 };
 
-typedef struct _Expr
+typedef struct Expr
 {
     uint8_t m_op;
     uint8_t m_compare;       /* OP_CMP */
@@ -103,9 +103,9 @@ typedef struct _Expr
     int64_t m_value;         /* OP_CONST 的常量；OP_GET 的元素下标 */
     int64_t m_bound;         /* 取值的绝对值小于它 */
 
-} _Expr;
+} Expr;
 
-typedef struct _Stmt
+typedef struct Stmt
 {
     uint8_t m_kind;
     int32_t m_var;           /* 目标变量（赋值、选择、向量、闭包） */
@@ -121,9 +121,9 @@ typedef struct _Stmt
     int32_t m_first;         /* 向量元素、捕获：表达式范围 */
     int32_t m_count;
 
-} _Stmt;
+} Stmt;
 
-typedef struct _Func
+typedef struct Func
 {
     int32_t m_index;
     int32_t m_params;
@@ -141,11 +141,11 @@ typedef struct _Func
     bool m_closure_ok[MAX_CLOSURES];     /* 闭包变量是否已经在入口处创建 */
     int32_t m_closure_func[MAX_CLOSURES];
 
-    _Expr m_exprs[MAX_EXPRS];
+    Expr m_exprs[MAX_EXPRS];
     int32_t m_expr_count;
     int32_t m_args[MAX_ARGS];
     int32_t m_arg_count;
-    _Stmt m_stmts[MAX_STMTS];
+    Stmt m_stmts[MAX_STMTS];
     int32_t m_stmt_count;
 
     int32_t m_init;                       /* 入口处的初始化语句 */
@@ -157,11 +157,11 @@ typedef struct _Func
     woort_IRv2Function* m_function;
     woort_IRv2Variable* m_vars[SLOTS];    /* 用变量发射时的各个变量 */
 
-} _Func;
+} Func;
 
-typedef struct _Program
+typedef struct Program
 {
-    _Func m_funcs[MAX_FUNCS];
+    Func m_funcs[MAX_FUNCS];
     int32_t m_count;                      /* 最后一个函数是入口 */
     int32_t m_entry_vars;
 
@@ -171,9 +171,9 @@ typedef struct _Program
     int64_t m_global_init[MAX_GLOBALS];
     woort_IRv2Global* m_globals[MAX_GLOBALS];
 
-} _Program;
+} Program;
 
-static _Program g_program;
+static Program g_program;
 
 static int64_t g_global_values[MAX_GLOBALS]; /* 参考求值时全局槽的当前值 */
 
@@ -187,29 +187,29 @@ static int64_t _mul_bound(int64_t a, int64_t b)
     return a * b;
 }
 
-static bool _full(const _Func* f)
+static bool _full(const Func* f)
 {
     return f->m_expr_count + 2 * MAX_WIDE + 64 > MAX_EXPRS || f->m_stmt_count + 32 > MAX_STMTS ||
         f->m_arg_count + 2 * MAX_WIDE > MAX_ARGS;
 }
 
-static int32_t _new_expr(_Func* f)
+static int32_t _new_expr(Func* f)
 {
     if (f->m_expr_count == MAX_EXPRS)
         return -1;
 
     const int32_t index = f->m_expr_count++;
-    memset(&f->m_exprs[index], 0, sizeof(_Expr));
+    memset(&f->m_exprs[index], 0, sizeof(Expr));
     return index;
 }
 
-static int32_t _new_stmt(_Func* f)
+static int32_t _new_stmt(Func* f)
 {
     if (f->m_stmt_count == MAX_STMTS)
         return -1;
 
     const int32_t index = f->m_stmt_count++;
-    memset(&f->m_stmts[index], 0, sizeof(_Stmt));
+    memset(&f->m_stmts[index], 0, sizeof(Stmt));
     return index;
 }
 
@@ -228,15 +228,15 @@ static int32_t _gen_width(void)
     return 33 + (int32_t)_below(8);
 }
 
-static int32_t _gen_int(_Func* f, int depth, const int64_t* bounds);
+static int32_t _gen_int(Func* f, int depth, const int64_t* bounds);
 
-static int32_t _gen_bool(_Func* f, int depth, const int64_t* bounds)
+static int32_t _gen_bool(Func* f, int depth, const int64_t* bounds)
 {
     const int32_t index = _new_expr(f);
     if (index < 0)
         return 0;
 
-    _Expr* const x = &f->m_exprs[index];
+    Expr* const x = &f->m_exprs[index];
 
     if (depth <= 0 || _chance(60))
     {
@@ -255,13 +255,13 @@ static int32_t _gen_bool(_Func* f, int depth, const int64_t* bounds)
     return index;
 }
 
-static int32_t _gen_int(_Func* f, int depth, const int64_t* bounds)
+static int32_t _gen_int(Func* f, int depth, const int64_t* bounds)
 {
     const int32_t index = _new_expr(f);
     if (index < 0)
         return 0;
 
-    _Expr* const x = &f->m_exprs[index];
+    Expr* const x = &f->m_exprs[index];
     x->m_op = OP_CONST;
     x->m_bound = 1;
 
@@ -334,7 +334,7 @@ static int32_t _gen_int(_Func* f, int depth, const int64_t* bounds)
         if (count != 0)
         {
             const uint32_t k = candidates[_below(count)];
-            const _Func* const callee = &g_program.m_funcs[f->m_closure_func[k]];
+            const Func* const callee = &g_program.m_funcs[f->m_closure_func[k]];
 
             x->m_op = OP_CALL_VALUE;
             x->m_index = (int32_t)k;
@@ -354,7 +354,7 @@ static int32_t _gen_int(_Func* f, int depth, const int64_t* bounds)
 
     if (f->m_direct_count != 0 && _chance(12))
     {
-        const _Func* const callee = &g_program.m_funcs[f->m_direct[_below((uint32_t)f->m_direct_count)]];
+        const Func* const callee = &g_program.m_funcs[f->m_direct[_below((uint32_t)f->m_direct_count)]];
 
         x->m_op = OP_CALL;
         x->m_index = callee->m_index;
@@ -418,7 +418,7 @@ static int32_t _gen_int(_Func* f, int depth, const int64_t* bounds)
 }
 
 /* 目标变量：避开外层循环的计数器；一个都不剩时返回 -1 */
-static int32_t _gen_target(const _Func* f, uint32_t protected_vars)
+static int32_t _gen_target(const Func* f, uint32_t protected_vars)
 {
     uint32_t candidates[MAX_VARS];
     uint32_t count = 0;
@@ -433,7 +433,7 @@ static int32_t _gen_target(const _Func* f, uint32_t protected_vars)
 }
 
 /* x = x % P：循环体末尾把变量收回到 ±P 之内（计数器不动）。返回是否全部生成了 */
-static bool _gen_normalize(_Func* f, uint32_t counters)
+static bool _gen_normalize(Func* f, uint32_t counters)
 {
     for (int32_t k = 0; k < f->m_var_count; ++k)
     {
@@ -462,7 +462,7 @@ static bool _gen_normalize(_Func* f, uint32_t counters)
 }
 
 /* 一个常量表达式 */
-static int32_t _gen_const(_Func* f, int64_t value)
+static int32_t _gen_const(Func* f, int64_t value)
 {
     const int32_t index = _new_expr(f);
     if (index < 0)
@@ -475,7 +475,7 @@ static int32_t _gen_const(_Func* f, int64_t value)
 }
 
 /* 一个读变量的表达式 */
-static int32_t _gen_read(_Func* f, int32_t var, int64_t bound)
+static int32_t _gen_read(Func* f, int32_t var, int64_t bound)
 {
     const int32_t index = _new_expr(f);
     if (index < 0)
@@ -492,17 +492,17 @@ static int32_t _gen_read(_Func* f, int32_t var, int64_t bound)
  * 计数器在体里受保护，循环最多 6 轮。取余和加一必须生成得出来，否则循环不会结束：
  * _full() 留的余量覆盖两层循环的这部分。
  */
-static void _gen_block(_Func* f, int depth, int loop_depth, int64_t* bounds, uint32_t protected_vars);
+static void _gen_block(Func* f, int depth, int loop_depth, int64_t* bounds, uint32_t protected_vars);
 
 /* 闭包变量的静态状态：此刻能不能经它调用、调的是哪个函数 */
-typedef struct _ClosureState
+typedef struct ClosureState
 {
     bool m_ok[MAX_CLOSURES];
     int32_t m_function[MAX_CLOSURES];
 
-} _ClosureState;
+} ClosureState;
 
-static void _save_closures(const _Func* f, _ClosureState* out)
+static void _save_closures(const Func* f, ClosureState* out)
 {
     for (int32_t k = 0; k < MAX_CLOSURES; ++k)
     {
@@ -515,7 +515,7 @@ static void _save_closures(const _Func* f, _ClosureState* out)
  * 两条路径合流（if 的两个分支，或者循环体执行了与没执行）：闭包变量在两边不是同一个状态时，
  * 运行到合流点之后它里面是哪个函数不确定，不能再经它调用；之后重新创建它的语句会恢复确定。
  */
-static void _merge_closures(_Func* f, const _ClosureState* a, const _ClosureState* b)
+static void _merge_closures(Func* f, const ClosureState* a, const ClosureState* b)
 {
     for (int32_t k = 0; k < MAX_CLOSURES; ++k)
     {
@@ -531,7 +531,7 @@ static void _merge_closures(_Func* f, const _ClosureState* a, const _ClosureStat
     }
 }
 
-static void _gen_loop(_Func* f, int depth, int loop_depth, int64_t* bounds, uint32_t protected_vars)
+static void _gen_loop(Func* f, int depth, int loop_depth, int64_t* bounds, uint32_t protected_vars)
 {
     const int32_t counter = _gen_target(f, protected_vars);
     if (counter < 0)
@@ -539,7 +539,7 @@ static void _gen_loop(_Func* f, int depth, int loop_depth, int64_t* bounds, uint
 
     const uint32_t counters = protected_vars | (1u << counter);
 
-    _ClosureState before;
+    ClosureState before;
     _save_closures(f, &before);
 
     const int32_t zero = _new_stmt(f);
@@ -555,7 +555,7 @@ static void _gen_loop(_Func* f, int depth, int loop_depth, int64_t* bounds, uint
     if (stmt < 0)
         return;
 
-    _Stmt* const s = &f->m_stmts[stmt];
+    Stmt* const s = &f->m_stmts[stmt];
     s->m_kind = ST_LOOP;
     s->m_var = counter;
     s->m_trips = (int32_t)_below(7);
@@ -575,7 +575,7 @@ static void _gen_loop(_Func* f, int depth, int loop_depth, int64_t* bounds, uint
 
     /* 循环可能一轮都不跑：之后的状态是「进循环之前」与「跑过循环体」的合流 */
     {
-        _ClosureState after;
+        ClosureState after;
         _save_closures(f, &after);
         _merge_closures(f, &before, &after);
     }
@@ -606,7 +606,7 @@ static void _gen_loop(_Func* f, int depth, int loop_depth, int64_t* bounds, uint
     bounds[counter] = 8;
 }
 
-static void _gen_statement(_Func* f, int depth, int loop_depth, int64_t* bounds, uint32_t protected_vars)
+static void _gen_statement(Func* f, int depth, int loop_depth, int64_t* bounds, uint32_t protected_vars)
 {
     uint32_t r = _below(100);
 
@@ -637,7 +637,7 @@ static void _gen_statement(_Func* f, int depth, int loop_depth, int64_t* bounds,
         if (stmt < 0)
             return;
 
-        _Stmt* const s = &f->m_stmts[stmt];
+        Stmt* const s = &f->m_stmts[stmt];
         const int32_t inner = _gen_int(f, 1 + (int32_t)_below(3), bounds);
         const int32_t mod = _new_expr(f);
         if (mod < 0)
@@ -664,7 +664,7 @@ static void _gen_statement(_Func* f, int depth, int loop_depth, int64_t* bounds,
         if (stmt < 0)
             return;
 
-        _Stmt* const s = &f->m_stmts[stmt];
+        Stmt* const s = &f->m_stmts[stmt];
         s->m_var = target;
 
         if (r < 40)
@@ -689,7 +689,7 @@ static void _gen_statement(_Func* f, int depth, int loop_depth, int64_t* bounds,
     if (stmt < 0)
         return;
 
-    _Stmt* const s = &f->m_stmts[stmt];
+    Stmt* const s = &f->m_stmts[stmt];
 
     if (r < 78)
     {
@@ -701,8 +701,8 @@ static void _gen_statement(_Func* f, int depth, int loop_depth, int64_t* bounds,
         memcpy(then_bounds, bounds, sizeof(then_bounds));
 
         /* 闭包变量的状态：两个分支各自从 if 之前的状态出发，之后取两边的合流 */
-        _ClosureState before;
-        _ClosureState branch;
+        ClosureState before;
+        ClosureState branch;
         _save_closures(f, &before);
 
         s->m_inner = f->m_stmt_count;
@@ -721,7 +721,7 @@ static void _gen_statement(_Func* f, int depth, int loop_depth, int64_t* bounds,
         s->m_other_count = f->m_stmt_count - s->m_other;
 
         {
-            _ClosureState other;
+            ClosureState other;
             _save_closures(f, &other);
             _merge_closures(f, &branch, &other);
         }
@@ -766,7 +766,7 @@ static void _gen_statement(_Func* f, int depth, int loop_depth, int64_t* bounds,
     f->m_closure_func[s->m_var] = s->m_index;
 }
 
-static void _gen_block(_Func* f, int depth, int loop_depth, int64_t* bounds, uint32_t protected_vars)
+static void _gen_block(Func* f, int depth, int loop_depth, int64_t* bounds, uint32_t protected_vars)
 {
     const int32_t count = 1 + (int32_t)_below(depth == 0 ? 4u : 2u);
 
@@ -775,7 +775,7 @@ static void _gen_block(_Func* f, int depth, int loop_depth, int64_t* bounds, uin
 }
 
 /* 函数入口：每个变量都初始化，向量变量和闭包变量也都创建好 */
-static void _gen_entry(_Func* f)
+static void _gen_entry(Func* f)
 {
     f->m_init = f->m_stmt_count;
     int64_t bounds[MAX_VARS];
@@ -860,7 +860,7 @@ static void _gen_entry(_Func* f)
     f->m_init_count = f->m_stmt_count - f->m_init;
 }
 
-static void _generate(_Program* p)
+static void _generate(Program* p)
 {
     memset(p, 0, sizeof(*p));
     p->m_count = 2 + (int32_t)_below(MAX_FUNCS - 1);
@@ -871,7 +871,7 @@ static void _generate(_Program* p)
 
     for (int32_t i = 0; i < p->m_count; ++i)
     {
-        _Func* const f = &p->m_funcs[i];
+        Func* const f = &p->m_funcs[i];
         memset(f, 0, sizeof(*f));
         f->m_index = i;
 
@@ -903,7 +903,7 @@ static void _generate(_Program* p)
 
     for (int32_t i = 0; i < p->m_count; ++i)
     {
-        _Func* const f = &p->m_funcs[i];
+        Func* const f = &p->m_funcs[i];
         int64_t bounds[MAX_VARS];
 
         for (int32_t k = 0; k < MAX_VARS; ++k)
@@ -936,43 +936,43 @@ static void _generate(_Program* p)
 
 /* ========== 参考求值 ========== */
 
-typedef struct _Vector
+typedef struct Vector
 {
     int64_t m_items[MAX_WIDE];
 
-} _Vector;
+} Vector;
 
-typedef struct _Closure
+typedef struct Closure
 {
     int32_t m_function;
     int64_t m_captures[MAX_WIDE];
 
-} _Closure;
+} Closure;
 
-typedef struct _Frame
+typedef struct Frame
 {
     int64_t m_params[MAX_WIDE];
     int64_t m_captures[MAX_WIDE];
     int64_t m_vars[MAX_VARS];
-    _Vector m_vectors[MAX_VECS];
-    _Closure m_closures[MAX_CLOSURES];
+    Vector m_vectors[MAX_VECS];
+    Closure m_closures[MAX_CLOSURES];
 
-} _Frame;
+} Frame;
 
 /* 循环没有在兜底的轮数内结束：生成器出了问题，这个种子作废 */
 static bool g_runaway;
 
 /* 嵌套的语句紧挨在这条语句后面：返回它们之后第一条语句的下标（if 是两个分支，循环是循环体）；没有嵌套时为 0 */
-static int32_t _after_nested(const _Stmt* s);
+static int32_t _after_nested(const Stmt* s);
 
 /* 跳过一条删掉的语句，连同它嵌套的语句；返回循环里 ++i 之后应当到达的下标 */
-static int32_t _skip_deleted(const _Stmt* s, int32_t i)
+static int32_t _skip_deleted(const Stmt* s, int32_t i)
 {
     const int32_t after = _after_nested(s);
     return after != 0 ? after : i + 1;
 }
 
-static int32_t _after_nested(const _Stmt* s)
+static int32_t _after_nested(const Stmt* s)
 {
     switch (s->m_kind)
     {
@@ -989,11 +989,11 @@ static int32_t _after_nested(const _Stmt* s)
     }
 }
 
-static int64_t _eval_int(const _Program* p, const _Func* f, const _Frame* frame, int32_t e);
+static int64_t _eval_int(const Program* p, const Func* f, const Frame* frame, int32_t e);
 
-static bool _eval_bool(const _Program* p, const _Func* f, const _Frame* frame, int32_t e)
+static bool _eval_bool(const Program* p, const Func* f, const Frame* frame, int32_t e)
 {
-    const _Expr* const x = &f->m_exprs[e];
+    const Expr* const x = &f->m_exprs[e];
 
     switch (x->m_op)
     {
@@ -1035,12 +1035,12 @@ static bool _eval_bool(const _Program* p, const _Func* f, const _Frame* frame, i
 }
 
 /* 调用一个函数：args 与 captures 各自按个数取用，返回它指定变量的值（对 P 取余） */
-static int64_t _invoke(const _Program* p, const _Func* f, const int64_t* args,
-    const int64_t* captures, _Frame* frame);
+static int64_t _invoke(const Program* p, const Func* f, const int64_t* args,
+    const int64_t* captures, Frame* frame);
 
-static int64_t _eval_int(const _Program* p, const _Func* f, const _Frame* frame, int32_t e)
+static int64_t _eval_int(const Program* p, const Func* f, const Frame* frame, int32_t e)
 {
-    const _Expr* const x = &f->m_exprs[e];
+    const Expr* const x = &f->m_exprs[e];
 
     switch (x->m_op)
     {
@@ -1083,7 +1083,7 @@ static int64_t _eval_int(const _Program* p, const _Func* f, const _Frame* frame,
     case OP_CALL_VALUE:
     {
         int64_t captures[MAX_WIDE] = { 0 };
-        const _Func* callee;
+        const Func* callee;
 
         if (x->m_op == OP_CALL)
         {
@@ -1091,7 +1091,7 @@ static int64_t _eval_int(const _Program* p, const _Func* f, const _Frame* frame,
         }
         else
         {
-            const _Closure* const closure = &frame->m_closures[x->m_index];
+            const Closure* const closure = &frame->m_closures[x->m_index];
             callee = &p->m_funcs[closure->m_function];
             memcpy(captures, closure->m_captures, sizeof(captures));
         }
@@ -1100,7 +1100,7 @@ static int64_t _eval_int(const _Program* p, const _Func* f, const _Frame* frame,
         for (int32_t k = 0; k < x->m_arg_count; ++k)
             args[k] = _eval_int(p, f, frame, f->m_args[x->m_arg_begin + k]);
 
-        _Frame inner;
+        Frame inner;
         return _invoke(p, callee, args, captures, &inner);
     }
 
@@ -1109,11 +1109,11 @@ static int64_t _eval_int(const _Program* p, const _Func* f, const _Frame* frame,
     }
 }
 
-static void _exec(const _Program* p, const _Func* f, _Frame* frame, int32_t begin, int32_t count)
+static void _exec(const Program* p, const Func* f, Frame* frame, int32_t begin, int32_t count)
 {
     for (int32_t i = begin; i < begin + count && !g_runaway; ++i)
     {
-        const _Stmt* const s = &f->m_stmts[i];
+        const Stmt* const s = &f->m_stmts[i];
 
         if (s->m_kind >= ST_FIRST_DELETED)
         {
@@ -1161,7 +1161,7 @@ static void _exec(const _Program* p, const _Func* f, _Frame* frame, int32_t begi
         case ST_VEC:
         {
             /* 元素全部求值之后才替换旧向量：元素里可能读的是这个向量自己（vec = [vec[1], vec[0]]） */
-            _Vector next;
+            Vector next;
             memset(&next, 0, sizeof(next));
 
             for (int32_t k = 0; k < s->m_count; ++k)
@@ -1178,7 +1178,7 @@ static void _exec(const _Program* p, const _Func* f, _Frame* frame, int32_t begi
         default:
         {
             /* 捕获全部求值之后才替换旧闭包：捕获里可能经旧闭包调用（cl = closure(cl(), ...)） */
-            _Closure next;
+            Closure next;
             next.m_function = s->m_index;
             memset(next.m_captures, 0, sizeof(next.m_captures));
 
@@ -1192,7 +1192,7 @@ static void _exec(const _Program* p, const _Func* f, _Frame* frame, int32_t begi
     }
 }
 
-static int64_t _invoke(const _Program* p, const _Func* f, const int64_t* args, const int64_t* captures, _Frame* frame)
+static int64_t _invoke(const Program* p, const Func* f, const int64_t* args, const int64_t* captures, Frame* frame)
 {
     memset(frame, 0, sizeof(*frame));
 
@@ -1207,11 +1207,11 @@ static int64_t _invoke(const _Program* p, const _Func* f, const int64_t* args, c
 
 /* ========== 程序清单 ========== */
 
-static void _print_expr(const _Func* f, int32_t e);
+static void _print_expr(const Func* f, int32_t e);
 
-static void _print_bool(const _Func* f, int32_t e)
+static void _print_bool(const Func* f, int32_t e)
 {
-    const _Expr* const x = &f->m_exprs[e];
+    const Expr* const x = &f->m_exprs[e];
     static const char* const compares[6] = { "<", "<=", "==", "!=", ">", ">=" };
 
     (void)printf("(");
@@ -1237,7 +1237,7 @@ static void _print_bool(const _Func* f, int32_t e)
     (void)printf(")");
 }
 
-static void _print_args(const _Func* f, int32_t first, int32_t count)
+static void _print_args(const Func* f, int32_t first, int32_t count)
 {
     for (int32_t k = 0; k < count; ++k)
     {
@@ -1248,9 +1248,9 @@ static void _print_args(const _Func* f, int32_t first, int32_t count)
     }
 }
 
-static void _print_expr(const _Func* f, int32_t e)
+static void _print_expr(const Func* f, int32_t e)
 {
-    const _Expr* const x = &f->m_exprs[e];
+    const Expr* const x = &f->m_exprs[e];
 
     switch (x->m_op)
     {
@@ -1317,11 +1317,11 @@ static void _print_expr(const _Func* f, int32_t e)
     (void)printf(")");
 }
 
-static void _print_statements(const _Func* f, int32_t begin, int32_t count, int indent)
+static void _print_statements(const Func* f, int32_t begin, int32_t count, int indent)
 {
     for (int32_t i = begin; i < begin + count; ++i)
     {
-        const _Stmt* const s = &f->m_stmts[i];
+        const Stmt* const s = &f->m_stmts[i];
         if (s->m_kind >= ST_FIRST_DELETED)
         {
             i = _skip_deleted(s, i) - 1;
@@ -1386,7 +1386,7 @@ static void _print_statements(const _Func* f, int32_t begin, int32_t count, int 
     }
 }
 
-static void _print_program(const _Program* p)
+static void _print_program(const Program* p)
 {
     (void)printf("%d global slots:", p->m_global_count);
     for (int32_t k = 0; k < p->m_global_count; ++k)
@@ -1395,7 +1395,7 @@ static void _print_program(const _Program* p)
 
     for (int32_t i = 0; i < p->m_count; ++i)
     {
-        const _Func* const f = &p->m_funcs[i];
+        const Func* const f = &p->m_funcs[i];
 
         (void)printf("func f%d(%d params, %d captures, %d vars, %d vectors of %d, %d closures) -> x%d %% P\n",
             i, f->m_params, f->m_captures, f->m_var_count, f->m_vec_count, f->m_vec_len,
@@ -1409,12 +1409,12 @@ static void _print_program(const _Program* p)
 /* 变量的位置：INT 变量在前，然后是向量变量、闭包变量 */
 enum { KIND_INT, KIND_VEC, KIND_CLOSURE };
 
-static uint32_t _slot_count(const _Func* f)
+static uint32_t _slot_count(const Func* f)
 {
     return (uint32_t)(f->m_var_count + f->m_vec_count + f->m_closure_count);
 }
 
-static int32_t _slot_of(const _Func* f, int32_t kind, int32_t index)
+static int32_t _slot_of(const Func* f, int32_t kind, int32_t index)
 {
     if (kind == KIND_VEC)
         return f->m_var_count + index;
@@ -1424,20 +1424,20 @@ static int32_t _slot_of(const _Func* f, int32_t kind, int32_t index)
     return index;
 }
 
-typedef struct _State
+typedef struct State
 {
     woort_IRv2Compiler* m_compiler;
-    _Func* m_func;
+    Func* m_func;
     bool m_block_params;
     const woort_IRv2Value* m_env[SLOTS];   /* 用块参数时：当前块里各个变量的值 */
     bool m_failed;
 
-} _State;
+} State;
 
-static const woort_IRv2Value* _emit_int(_State* s, woort_IRv2Block* b, int32_t e);
+static const woort_IRv2Value* _emit_int(State* s, woort_IRv2Block* b, int32_t e);
 
 /* 读变量：用块参数时是当前块的值，用变量时是一条读取 */
-static const woort_IRv2Value* _read_var(_State* s, woort_IRv2Block* b, int32_t kind, int32_t index)
+static const woort_IRv2Value* _read_var(State* s, woort_IRv2Block* b, int32_t kind, int32_t index)
 {
     const int32_t slot = _slot_of(s->m_func, kind, index);
 
@@ -1447,7 +1447,7 @@ static const woort_IRv2Value* _read_var(_State* s, woort_IRv2Block* b, int32_t k
     return woort_IRv2_load_var(b, s->m_func->m_vars[slot]);
 }
 
-static bool _write_var(_State* s, woort_IRv2Block* b, int32_t kind, int32_t index, const woort_IRv2Value* value)
+static bool _write_var(State* s, woort_IRv2Block* b, int32_t kind, int32_t index, const woort_IRv2Value* value)
 {
     const int32_t slot = _slot_of(s->m_func, kind, index);
 
@@ -1461,9 +1461,9 @@ static bool _write_var(_State* s, woort_IRv2Block* b, int32_t kind, int32_t inde
 }
 
 /* 新块。用块参数时带着全部变量作为参数，最后再加 extra 个 INT 参数（三元选择的合流块收选中的值） */
-static woort_IRv2Block* _new_block(_State* s, uint32_t extra)
+static woort_IRv2Block* _new_block(State* s, uint32_t extra)
 {
-    const _Func* const f = s->m_func;
+    const Func* const f = s->m_func;
     woort_IRv2Type types[SLOTS + 1];
     uint32_t count = 0;
 
@@ -1488,14 +1488,14 @@ static woort_IRv2Block* _new_block(_State* s, uint32_t extra)
 }
 
 /* 用块参数时：进入一个块，各个变量的值就是它的块参数 */
-static void _enter(_State* s, woort_IRv2Block* block)
+static void _enter(State* s, woort_IRv2Block* block)
 {
     for (uint32_t k = 0; s->m_block_params && k < _slot_count(s->m_func); ++k)
         s->m_env[k] = woort_IRv2_block_param(block, k);
 }
 
 /* 跳到 target：用块参数时带着全部变量；extra 给合流块的最后一个参数 */
-static bool _jump(_State* s, woort_IRv2Block* from, woort_IRv2Block* target, const woort_IRv2Value* extra)
+static bool _jump(State* s, woort_IRv2Block* from, woort_IRv2Block* target, const woort_IRv2Value* extra)
 {
     const woort_IRv2Value* args[SLOTS + 1];
     uint32_t count = 0;
@@ -1512,7 +1512,7 @@ static bool _jump(_State* s, woort_IRv2Block* from, woort_IRv2Block* target, con
     return woort_IRv2_br(from, target, count != 0 ? args : NULL, count);
 }
 
-static bool _branch(_State* s, woort_IRv2Block* from, const woort_IRv2Value* cond,
+static bool _branch(State* s, woort_IRv2Block* from, const woort_IRv2Value* cond,
     woort_IRv2Block* if_true, woort_IRv2Block* if_false)
 {
     if (!s->m_block_params)
@@ -1522,12 +1522,12 @@ static bool _branch(_State* s, woort_IRv2Block* from, const woort_IRv2Value* con
         if_false, s->m_env, _slot_count(s->m_func));
 }
 
-static const woort_IRv2Value* _emit_bool(_State* s, woort_IRv2Block* b, int32_t e)
+static const woort_IRv2Value* _emit_bool(State* s, woort_IRv2Block* b, int32_t e)
 {
     if (s->m_failed)
         return NULL;
 
-    const _Expr* const x = &s->m_func->m_exprs[e];
+    const Expr* const x = &s->m_func->m_exprs[e];
     static const woort_IRv2Predicate compares[6] = {
         WOORT_IRv2_PRED_LT, WOORT_IRv2_PRED_LE, WOORT_IRv2_PRED_EQ,
         WOORT_IRv2_PRED_NE, WOORT_IRv2_PRED_GT, WOORT_IRv2_PRED_GE
@@ -1554,13 +1554,13 @@ static const woort_IRv2Value* _emit_bool(_State* s, woort_IRv2Block* b, int32_t 
     return x->m_op == OP_AND ? woort_IRv2_and(b, a, d) : woort_IRv2_or(b, a, d);
 }
 
-static const woort_IRv2Value* _emit_int(_State* s, woort_IRv2Block* b, int32_t e)
+static const woort_IRv2Value* _emit_int(State* s, woort_IRv2Block* b, int32_t e)
 {
     if (s->m_failed)
         return NULL;
 
-    _Func* const f = s->m_func;
-    const _Expr* const x = &f->m_exprs[e];
+    Func* const f = s->m_func;
+    const Expr* const x = &f->m_exprs[e];
     woort_IRv2Compiler* const c = s->m_compiler;
 
     switch (x->m_op)
@@ -1636,13 +1636,13 @@ static const woort_IRv2Value* _emit_int(_State* s, woort_IRv2Block* b, int32_t e
 }
 
 /* 发射一段语句，返回之后接着发射的块 */
-static woort_IRv2Block* _emit_range(_State* s, woort_IRv2Block* b, int32_t begin, int32_t count)
+static woort_IRv2Block* _emit_range(State* s, woort_IRv2Block* b, int32_t begin, int32_t count)
 {
-    _Func* const f = s->m_func;
+    Func* const f = s->m_func;
 
     for (int32_t i = begin; i < begin + count && !s->m_failed; ++i)
     {
-        const _Stmt* const t = &f->m_stmts[i];
+        const Stmt* const t = &f->m_stmts[i];
         if (t->m_kind >= ST_FIRST_DELETED)
         {
             i = _skip_deleted(t, i) - 1;
@@ -1824,7 +1824,7 @@ static int g_mode;
 
 static void _build_random(woort_IRv2Compiler* c)
 {
-    _Program* const p = &g_program;
+    Program* const p = &g_program;
     woort_IRv2Type types[MAX_WIDE];
     const bool inline_always = g_mode == MODE_INLINED;
 
@@ -1844,7 +1844,7 @@ static void _build_random(woort_IRv2Compiler* c)
     /* 先建好全部函数：调用要引用被调方 */
     for (int32_t i = 0; i < p->m_count; ++i)
     {
-        _Func* const f = &p->m_funcs[i];
+        Func* const f = &p->m_funcs[i];
         const bool entry = i == p->m_count - 1;
         char name[8];
 
@@ -1879,10 +1879,10 @@ static void _build_random(woort_IRv2Compiler* c)
 
     for (int32_t i = 0; i < p->m_count; ++i)
     {
-        _Func* const f = &p->m_funcs[i];
+        Func* const f = &p->m_funcs[i];
         const bool entry = i == p->m_count - 1;
 
-        _State state;
+        State state;
         memset(&state, 0, sizeof(state));
         state.m_compiler = c;
         state.m_func = f;
@@ -1934,9 +1934,9 @@ static int g_reduce_limit = 20000;
  * quiet 为假时把不一致的地方照常打印出来（缩小结束时给最终的那个程序用）。 */
 static bool _mismatch(bool quiet)
 {
-    const _Func* const entry = &g_program.m_funcs[g_program.m_count - 1];
+    const Func* const entry = &g_program.m_funcs[g_program.m_count - 1];
 
-    _Frame frame;
+    Frame frame;
     g_runaway = false;
     _exec(&g_program, entry, &frame, 0, entry->m_stmt_count);
     if (g_runaway)
@@ -1967,7 +1967,7 @@ static uint8_t _deleted_kind(uint8_t kind)
 }
 
 /* 删掉下标 i 的语句；if 和循环连同嵌套在里面的语句一起标记为删掉 */
-static void _delete_statement(_Func* f, int32_t i)
+static void _delete_statement(Func* f, int32_t i)
 {
     const int32_t after = _after_nested(&f->m_stmts[i]);
 
@@ -1993,12 +1993,12 @@ static bool _reduce(void)
         /* 删语句 */
         for (int32_t fi = 0; fi < g_program.m_count && g_reduce_evaluations < g_reduce_limit; ++fi)
         {
-            _Func* const f = &g_program.m_funcs[fi];
-            _Stmt trial[MAX_STMTS];
+            Func* const f = &g_program.m_funcs[fi];
+            Stmt trial[MAX_STMTS];
 
             for (int32_t i = f->m_stmt_count; i-- > f->m_init_count && g_reduce_evaluations < g_reduce_limit;)
             {
-                _Stmt* const s = &f->m_stmts[i];
+                Stmt* const s = &f->m_stmts[i];
 
                 if (s->m_kind >= ST_FIRST_DELETED)
                 {
@@ -2028,11 +2028,11 @@ static bool _reduce(void)
         /* 表达式换成常量 0 */
         for (int32_t fi = 0; fi < g_program.m_count && g_reduce_evaluations < g_reduce_limit; ++fi)
         {
-            _Func* const f = &g_program.m_funcs[fi];
+            Func* const f = &g_program.m_funcs[fi];
 
             for (int32_t e = f->m_expr_count; e-- > 1 && g_reduce_evaluations < g_reduce_limit;)
             {
-                _Expr* const x = &f->m_exprs[e];
+                Expr* const x = &f->m_exprs[e];
 
                 if (x->m_op == OP_CONST)
                 {
@@ -2040,7 +2040,7 @@ static bool _reduce(void)
                     continue;
                 }
 
-                const _Expr saved = *x;
+                const Expr saved = *x;
                 const bool boolean =
                     x->m_op == OP_CMP || x->m_op == OP_NOT || x->m_op == OP_AND || x->m_op == OP_OR;
 
@@ -2131,7 +2131,7 @@ static bool _check_seed(uint64_t seed, int* jit_linked)
     }
 
     /* 参考结果 */
-    _Frame frame;
+    Frame frame;
     g_runaway = false;
     _exec(&g_program, &g_program.m_funcs[g_program.m_count - 1], &frame, 0, g_program.m_funcs[g_program.m_count - 1].m_stmt_count);
 

@@ -97,23 +97,23 @@ WOORT_NODISCARD uint32_t _woort_IRv2_reach(
  * 从入口出发按出边的顺序深度优先，迭代实现；不可达的块没有名次。
  * 返回可达块数；OOM 返回 UINT32_MAX（调用方不能把 0 当成成功，否则后续会用没算过的数据）。块的下标必须有效。
  */
-WOORT_NODISCARD static uint32_t _IRv2_reverse_postorder(
+WOORT_NODISCARD static uint32_t _irv2_reverse_postorder(
     const woort_IRv2Function* f,
     uint32_t* order,
     uint32_t* rpo)
 {
-    typedef struct _Frame
+    typedef struct Frame
     {
         uint32_t m_block;
         uint32_t m_next;       /* 下一条要看的出边 */
 
-    } _Frame;
+    } Frame;
 
     const uint32_t count = (uint32_t)_woort_vector_size(&f->m_blocks);
     if (count == 0)
         return 0;
 
-    _Frame* const stack = (_Frame*)malloc(count * sizeof(_Frame));
+    Frame* const stack = (Frame*)malloc(count * sizeof(Frame));
     uint8_t* const seen = (uint8_t*)calloc(count, 1);
 
     uint32_t reachable = 0;
@@ -131,7 +131,7 @@ WOORT_NODISCARD static uint32_t _IRv2_reverse_postorder(
 
         while (depth != 0)
         {
-            _Frame* const frame = &stack[depth - 1];
+            Frame* const frame = &stack[depth - 1];
             const woort_IRv2Block* const b = _woort_IRv2_block_at(f, frame->m_block);
 
             const woort_IRv2Block* target = NULL;
@@ -180,9 +180,9 @@ WOORT_NODISCARD static uint32_t _IRv2_reverse_postorder(
 
 /*
  * 支配者：idom[块] 是直接支配它的块，入口块指向自己，不可达的块为 -1。
- * order / rpo / reachable 来自 _IRv2_reverse_postorder。返回 false 表示 OOM。
+ * order / rpo / reachable 来自 _irv2_reverse_postorder。返回 false 表示 OOM。
  */
-WOORT_NODISCARD static bool _IRv2_dominators(
+WOORT_NODISCARD static bool _irv2_dominators(
     const woort_IRv2Function* f,
     const uint32_t* order,
     const uint32_t* rpo,
@@ -298,8 +298,8 @@ WOORT_NODISCARD static bool _IRv2_dominators(
     return ok;
 }
 
-/* 按 _IRv2_dominators 的结果，块 a 是否支配块 b（两者都可达） */
-WOORT_NODISCARD static bool _IRv2_dominates_idom(
+/* 按 _irv2_dominators 的结果，块 a 是否支配块 b（两者都可达） */
+WOORT_NODISCARD static bool _irv2_dominates_idom(
     const int32_t* idom,
     uint32_t a,
     uint32_t b)
@@ -397,7 +397,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
     if ((analyses & _WOORT_IRV2_ANALYSIS_ORDER) != 0 && (cfg->m_valid & _WOORT_IRV2_ANALYSIS_ORDER) == 0)
     {
         const uint32_t reachable =
-            _IRv2_reverse_postorder(cfg->m_f, cfg->m_order, cfg->m_rpo);
+            _irv2_reverse_postorder(cfg->m_f, cfg->m_order, cfg->m_rpo);
         if (reachable == UINT32_MAX)
             return false;
 
@@ -407,7 +407,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
 
     if ((analyses & _WOORT_IRV2_ANALYSIS_DOM) != 0 && (cfg->m_valid & _WOORT_IRV2_ANALYSIS_DOM) == 0)
     {
-        if (!_IRv2_dominators(cfg->m_f, cfg->m_order, cfg->m_rpo, cfg->m_reachable_count, cfg->m_idom))
+        if (!_irv2_dominators(cfg->m_f, cfg->m_order, cfg->m_rpo, cfg->m_reachable_count, cfg->m_idom))
             return false;
 
         cfg->m_valid |= _WOORT_IRV2_ANALYSIS_DOM;
@@ -422,7 +422,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_dominates(
     uint32_t b)
 {
     assert((cfg->m_valid & _WOORT_IRV2_ANALYSIS_DOM) != 0);
-    return _IRv2_dominates_idom(cfg->m_idom, a, b);
+    return _irv2_dominates_idom(cfg->m_idom, a, b);
 }
 
 /* ========================================================================
@@ -468,13 +468,13 @@ WOORT_NODISCARD bool _woort_IRv2_callgraph(
     _woort_IRv2CallGraph* g,
     const woort_IRv2Compiler* c)
 {
-    typedef struct _Frame
+    typedef struct Frame
     {
         uint32_t m_function;
         uint32_t m_block;      /* 游标：下一个要看的位置 */
         uint32_t m_op;
 
-    } _Frame;
+    } Frame;
 
     const uint32_t count = (uint32_t)_woort_vector_size(&c->m_functions);
 
@@ -490,7 +490,7 @@ WOORT_NODISCARD bool _woort_IRv2_callgraph(
     uint32_t* const low = (uint32_t*)malloc(count * sizeof(uint32_t));
     uint8_t* const on_stack = (uint8_t*)calloc(count, 1);
     uint32_t* const stack = (uint32_t*)malloc(count * sizeof(uint32_t));
-    _Frame* const frames = (_Frame*)malloc(count * sizeof(_Frame));
+    Frame* const frames = (Frame*)malloc(count * sizeof(Frame));
     bool** const reach = (bool**)calloc(count, sizeof(bool*));
 
     /* 可达位图：各函数的依次排在一块存储里；scratch 是遍历栈（总块数大小，对所有函数都够用） */
@@ -541,7 +541,7 @@ WOORT_NODISCARD bool _woort_IRv2_callgraph(
 
             while (depth != 0)
             {
-                _Frame* const frame = &frames[depth - 1];
+                Frame* const frame = &frames[depth - 1];
                 const uint32_t a = frame->m_function;
                 const woort_IRv2Function* const f =
                     *(const woort_IRv2Function* const*)_woort_vector_at(&c->m_functions, a);

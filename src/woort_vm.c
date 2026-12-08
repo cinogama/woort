@@ -43,7 +43,7 @@ static const uint8_t WOORT_VM_SHRINK_EDGE_CEIL = 8;
 static const uint8_t WOORT_VM_SHRINK_EDGE_AFTER_GROW = 16;
 static const uint8_t WOORT_VM_SHRINK_GROWTH_FACTOR = 4;
 
-static void _VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm);
+static void _vm_runtime_handle_gc_check_request_and_mark(woort_VMRuntime* vm);
 
 WOORT_NODISCARD static uint8_t _shrink_edge_for_capacity(size_t capacity)
 {
@@ -78,7 +78,7 @@ WOORT_NODISCARD static size_t _shrink_target_size(
     return target;
 }
 
-static void _VMRuntime_destroy(woort_VMRuntime* vm)
+static void _vm_runtime_destroy(woort_VMRuntime* vm)
 {
     /* Failed to create? check them if not exist. */
     if (vm->m_stack != NULL)
@@ -152,7 +152,7 @@ WOORT_NODISCARD bool woort_VMRuntime_create(woort_VMRuntime** out_vm)
     return true;
 
 _label_failed_to_init:
-    _VMRuntime_destroy(vm);
+    _vm_runtime_destroy(vm);
     return false;
 }
 void woort_VMRuntime_destroy(woort_VMRuntime* vm)
@@ -161,7 +161,7 @@ void woort_VMRuntime_destroy(woort_VMRuntime* vm)
     woort_VMRuntime* const last = woort_VMRuntime_swap(NULL);
 
     _woort_GC_unregister_root_vm(vm);
-    _VMRuntime_destroy(vm);
+    _vm_runtime_destroy(vm);
 
     if (last != vm)
         (void)woort_VMRuntime_swap(last);
@@ -235,7 +235,7 @@ WOORT_NODISCARD bool _woort_VMRuntime_extern_stack(woort_VMRuntime* vm)
     return extern_ok;
 }
 
-WOORT_NODISCARD static bool _VMRuntime_shrink_stack(
+WOORT_NODISCARD static bool _vm_runtime_shrink_stack(
     woort_VMRuntime* vm)
 {
     const size_t current_stack_size = vm->m_stack_end - vm->m_stack;
@@ -3948,7 +3948,7 @@ _label_continue_execution:
                 & (WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK
                     | WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
             {
-                _VMRuntime_handle_gc_check_request_and_mark(vm);
+                _vm_runtime_handle_gc_check_request_and_mark(vm);
             }
             else if (request_mask
                 & WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING)
@@ -3962,7 +3962,7 @@ _label_continue_execution:
                     vm,
                     WOORT_VMRUNTIME_CHECK_REQUEST_SHRINK_STACK))
                 {
-                    if (_VMRuntime_shrink_stack(vm))
+                    if (_vm_runtime_shrink_stack(vm))
                         vm->m_shrink_stack_edge =
                         _shrink_edge_for_capacity(
                             vm->m_stack_end - vm->m_stack);
@@ -4123,7 +4123,7 @@ WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_JIT_request_handler(woort_VM
             & (WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK
                 | WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
         {
-            _VMRuntime_handle_gc_check_request_and_mark(vm);
+            _vm_runtime_handle_gc_check_request_and_mark(vm);
         }
         else if (request_mask
             & WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING)
@@ -4137,7 +4137,7 @@ WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_JIT_request_handler(woort_VM
                 vm,
                 WOORT_VMRUNTIME_CHECK_REQUEST_SHRINK_STACK))
             {
-                if (_VMRuntime_shrink_stack(vm))
+                if (_vm_runtime_shrink_stack(vm))
                     vm->m_shrink_stack_edge =
                     _shrink_edge_for_capacity(
                         vm->m_stack_end - vm->m_stack);
@@ -4196,7 +4196,7 @@ WOORT_NODISCARD bool _woort_VMRuntime_request_accept(
         &vm->m_check_request_mask, ~check_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL));
 }
 
-static void _VMRuntime_advise_to_shrink_vm_stack_after_sync(woort_VMRuntime* vm)
+static void _vm_runtime_advise_to_shrink_vm_stack_after_sync(woort_VMRuntime* vm)
 {
     /* Check stack utilization and advise shrink if appropriate. */
     const size_t current_vm_stack_usage =
@@ -4227,7 +4227,7 @@ void _woort_VMRuntime_mark_vm_after_sync(woort_VMRuntime* vm)
     for (void** p = (void**)vm->m_sp; p != (void**)vm->m_stack_end; ++p)
         _woort_mem_mark_root_fuzzy_unit(*p);
 
-    _VMRuntime_advise_to_shrink_vm_stack_after_sync(vm);
+    _vm_runtime_advise_to_shrink_vm_stack_after_sync(vm);
 }
 
 void _woort_VMRuntime_mark_weak_vm_after_sync(woort_VMRuntime* vm)
@@ -4238,10 +4238,10 @@ void _woort_VMRuntime_mark_weak_vm_after_sync(woort_VMRuntime* vm)
     for (void** p = (void**)vm->m_sp; p != (void**)vm->m_stack_end; ++p)
         _woort_mem_mark_fuzzy_unit(*p);
 
-    _VMRuntime_advise_to_shrink_vm_stack_after_sync(vm);
+    _vm_runtime_advise_to_shrink_vm_stack_after_sync(vm);
 }
 
-static void _VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm)
+static void _vm_runtime_handle_gc_check_request_and_mark(woort_VMRuntime* vm)
 {
     if (_woort_VMRuntime_request_set(
         vm, WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
@@ -4296,7 +4296,7 @@ void _woort_VMRuntime_gc_checkpoint(woort_VMRuntime* vm)
         | WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK
         | WOORT_VMRUNTIME_CHECK_REQUEST_GC_MARK_FINISHED))
     {
-        _VMRuntime_handle_gc_check_request_and_mark(vm);
+        _vm_runtime_handle_gc_check_request_and_mark(vm);
     }
 }
 
@@ -4361,7 +4361,7 @@ void woort_VMRuntime_trace_begin(
         (size_t)(vm->m_stack_end - vm->m_sb);
 }
 
-WOORT_NODISCARD static bool _VMRuntime_trace_addr(
+WOORT_NODISCARD static bool _vm_runtime_trace_addr(
     /* OPTIONAL */ const woort_Bytecode* code, ptrdiff_t code_shift, woort_VMRuntime_TraceCallstack* out_result)
 {
     /* Try find the code_env from code. */
@@ -4435,7 +4435,7 @@ WOORT_NODISCARD static bool _VMRuntime_trace_addr(
  * 离栈顶不足 3 个槽的位置放不下一个完整的帧——VM 空闲时 m_sb 就停在那里，宿主调起
  * 的顶层帧之外也是那里——一律按 native 侧的边界处理。
  */
-WOORT_NODISCARD static woort_CallWay _VMRuntime_frame_call_way(
+WOORT_NODISCARD static woort_CallWay _vm_runtime_frame_call_way(
     const woort_VMRuntime* vm, size_t offset_of_base)
 {
     if (offset_of_base < 3)
@@ -4463,10 +4463,10 @@ WOORT_NODISCARD bool woort_VMRuntime_trace_next(
         if (out_result != NULL)
         {
             out_result->m_code_addr = modify_trace_iter->m_vm->m_ip;
-            out_result->m_call_way = _VMRuntime_frame_call_way(
+            out_result->m_call_way = _vm_runtime_frame_call_way(
                 modify_trace_iter->m_vm,
                 modify_trace_iter->m_next_tracing_offset_of_base);
-            (void)_VMRuntime_trace_addr(
+            (void)_vm_runtime_trace_addr(
                 modify_trace_iter->m_vm->m_ip, 0, out_result);
         }
         traced = true;
@@ -4505,11 +4505,11 @@ WOORT_NODISCARD bool woort_VMRuntime_trace_next(
                         (const woort_Bytecode*)sb_addr[2].m_ret_addr;
 
                     /* 调用方式记在刚走到的那一帧自己的 sb[1] */
-                    out_result->m_call_way = _VMRuntime_frame_call_way(
+                    out_result->m_call_way = _vm_runtime_frame_call_way(
                         modify_trace_iter->m_vm,
                         modify_trace_iter->m_next_tracing_offset_of_base);
 
-                    (void)_VMRuntime_trace_addr(
+                    (void)_vm_runtime_trace_addr(
                         sb_addr[2].m_ret_addr, -1, out_result);
                 }
 

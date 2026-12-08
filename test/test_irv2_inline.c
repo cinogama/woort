@@ -32,28 +32,28 @@
 
 /* ========== 解码 ========== */
 
-typedef struct _Ins
+typedef struct Ins
 {
     char m_text[128];
 
-} _Ins;
+} Ins;
 
-typedef struct _Fn
+typedef struct Fn
 {
     const woort_IRv2Function* m_function;
-    _Ins* m_ins;
+    Ins* m_ins;
     size_t m_count;
 
-} _Fn;
+} Fn;
 
-typedef struct _Module
+typedef struct Module
 {
     woort_IRv2Compiler* m_compiler;
     woort_CodeEnv* m_cenv;
-    _Fn m_functions[MAX_FUNCTIONS];
+    Fn m_functions[MAX_FUNCTIONS];
     size_t m_count;
 
-} _Module;
+} Module;
 
 static char g_text[128];
 static size_t g_text_length;
@@ -76,7 +76,7 @@ static int _text_callback(const char* fmt, ...)
 }
 
 /* 把函数的字节码解码成指令列表（只要反汇编文本） */
-static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, _Fn* fn)
+static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, Fn* fn)
 {
     const woort_Bytecode* p = cenv->m_code_begin + f->m_lir->m_code_offset;
     const woort_Bytecode* const end = p + f->m_lir->m_code_length;
@@ -91,21 +91,21 @@ static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, _Fn*
 
         const woort_Bytecode* const next = _woort_disassembly(p, &_text_callback);
 
-        _Ins* const ins = &fn->m_ins[fn->m_count++];
+        Ins* const ins = &fn->m_ins[fn->m_count++];
         memcpy(ins->m_text, g_text, g_text_length + 1);
 
         p = next;
     }
 }
 
-static bool _is_mnemonic(const _Ins* ins, const char* mnemonic)
+static bool _is_mnemonic(const Ins* ins, const char* mnemonic)
 {
     const size_t length = strlen(mnemonic);
     return strncmp(ins->m_text, mnemonic, length) == 0 &&
         (ins->m_text[length] == ' ' || ins->m_text[length] == '\t' || ins->m_text[length] == '\0');
 }
 
-static size_t _count_mnemonic(const _Fn* fn, const char* mnemonic)
+static size_t _count_mnemonic(const Fn* fn, const char* mnemonic)
 {
     size_t count = 0;
     for (size_t i = 0; i < fn->m_count; ++i)
@@ -114,14 +114,14 @@ static size_t _count_mnemonic(const _Fn* fn, const char* mnemonic)
 }
 
 /* 调用指令：直接调用 CALLNWO / CALLNJIT / CALLNFP，闭包调用 CALLS / CALLC */
-static size_t _calls(const _Fn* fn)
+static size_t _calls(const Fn* fn)
 {
     return _count_mnemonic(fn, "CALLNWO") + _count_mnemonic(fn, "CALLNJIT") +
         _count_mnemonic(fn, "CALLNFP") + _count_mnemonic(fn, "CALLS") + _count_mnemonic(fn, "CALLC");
 }
 
 /* 直接调用指令（内联只替换这一种） */
-static size_t _direct_calls(const _Fn* fn)
+static size_t _direct_calls(const Fn* fn)
 {
     return _count_mnemonic(fn, "CALLNWO") + _count_mnemonic(fn, "CALLNJIT") + _count_mnemonic(fn, "CALLNFP");
 }
@@ -130,7 +130,7 @@ static size_t _direct_calls(const _Fn* fn)
  * finish 之后查一遍每个函数的值。不会被读到的值是自己这个类型的值，
  * 不返回值的调用的结果不是值：没有类型，也没有使用者。
  */
-static void _check_values(_Module* m)
+static void _check_values(Module* m)
 {
     for (size_t i = 0; i < _woort_vector_size(&m->m_compiler->m_functions); ++i)
     {
@@ -155,7 +155,7 @@ static void _check_values(_Module* m)
 }
 
 /* 函数 name 里这种种类、这个类型的值有多少个 */
-static long long _count_values(const _Module* m, const char* name, woort_IRv2ValueKind kind, woort_IRv2Type type)
+static long long _count_values(const Module* m, const char* name, woort_IRv2ValueKind kind, woort_IRv2Type type)
 {
     for (size_t i = 0; i < _woort_vector_size(&m->m_compiler->m_functions); ++i)
     {
@@ -181,10 +181,10 @@ static long long _count_values(const _Module* m, const char* name, woort_IRv2Val
 /* ========== 建程序 ========== */
 
 /* 建好程序之后、finish 之前的钩子：标注、调试变量模式 */
-typedef void (*_Before)(woort_IRv2Compiler* c);
+typedef void (*Before)(woort_IRv2Compiler* c);
 
 /* 建程序、finish、把每个函数解码出来 */
-static void _compile(_Build build, _Before before, _Module* m)
+static void _compile(Build build, Before before, Module* m)
 {
     memset(m, 0, sizeof(*m));
 
@@ -215,8 +215,8 @@ static void _compile(_Build build, _Before before, _Module* m)
             break;
         }
 
-        _Fn* const fn = &m->m_functions[m->m_count++];
-        fn->m_ins = (_Ins*)malloc(MAX_INSTRUCTIONS * sizeof(_Ins));
+        Fn* const fn = &m->m_functions[m->m_count++];
+        fn->m_ins = (Ins*)malloc(MAX_INSTRUCTIONS * sizeof(Ins));
         if (fn->m_ins == NULL)
         {
             _fail("decoder: out of memory");
@@ -231,7 +231,7 @@ static void _compile(_Build build, _Before before, _Module* m)
     }
 }
 
-static void _dispose(_Module* m)
+static void _dispose(Module* m)
 {
     for (size_t i = 0; i < m->m_count; ++i)
         free(m->m_functions[i].m_ins);
@@ -242,7 +242,7 @@ static void _dispose(_Module* m)
         woort_IRv2_close(m->m_compiler);
 }
 
-static const _Fn* _decoded(const _Module* m, const char* name)
+static const Fn* _decoded(const Module* m, const char* name)
 {
     for (size_t i = 0; i < m->m_count; ++i)
     {
@@ -260,19 +260,19 @@ static const _Fn* _decoded(const _Module* m, const char* name)
  * 一个函数的调用指令条数：-1 只要求有（没内联），0 要求没有（内联了），n 要求恰好 n 条
  * （递归函数展开一层之后留着的那一次）。
  */
-typedef struct _Expect
+typedef struct Expect
 {
     const char* m_name;
     int m_calls;
 
-} _Expect;
+} Expect;
 
 #define _CALLS_ANY (-1)
 #define _ENDexpect { NULL, 0 }
 
-static void _expect_calls(const char* tag, _Build build, _Before before, int level, const _Expect* expects)
+static void _expect_calls(const char* tag, Build build, Before before, int level, const Expect* expects)
 {
-    _Module m;
+    Module m;
     const int saved = g_woort_settings.m_optimize_inline_call;
     g_woort_settings.m_optimize_inline_call = level;
 
@@ -282,7 +282,7 @@ static void _expect_calls(const char* tag, _Build build, _Before before, int lev
 
     for (size_t i = 0; expects[i].m_name != NULL; ++i)
     {
-        const _Fn* const fn = _decoded(&m, expects[i].m_name);
+        const Fn* const fn = _decoded(&m, expects[i].m_name);
         if (fn == NULL)
         {
             _fail("%s: function %s not decoded", tag, expects[i].m_name);
@@ -303,7 +303,7 @@ static void _expect_calls(const char* tag, _Build build, _Before before, int lev
  * fn 的第 which 条直接调用（从 0 数）之前最近一次 LOAD 的整型常量（按编译器的常量表反查 G[n]），没有则 INT64_MIN。
  * 用来认出内联带进来的那次调用：down(50) 展开一层之后，main 里剩下的是 down(50 - 1)。
  */
-static woort_Int _loaded_const(const _Module* m, const _Fn* fn, size_t which)
+static woort_Int _loaded_const(const Module* m, const Fn* fn, size_t which)
 {
     static const char load[] = "LOAD";
     static const char from[] = "= G[";
@@ -340,7 +340,7 @@ static woort_Int _loaded_const(const _Module* m, const _Fn* fn, size_t which)
 }
 
 /* 编译器的常量表里有没有这种装箱常量（种类与整数值都相符） */
-static bool _has_boxed_constant(const _Module* m, woort_IRv2ConstKind kind, woort_Int value)
+static bool _has_boxed_constant(const Module* m, woort_IRv2ConstKind kind, woort_Int value)
 {
     for (size_t i = 0; i < _woort_vector_size(&m->m_compiler->m_constants); ++i)
     {
@@ -354,9 +354,9 @@ static bool _has_boxed_constant(const _Module* m, woort_IRv2ConstKind kind, woor
 }
 
 /* 在给定挡位下编译，返回 name 里第 which 条（从 0 数）直接调用之前最近一次 LOAD 的整型常量 */
-static woort_Int _call_arg_of(const char* name, _Build build, _Before before, int level, size_t which)
+static woort_Int _call_arg_of(const char* name, Build build, Before before, int level, size_t which)
 {
-    _Module m;
+    Module m;
     const int saved = g_woort_settings.m_optimize_inline_call;
     g_woort_settings.m_optimize_inline_call = level;
 
@@ -365,7 +365,7 @@ static woort_Int _call_arg_of(const char* name, _Build build, _Before before, in
     g_woort_settings.m_optimize_inline_call = saved;
 
     woort_Int value = INT64_MIN;
-    const _Fn* const fn = _decoded(&m, name);
+    const Fn* const fn = _decoded(&m, name);
     if (fn == NULL)
         _fail("%s not decoded", name);
     else
@@ -380,10 +380,10 @@ static woort_Int _call_arg_of(const char* name, _Build build, _Before before, in
  * 被调方函数体里那次带运行期展开的调用内联之后落在 main 里；内联前后 main 的调用条数相同
  * （少一次对被调方的调用，多一次它函数体里的调用），所以看这种指令在不在。
  */
-static long long _unpack_count(_Build build, _Before before, int level)
+static long long _unpack_count(Build build, Before before, int level)
 {
     g_run_tag = "unpack count";
-    _Module m;
+    Module m;
     const int saved = g_woort_settings.m_optimize_inline_call;
     g_woort_settings.m_optimize_inline_call = level;
 
@@ -392,7 +392,7 @@ static long long _unpack_count(_Build build, _Before before, int level)
     g_woort_settings.m_optimize_inline_call = saved;
 
     long long unpacks = -1;
-    const _Fn* const fn = _decoded(&m, "main");
+    const Fn* const fn = _decoded(&m, "main");
     if (fn == NULL)
         _fail("main not decoded");
     else
@@ -404,8 +404,8 @@ static long long _unpack_count(_Build build, _Before before, int level)
 
 /* 在指定挡位下跑解释器与 JIT，核对单元素结果；jit_linked 报告 JIT 是否生效 */
 /* _run_both 只接受 build：把 before 钩子和挡位包进 build 里 */
-static _Build g_run_build;
-static _Before g_run_before;
+static Build g_run_build;
+static Before g_run_before;
 
 static void _build_with_before(woort_IRv2Compiler* c)
 {
@@ -415,7 +415,7 @@ static void _build_with_before(woort_IRv2Compiler* c)
 }
 
 /* 在给定挡位下跑解释器与 JIT 两遍，核对单元素结果（公共的 _run_both 会报告 JIT 是否生效） */
-static void _run_at(const char* tag, int level, _Build build, _Before before, long long expected)
+static void _run_at(const char* tag, int level, Build build, Before before, long long expected)
 {
     char run_tag[64];
     (void)snprintf(run_tag, sizeof(run_tag), "%s(level %d)", tag, level);
@@ -432,7 +432,7 @@ static void _run_at(const char* tag, int level, _Build build, _Before before, lo
 }
 
 /* 在给定挡位下跑一个应该 panic 的程序（解释器）：状态是 ABORTED，原因与 reason 相符 */
-static void _expect_panic_at(const char* tag, _Build build, _Before before, int level, int reason)
+static void _expect_panic_at(const char* tag, Build build, Before before, int level, int reason)
 {
     const int failures_before = g_failures;
     g_run_tag = tag;
@@ -580,8 +580,8 @@ static void _check_levels(void)
     _check_int("default level (debug)", g_woort_settings.m_optimize_inline_call, WOORT_SETTING_INLINE_CALL_OFF);
 #endif
 
-    static const _Expect main_call[] = { { "main", _CALLS_ANY }, _ENDexpect };
-    static const _Expect main_inlined[] = { { "main", 0 }, _ENDexpect };
+    static const Expect main_call[] = { { "main", _CALLS_ANY }, _ENDexpect };
+    static const Expect main_inlined[] = { { "main", 0 }, _ENDexpect };
 
     /* 没有标注：挡位 0、1 不内联，挡位 2 内联 */
     _expect_calls("default", _build_levels, NULL, 0, main_call);
@@ -604,8 +604,8 @@ static void _check_levels(void)
     _expect_calls("never", _build_levels, _before_never, 2, main_call);
 
     /* 两个被调方各带各的标注：g 标 MARKED 内联，h 标 NEVER 在任何挡位下都留着 */
-    static const _Expect two[] = { { "main", _CALLS_ANY }, _ENDexpect };
-    static const _Expect two_inlined[] = { { "main", 0 }, _ENDexpect };
+    static const Expect two[] = { { "main", _CALLS_ANY }, _ENDexpect };
+    static const Expect two_inlined[] = { { "main", 0 }, _ENDexpect };
     _expect_calls("two callees", _build_two, _before_two, 1, two);
     _expect_calls("two callees", _build_two, _before_two, 2, two);
 
@@ -927,14 +927,14 @@ static void _check_shapes(void)
 {
     const int failures_before = g_failures;
 
-    static const _Expect main_inlined[] = { { "main", 0 }, _ENDexpect };
+    static const Expect main_inlined[] = { { "main", 0 }, _ENDexpect };
 
     _expect_calls("single", _build_single, _before_mark_all, 1, main_inlined);
     _expect_calls("multi", _build_multi, _before_mark_all, 1, main_inlined);
     _expect_calls("join", _build_join, _before_mark_all, 1, main_inlined);
     _expect_calls("void", _build_void, _before_mark_all, 1, main_inlined);
     /* twice 进了 main，main 里留下它那两条对 put 的调用；put 没有标注，twice 自己不变 */
-    static const _Expect void_nested[] = { { "main", 2 }, { "twice", 2 }, _ENDexpect };
+    static const Expect void_nested[] = { { "main", 2 }, { "twice", 2 }, _ENDexpect };
     _expect_calls("void nested", _build_void_nested, _before_mark_all, 1, void_nested);
     _expect_calls("loop", _build_loop, _before_mark_all, 1, main_inlined);
     _expect_calls("var entry", _build_var_entry, _before_mark_all, 1, main_inlined);
@@ -956,7 +956,7 @@ static void _check_shapes(void)
      * 内联时它跟着克隆出来的调用：twice 里两次对 put 的调用进了 main，main 里共三个——原来那一次加两个克隆。
      */
     {
-        _Module m;
+        Module m;
         const int saved = g_woort_settings.m_optimize_inline_call;
         g_woort_settings.m_optimize_inline_call = 1;
         g_run_tag = "void nested: values";
@@ -970,7 +970,7 @@ static void _check_shapes(void)
 
     /* 没有 RET 的被调方：调用点之后的代码不可达，程序在 panic 处结束 */
     /* panic 之后的 RET 在 IR 里是可达的（panic 不是终结指令）：照常内联，调用点之后的代码仍在 */
-    static const _Expect noreturn[] = { { "main", 0 }, _ENDexpect };
+    static const Expect noreturn[] = { { "main", 0 }, _ENDexpect };
     _expect_calls("noreturn", _build_noreturn, _before_mark_all, 1, noreturn);
 
     /* 程序在 panic 处结束 */
@@ -1022,12 +1022,12 @@ static void _check_nested(void)
     const int failures_before = g_failures;
 
     /* 多层：先内联 leaf 进 mid，再内联 mid（已经含有 leaf 的函数体）进 top，最后进 main */
-    static const _Expect chain[] = { { "mid", 0 }, { "top", 0 }, { "main", 0 }, { "leaf", 0 }, _ENDexpect };
+    static const Expect chain[] = { { "mid", 0 }, { "top", 0 }, { "main", 0 }, { "leaf", 0 }, _ENDexpect };
     _expect_calls("chain", _build_chain, _before_mark_all, 1, chain);
     _run_at("chain", 1, _build_chain, _before_mark_all, 6);
 
     /* 菱形：leaf 分别内联进 left 和 right，再各自内联进 main */
-    static const _Expect diamond[] = { { "left", 0 }, { "right", 0 }, { "main", 0 }, _ENDexpect };
+    static const Expect diamond[] = { { "left", 0 }, { "right", 0 }, { "main", 0 }, _ENDexpect };
     _expect_calls("diamond", _build_diamond, _before_mark_all, 1, diamond);
     _run_at("diamond", 1, _build_diamond, _before_mark_all, 13);
 
@@ -1170,10 +1170,10 @@ static void _build_recursive_merge_chains(woort_IRv2Compiler* c)
 }
 
 /* 展开多少层都只剩一次调用；数保留的条件分支才能分开没展开、恰好展开和过度展开。 */
-static void _check_recursive_inline_shape(const _Module* m, const char* name, const char* target, size_t expected_branches)
+static void _check_recursive_inline_shape(const Module* m, const char* name, const char* target, size_t expected_branches)
 {
-    const _Fn* const fn = _decoded(m, name);
-    const _Fn* const callee = _decoded(m, target);
+    const Fn* const fn = _decoded(m, name);
+    const Fn* const callee = _decoded(m, target);
     if (fn == NULL || callee == NULL)
     {
         _fail("%s or %s not decoded", name, target);
@@ -1206,7 +1206,7 @@ static void _check_recursive_inline_shape(const _Module* m, const char* name, co
 
 static void _check_mutual_heuristic(int level)
 {
-    _Module m;
+    Module m;
     g_run_tag = level == 0 ? "mutual heuristic(level 0)" : "mutual heuristic(level 2)";
     const int saved = g_woort_settings.m_optimize_inline_call;
     g_woort_settings.m_optimize_inline_call = level;
@@ -1222,7 +1222,7 @@ static void _check_mutual_heuristic(int level)
 
 static void _check_recursive_merge_chains(void)
 {
-    _Module m;
+    Module m;
     g_run_tag = "recursive merge chains";
     const int saved = g_woort_settings.m_optimize_inline_call;
     g_woort_settings.m_optimize_inline_call = 2;
@@ -1592,14 +1592,14 @@ static void _check_guards(void)
 {
     const int failures_before = g_failures;
 
-    static const _Expect main_call[] = { { "main", _CALLS_ANY }, _ENDexpect };
-    static const _Expect main_one_call[] = { { "main", 1 }, _ENDexpect };   /* 恰好一次调用 */
+    static const Expect main_call[] = { { "main", _CALLS_ANY }, _ENDexpect };
+    static const Expect main_one_call[] = { { "main", 1 }, _ENDexpect };   /* 恰好一次调用 */
     /*
      * 互递归各展开一层：even 先处理，内联 odd 之后 even 里留着展开出来的 odd 里的 even；
      * odd 再处理，内联的是 even 此刻的函数体（已含 odd 的一层），展开出来的 even 里的 even、odd 里的 odd 都停——
      * odd 里留着恰好一次调用。
      */
-    static const _Expect mutual_calls[] = { { "even", 1 }, { "odd", 1 }, _ENDexpect };
+    static const Expect mutual_calls[] = { { "even", 1 }, { "odd", 1 }, _ENDexpect };
 
     /*
      * 递归只展开一层：down 自己调自己的那处是正在内联自身，停；main 里的 down 展开一层，
@@ -1639,7 +1639,7 @@ static void _check_guards(void)
         _call_arg_of("main", _build_recursive_nested, _before_always_all, 0, 0), 49);
 
     /* 三个函数的环：每个函数各留下有限次调用，不会一直展开 */
-    static const _Expect cycle3_calls[] = { { "a", 1 }, { "b", 1 }, { "c", 1 }, { "main", 1 }, _ENDexpect };
+    static const Expect cycle3_calls[] = { { "a", 1 }, { "b", 1 }, { "c", 1 }, { "main", 1 }, _ENDexpect };
     _expect_calls("cycle3", _build_cycle3, _before_always_all, 0, cycle3_calls);
 
     /* 递归体里的普通叶子照常内联，带进来的 down 调用停：main 里只剩 down(3 - 1) */
@@ -1651,7 +1651,7 @@ static void _check_guards(void)
      * 斐波那契：fib(10) 展开一层，main 里是 fib(9) + fib(8) 两条调用，链都是 {fib}，都停。
      * 两条调用在指令流里的先后由 lowering 定，只核对两条实参合起来是 {9, 8}。
      */
-    static const _Expect main_two_calls[] = { { "main", 2 }, _ENDexpect };
+    static const Expect main_two_calls[] = { { "main", 2 }, _ENDexpect };
     _expect_calls("fib", _build_fib, _before_always_all, 0, main_two_calls);
     {
         const long long first = _call_arg_of("main", _build_fib, _before_always_all, 0, 0);
@@ -1664,7 +1664,7 @@ static void _check_guards(void)
      * 处理顺序 down → p → q → main：main 内联 p、q 之后，带进来的 down 调用链是 {down, p} 与 {down, q}，都停。
      * 实参是 p、q 自己的参数减一，不是常量，这里只核对调用次数。
      */
-    static const _Expect two_callers_calls[] = { { "p", 1 }, { "q", 1 }, { "main", 2 }, _ENDexpect };
+    static const Expect two_callers_calls[] = { { "p", 1 }, { "q", 1 }, { "main", 2 }, _ENDexpect };
     _expect_calls("two callers", _build_two_callers, _before_always_all, 0, two_callers_calls);
 
     /* main 自己写了两次 down：两次都展开，留 down(2) 与 down(4) */
@@ -1679,7 +1679,7 @@ static void _check_guards(void)
     /* 变参、捕获、展开实参：硬门禁 */
     _expect_calls("variadic", _build_variadic, _before_always_all, 2, main_call);
     /* 带捕获的函数只能经闭包调用（call_value），那不是内联的目标：main 里留着 CALLS */
-    static const _Expect captured_calls[] = { { "main", _CALLS_ANY }, _ENDexpect };
+    static const Expect captured_calls[] = { { "main", _CALLS_ANY }, _ENDexpect };
     _expect_calls("captured", _build_captured, _before_always_all, 2, captured_calls);
 
     /* 直接 call 带捕获的函数（硬门禁）：即使标 ALWAYS 也不内联，只看形状 */
@@ -1704,7 +1704,7 @@ static void _check_guards(void)
     /* once / debug_trap：挡位 2 不内联（策略），标 MARKED 在挡位 1 下照常内联 */
     _expect_calls("once", _build_once, NULL, 2, main_call);
     _expect_calls("debug_trap", _build_debugtrap, NULL, 2, main_call);
-    static const _Expect main_inlined[] = { { "main", 0 }, _ENDexpect };
+    static const Expect main_inlined[] = { { "main", 0 }, _ENDexpect };
     _expect_calls("once(marked)", _build_once, _before_mark_all, 1, main_inlined);
     _expect_calls("debug_trap(marked)", _build_debugtrap, _before_mark_all, 1, main_inlined);
 
@@ -1982,11 +1982,11 @@ static void _check_alias_inline(void)
     {
         const char* const tag = level == 0 ? "alias mapping: not inlined" : "alias mapping: inlined";
         g_run_tag = tag;
-        _Module m;
+        Module m;
         g_woort_settings.m_optimize_inline_call = level;
         _compile(&_build_alias_inline, &_before_mark_all, &m);
 
-        const _Fn* const main_fn = _decoded(&m, "main");
+        const Fn* const main_fn = _decoded(&m, "main");
         _check_int("direct calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, level == 0 ? 4 : 0);
         _dispose(&m);
 
@@ -2097,16 +2097,16 @@ static void _build_dead_values(woort_IRv2Compiler* c)
 }
 
 /* main 里除 PUSHRCHK / RET* 之外没有别的指令 */
-static void _expect_only_return(const char* tag, _Build build, _Before before, int level)
+static void _expect_only_return(const char* tag, Build build, Before before, int level)
 {
     g_run_tag = tag;
-    _Module m;
+    Module m;
     const int saved = g_woort_settings.m_optimize_inline_call;
     g_woort_settings.m_optimize_inline_call = level;
     _compile(build, before, &m);
     g_woort_settings.m_optimize_inline_call = saved;
 
-    const _Fn* const main_fn = _decoded(&m, "main");
+    const Fn* const main_fn = _decoded(&m, "main");
     if (main_fn == NULL)
         _fail("%s: main not decoded", tag);
     else
@@ -2119,7 +2119,7 @@ static void _expect_only_return(const char* tag, _Build build, _Before before, i
              * 入口返回单元素向量：算出来的是装箱的常量，LOAD 它、MKVECNP 造向量、RETVS 返回。
              * 这些是返回值约定的固定开销；算术、比较、跳转、装箱一条都不该剩。
              */
-            const _Ins* const ins = &main_fn->m_ins[i];
+            const Ins* const ins = &main_fn->m_ins[i];
             const bool keep = strncmp(text, "PUSHRCHK", 8) == 0 || strncmp(text, "RET", 3) == 0 ||
                 _is_mnemonic(ins, "LOAD") || _is_mnemonic(ins, "MKVECNP");
             others += !keep;
@@ -2136,17 +2136,17 @@ static void _expect_only_return(const char* tag, _Build build, _Before before, i
 }
 
 /* main 里跳转指令的条数 */
-static long long _jump_count(_Build build, _Before before, int level)
+static long long _jump_count(Build build, Before before, int level)
 {
     g_run_tag = "jump count";
-    _Module m;
+    Module m;
     const int saved = g_woort_settings.m_optimize_inline_call;
     g_woort_settings.m_optimize_inline_call = level;
     _compile(build, before, &m);
     g_woort_settings.m_optimize_inline_call = saved;
 
     long long jumps = -1;
-    const _Fn* const main_fn = _decoded(&m, "main");
+    const Fn* const main_fn = _decoded(&m, "main");
     if (main_fn == NULL)
         _fail("main not decoded");
     else
@@ -2217,12 +2217,12 @@ static void _check_simplify(void)
 
         /* 内联之后 main 里没有调用；两次 cast(x, DYN) 折叠成装箱的整数常量，不是装箱的 bool */
         g_run_tag = "fold box: constants";
-        _Module m;
+        Module m;
         g_woort_settings.m_optimize_inline_call = 1;
         _compile(&_build_fold_box, &_before_mark_all, &m);
         g_woort_settings.m_optimize_inline_call = saved;
 
-        const _Fn* const main_fn = _decoded(&m, "main");
+        const Fn* const main_fn = _decoded(&m, "main");
         _check_int("fold box: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
         _check_int("fold box: boxed int 1", _has_boxed_constant(&m, WOORT_IRV2_CONST_BOX_INT, 1), 1);
         _check_int("fold box: boxed bool", _has_boxed_constant(&m, WOORT_IRV2_CONST_BOX_BOOL, 1), 0);
@@ -2237,14 +2237,14 @@ static void _check_simplify(void)
      * 装箱的常量），与三个元素装进向量的三条 BOXDYN 加在一起是 4 条。
      */
     {
-        _Module m;
+        Module m;
         const int saved = g_woort_settings.m_optimize_inline_call;
         g_woort_settings.m_optimize_inline_call = 1;
         g_run_tag = "never read: inlined";
         _compile(&_build_never_read_inline, &_before_mark_all, &m);
         g_woort_settings.m_optimize_inline_call = saved;
 
-        const _Fn* const main_fn = _decoded(&m, "main");
+        const Fn* const main_fn = _decoded(&m, "main");
         _check_int("never read: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
         _check_int("never read: BOXDYN in main", main_fn != NULL ? (long long)_count_mnemonic(main_fn, "BOXDYN") : -1, 4);
         /* 调用方里是自己这个类型的值：REAL、STRING 各一个 */
@@ -2261,14 +2261,14 @@ static void _check_simplify(void)
      * 内联进 main 的块 neg 走不到而被删掉，里面的两次读取在 main 里作废。
      */
     {
-        _Module m;
+        Module m;
         const int saved = g_woort_settings.m_optimize_inline_call;
         g_woort_settings.m_optimize_inline_call = 1;
         g_run_tag = "dead values";
         _compile(&_build_dead_values, &_before_mark_all, &m);
         g_woort_settings.m_optimize_inline_call = saved;
 
-        const _Fn* const main_fn = _decoded(&m, "main");
+        const Fn* const main_fn = _decoded(&m, "main");
         _check_int("dead values: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
         _check_int("dead values: never-read INT values in main",
             _count_values(&m, "main", WOORT_IRv2_VALUE_NEVER_READ, WOORT_IRv2_TYPE_INT), 2);
@@ -2290,13 +2290,13 @@ static void _check_simplify(void)
      * 依赖实参的 a + 6 + b 留在 mix 里运行。
      */
     {
-        _Module m;
+        Module m;
         const int saved_level = g_woort_settings.m_optimize_inline_call;
         g_woort_settings.m_optimize_inline_call = 2;
         _compile(&_build_fold_partial, &_before_never_all, &m);
         g_woort_settings.m_optimize_inline_call = saved_level;
-        const _Fn* const main_fn = _decoded(&m, "main");
-        const _Fn* const mix = _decoded(&m, "mix");
+        const Fn* const main_fn = _decoded(&m, "main");
+        const Fn* const mix = _decoded(&m, "mix");
         if (main_fn == NULL || mix == NULL)
             _fail("no inline: functions not decoded");
         else
@@ -2309,12 +2309,12 @@ static void _check_simplify(void)
         _dispose(&m);
 
         /* 同一个函数内联之后：main 里没有调用，也没有乘法 */
-        _Module inlined;
+        Module inlined;
         const int saved = g_woort_settings.m_optimize_inline_call;
         g_woort_settings.m_optimize_inline_call = 1;
         _compile(&_build_fold_partial, &_before_mark_all, &inlined);
         g_woort_settings.m_optimize_inline_call = saved;
-        const _Fn* const main_inlined = _decoded(&inlined, "main");
+        const Fn* const main_inlined = _decoded(&inlined, "main");
         if (main_inlined == NULL)
             _fail("inlined: main not decoded");
         else
@@ -2322,7 +2322,7 @@ static void _check_simplify(void)
             _check_int("inlined: no call in main", (long long)_direct_calls(main_inlined), 0);
             _check_int("inlined: no multiply in main", (long long)(_count_mnemonic(main_inlined, "MULI") + _count_mnemonic(main_inlined, "CMULI")), 0);
         }
-        const _Fn* const mix_inlined = _decoded(&inlined, "mix");
+        const Fn* const mix_inlined = _decoded(&inlined, "mix");
         if (mix_inlined == NULL)
             _fail("inlined: mix not decoded");
         else
@@ -2378,8 +2378,8 @@ static void _check_budget(void)
 {
     const int failures_before = g_failures;
 
-    static const _Expect inlined[] = { { "main", 0 }, _ENDexpect };
-    static const _Expect not_inlined[] = { { "main", _CALLS_ANY }, _ENDexpect };
+    static const Expect inlined[] = { { "main", 0 }, _ENDexpect };
+    static const Expect not_inlined[] = { { "main", _CALLS_ANY }, _ENDexpect };
 
     /* 极小叶子（<= 6 条）：内联 */
     g_ops = 6;

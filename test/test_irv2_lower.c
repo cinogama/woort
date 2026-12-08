@@ -44,30 +44,30 @@
 
 /* ========== 解码一个函数 ========== */
 
-typedef struct _Ins
+typedef struct Ins
 {
     const woort_Bytecode* m_code;   /* 指令的首字 */
     uint32_t m_offset;              /* 首字在代码区里的字偏移 */
     char m_text[128];               /* 反汇编文本 */
 
-} _Ins;
+} Ins;
 
-typedef struct _Fn
+typedef struct Fn
 {
     const woort_IRv2Function* m_function;
-    _Ins* m_ins;
+    Ins* m_ins;
     size_t m_count;
 
-} _Fn;
+} Fn;
 
-typedef struct _Module
+typedef struct Module
 {
     woort_IRv2Compiler* m_compiler;
     woort_CodeEnv* m_cenv;
-    _Fn m_functions[MAX_FUNCTIONS];
+    Fn m_functions[MAX_FUNCTIONS];
     size_t m_count;
 
-} _Module;
+} Module;
 
 static char g_text[128];
 static size_t g_text_length;
@@ -90,7 +90,7 @@ static int _text_callback(const char* fmt, ...)
 }
 
 /* 把函数的字节码解码成指令列表（首字、偏移、反汇编文本） */
-static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, _Fn* fn)
+static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, Fn* fn)
 {
     const woort_Bytecode* p = cenv->m_code_begin + f->m_lir->m_code_offset;
     const woort_Bytecode* const end = p + f->m_lir->m_code_length;
@@ -105,7 +105,7 @@ static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, _Fn*
 
         const woort_Bytecode* const next = _woort_disassembly(p, &_text_callback);
 
-        _Ins* const ins = &fn->m_ins[fn->m_count++];
+        Ins* const ins = &fn->m_ins[fn->m_count++];
         ins->m_code = p;
         ins->m_offset = (uint32_t)(p - cenv->m_code_begin);
         memcpy(ins->m_text, g_text, g_text_length + 1);
@@ -114,18 +114,18 @@ static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, _Fn*
     }
 }
 
-static uint32_t _op(const _Ins* ins)
+static uint32_t _op(const Ins* ins)
 {
     return WOORT_BYTECODE(OP6, ins->m_code[0]);
 }
 
-static uint32_t _mode(const _Ins* ins)
+static uint32_t _mode(const Ins* ins)
 {
     return WOORT_BYTECODE(M2, ins->m_code[0]);
 }
 
 /* 助记符：反汇编文本的第一个词，拷进 out */
-static const char* _mnemonic(const _Ins* ins, char* out, size_t size)
+static const char* _mnemonic(const Ins* ins, char* out, size_t size)
 {
     const char* const text = ins->m_text;
     size_t length = 0;
@@ -141,7 +141,7 @@ static const char* _mnemonic(const _Ins* ins, char* out, size_t size)
     return out;
 }
 
-static bool _is_mnemonic(const _Ins* ins, const char* mnemonic)
+static bool _is_mnemonic(const Ins* ins, const char* mnemonic)
 {
     const size_t length = strlen(mnemonic);
     const char* const text = ins->m_text;
@@ -150,7 +150,7 @@ static bool _is_mnemonic(const _Ins* ins, const char* mnemonic)
         (text[length] == ' ' || text[length] == '\t' || text[length] == '\0');
 }
 
-static size_t _count_op(const _Fn* fn, uint32_t opcode)
+static size_t _count_op(const Fn* fn, uint32_t opcode)
 {
     size_t count = 0;
 
@@ -160,7 +160,7 @@ static size_t _count_op(const _Fn* fn, uint32_t opcode)
     return count;
 }
 
-static size_t _count_mode(const _Fn* fn, uint32_t opcode, uint32_t mode)
+static size_t _count_mode(const Fn* fn, uint32_t opcode, uint32_t mode)
 {
     size_t count = 0;
 
@@ -170,7 +170,7 @@ static size_t _count_mode(const _Fn* fn, uint32_t opcode, uint32_t mode)
     return count;
 }
 
-static size_t _count_mnemonic(const _Fn* fn, const char* mnemonic)
+static size_t _count_mnemonic(const Fn* fn, const char* mnemonic)
 {
     size_t count = 0;
 
@@ -181,7 +181,7 @@ static size_t _count_mnemonic(const _Fn* fn, const char* mnemonic)
 }
 
 /* 反汇编文本里第 which 个「[SB n]」的 n（which 从 0 数） */
-static bool _sb_offset(const _Ins* ins, uint32_t which, int32_t* out)
+static bool _sb_offset(const Ins* ins, uint32_t which, int32_t* out)
 {
     const char* p = ins->m_text;
 
@@ -201,7 +201,7 @@ static bool _sb_offset(const _Ins* ins, uint32_t which, int32_t* out)
 }
 
 /* 反汇编文本里最后一个「[SB n]」的 n */
-static bool _last_sb_offset(const _Ins* ins, int32_t* out)
+static bool _last_sb_offset(const Ins* ins, int32_t* out)
 {
     int32_t value = 0;
     bool found = false;
@@ -224,7 +224,7 @@ static bool _last_sb_offset(const _Ins* ins, int32_t* out)
  * 写槽指令的目的地：MOV / LOAD 的目的地是文本里第一个 [SB n]，
  * 算术与装箱的是最后一个（CADDI 这种复合形式只有一处，两种取法相同）。
  */
-static bool _dst_offset(const _Ins* ins, int32_t* out)
+static bool _dst_offset(const Ins* ins, int32_t* out)
 {
     const uint32_t opcode = _op(ins);
 
@@ -233,13 +233,13 @@ static bool _dst_offset(const _Ins* ins, int32_t* out)
         : _last_sb_offset(ins, out);
 }
 
-static const char* _name(const _Fn* fn)
+static const char* _name(const Fn* fn)
 {
     return fn->m_function->m_name != NULL ? fn->m_function->m_name : "?";
 }
 
 /* 设置环境变量 IRV2_DUMP（函数名，或 all）后，把解码出来的同名函数逐条打印出来 */
-static void _dump(const _Fn* fn)
+static void _dump(const Fn* fn)
 {
     const char* const which = getenv("IRV2_DUMP");
     if (which == NULL)
@@ -257,7 +257,7 @@ static void _dump(const _Fn* fn)
 /* ========== 模块：编译、解码、释放 ========== */
 
 /* 建程序并 finish，把每个函数解码出来；不解码的函数（超过 MAX_FUNCTIONS 个）记一次失败 */
-static void _compile(_Build build, _Module* m)
+static void _compile(Build build, Module* m)
 {
     memset(m, 0, sizeof(*m));
 
@@ -287,8 +287,8 @@ static void _compile(_Build build, _Module* m)
             break;
         }
 
-        _Fn* const fn = &m->m_functions[m->m_count++];
-        fn->m_ins = (_Ins*)malloc(MAX_INSTRUCTIONS * sizeof(_Ins));
+        Fn* const fn = &m->m_functions[m->m_count++];
+        fn->m_ins = (Ins*)malloc(MAX_INSTRUCTIONS * sizeof(Ins));
         if (fn->m_ins == NULL)
         {
             _fail("decoder: out of memory");
@@ -304,7 +304,7 @@ static void _compile(_Build build, _Module* m)
     }
 }
 
-static void _dispose(_Module* m)
+static void _dispose(Module* m)
 {
     for (size_t i = 0; i < m->m_count; ++i)
         free(m->m_functions[i].m_ins);
@@ -315,7 +315,7 @@ static void _dispose(_Module* m)
         woort_IRv2_close(m->m_compiler);
 }
 
-static const _Fn* _decoded(const _Module* m, const char* name)
+static const Fn* _decoded(const Module* m, const char* name)
 {
     for (size_t i = 0; i < m->m_count; ++i)
     {
@@ -336,7 +336,7 @@ static const _Fn* _decoded(const _Module* m, const char* name)
  * 运行期展开压入的一段元素个数未知，只记期间不动深度，到配对的 POPRS 弹回；这期间不允许跳转。
  */
 /* 指令在代码区里的偏移 offset 是第几条指令；不是任何一条的起点时返回 SIZE_MAX */
-static size_t _index_at(const _Fn* fn, uint32_t offset)
+static size_t _index_at(const Fn* fn, uint32_t offset)
 {
     size_t low = 0;
     size_t high = fn->m_count;
@@ -353,7 +353,7 @@ static size_t _index_at(const _Fn* fn, uint32_t offset)
     return low < fn->m_count && fn->m_ins[low].m_offset == offset ? low : SIZE_MAX;
 }
 
-static void _simulate_sp(const _Fn* fn)
+static void _simulate_sp(const Fn* fn)
 {
     char tag[64];
     (void)snprintf(tag, sizeof(tag), "sp(%s)", _name(fn));
@@ -378,7 +378,7 @@ static void _simulate_sp(const _Fn* fn)
 
     for (size_t i = 0; i < fn->m_count; ++i)
     {
-        const _Ins* const ins = &fn->m_ins[i];
+        const Ins* const ins = &fn->m_ins[i];
         const uint32_t op = _op(ins);
         const uint32_t mode = _mode(ins);
         const woort_Bytecode code = ins->m_code[0];
@@ -544,7 +544,7 @@ static void _simulate_sp(const _Fn* fn)
 }
 
 /* 模块里的每个函数都过一遍 sp 模拟 */
-static void _simulate_all(const _Module* m)
+static void _simulate_all(const Module* m)
 {
     for (size_t i = 0; i < m->m_count; ++i)
         _simulate_sp(&m->m_functions[i]);
@@ -555,7 +555,7 @@ static void _simulate_all(const _Module* m)
  * 函数体里另外的 PUSHRCHK（给大消费者临时补差额的）条数是 extra，每条都有 POPR 收回；
  * 带栈检查的单个压栈一共 pushes 条（只有运行期展开的压栈路径才有）。
  */
-static void _check_reserves(const _Fn* fn, size_t reserves, size_t extra, size_t pushes)
+static void _check_reserves(const Fn* fn, size_t reserves, size_t extra, size_t pushes)
 {
     const size_t found = _count_mode(fn, WOORT_OPCODE_PUSHCHK, 0);
     const size_t pops = _count_mode(fn, WOORT_OPCODE_POP, 0);
@@ -579,7 +579,7 @@ static void _check_reserves(const _Fn* fn, size_t reserves, size_t extra, size_t
 }
 
 /* 指令序列与 expected 逐条相同（助记符） */
-static void _expect_sequence(const _Fn* fn, const char* const* expected, size_t count)
+static void _expect_sequence(const Fn* fn, const char* const* expected, size_t count)
 {
     bool same = fn->m_count == count;
 
@@ -783,7 +783,7 @@ static void _check_counts(void)
     static const struct
     {
         const char* m_name;
-        _Build m_build;
+        Build m_build;
         const char* const* m_sequence;
         size_t m_count;
         uint32_t m_window;                  /* 最大的静态操作数个数 */
@@ -804,10 +804,10 @@ static void _check_counts(void)
         g_run_tag = tag;
 
         const int failures_before = g_failures;
-        _Module module;
+        Module module;
         _compile(rows[r].m_build, &module);
 
-        const _Fn* const main = _decoded(&module, "main");
+        const Fn* const main = _decoded(&module, "main");
         if (main == NULL)
         {
             _fail("main not decoded");
@@ -830,7 +830,7 @@ static void _check_counts(void)
             size_t writes = 0;
             for (size_t i = 1; i < main->m_count; ++i)
             {
-                const _Ins* const ins = &main->m_ins[i];
+                const Ins* const ins = &main->m_ins[i];
                 const uint32_t opcode = _op(ins);
 
                 /* 写进窗口的指令：MOV / ADDI / BOXDYN，以及把调用结果直接写进窗口槽的 RESULT */
@@ -1184,7 +1184,7 @@ static void _check_nested_constructs(void)
     g_run_tag = "nested";
     const int failures_before = g_failures;
 
-    _Module module;
+    Module module;
     _compile(&_build_nested_constructs, &module);
 
     if (module.m_count == 0)
@@ -1192,7 +1192,7 @@ static void _check_nested_constructs(void)
 
     for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); ++r)
     {
-        const _Fn* const fn = _decoded(&module, rows[r].m_name);
+        const Fn* const fn = _decoded(&module, rows[r].m_name);
         if (fn == NULL)
             continue;
 
@@ -1206,7 +1206,7 @@ static void _check_nested_constructs(void)
                 (unsigned)reserve, (unsigned)rows[r].m_reserve, (unsigned)rows[r].m_window);
 
         /* 窗口在指令里的范围：寄存器之下，读序 k 的槽在 [SB -(reserve - 1) + k]，读序 0 最深 */
-        const _Ins* const sunk = &fn->m_ins[rows[r].m_sunk];
+        const Ins* const sunk = &fn->m_ins[rows[r].m_sunk];
         int32_t offset = 0;
         if (rows[r].m_sunk >= fn->m_count)
             _fail("nested(%s): no instruction %u for the sunk constructor", rows[r].m_name,
@@ -1367,7 +1367,7 @@ static const char* const g_seq_q_chain[] =
     { "PUSHRCHK", "LOAD", "LOAD", "CALLNWO", "RESULT", "LOAD", "LOAD", "CALLNWO", "RESULT", "RETVS" };
 
 /* 第 index 条指令是 mnemonic，它的目的槽（文本里最后一个 [SB n]）是 slot */
-static void _expect_dst(const _Fn* fn, size_t index, const char* mnemonic, int32_t slot)
+static void _expect_dst(const Fn* fn, size_t index, const char* mnemonic, int32_t slot)
 {
     int32_t offset = 0;
 
@@ -1396,14 +1396,14 @@ static void _check_fold(void)
     g_run_tag = "fold";
     const int failures_before = g_failures;
 
-    _Module module;
+    Module module;
     _compile(&_build_fold, &module);
 
     if (module.m_count == 0)
         _fail("fold: the module was not compiled");
 
     {
-        const _Fn* const fn = _decoded(&module, "q_args");
+        const Fn* const fn = _decoded(&module, "q_args");
         if (fn == NULL)
         {
             _fail("fold: q_args not decoded");
@@ -1436,7 +1436,7 @@ static void _check_fold(void)
     }
 
     {
-        const _Fn* const fn = _decoded(&module, "q_chain");
+        const Fn* const fn = _decoded(&module, "q_chain");
         if (fn == NULL)
         {
             _fail("fold: q_chain not decoded");
@@ -1828,7 +1828,7 @@ static const long long g_expected_sink[16] = {
 };
 
 /* 第 index 条指令前面紧挨着的带栈检查的压栈的条数 */
-static size_t _pushes_before(const _Fn* fn, size_t index)
+static size_t _pushes_before(const Fn* fn, size_t index)
 {
     size_t count = 0;
 
@@ -1842,7 +1842,7 @@ static size_t _pushes_before(const _Fn* fn, size_t index)
 }
 
 /* 助记符是 mnemonic、文本里含 text 的第一条指令；找不到返回 SIZE_MAX */
-static size_t _find_text(const _Fn* fn, const char* mnemonic, const char* text)
+static size_t _find_text(const Fn* fn, const char* mnemonic, const char* text)
 {
     for (size_t i = 0; i < fn->m_count; ++i)
     {
@@ -1894,9 +1894,9 @@ static void _check_atomics(void)
 {
     g_run_tag = "ALOAD before LOAD";
     const int failures = g_failures;
-    _Module m;
+    Module m;
     _compile(&_build_acquire_then_load, &m);
-    const _Fn* const fn = _decoded(&m, "main");
+    const Fn* const fn = _decoded(&m, "main");
     if (fn == NULL)
         _fail("ALOAD before LOAD: main not decoded");
     else
@@ -1914,7 +1914,7 @@ static void _check_atomics(void)
 }
 
 /* 走压栈路径的消费者：紧挨在它前面的正好是 pushes 条带栈检查的压栈 */
-static void _check_push_consumer(const _Fn* fn, size_t consumer, size_t pushes)
+static void _check_push_consumer(const Fn* fn, size_t consumer, size_t pushes)
 {
     if (consumer == SIZE_MAX)
     {
@@ -1938,12 +1938,12 @@ static void _check_limits(void)
     g_run_tag = "limits";
     const int failures_before = g_failures;
 
-    _Module module;
+    Module module;
     _compile(&_build_sink, &module);
 
-    const _Fn* const main = _decoded(&module, "main");
-    const _Fn* const caps_sum = _decoded(&module, "caps_sum");
-    const _Fn* const sum130 = _decoded(&module, "sum130");
+    const Fn* const main = _decoded(&module, "main");
+    const Fn* const caps_sum = _decoded(&module, "caps_sum");
+    const Fn* const sum130 = _decoded(&module, "sum130");
     if (main == NULL || caps_sum == NULL || sum130 == NULL)
     {
         _fail("a function of the sink program was not decoded");
@@ -2115,7 +2115,7 @@ static const long long g_expected_cast_cond[2] = { 1, 0 };
 static const long long g_expected_cast_loop[3] = { 15, 0, 3 };
 
 /* fn 里某种主指令恰好 expected 条 */
-static void _expect_op(const _Fn* fn, const char* what, uint32_t opcode, size_t expected)
+static void _expect_op(const Fn* fn, const char* what, uint32_t opcode, size_t expected)
 {
     const size_t found = _count_op(fn, opcode);
     if (found != expected)
@@ -2123,7 +2123,7 @@ static void _expect_op(const _Fn* fn, const char* what, uint32_t opcode, size_t 
 }
 
 /* fn 里助记符为 mnemonic 的指令恰好 expected 条 */
-static void _expect_mnemonic(const _Fn* fn, const char* mnemonic, size_t expected)
+static void _expect_mnemonic(const Fn* fn, const char* mnemonic, size_t expected)
 {
     const size_t found = _count_mnemonic(fn, mnemonic);
     if (found != expected)
@@ -2131,7 +2131,7 @@ static void _expect_mnemonic(const _Fn* fn, const char* mnemonic, size_t expecte
 }
 
 /* 没有落单的比较，也没有不带比较的条件跳转：比较都融进了 JFDCMP / JBCKCMP */
-static void _expect_fused_compare(const _Fn* fn)
+static void _expect_fused_compare(const Fn* fn)
 {
     _expect_mnemonic(fn, "LTI", 0);
     _expect_op(fn, "JFWDCND", WOORT_OPCODE_JFWDCND, 0);
@@ -2143,10 +2143,10 @@ static void _check_fusion(void)
     g_run_tag = "fusion";
     const int failures_before = g_failures;
 
-    _Module module;
+    Module module;
     _compile(&_build_fusion, &module);
 
-    const _Fn* const max = _decoded(&module, "max");
+    const Fn* const max = _decoded(&module, "max");
     if (max == NULL)
         _fail("max not decoded");
     else
@@ -2169,10 +2169,10 @@ static void _check_fusion(void)
 
     const int loop_failures = g_failures;
 
-    _Module loop;
+    Module loop;
     _compile(&_build_loop_vec, &loop);
 
-    const _Fn* const main = _decoded(&loop, "main");
+    const Fn* const main = _decoded(&loop, "main");
     if (main == NULL)
     {
         _fail("main not decoded");
@@ -2201,10 +2201,10 @@ static void _check_fusion(void)
     const int cast_failures = g_failures;
     g_run_tag = "fusion(cast)";
 
-    _Module cast_module;
+    Module cast_module;
     _compile(&_build_cast_cond, &cast_module);
 
-    const _Fn* const nonzero = _decoded(&cast_module, "nonzero");
+    const Fn* const nonzero = _decoded(&cast_module, "nonzero");
     if (nonzero == NULL)
         _fail("nonzero not decoded");
     else
@@ -2232,10 +2232,10 @@ static void _check_fusion(void)
     const int cast_loop_failures = g_failures;
     g_run_tag = "fusion(cast loop)";
 
-    _Module cast_loop;
+    Module cast_loop;
     _compile(&_build_cast_loop, &cast_loop);
 
-    const _Fn* const down = _decoded(&cast_loop, "down");
+    const Fn* const down = _decoded(&cast_loop, "down");
     if (down == NULL)
         _fail("down not decoded");
     else
@@ -2310,7 +2310,7 @@ static const long long g_expected_debug[2] = { 45, 10 };
  * 值算在临时槽里再搬回 home（一条读了 home 的加法紧跟一条 MOV home = 结果），
  * 或者值直接算进 home（复合形式 [home] += …，见 LIR 的单用途结果的 MOV 并进生产者）。
  */
-static size_t _count_write_backs(const _Fn* fn, int32_t home)
+static size_t _count_write_backs(const Fn* fn, int32_t home)
 {
     size_t count = 0;
 
@@ -2340,7 +2340,7 @@ static size_t _count_write_backs(const _Fn* fn, int32_t home)
         if (i + 1 >= fn->m_count || !_sb_offset(&fn->m_ins[i], 2, &result))
             continue;
 
-        const _Ins* const next = &fn->m_ins[i + 1];
+        const Ins* const next = &fn->m_ins[i + 1];
         count += _op(next) == WOORT_OPCODE_MOV && _sb_offset(next, 0, &move_dst) &&
             _sb_offset(next, 1, &move_src) && move_dst == home && move_src == result;
     }
@@ -2349,7 +2349,7 @@ static size_t _count_write_backs(const _Fn* fn, int32_t home)
 }
 
 /* fn 里复合形式的算术指令直接以 home 为目的地的条数 */
-static size_t _count_compound_into(const _Fn* fn, int32_t home)
+static size_t _count_compound_into(const Fn* fn, int32_t home)
 {
     size_t count = 0;
 
@@ -2372,10 +2372,10 @@ static void _check_debug(void)
     g_run_tag = "debug";
     const int failures_before = g_failures;
 
-    _Module debug;
+    Module debug;
     _compile(&_build_debug, &debug);
 
-    const _Fn* const main = _decoded(&debug, "main");
+    const Fn* const main = _decoded(&debug, "main");
     if (main == NULL)
     {
         _fail("main not decoded");
@@ -2425,10 +2425,10 @@ static void _check_debug(void)
 
     _dispose(&debug);
 
-    _Module ssa;
+    Module ssa;
     _compile(&_build_debug_loop, &ssa);
 
-    const _Fn* const plain = _decoded(&ssa, "main");
+    const Fn* const plain = _decoded(&ssa, "main");
     if (plain == NULL)
     {
         _fail("main not decoded");
@@ -2502,10 +2502,10 @@ static void _check_debug_home(void)
     g_run_tag = "debug home";
     const int failures_before = g_failures;
 
-    _Module module;
+    Module module;
     _compile(&_build_debug_home, &module);
 
-    const _Fn* const main = _decoded(&module, "main");
+    const Fn* const main = _decoded(&module, "main");
     if (main == NULL)
     {
         _fail("main not decoded");
@@ -2533,7 +2533,7 @@ static void _check_debug_home(void)
 
             for (size_t i = 0; i < main->m_count; ++i)
             {
-                const _Ins* const ins = &main->m_ins[i];
+                const Ins* const ins = &main->m_ins[i];
                 int32_t slot = 0;
 
                 stores += _op(ins) == WOORT_OPCODE_LOAD && _sb_offset(ins, 0, &slot) && slot == home;
@@ -3193,7 +3193,7 @@ static void _build_cas(woort_IRv2Compiler* c)
 static const long long g_expected_cas[9] = { 7, 5, 7, 7, 7, 5, 5, 9, 9 };
 
 /* fn 里那条 CAS 的 DESIRED 与 EXPECTED 是同一个槽：1 是，0 不是，-1 没有这条指令 */
-static int _cas_same_slot(const _Fn* fn)
+static int _cas_same_slot(const Fn* fn)
 {
     for (size_t k = 0; k < fn->m_count; ++k)
     {
@@ -3214,7 +3214,7 @@ static int _cas_same_slot(const _Fn* fn)
 }
 
 /* fn 里助记符为 mnemonic 的一元指令（操作数与目的地是它仅有的两个 [SB n]）就地写的恰好 expected 条 */
-static void _expect_in_place(const _Fn* fn, const char* mnemonic, size_t expected)
+static void _expect_in_place(const Fn* fn, const char* mnemonic, size_t expected)
 {
     size_t found = 0;
 
@@ -3237,10 +3237,10 @@ static void _check_ssa_exit(void)
     g_run_tag = "ssa exit";
     const int failures_before = g_failures;
 
-    _Module leib;
+    Module leib;
     _compile(&_build_leib, &leib);
 
-    const _Fn* const f = _decoded(&leib, "leib");
+    const Fn* const f = _decoded(&leib, "leib");
     if (f == NULL)
         _fail("leib not decoded");
     else
@@ -3265,10 +3265,10 @@ static void _check_ssa_exit(void)
 
     const int fk_failures = g_failures;
 
-    _Module fk;
+    Module fk;
     _compile(&_build_fk, &fk);
 
-    const _Fn* const g = _decoded(&fk, "fk");
+    const Fn* const g = _decoded(&fk, "fk");
     if (g == NULL)
         _fail("fk not decoded");
     else
@@ -3294,10 +3294,10 @@ static void _check_ssa_exit(void)
 
     const int fk2_failures = g_failures;
 
-    _Module fk2;
+    Module fk2;
     _compile(&_build_fk2, &fk2);
 
-    const _Fn* const h = _decoded(&fk2, "fk2");
+    const Fn* const h = _decoded(&fk2, "fk2");
     if (h == NULL)
         _fail("fk2 not decoded");
     else
@@ -3323,11 +3323,11 @@ static void _check_ssa_exit(void)
 
     const int cas_failures = g_failures;
 
-    _Module cas;
+    Module cas;
     _compile(&_build_cas, &cas);
 
-    const _Fn* const k = _decoded(&cas, "cas_new");
-    const _Fn* const o = _decoded(&cas, "cas_old");
+    const Fn* const k = _decoded(&cas, "cas_new");
+    const Fn* const o = _decoded(&cas, "cas_old");
     if (k == NULL || o == NULL)
         _fail("cas_new / cas_old not decoded");
     else
@@ -3389,9 +3389,9 @@ static void _check_field_encoding(void)
 
     g_run_tag = "field encoding";
     const int failures_before = g_failures;
-    _Module module;
+    Module module;
     _compile(&_build_field_encoding, &module);
-    const _Fn* const fn = _decoded(&module, "field_encoding");
+    const Fn* const fn = _decoded(&module, "field_encoding");
     if (fn == NULL)
         _fail("field_encoding not decoded");
     else
@@ -3400,7 +3400,7 @@ static void _check_field_encoding(void)
         size_t fields = 0;
         for (size_t i = 0; i < fn->m_count; ++i)
         {
-            const _Ins* const ins = &fn->m_ins[i];
+            const Ins* const ins = &fn->m_ins[i];
             const uint32_t op = _op(ins);
             const uint32_t mode = _mode(ins);
             const woort_Bytecode bc = ins->m_code[0];
@@ -3469,9 +3469,9 @@ static void _check_index_encoding(void)
 {
     g_run_tag = "index encoding";
     const int failures_before = g_failures;
-    _Module module;
+    Module module;
     _compile(&_build_index_encoding, &module);
-    const _Fn* const fn = _decoded(&module, "index_encoding");
+    const Fn* const fn = _decoded(&module, "index_encoding");
     if (fn == NULL)
         _fail("index_encoding not decoded");
     else
@@ -3485,7 +3485,7 @@ static void _check_index_encoding(void)
         size_t loads = 0;
         for (size_t i = 0; i < fn->m_count; ++i)
         {
-            const _Ins* const ins = &fn->m_ins[i];
+            const Ins* const ins = &fn->m_ins[i];
             if (strncmp(ins->m_text, "LDID", 4) != 0)
                 continue;
             if (loads >= count || !_is_mnemonic(ins, expected[loads]))

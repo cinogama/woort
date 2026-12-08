@@ -249,7 +249,7 @@ WOORT_NODISCARD bool _woort_SourceMap_find_by_line(
 }
 
 /* 按字节码偏移升序回调所有覆盖指定行的条目 */
-WOORT_NODISCARD static bool _SourceMap_visit_covering(
+WOORT_NODISCARD static bool _source_map_visit_covering(
     const woort_SourceMap* map,
     const char* filepath,
     uint32_t line,
@@ -291,7 +291,7 @@ WOORT_NODISCARD bool _woort_SourceMap_foreach_by_line(
 
     assert(map->m_entries != NULL);
 
-    if (_SourceMap_visit_covering(map, filepath, line, callback, user_data))
+    if (_source_map_visit_covering(map, filepath, line, callback, user_data))
         return true;
 
     /*
@@ -330,5 +330,5 @@ WOORT_NODISCARD bool _woort_SourceMap_foreach_by_line(
     else
         return false; /* 该文件无任何条目 */
 
-    return _SourceMap_visit_covering(map, filepath, line, callback, user_data);
+    return _source_map_visit_covering(map, filepath, line, callback, user_data);
 }

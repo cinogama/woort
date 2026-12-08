@@ -46,7 +46,7 @@ typedef struct woort_CodeEnv_Code
 
 } woort_CodeEnv_Code;
 
-static void _CodeEnv_dejit(woort_CodeEnv* cenv);
+static void _codeenv_dejit(woort_CodeEnv* cenv);
 
 WOORT_NODISCARD static bool _extern_constants_free_key(
     const void* key,
@@ -103,14 +103,14 @@ WOORT_NODISCARD static bool _codeenv_unjit_callback(
 
     _woort_CodeEnv_lock_state(code_env);
     {
-        _CodeEnv_dejit(code_env);
+        _codeenv_dejit(code_env);
     }
     _woort_CodeEnv_unlock_state(code_env);
 
     return true;
 }
 
-struct _CodeEnv_Foreach_Ctx {
+struct CodeEnv_Foreach_Ctx {
     woort_CodeEnv_ForeachCallback m_callback;
     void* m_user_data;
 };
@@ -119,13 +119,13 @@ WOORT_NODISCARD static bool _codeenv_foreach_callback(
     const void* key, void* value, void* user_data)
 {
     (void)key;
-    struct _CodeEnv_Foreach_Ctx* ctx =
-        (struct _CodeEnv_Foreach_Ctx*)user_data;
+    struct CodeEnv_Foreach_Ctx* ctx =
+        (struct CodeEnv_Foreach_Ctx*)user_data;
     woort_CodeEnv* const code_env = *(woort_CodeEnv**)value;
     return ctx->m_callback(code_env, ctx->m_user_data);
 }
 
-static void _CodeEnv_PDB_init(woort_CodeEnv_PDB* pdb)
+static void _codeenv_pdb_init(woort_CodeEnv_PDB* pdb)
 {
     pdb->m_source_map.m_entries = NULL;
     pdb->m_source_map.m_entry_count = 0;
@@ -149,7 +149,7 @@ WOORT_NODISCARD static bool _local_var_bucket_deinit_cb(
     return true;
 }
 
-static void _CodeEnv_PDB_deinit(woort_CodeEnv_PDB* pdb)
+static void _codeenv_pdb_deinit(woort_CodeEnv_PDB* pdb)
 {
     free(pdb->m_source_map.m_entries);
     pdb->m_source_map.m_entries = NULL;
@@ -164,7 +164,7 @@ static void _CodeEnv_PDB_deinit(woort_CodeEnv_PDB* pdb)
     _woort_vector_deinit(&pdb->m_static_var_debug_info);
 }
 
-static void _CodeEnv_GC_mark_code(const woort_GCUnit* unit)
+static void _codeenv_gc_mark_code(const woort_GCUnit* unit)
 {
     const woort_CodeEnv_Code* const code = (const woort_CodeEnv_Code*)unit;
     assert(code->m_gc_unit.m_proxy == &g_codeenv_global_ctx->m_code_proxy);
@@ -172,7 +172,7 @@ static void _CodeEnv_GC_mark_code(const woort_GCUnit* unit)
     _woort_mem_mark_unit_head(code->m_code_env);
 }
 
-static void _CodeEnv_GC_destroy_code(woort_GCUnit* unit)
+static void _codeenv_gc_destroy_code(woort_GCUnit* unit)
 {
     woort_CodeEnv_Code* const code = (woort_CodeEnv_Code*)unit;
     const woort_Bytecode* const code_begin = code->m_codes;
@@ -194,7 +194,7 @@ static void _CodeEnv_GC_destroy_code(woort_GCUnit* unit)
         &g_codeenv_global_ctx->m_codeenvs_lock);
 }
 
-static void _CodeEnv_GC_destroy(woort_GCUnit* unit)
+static void _codeenv_gc_destroy(woort_GCUnit* unit)
 {
     woort_CodeEnv* const code_env = (woort_CodeEnv*)unit;
     assert(code_env->m_gc_unit.m_proxy == &g_codeenv_global_ctx->m_env_proxy);
@@ -234,7 +234,7 @@ static void _CodeEnv_GC_destroy(woort_GCUnit* unit)
     if (code_env->m_trap_mutex != NULL)
         _woort_mutex_destroy(code_env->m_trap_mutex);
 
-    _CodeEnv_PDB_deinit(&code_env->m_pdb);
+    _codeenv_pdb_deinit(&code_env->m_pdb);
 
     _woort_vector_deinit(&code_env->m_function_boundaries);
 
@@ -297,12 +297,12 @@ WOORT_NODISCARD bool _woort_CodeEnv_bootup(void)
 
     g_codeenv_global_ctx->m_env_proxy.m_marker = NULL;
     g_codeenv_global_ctx->m_env_proxy.m_destructor =
-        &_CodeEnv_GC_destroy;
+        &_codeenv_gc_destroy;
 
     g_codeenv_global_ctx->m_code_proxy.m_marker =
-        &_CodeEnv_GC_mark_code;
+        &_codeenv_gc_mark_code;
     g_codeenv_global_ctx->m_code_proxy.m_destructor =
-        &_CodeEnv_GC_destroy_code;
+        &_codeenv_gc_destroy_code;
 
     return true;
 }
@@ -365,7 +365,7 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
     code_env_instance->m_code_end =
         code_env_instance->m_code_begin + bytecodes_count;
 
-    _CodeEnv_PDB_init(&code_env_instance->m_pdb);
+    _codeenv_pdb_init(&code_env_instance->m_pdb);
 
     _woort_vector_init(&code_env_instance->m_function_boundaries,
         sizeof(woort_FunctionBoundary));
@@ -453,7 +453,7 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
             &g_codeenv_global_ctx->m_codeenvs_lock);
     }
 
-    /* MF：代码缓冲区被清扫时就从全局表移除这个 CodeEnv（见 _CodeEnv_GC_destroy_code） */
+    /* MF：代码缓冲区被清扫时就从全局表移除这个 CodeEnv（见 _codeenv_gc_destroy_code） */
     woort_GCUnit_init_delay_alloc(MF, codes);
     woort_GCUnit_init_delay_alloc(AF, code_env_instance);
 
@@ -1186,7 +1186,7 @@ void _woort_CodeEnv_foreach(
 {
     _woort_rwspinlock_read_lock(&g_codeenv_global_ctx->m_codeenvs_lock);
 
-    struct _CodeEnv_Foreach_Ctx ctx = { callback, user_data };
+    struct CodeEnv_Foreach_Ctx ctx = { callback, user_data };
     (void)_woort_ordermap_foreach(
         g_codeenv_global_ctx->m_codeenvs,
         &_codeenv_foreach_callback,
@@ -1215,7 +1215,7 @@ WOORT_NODISCARD woort_Opcode_Global _woort_CodeEnv_cidx_for_script_function(
     abort();
 }
 
-static void _CodeEnv_dejit(woort_CodeEnv* cenv)
+static void _codeenv_dejit(woort_CodeEnv* cenv)
 {
     if (!cenv->m_jit_linked)
         return;

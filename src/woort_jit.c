@@ -27,7 +27,7 @@ typedef struct woort_JITContext {
 
 static woort_JITContext g_jit_context;
 
-static void _JIT_set_backend(/* OPTIONAL */ const woort_JIT_Backend* backend);
+static void _jit_set_backend(/* OPTIONAL */ const woort_JIT_Backend* backend);
 
 WOORT_NODISCARD bool _woort_JIT_bootup(bool enable)
 {
@@ -42,11 +42,11 @@ WOORT_NODISCARD bool _woort_JIT_bootup(bool enable)
     if (enable)
     {
 #if defined(WOORT_PLATFORM_X64) && defined(WOORT_JIT_SUPPORT_X64)
-        _JIT_set_backend(&WOORT_JIT_BACKEND_IMPL_X64);
+        _jit_set_backend(&WOORT_JIT_BACKEND_IMPL_X64);
 #elif defined(WOORT_PLATFORM_ARM64)  && defined(WOORT_JIT_SUPPORT_ARM64)
-        _JIT_set_backend(&WOORT_JIT_BACKEND_IMPL_ARM64);
+        _jit_set_backend(&WOORT_JIT_BACKEND_IMPL_ARM64);
 #else
-        /* _JIT_set_backend(NULL); */
+        /* _jit_set_backend(NULL); */
 #endif
     }
 
@@ -62,14 +62,14 @@ void _woort_JIT_shutdown(void)
 #endif
 }
 
-static void _JIT_set_backend(/* OPTIONAL */ const woort_JIT_Backend* backend)
+static void _jit_set_backend(/* OPTIONAL */ const woort_JIT_Backend* backend)
 {
     _woort_rwspinlock_write_lock(&g_jit_context.m_jit_backend_mx);
     g_jit_context.m_jit_backend = backend;
     _woort_rwspinlock_write_unlock(&g_jit_context.m_jit_backend_mx);
 }
 
-WOORT_NODISCARD static /* OPTIONAL */ const woort_JIT_Backend* _JIT_get_backend(void)
+WOORT_NODISCARD static /* OPTIONAL */ const woort_JIT_Backend* _jit_get_backend(void)
 {
     _woort_rwspinlock_read_lock(&g_jit_context.m_jit_backend_mx);
     const woort_JIT_Backend* backend = g_jit_context.m_jit_backend;
@@ -92,7 +92,7 @@ typedef struct woort_JIT_CompileWalkContext
     const woort_HashMap* m_func_map; /* script_function -> CompileFunctionContext */
 } woort_JIT_CompileWalkContext;
 
-WOORT_NODISCARD static bool /* false if break loop. */ _JIT_walk_through_function_to_compile(
+WOORT_NODISCARD static bool /* false if break loop. */ _jit_walk_through_function_to_compile(
     const void* key,
     void* value,
     void* user_data)
@@ -169,7 +169,7 @@ WOORT_NODISCARD static bool /* false if break loop. */ _JIT_walk_through_functio
     return true;
 }
 
-WOORT_NODISCARD static bool /* false if break loop. */ _JIT_drop_compiled_function(
+WOORT_NODISCARD static bool /* false if break loop. */ _jit_drop_compiled_function(
     const void* key,
     void* value,
     void* user_data)
@@ -188,7 +188,7 @@ WOORT_NODISCARD static bool /* false if break loop. */ _JIT_drop_compiled_functi
     return true;
 }
 
-WOORT_NODISCARD static bool /* false if break loop. */ _JIT_collect_jit_function(
+WOORT_NODISCARD static bool /* false if break loop. */ _jit_collect_jit_function(
     const void* key,
     void* value,
     void* user_data)
@@ -214,7 +214,7 @@ WOORT_NODISCARD static bool /* false if break loop. */ _JIT_collect_jit_function
 void _woort_JIT_compile_env(woort_CodeEnv* cenv)
 {
     /* OPTIONAL */const woort_JIT_Backend* const backend =
-        _JIT_get_backend();
+        _jit_get_backend();
 
     if (backend == NULL || cenv->m_jit_drop_code != NULL)
         return;
@@ -299,7 +299,7 @@ void _woort_JIT_compile_env(woort_CodeEnv* cenv)
 
     if (!_woort_hashmap_foreach(
         &jit_compiled_functions_record,
-        _JIT_walk_through_function_to_compile,
+        _jit_walk_through_function_to_compile,
         &walk_ctx))
     {
         jit_compile_result = false;
@@ -309,7 +309,7 @@ void _woort_JIT_compile_env(woort_CodeEnv* cenv)
     /* Fill each record's m_jit_function (stored by pre-assigned index). */
     if (!_woort_hashmap_foreach(
         &jit_compiled_functions_record,
-        _JIT_collect_jit_function,
+        _jit_collect_jit_function,
         cenv->m_jit_functions))
     {
         /* Unreachable: callback always returns true after pre-allocation. */
@@ -365,7 +365,7 @@ _label_jit_failed:
         /* Drop generated codes here. */
         (void)_woort_hashmap_foreach(
             &jit_compiled_functions_record,
-            _JIT_drop_compiled_function,
+            _jit_drop_compiled_function,
             (void*)backend);
 
         /*
@@ -411,7 +411,7 @@ _label_jit_failed:
     _woort_hashmap_deinit(&jit_compiled_functions_record);
 }
 
-static void _JIT_unjit_all_codeenv_when_vm_suspended(void* useless)
+static void _jit_unjit_all_codeenv_when_vm_suspended(void* useless)
 {
     (void)useless;
     _woort_CodeEnv_JIT_unjit_all_envs();
@@ -432,6 +432,6 @@ void _woort_JIT_unjit_all_codeenv(void)
     if (just_unjit)
     {
         _woort_GC_suspend_all_vm_to_do_sth(
-            &_JIT_unjit_all_codeenv_when_vm_suspended, NULL);
+            &_jit_unjit_all_codeenv_when_vm_suspended, NULL);
     }
 }

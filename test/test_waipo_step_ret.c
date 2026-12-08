@@ -1,7 +1,7 @@
 /*
  * test_waipo_step_ret.c
  *
- * 端到端验证调试器单步跨过 RET 时「下一条指令」的计算（_WAIPO_get_next_ip
+ * 端到端验证调试器单步跨过 RET 时「下一条指令」的计算（_waipo_get_next_ip
  * 的 RET 分支）。RET 后的落点是沿调用栈向上、第一个并非从 native 进入的帧的
  * 返回地址：
  *   1. 普通脚本帧（NEAR）：落点是调用者中 CALL 之后的指令；
@@ -345,7 +345,7 @@ static woort_WAIPO_TrapEndBehavior scripted_trap(woort_VMRuntime* vm)
 
 /* ===================================================================== */
 
-typedef enum _TrapMode
+typedef enum TrapMode
 {
     TRAP_MODE_STEP_RET,
     TRAP_MODE_SCRIPTED

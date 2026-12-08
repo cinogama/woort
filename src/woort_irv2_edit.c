@@ -336,7 +336,7 @@ WOORT_NODISCARD bool _woort_IRv2_recount_constants(const woort_IRv2Compiler* c)
  * 定义点不能再指向它。变量读取改成不会被读到的值——lowering 按变量读取的定义点找所在的块，
  * 不再有人读这些值，换成不依赖定义点的种类只是让它有个合法的样子。
  */
-static void _IRv2_detach_values(woort_IRv2Function* f, const woort_IRv2Block* block)
+static void _irv2_detach_values(woort_IRv2Function* f, const woort_IRv2Block* block)
 {
     for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList*)&f->m_values);
          v != NULL; v = (woort_IRv2Value*)_woort_linklist_next(v))
@@ -394,7 +394,7 @@ WOORT_NODISCARD bool _woort_IRv2_remove_unreachable(woort_IRv2Function* f, const
                 terminator ? b->m_terminator : WOORT_IRv2_TERM_NONE, false, operands);
         }
 
-        _IRv2_detach_values(f, b);
+        _irv2_detach_values(f, b);
         _woort_IRv2_dispose_block_contents(b, false);
         ok = _woort_vector_erase_at(&f->m_blocks, i);
 

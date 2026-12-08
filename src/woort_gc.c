@@ -46,18 +46,18 @@ WOORT_NODISCARD bool _woort_GC_Debug_current_thread_in_scope(void)
 }
 #endif
 
-static void _GC_marker_callback(void* unit)
+static void _gc_marker_callback(void* unit)
 {
     woort_GCUnit* gcunit = unit;
     gcunit->m_proxy->m_marker(gcunit);
 }
-static void _GC_destroyer_callback(void* unit)
+static void _gc_destroyer_callback(void* unit)
 {
     woort_GCUnit* gcunit = unit;
     gcunit->m_proxy->m_destructor(gcunit);
 }
 
-WOORT_NODISCARD static bool _GC_walk_through_to_start_gc_vm_mark(
+WOORT_NODISCARD static bool _gc_walk_through_to_start_gc_vm_mark(
     const void* key,
     void* value,
     void* pmark_debug_request)
@@ -83,7 +83,7 @@ WOORT_NODISCARD static bool _GC_walk_through_to_start_gc_vm_mark(
     return true;
 }
 
-static void _GC_mark_vm_proxy(woort_VMRuntime* vm_to_request_gc_mark, bool skip_weak)
+static void _gc_mark_vm_proxy(woort_VMRuntime* vm_to_request_gc_mark, bool skip_weak)
 {
     while (_woort_VMRuntime_request_check(
         vm_to_request_gc_mark,
@@ -133,7 +133,7 @@ static void _GC_mark_vm_proxy(woort_VMRuntime* vm_to_request_gc_mark, bool skip_
 
                     /*
                     NOTE: WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING 已经被 VM 接收
-                        说明此 VM 仍在执行，考虑到：_VMRuntime_handle_gc_check_request_and_mark
+                        说明此 VM 仍在执行，考虑到：_vm_runtime_handle_gc_check_request_and_mark
                         的实现，如果在此时 WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING 被接收，VM 的自
                         我标记阶段将不会执行——这会导致大问题。
 
@@ -187,7 +187,7 @@ static void _GC_mark_vm_proxy(woort_VMRuntime* vm_to_request_gc_mark, bool skip_
     }
 }
 
-WOORT_NODISCARD static bool _GC_walk_through_to_sync_vm_mark(
+WOORT_NODISCARD static bool _gc_walk_through_to_sync_vm_mark(
     const void* key,
     void* value,
     void* user_data)
@@ -198,20 +198,20 @@ WOORT_NODISCARD static bool _GC_walk_through_to_sync_vm_mark(
     woort_VMRuntime* const vm_to_request_gc_mark =
         *(woort_VMRuntime* const*)key;
 
-    _GC_mark_vm_proxy(vm_to_request_gc_mark, true);
+    _gc_mark_vm_proxy(vm_to_request_gc_mark, true);
 
     return true;
 }
 
-static void _GC_stage_switch_sync()
+static void _gc_stage_switch_sync()
 {
     _woort_rwspinlock_write_lock(&g_gc_context.m_gc_stage_switch_lock);
     _woort_rwspinlock_write_unlock(&g_gc_context.m_gc_stage_switch_lock);
 }
 
-static void _GC_start_callback(void)
+static void _gc_start_callback(void)
 {
-    _GC_stage_switch_sync();
+    _gc_stage_switch_sync();
 
     const bool mark_all_vm_debug_break_down =
         !_woort_atomic_flag_test_and_set_explicit(
@@ -222,12 +222,12 @@ static void _GC_start_callback(void)
     {
         (void)_woort_hashmap_foreach(
             &g_gc_context.m_root_vms_to_mark,
-            &_GC_walk_through_to_start_gc_vm_mark,
+            &_gc_walk_through_to_start_gc_vm_mark,
             (void*)&mark_all_vm_debug_break_down);
 
         (void)_woort_hashmap_foreach(
             &g_gc_context.m_root_vms_to_mark,
-            &_GC_walk_through_to_sync_vm_mark,
+            &_gc_walk_through_to_sync_vm_mark,
             NULL);
     }
     _woort_rwspinlock_read_unlock(&g_gc_context.m_root_vms_to_mark_mx);
@@ -235,7 +235,7 @@ static void _GC_start_callback(void)
     _woort_CodeEnv_GC_mark_all_envs();
 }
 
-WOORT_NODISCARD static bool _GC_walk_through_to_sync_finish_mark(
+WOORT_NODISCARD static bool _gc_walk_through_to_sync_finish_mark(
     const void* key,
     void* value,
     void* user_data)
@@ -266,7 +266,7 @@ WOORT_NODISCARD static bool _GC_walk_through_to_sync_finish_mark(
     return true;
 }
 
-WOORT_NODISCARD static bool _GC_walk_through_to_abort_vm(
+WOORT_NODISCARD static bool _gc_walk_through_to_abort_vm(
     const void* key,
     void* value,
     void* user_data)
@@ -287,21 +287,21 @@ WOORT_NODISCARD static bool _GC_walk_through_to_abort_vm(
     return true;
 }
 
-static void _GC_stop_mark_callback(void)
+static void _gc_stop_mark_callback(void)
 {
     _woort_rwspinlock_read_lock(&g_gc_context.m_root_vms_to_mark_mx);
     {
         (void)_woort_hashmap_foreach(
             &g_gc_context.m_root_vms_to_mark,
-            &_GC_walk_through_to_sync_finish_mark,
+            &_gc_walk_through_to_sync_finish_mark,
             NULL);
     }
     _woort_rwspinlock_read_unlock(&g_gc_context.m_root_vms_to_mark_mx);
 
-    _GC_stage_switch_sync();
+    _gc_stage_switch_sync();
 }
 
-static void _GC_after_final_mark_callback(void)
+static void _gc_after_final_mark_callback(void)
 {
     /* NOTE: 并发标记期间，持有者经写屏障完成"首次置灰"的单元，可能在对应
        worker 已结束并行标记排水之后才入队，只能等 final mark 阶段排空并
@@ -312,7 +312,7 @@ static void _GC_after_final_mark_callback(void)
     {
         (void)_woort_hashmap_foreach(
             &g_gc_context.m_not_been_marked_weak_vm,
-            &_GC_walk_through_to_abort_vm,
+            &_gc_walk_through_to_abort_vm,
             NULL);
 
         _woort_hashmap_clear(&g_gc_context.m_not_been_marked_weak_vm);
@@ -320,7 +320,7 @@ static void _GC_after_final_mark_callback(void)
     _woort_spinlock_unlock(&g_gc_context.m_not_been_marked_weak_vm_mx);
 }
 
-static void _GC_thread_entry(void)
+static void _gc_thread_entry(void)
 {
     assert(!WOORT_t_in_gc_external_marking_sync_guard);
     WOORT_t_in_gc_external_marking_sync_guard = true;
@@ -330,13 +330,13 @@ WOORT_NODISCARD bool _woort_GC_bootup(size_t reserving_memory_size)
 {
     if (!_woort_mem_init(
         reserving_memory_size,
-        &_GC_start_callback,
-        &_GC_stop_mark_callback,
-        &_GC_after_final_mark_callback,
-        &_GC_marker_callback,
-        &_GC_destroyer_callback,
-        &_GC_thread_entry,
-        &_GC_thread_entry))
+        &_gc_start_callback,
+        &_gc_stop_mark_callback,
+        &_gc_after_final_mark_callback,
+        &_gc_marker_callback,
+        &_gc_destroyer_callback,
+        &_gc_thread_entry,
+        &_gc_thread_entry))
     {
         return false;
     }
@@ -364,7 +364,7 @@ WOORT_NODISCARD bool _woort_GC_bootup(size_t reserving_memory_size)
 
     return true;
 }
-WOORT_NODISCARD static bool _GC_shutdown_abort_vm_callback(
+WOORT_NODISCARD static bool _gc_shutdown_abort_vm_callback(
     const void* key,
     void* value,
     /* OPTIONAL */ void* user_data)
@@ -388,7 +388,7 @@ typedef struct _woort_GC_shutdown_dump_traces_context
     size_t m_total_vm_count;
 } _woort_GC_shutdown_dump_traces_context;
 
-WOORT_NODISCARD static bool _GC_shutdown_dump_vm_trace_callback(
+WOORT_NODISCARD static bool _gc_shutdown_dump_vm_trace_callback(
     const void* key,
     void* value,
     /* OPTIONAL */ void* user_data)
@@ -458,7 +458,7 @@ void _woort_GC_shutdown(void)
                 /* 向所有存活的 VM 发送 ABORT 请求 */
                 (void)_woort_hashmap_foreach(
                     &g_gc_context.m_root_vms_to_mark,
-                    &_GC_shutdown_abort_vm_callback,
+                    &_gc_shutdown_abort_vm_callback,
                     NULL);
 
                 /* 限速：每秒最多一次警告，且仅在数量变化时输出 */
@@ -479,7 +479,7 @@ void _woort_GC_shutdown(void)
 
                     (void)_woort_hashmap_foreach(
                         &g_gc_context.m_root_vms_to_mark,
-                        &_GC_shutdown_dump_vm_trace_callback,
+                        &_gc_shutdown_dump_vm_trace_callback,
                         &dump_ctx);
 
                     if (dump_ctx.m_total_vm_count > 3)
@@ -556,7 +556,7 @@ typedef struct _woort_GC_ForeachContext
     void* m_user_data;
 } _woort_GC_ForeachContext;
 
-WOORT_NODISCARD static bool _GC_foreach_root_vm_callback_adapter(
+WOORT_NODISCARD static bool _gc_foreach_root_vm_callback_adapter(
     const void* key,
     void* value,
     void* user_data)
@@ -584,7 +584,7 @@ void _woort_GC_foreach_root_vm(
     {
         (void)_woort_hashmap_foreach(
             &g_gc_context.m_root_vms_to_mark,
-            &_GC_foreach_root_vm_callback_adapter,
+            &_gc_foreach_root_vm_callback_adapter,
             &ctx);
     }
     _woort_rwspinlock_read_unlock(&g_gc_context.m_root_vms_to_mark_mx);
@@ -602,7 +602,7 @@ void woort_GC_mark_weak_vm_manually(woort_VMRuntime* vm)
         直接放行是可行的。
     */
 
-    /* NOTE: 此处使用 _GC_mark_vm_proxy 是为了确保：
+    /* NOTE: 此处使用 _gc_mark_vm_proxy 是为了确保：
 
             * 如果 VM 此时恰好进入 dispatch，并且正在自行标记；
 
@@ -614,7 +614,7 @@ void woort_GC_mark_weak_vm_manually(woort_VMRuntime* vm)
         的 Gray2Black 标记流程正确收尾，需要确保此处的标记操作 VM 的
         自行标记总是早于 woort_vm_mark_weak_manually 返回，做一个同步。
     */
-    _GC_mark_vm_proxy(vm, false);
+    _gc_mark_vm_proxy(vm, false);
 }
 
 void woort_GC_mark_droped_env_manually(
@@ -710,7 +710,7 @@ WOORT_NODISCARD bool _woort_GC_sync_marking_held(void)
     return WOORT_t_in_gc_external_marking_sync_guard;
 }
 
-WOORT_NODISCARD static bool _GC_walk_through_to_send_suspend(
+WOORT_NODISCARD static bool _gc_walk_through_to_send_suspend(
     const void* key,
     void* value,
     void* user_data)
@@ -727,7 +727,7 @@ WOORT_NODISCARD static bool _GC_walk_through_to_send_suspend(
     return true;
 }
 
-WOORT_NODISCARD static bool _GC_walk_through_to_sync_suspend(
+WOORT_NODISCARD static bool _gc_walk_through_to_sync_suspend(
     const void* key,
     void* value,
     void* user_data)
@@ -754,7 +754,7 @@ WOORT_NODISCARD static bool _GC_walk_through_to_sync_suspend(
     return true;
 }
 
-WOORT_NODISCARD static bool _GC_walk_through_to_send_resume(
+WOORT_NODISCARD static bool _gc_walk_through_to_send_resume(
     const void* key,
     void* value,
     void* user_data)
@@ -781,19 +781,19 @@ void _woort_GC_suspend_all_vm_to_do_sth(
     {
         (void)_woort_hashmap_foreach(
             &g_gc_context.m_root_vms_to_mark,
-            &_GC_walk_through_to_send_suspend,
+            &_gc_walk_through_to_send_suspend,
             NULL);
 
         (void)_woort_hashmap_foreach(
             &g_gc_context.m_root_vms_to_mark,
-            &_GC_walk_through_to_sync_suspend,
+            &_gc_walk_through_to_sync_suspend,
             NULL);
 
         callback(user_data);
 
         (void)_woort_hashmap_foreach(
             &g_gc_context.m_root_vms_to_mark,
-            &_GC_walk_through_to_send_resume,
+            &_gc_walk_through_to_send_resume,
             NULL);
     }
     _woort_rwspinlock_read_unlock(&g_gc_context.m_root_vms_to_mark_mx);

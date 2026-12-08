@@ -134,7 +134,7 @@ typedef enum woort_VMRuntime_CheckRequestMask
             Shares the same handler as the interpreter.
         * Interpreter runtime:
             After accepting the request, calls
-            _VMRuntime_shrink_stack, which locks the stack via
+            _vm_runtime_shrink_stack, which locks the stack via
             STACK_OCCUPYING, mallocs a new buffer, copies the used
             portion tail-aligned, and frees the old stack; on success
             m_shrink_stack_edge is recomputed from the new capacity.

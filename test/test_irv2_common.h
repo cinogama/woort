@@ -76,13 +76,13 @@ static void _report(const char* tag, int failures_before, int jit_linked)
 /* ========== 运行 ========== */
 
 /* 往编译器里建程序并设好入口 */
-typedef void (*_Build)(woort_IRv2Compiler* c);
+typedef void (*Build)(woort_IRv2Compiler* c);
 
 /* finish 之后往常量池里填原生函数之类的槽 */
-typedef void (*_Fill)(woort_CodeEnv* cenv);
+typedef void (*Fill)(woort_CodeEnv* cenv);
 
 /* 入口跑完之后（VM 还在）做的额外检查 */
-typedef void (*_After)(woort_CodeEnv* cenv);
+typedef void (*After)(woort_CodeEnv* cenv);
 
 /*
  * 建程序、finish、跑入口。expected 不为 NULL 时入口返回一个向量，
@@ -90,9 +90,9 @@ typedef void (*_After)(woort_CodeEnv* cenv);
  */
 static int _run_program(
     int jit,
-    _Build build,
-    /* OPTIONAL */ _Fill fill,
-    /* OPTIONAL */ _After after,
+    Build build,
+    /* OPTIONAL */ Fill fill,
+    /* OPTIONAL */ After after,
     /* OPTIONAL */ const long long* expected,
     int count)
 {
@@ -178,9 +178,9 @@ static int _run_program(
 /* 同一个程序跑解释器与 JIT 两遍；期间没有记过失败才算通过 */
 static void _run_both(
     const char* tag,
-    _Build build,
-    /* OPTIONAL */ _Fill fill,
-    /* OPTIONAL */ _After after,
+    Build build,
+    /* OPTIONAL */ Fill fill,
+    /* OPTIONAL */ After after,
     /* OPTIONAL */ const long long* expected,
     int count)
 {
@@ -223,7 +223,7 @@ static woort_PanicHandler_Action _catch_panic(
 /*
  * 跑一个应该 panic 的程序（只在解释器下）：状态是 ABORTED，原因与 reason 相符。
  */
-static void _expect_panic(const char* tag, _Build build, int reason)
+static void _expect_panic(const char* tag, Build build, int reason)
 {
     woort_IRv2Compiler* const c = woort_IRv2_compiler();
     woort_CodeEnv* cenv = NULL;

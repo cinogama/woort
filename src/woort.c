@@ -279,7 +279,7 @@ void woort_IRCompiler_close(woort_IRCompiler* c)
  * 否则屏障读到的「标记中」可能已经过时，迟到的标灰会留到下一轮才被弹出。这是调用方的责任
  * （见 woort.h 的说明），这里只在 Debug 下核对。
  */
-static void _CodeEnv_assert_gc_scope(void)
+static void _codeenv_assert_gc_scope(void)
 {
 #ifndef NDEBUG
     assert(_woort_GC_Debug_current_thread_in_scope());
@@ -293,7 +293,7 @@ void woort_CodeEnv_set_const_int(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
 
     woort_Value v;
     v.m_integer = val;
@@ -310,7 +310,7 @@ void woort_CodeEnv_set_const_real(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
 
     woort_Value v;
     v.m_real = val;
@@ -328,7 +328,7 @@ void woort_CodeEnv_set_const_buffer(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
     assert(buf != NULL);
 
     const woort_GCString* str =
@@ -351,7 +351,7 @@ void woort_CodeEnv_set_const_script_function(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
 
     woort_Value v;
     v.m_script_function = val;
@@ -370,7 +370,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_const_extern_function(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
 
     woort_Value v;
     v.m_native_function = val;
@@ -387,7 +387,7 @@ void woort_CodeEnv_set_const_script_closure(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
 
     woort_GCClosure* const closure =
         _woort_GCClosure_new_script_func(val);
@@ -411,7 +411,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_const_extern_closure(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
 
     woort_GCClosure* const closure =
         _woort_GCClosure_new_native_func(val);
@@ -433,7 +433,7 @@ void woort_CodeEnv_set_const_box_int(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
 
     woort_DynBox boxed = _woort_DynBox_box_int(val);
     _woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
@@ -448,7 +448,7 @@ void woort_CodeEnv_set_const_box_real(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
 
     woort_DynBox boxed = _woort_DynBox_box_real(val);
     _woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
@@ -463,7 +463,7 @@ void woort_CodeEnv_set_const_box_bool(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
 
     woort_DynBox boxed = _woort_DynBox_box_bool(val);
     _woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
@@ -479,7 +479,7 @@ void woort_CodeEnv_set_const_struct(
 {
     assert(code_env != NULL);
     assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
     assert(member_count == 0 || members != NULL);
 
     woort_GCStruct* const s = 
@@ -509,7 +509,7 @@ void woort_CodeEnv_set_static_value(
     assert(code_env != NULL);
     const size_t const_count = _woort_vector_size(&code_env->m_const_records);
     assert((size_t)(const_count + sidx) < code_env->m_data_count);
-    _CodeEnv_assert_gc_scope();
+    _codeenv_assert_gc_scope();
 
     _woort_GC_mixed_write_barrier_value(
         &code_env->m_data_begin[const_count + sidx], *val);

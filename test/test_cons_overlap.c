@@ -37,7 +37,7 @@
 
 /* ========== 用例表 ========== */
 
-typedef enum _Kind
+typedef enum Kind
 {
     K_MKVEC, K_MKVECEXT, K_MKVECNP,
     K_MKMAP, K_MKMAPEXT, K_MKMAPNP,
@@ -47,7 +47,7 @@ typedef enum _Kind
     K_PACKARG,
     K_COUNT
 
-} _Kind;
+} Kind;
 
 static const char* const g_kind_name[K_COUNT] = {
     "MKVEC", "MKVECEXT", "MKVECNP",
@@ -100,33 +100,33 @@ static int _fail(const char* tag, const char* fmt, ...)
 
 #define CODE_MAX_WORDS 32
 
-typedef struct _Code
+typedef struct Code
 {
     woort_Bytecode m_words[CODE_MAX_WORDS];
     size_t m_count;
 
-} _Code;
+} Code;
 
-static void _w(_Code* c, woort_Bytecode bc)
+static void _w(Code* c, woort_Bytecode bc)
 {
     assert(c->m_count < CODE_MAX_WORDS);
     c->m_words[c->m_count++] = bc;
 }
 
 /* 带扩展字的指令的第二个字 */
-static void _ex(_Code* c, uint32_t ex)
+static void _ex(Code* c, uint32_t ex)
 {
     _w(c, (woort_Bytecode)ex);
 }
 
 /* LOAD [SB + slot] = G[k] */
-static void _load(_Code* c, woort_IRConstantIndex k, int slot)
+static void _load(Code* c, woort_IRConstantIndex k, int slot)
 {
     _w(c, woort_OpCode_LOAD((uint32_t)k, (int8_t)slot));
 }
 
 /* 返回 [SB + slot] */
-static void _ret_slot(_Code* c, int slot)
+static void _ret_slot(Code* c, int slot)
 {
     _w(c, woort_OpCode_RETVS((int16_t)slot));
 }
@@ -134,7 +134,7 @@ static void _ret_slot(_Code* c, int slot)
 /*
  * main：把元素放进 sp 之上的槽，执行一条构造指令，目的槽取第 p 个元素槽，返回结果。
  */
-static void _build_main(_Code* c, _Kind kind, int p, int skip, woort_IRConstantIndex c_callee,
+static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantIndex c_callee,
     const woort_IRConstantIndex* c_box, const woort_IRConstantIndex* c_int)
 {
     switch (kind)
@@ -268,7 +268,7 @@ static void _build_main(_Code* c, _Kind kind, int p, int skip, woort_IRConstantI
 }
 
 /* 变参函数：PACKARG skip -> 第 j 个剩余参数所在的槽，并返回它 */
-static void _build_callee(_Code* c, int skip, int j)
+static void _build_callee(Code* c, int skip, int j)
 {
     const int slot = 4 + skip + j;
 
@@ -277,7 +277,7 @@ static void _build_callee(_Code* c, int skip, int j)
 }
 
 /* 占位函数的代码区里原本全是 NOP；改写成 code，其余保持 NOP */
-static void _install(const woort_CodeEnv* cenv, const woort_IRFunction* f, const _Code* code)
+static void _install(const woort_CodeEnv* cenv, const woort_IRFunction* f, const Code* code)
 {
     woort_Bytecode* const words = (woort_Bytecode*)cenv->m_code_begin + f->m_code_offset;
 
@@ -303,7 +303,7 @@ static void _install(const woort_CodeEnv* cenv, const woort_IRFunction* f, const
 
 /* ========== 环境 ========== */
 
-typedef struct _Ctx
+typedef struct Ctx
 {
     woort_IRCompiler* m_irc;
     woort_CodeEnv* m_cenv;
@@ -316,7 +316,7 @@ typedef struct _Ctx
     woort_IRConstantIndex m_c_box[BOX_N];
     woort_IRConstantIndex m_c_int[INT_N];
 
-} _Ctx;
+} Ctx;
 
 /* 占位函数：nop_count 条 NOP */
 static void _add_placeholder(woort_IRCompiler* irc, size_t nop_count, woort_IRFunction** out_f)
@@ -326,7 +326,7 @@ static void _add_placeholder(woort_IRCompiler* irc, size_t nop_count, woort_IRFu
         (void)woort_IR_NOP(*out_f);
 }
 
-static void _ctx_new(_Ctx* ctx)
+static void _ctx_new(Ctx* ctx)
 {
     ctx->m_vm = NULL;
 
@@ -358,7 +358,7 @@ static void _ctx_new(_Ctx* ctx)
     if (locked) woort_GC_sync_marking_unlock();
 }
 
-static void _ctx_del(_Ctx* ctx)
+static void _ctx_del(Ctx* ctx)
 {
     if (ctx->m_vm != NULL)
     {
@@ -451,7 +451,7 @@ static void _check_map(const char* tag, woort_StackValue map)
 }
 
 /* 闭包：捕获依次是 1、2、3，函数是常量里的脚本函数 */
-static void _check_closure(const char* tag, const _Ctx* ctx, woort_StackValue ret)
+static void _check_closure(const char* tag, const Ctx* ctx, woort_StackValue ret)
 {
     /* woort_StackValue 是相对 sb 的下标，闭包实例只能从栈槽里取 */
     const woort_GCClosure* const closure = ctx->m_vm->m_sb[3 + ret].m_closure;
@@ -481,7 +481,7 @@ static void _check_closure(const char* tag, const _Ctx* ctx, woort_StackValue re
 
 /* ========== 运行 ========== */
 
-static void _run_case(_Kind kind, int p, int skip, int jit)
+static void _run_case(Kind kind, int p, int skip, int jit)
 {
     char tag[96];
     const int failures_before = g_failures;
@@ -493,14 +493,14 @@ static void _run_case(_Kind kind, int p, int skip, int jit)
         (void)snprintf(tag, sizeof(tag), "%s dst=slot[%d](%s)", g_kind_name[kind], p,
             jit ? "jit" : "interpreter");
 
-    _Ctx ctx;
+    Ctx ctx;
     _ctx_new(&ctx);
 
-    _Code main_code;
+    Code main_code;
     memset(&main_code, 0, sizeof(main_code));
     _build_main(&main_code, kind, p, skip, ctx.m_c_callee, ctx.m_c_box, ctx.m_c_int);
 
-    _Code callee_code;
+    Code callee_code;
     memset(&callee_code, 0, sizeof(callee_code));
     if (kind == K_PACKARG)
         _build_callee(&callee_code, skip, p);
@@ -600,12 +600,12 @@ int main(int argc, char** argv)
             {
                 for (int skip = 0; skip < PACK_SKIP_COUNT; ++skip)
                     for (int p = 0; p < PACK_REST_COUNT; ++p)
-                        _run_case((_Kind)kind, p, skip, jit);
+                        _run_case((Kind)kind, p, skip, jit);
             }
             else
             {
                 for (int p = 0; p < g_kind_positions[kind]; ++p)
-                    _run_case((_Kind)kind, p, 0, jit);
+                    _run_case((Kind)kind, p, 0, jit);
             }
         }
     }

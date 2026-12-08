@@ -11,32 +11,32 @@
 #include <stdlib.h>
 #include <assert.h>
 
-static void _GCHandle_close_impl(woort_GCHandle* gchandle)
+static void _gc_handle_close_impl(woort_GCHandle* gchandle)
 {
     gchandle->m_user_destruct_callback(gchandle->m_user_handle);
     if (gchandle->m_dylib != NULL)
         woort_dylib_unload(gchandle->m_dylib, WOORT_DYLIB_UNREF);
 }
-static void _GCHandle_marker(const woort_GCUnit* unit)
+static void _gc_handle_marker(const woort_GCUnit* unit)
 {
     woort_GCHandle* const gchandle = (woort_GCHandle*)unit;
 
     if (gchandle->m_user_handle != NULL)
         gchandle->m_user_mark_callback(gchandle->m_user_handle);
 }
-static void _GCHandle_destructor(woort_GCUnit* unit)
+static void _gc_handle_destructor(woort_GCUnit* unit)
 {
     woort_GCHandle* const gchandle = (woort_GCHandle*)unit;
 
     if (gchandle->m_user_handle != NULL)
     {
-        _GCHandle_close_impl(gchandle);
+        _gc_handle_close_impl(gchandle);
     }
 }
 
 const woort_GCUnitProxy WOORT_GCHANDLE_UNIT_PROXY = {
-    .m_destructor = _GCHandle_destructor,
-    .m_marker = _GCHandle_marker,
+    .m_destructor = _gc_handle_destructor,
+    .m_marker = _gc_handle_marker,
 };
 
 WOORT_NODISCARD const woort_GCHandle* _woort_GCHandle_new(
@@ -98,7 +98,7 @@ WOORT_NODISCARD bool _woort_GCHandle_close(woort_GCHandle* gchandle)
     if (gchandle->m_user_handle == NULL)
         return false;
 
-    _GCHandle_close_impl(gchandle);
+    _gc_handle_close_impl(gchandle);
     gchandle->m_user_handle = NULL;
 
     return true;

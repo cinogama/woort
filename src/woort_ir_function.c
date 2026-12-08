@@ -2255,7 +2255,7 @@ WOORT_NODISCARD static bool _phase5_const_loads_write_slot(const woort_IRBlock* 
     return false;
 }
 
-typedef struct _Phase5Ctx
+typedef struct Phase5Ctx
 {
     const woort_IRFunction* m_f;
     woort_IROp* m_instrs;
@@ -2267,9 +2267,9 @@ typedef struct _Phase5Ctx
     uint32_t* m_producers;       /* [m_block_count]，到达生产者指令下标 */
     uint32_t* m_producer_blocks; /* [m_block_count]，生产者所在块号 */
 
-} _Phase5Ctx;
+} Phase5Ctx;
 
-WOORT_NODISCARD static uint32_t _phase5_next_stamp(_Phase5Ctx* ctx)
+WOORT_NODISCARD static uint32_t _phase5_next_stamp(Phase5Ctx* ctx)
 {
     if (++ctx->m_stamp == 0)
     {
@@ -2285,7 +2285,7 @@ WOORT_NODISCARD static uint32_t _phase5_next_stamp(_Phase5Ctx* ctx)
  * 返回 true 时，*out_found 表示是否在本范围内找到了合法生产者（下标写入 *out_producer）。
  */
 WOORT_NODISCARD static bool _phase5_scan_backward_range(
-    const _Phase5Ctx* ctx,
+    const Phase5Ctx* ctx,
     uint32_t b,
     uint32_t end_idx,
     const woort_IRValue* src,
@@ -2332,7 +2332,7 @@ WOORT_NODISCARD static bool _phase5_scan_backward_range(
 }
 
 WOORT_NODISCARD static bool _phase5_enqueue_reachable_preds(
-    _Phase5Ctx* ctx,
+    Phase5Ctx* ctx,
     uint32_t b,
     uint32_t stamp,
     uint32_t* q_tail)
@@ -2364,7 +2364,7 @@ WOORT_NODISCARD static bool _phase5_enqueue_reachable_preds(
 }
 
 static void _phase5_enqueue_succs(
-    _Phase5Ctx* ctx,
+    Phase5Ctx* ctx,
     uint32_t b,
     uint32_t stamp,
     uint32_t* q_tail)
@@ -2385,7 +2385,7 @@ static void _phase5_enqueue_succs(
     }
 }
 
-WOORT_NODISCARD static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move_block, uint32_t move_idx)
+WOORT_NODISCARD static bool _phase5_try_fold_move(Phase5Ctx* ctx, uint32_t move_block, uint32_t move_idx)
 {
     woort_IROp* const move = &ctx->m_instrs[move_idx];
     const woort_IRValue* const src = move->m_src[0];
@@ -2676,7 +2676,7 @@ static void _phase5_fold_result_moves(const woort_IRFunction* f)
         }
     }
 
-    _Phase5Ctx ctx;
+    Phase5Ctx ctx;
     ctx.m_f = f;
     ctx.m_instrs = instrs;
     ctx.m_block_count = block_count;

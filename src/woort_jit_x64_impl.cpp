@@ -2081,7 +2081,7 @@ void _woort_JIT_Backend_x64_CALLNJIT(void* emitter, woort_Opcode_Global func)
     WOORT_JIT_CODE(bind(L_continue));
 }
 
-static void _JIT_x64_emit_closure_call(
+static void _jit_x64_emit_closure_call(
     woort_JIT_Asmjit_x64_emitter* em, const Gp& target_closure)
 {
     static_assert(sizeof(woort_Value) == 8, "");
@@ -2275,7 +2275,7 @@ void _woort_JIT_Backend_x64_CALLS(void* emitter, woort_Opcode_Stack func)
 
     const Gp target_closure = em->load_stack_gp(func);
 
-    _JIT_x64_emit_closure_call(em, target_closure);
+    _jit_x64_emit_closure_call(em, target_closure);
 }
 
 void _woort_JIT_Backend_x64_CALLC(void* emitter, woort_Opcode_Global func)
@@ -2287,7 +2287,7 @@ void _woort_JIT_Backend_x64_CALLC(void* emitter, woort_Opcode_Global func)
     const Gp target_closure = em->c->new_gp_ptr();
     WOORT_JIT_CODE(mov(target_closure, qword_ptr(reinterpret_cast<intptr_t>(func_addr))));
 
-    _JIT_x64_emit_closure_call(em, target_closure);
+    _jit_x64_emit_closure_call(em, target_closure);
 }
 
 void _woort_JIT_Backend_x64_RET(void* emitter)
@@ -5005,7 +5005,7 @@ void _woort_JIT_Backend_x64_STIDVECX(void* emitter, woort_Opcode_Stack vec, woor
 }
 
 template <auto LookupFn, typename KeyT, auto StoreFn, typename ValT>
-static void _JIT_stid_dict_impl(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+static void _jit_stid_dict_impl(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_x64_emitter* const em = static_cast<woort_JIT_Asmjit_x64_emitter*>(emitter);
 
@@ -5046,7 +5046,7 @@ static void _JIT_stid_dict_impl(void* emitter, woort_Opcode_Stack map, woort_Opc
 }
 
 template <auto LookupFn, typename KeyT, auto StoreFn, typename ValT>
-static void _JIT_stid_map_impl(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+static void _jit_stid_map_impl(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_x64_emitter* const em = static_cast<woort_JIT_Asmjit_x64_emitter*>(emitter);
 
@@ -5080,162 +5080,162 @@ static void _JIT_stid_map_impl(void* emitter, woort_Opcode_Stack map, woort_Opco
 
 void _woort_JIT_Backend_x64_STIDDICTII(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTIR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTIB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTIX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTRI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTRR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTRB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTRX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTBI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTBR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTBB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTBX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTXI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTXR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTXB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDDICTXX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPII(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPIR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPIB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPIX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPRI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPRR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPRB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPRX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPBI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPBR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPBB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPBX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPXI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPXR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPXB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
 void _woort_JIT_Backend_x64_STIDMAPXX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _jit_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
 /* -------------------------------------------------------------------------- */

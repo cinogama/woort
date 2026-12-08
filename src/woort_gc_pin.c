@@ -11,7 +11,7 @@
 
 #include <assert.h>
 
-static void _GCPin_mark_callback(const woort_GCUnit* p)
+static void _gc_pin_mark_callback(const woort_GCUnit* p)
 {
     woort_GCPin* const pin = (woort_GCPin*)p;
 
@@ -24,7 +24,7 @@ static void _GCPin_mark_callback(const woort_GCUnit* p)
 
 const woort_GCUnitProxy WOORT_GCPIN_UNIT_PROXY = {
     .m_destructor = NULL,
-    .m_marker = &_GCPin_mark_callback,
+    .m_marker = &_gc_pin_mark_callback,
 };
 
 static woort_Spinlock g_gcpin_chain_mx;

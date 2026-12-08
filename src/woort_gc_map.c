@@ -54,7 +54,7 @@ WOORT_NODISCARD static size_t _next_power_of_two(size_t n)
 
 /* 查找 key 对应的 bucket 索引，未找到返回 NULL_BUCKET_INDEX。
    若 out_entry_idx 非 NULL，写入 key 对应的 entry 槽位索引。 */
-WOORT_NODISCARD static uint32_t _GCMap_find_bucket(
+WOORT_NODISCARD static uint32_t _gc_map_find_bucket(
     const woort_GCMap* gcmap,
     woort_DynBox key,
     /* OPTIONAL */ size_t* out_entry_idx)
@@ -82,7 +82,7 @@ WOORT_NODISCARD static uint32_t _GCMap_find_bucket(
 
 /* 将 bucket_idx 处的桶头插到 entry_idx 对应冲突链的头部。
    调用前无需初始化 bucket 的 m_next/m_prev，本函数会完整设置。 */
-static void _GCMap_link_bucket_to_head(
+static void _gc_map_link_bucket_to_head(
     woort_GCMap* gcmap, uint32_t bucket_idx, size_t entry_idx)
 {
     woort_GCMap_Bucket* const bucket = &gcmap->m_buckets[bucket_idx];
@@ -97,7 +97,7 @@ static void _GCMap_link_bucket_to_head(
     gcmap->m_entries[entry_idx] = bucket_idx;
 }
 
-static void _GCMap_rehash(woort_GCMap* gcmap)
+static void _gc_map_rehash(woort_GCMap* gcmap)
 {
     /* NULL_BUCKET_INDEX == 0xFFFFFFFF，可用 memset 按字节填充 0xFF */
     memset(gcmap->m_entries, 0xFF, (gcmap->m_mask + 1) * sizeof(uint32_t));
@@ -107,7 +107,7 @@ static void _GCMap_rehash(woort_GCMap* gcmap)
     {
         const size_t entry_idx =
             _woort_DynBox_hash(gcmap->m_buckets[i].m_key) & gcmap->m_mask;
-        _GCMap_link_bucket_to_head(gcmap, (uint32_t)i, entry_idx);
+        _gc_map_link_bucket_to_head(gcmap, (uint32_t)i, entry_idx);
     }
 }
 
@@ -139,7 +139,7 @@ void _woort_GCMap_reserve(woort_GCMap* gcmap, size_t kv_count)
     gcmap->m_entries = (uint32_t*)(gcmap->m_buckets + capacity);
     gcmap->m_mask = capacity - 1;
 
-    _GCMap_rehash(gcmap);
+    _gc_map_rehash(gcmap);
 }
 
 WOORT_NODISCARD woort_GCMap* _woort_GCMap_new_reserved_for_vm(size_t kv_count)
@@ -172,7 +172,7 @@ WOORT_NODISCARD woort_GCMap* _woort_GCMap_new_reserved_for_vm(size_t kv_count)
         gcmap->m_mask = capacity - 1;
 
         /* 新映射还没有键值，这一步只用 NULL_BUCKET_INDEX 填满 entries */
-        _GCMap_rehash(gcmap);
+        _gc_map_rehash(gcmap);
     }
 
     // 完成分配，标注容器实例就绪
@@ -199,7 +199,7 @@ WOORT_NODISCARD woort_GCMap* _woort_GCMap_new_with_copy_for_vm(const woort_GCMap
 
 /* 假定 key 不存在于 map 中，创建新 bucket（dynbox key + init 写屏障）
    并链接到冲突链头部。调用者负责后续写入 m_val。 */
-WOORT_NODISCARD static woort_GCMap_Bucket* _GCMap_create_bucket(
+WOORT_NODISCARD static woort_GCMap_Bucket* _gc_map_create_bucket(
     woort_GCMap* gcmap, woort_DynBox key)
 {
     if (gcmap->m_size >= gcmap->m_mask)
@@ -215,28 +215,28 @@ WOORT_NODISCARD static woort_GCMap_Bucket* _GCMap_create_bucket(
     new_bucket->m_val.m_boxed = 0;
     _woort_GC_init_write_barrier_dynbox(&new_bucket->m_key, key);
 
-    _GCMap_link_bucket_to_head(gcmap, new_idx, entry_idx);
+    _gc_map_link_bucket_to_head(gcmap, new_idx, entry_idx);
 
     ++gcmap->m_size;
     return new_bucket;
 }
 
-WOORT_NODISCARD static woort_GCMap_Bucket* _GCMap_get_writable_bucket_for_key(
+WOORT_NODISCARD static woort_GCMap_Bucket* _gc_map_get_writable_bucket_for_key(
     woort_GCMap* gcmap, woort_DynBox key)
 {
     /* 查找已存在的 key */
-    const uint32_t idx = _GCMap_find_bucket(gcmap, key, NULL);
+    const uint32_t idx = _gc_map_find_bucket(gcmap, key, NULL);
     if (idx != NULL_BUCKET_INDEX)
         return &gcmap->m_buckets[idx];
 
     /* 未找到，创建新的 bucket */
-    return _GCMap_create_bucket(gcmap, key);
+    return _gc_map_create_bucket(gcmap, key);
 }
 
 void _woort_GCMap_set_or_insert(woort_GCMap* gcmap, woort_DynBox key, woort_DynBox val)
 {
     woort_GCMap_Bucket* const bucket =
-        _GCMap_get_writable_bucket_for_key(gcmap, key);
+        _gc_map_get_writable_bucket_for_key(gcmap, key);
 
     _woort_GC_mixed_write_barrier_dynbox(&bucket->m_val, val);
 }
@@ -267,7 +267,7 @@ WOORT_NODISCARD bool _woort_GCMap_erase(woort_GCMap* gcmap, woort_DynBox key)
 {
     /* find_bucket 同时返回 entry_idx，避免二次哈希 */
     size_t entry_idx;
-    const uint32_t idx = _GCMap_find_bucket(gcmap, key, &entry_idx);
+    const uint32_t idx = _gc_map_find_bucket(gcmap, key, &entry_idx);
     if (idx == NULL_BUCKET_INDEX)
         return false;
 
@@ -310,7 +310,7 @@ WOORT_NODISCARD bool _woort_GCMap_erase(woort_GCMap* gcmap, woort_DynBox key)
 
         /* 继承 last_bucket 在链表中的位置：否则 bucket[idx] 会保留被删除
            节点的旧 m_next/m_prev，导致碰撞链断裂（丢元素）甚至成环
-           （_GCMap_find_bucket 死循环）。 */
+           （_gc_map_find_bucket 死循环）。 */
         bucket->m_prev = last_prev;
         bucket->m_next = last_next;
 
@@ -330,7 +330,7 @@ WOORT_NODISCARD bool _woort_GCMap_erase(woort_GCMap* gcmap, woort_DynBox key)
 
 WOORT_NODISCARD bool _woort_GCMap_get(woort_GCMap* gcmap, woort_DynBox key, woort_DynBox* out_val)
 {
-    const uint32_t idx = _GCMap_find_bucket(gcmap, key, NULL);
+    const uint32_t idx = _gc_map_find_bucket(gcmap, key, NULL);
     if (idx == NULL_BUCKET_INDEX)
         return false;
 
@@ -342,26 +342,26 @@ WOORT_NODISCARD bool _woort_GCMap_get(woort_GCMap* gcmap, woort_DynBox key, woor
 
 WOORT_NODISCARD bool _woort_GCMap_contains(const woort_GCMap* gcmap, woort_DynBox key)
 {
-    const uint32_t idx = _GCMap_find_bucket(gcmap, key, NULL);
+    const uint32_t idx = _gc_map_find_bucket(gcmap, key, NULL);
     return idx != NULL_BUCKET_INDEX;
 }
 
 WOORT_NODISCARD bool _woort_GCMap_insert(woort_GCMap* gcmap, woort_DynBox key, woort_DynBox val)
 {
     /* 检查 key 是否已存在 */
-    if (_GCMap_find_bucket(gcmap, key, NULL) != NULL_BUCKET_INDEX)
+    if (_gc_map_find_bucket(gcmap, key, NULL) != NULL_BUCKET_INDEX)
         return false;
 
-    /* key 不存在，直接创建（避免 _GCMap_get_writable_bucket_for_key
+    /* key 不存在，直接创建（避免 _gc_map_get_writable_bucket_for_key
        内部的二次查找） */
-    woort_GCMap_Bucket* const bucket = _GCMap_create_bucket(gcmap, key);
+    woort_GCMap_Bucket* const bucket = _gc_map_create_bucket(gcmap, key);
     _woort_GC_init_write_barrier_dynbox(&bucket->m_val, val);
     return true;
 }
 
 WOORT_NODISCARD bool _woort_GCMap_set(woort_GCMap* gcmap, woort_DynBox key, woort_DynBox val)
 {
-    const uint32_t idx = _GCMap_find_bucket(gcmap, key, NULL);
+    const uint32_t idx = _gc_map_find_bucket(gcmap, key, NULL);
     if (idx == NULL_BUCKET_INDEX)
         return false;
 
@@ -484,7 +484,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_GCMap_get_or_create_bucket_v
     new_bucket->m_val.m_boxed = 0;
     _woort_DynBox_box_int_with_barrier(&new_bucket->m_key, key);
 
-    _GCMap_link_bucket_to_head(gcmap, new_idx, entry_idx);
+    _gc_map_link_bucket_to_head(gcmap, new_idx, entry_idx);
 
     ++gcmap->m_size;
     return &new_bucket->m_val;
@@ -513,7 +513,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_GCMap_get_or_create_bucket_v
     new_bucket->m_val.m_boxed = 0;
     _woort_DynBox_box_real_with_barrier(&new_bucket->m_key, key);
 
-    _GCMap_link_bucket_to_head(gcmap, new_idx, entry_idx);
+    _gc_map_link_bucket_to_head(gcmap, new_idx, entry_idx);
 
     ++gcmap->m_size;
     return &new_bucket->m_val;
@@ -542,7 +542,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_GCMap_get_or_create_bucket_v
     new_bucket->m_val.m_boxed = 0;
     _woort_DynBox_box_bool_with_barrier(&new_bucket->m_key, key);
 
-    _GCMap_link_bucket_to_head(gcmap, new_idx, entry_idx);
+    _gc_map_link_bucket_to_head(gcmap, new_idx, entry_idx);
 
     ++gcmap->m_size;
     return &new_bucket->m_val;
@@ -557,7 +557,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_GCMap_get_or_create_bucket_v
         return existing;
 
     /* 未找到，直接创建（复用 dynbox 创建路径） */
-    woort_GCMap_Bucket* const new_bucket = _GCMap_create_bucket(gcmap, key);
+    woort_GCMap_Bucket* const new_bucket = _gc_map_create_bucket(gcmap, key);
     return &new_bucket->m_val;
 }
 
@@ -612,7 +612,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_GCMap_get_or_create_bucket_v
         _woort_GC_init_write_barrier_dynbox(&new_bucket->m_key, boxed);
     }
 
-    _GCMap_link_bucket_to_head(gcmap, new_idx, entry_idx);
+    _gc_map_link_bucket_to_head(gcmap, new_idx, entry_idx);
 
     ++gcmap->m_size;
     return &new_bucket->m_val;
@@ -644,7 +644,7 @@ WOORT_NODISCARD bool _woort_GCMap_insert_by_int(
     new_bucket->m_val.m_boxed = 0;
     _woort_DynBox_box_int_with_barrier(&new_bucket->m_key, key);
 
-    _GCMap_link_bucket_to_head(gcmap, new_idx, entry_idx);
+    _gc_map_link_bucket_to_head(gcmap, new_idx, entry_idx);
 
     ++gcmap->m_size;
     _woort_GC_init_write_barrier_dynbox(&new_bucket->m_val, val);
@@ -673,7 +673,7 @@ WOORT_NODISCARD bool _woort_GCMap_insert_by_real(
     new_bucket->m_val.m_boxed = 0;
     _woort_DynBox_box_real_with_barrier(&new_bucket->m_key, key);
 
-    _GCMap_link_bucket_to_head(gcmap, new_idx, entry_idx);
+    _gc_map_link_bucket_to_head(gcmap, new_idx, entry_idx);
 
     ++gcmap->m_size;
     _woort_GC_init_write_barrier_dynbox(&new_bucket->m_val, val);
@@ -702,7 +702,7 @@ WOORT_NODISCARD bool _woort_GCMap_insert_by_bool(
     new_bucket->m_val.m_boxed = 0;
     _woort_DynBox_box_bool_with_barrier(&new_bucket->m_key, key);
 
-    _GCMap_link_bucket_to_head(gcmap, new_idx, entry_idx);
+    _gc_map_link_bucket_to_head(gcmap, new_idx, entry_idx);
 
     ++gcmap->m_size;
     _woort_GC_init_write_barrier_dynbox(&new_bucket->m_val, val);
@@ -736,7 +736,7 @@ WOORT_NODISCARD bool _woort_GCMap_insert_by_string(
         _woort_GC_init_write_barrier_dynbox(&new_bucket->m_key, boxed);
     }
 
-    _GCMap_link_bucket_to_head(gcmap, new_idx, entry_idx);
+    _gc_map_link_bucket_to_head(gcmap, new_idx, entry_idx);
 
     ++gcmap->m_size;
     _woort_GC_init_write_barrier_dynbox(&new_bucket->m_val, val);
@@ -774,7 +774,7 @@ void _woort_GCMap_emplace_commit(woort_GCMap* gcmap)
     const size_t entry_idx =
         _woort_DynBox_hash(gcmap->m_buckets[idx].m_key) & gcmap->m_mask;
 
-    _GCMap_link_bucket_to_head(gcmap, idx, entry_idx);
+    _gc_map_link_bucket_to_head(gcmap, idx, entry_idx);
 
     ++gcmap->m_size;
 }
@@ -791,7 +791,7 @@ void _woort_GCMap_copy(woort_GCMap* dst, const woort_GCMap* src)
     for (size_t i = 0; i < src->m_size; ++i)
     {
         woort_GCMap_Bucket* const bucket =
-            _GCMap_create_bucket(dst, src->m_buckets[i].m_key);
+            _gc_map_create_bucket(dst, src->m_buckets[i].m_key);
         _woort_GC_mixed_write_barrier_dynbox(
             &bucket->m_val, src->m_buckets[i].m_val);
     }

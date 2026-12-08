@@ -41,22 +41,22 @@ _Static_assert(WOORT_OPCODE_LDIDSTBOX == 17,
 
 /* ========== 字段表与装箱格式的独立参照 ========== */
 
-typedef enum _FieldType { FT_INT, FT_REAL, FT_BOOL } _FieldType;
+typedef enum FieldType { FT_INT, FT_REAL, FT_BOOL } FieldType;
 
-typedef struct _FieldSpec
+typedef struct FieldSpec
 {
-    _FieldType m_type;
+    FieldType m_type;
     woort_Int m_int;    /* FT_INT / FT_BOOL */
     woort_Real m_real;  /* FT_REAL */
     const char* m_name;
 
-} _FieldSpec;
+} FieldSpec;
 
 /*
  * 整数覆盖 Int62 边界两侧与 64 位极值；实数覆盖 Float63 可表示（含负数，
  * 验证符号位）与不可表示（指数最高位与次高位相同：1e300、-0.0、次正规数）。
  */
-static const _FieldSpec g_fields[] = {
+static const FieldSpec g_fields[] = {
     { FT_INT,  42,                                    0.0,   "int 42" },
     { FT_INT,  -5,                                    0.0,   "int -5" },
     { FT_INT,  INT64_MAX,                             0.0,   "int INT64_MAX" },
@@ -104,7 +104,7 @@ static void _report(const char* tag, int failures_before, int jit, int jit_linke
  * 独立于运行时的装箱预期（见 doc/values.md）：能内联时返回 1 并给出编码，
  * 否则返回 0，表示该值存放在 GC 分配的扩展盒中。
  */
-static int _ref_box(const _FieldSpec* s, uint64_t* out_bits)
+static int _ref_box(const FieldSpec* s, uint64_t* out_bits)
 {
     switch (s->m_type)
     {
@@ -139,7 +139,7 @@ static int _ref_box(const _FieldSpec* s, uint64_t* out_bits)
 
 /* 检查栈槽 idx 里的 DynBox：类型、拆箱后的值、是否内联，内联时原始位逐位相等 */
 static int _check_boxed(
-    const char* tag, const _FieldSpec* s, const woort_VMRuntime* vm, woort_StackValue idx)
+    const char* tag, const FieldSpec* s, const woort_VMRuntime* vm, woort_StackValue idx)
 {
     uint64_t expect_bits = 0;
     const int expect_inline = _ref_box(s, &expect_bits);
@@ -295,15 +295,15 @@ static void _check_field_emission(const woort_CodeEnv* cenv, const woort_IRFunct
 
 /* ========== 运行 ========== */
 
-typedef struct _Ctx
+typedef struct Ctx
 {
     woort_IRCompiler* m_irc;
     woort_CodeEnv* m_cenv;
     woort_VMRuntime* m_vm;
 
-} _Ctx;
+} Ctx;
 
-static woort_IRConstantIndex* _add_field_consts(_Ctx* ctx)
+static woort_IRConstantIndex* _add_field_consts(Ctx* ctx)
 {
     woort_IRConstantIndex* const c_field =
         (woort_IRConstantIndex*)malloc(FIELD_COUNT * sizeof(woort_IRConstantIndex));
@@ -314,7 +314,7 @@ static woort_IRConstantIndex* _add_field_consts(_Ctx* ctx)
 }
 
 /* finish 之后填入字段常量。入口闭包常量要在这之后、_ctx_boot 之前登记 */
-static void _ctx_finish(_Ctx* ctx, const woort_IRConstantIndex* c_field)
+static void _ctx_finish(Ctx* ctx, const woort_IRConstantIndex* c_field)
 {
     (void)woort_IRCompiler_finish(ctx->m_irc, &ctx->m_cenv);
 
@@ -330,7 +330,7 @@ static void _ctx_finish(_Ctx* ctx, const woort_IRConstantIndex* c_field)
 }
 
 /* （可选）JIT，然后建 VM */
-static void _ctx_boot(_Ctx* ctx, int jit)
+static void _ctx_boot(Ctx* ctx, int jit)
 {
     if (jit)
         woort_CodeEnv_jit(ctx->m_cenv);
@@ -339,7 +339,7 @@ static void _ctx_boot(_Ctx* ctx, int jit)
     (void)woort_VMRuntime_swap(ctx->m_vm);
 }
 
-static void _ctx_end(_Ctx* ctx)
+static void _ctx_end(Ctx* ctx)
 {
     (void)woort_VMRuntime_swap(NULL);
     woort_CodeEnv_drop(ctx->m_cenv);
@@ -348,7 +348,7 @@ static void _ctx_end(_Ctx* ctx)
 }
 
 /* 把入口闭包常量登记成脚本函数入口 */
-static void _set_entry(const _Ctx* ctx, woort_IRFunction* f, woort_IRConstantIndex c_entry)
+static void _set_entry(const Ctx* ctx, woort_IRFunction* f, woort_IRConstantIndex c_entry)
 {
     const woort_Bytecode* addr;
     (void)woort_CodeEnv_query_function(ctx->m_cenv, f, &addr);
@@ -359,7 +359,7 @@ static void _set_entry(const _Ctx* ctx, woort_IRFunction* f, woort_IRConstantInd
 
 /* 调用入口，返回值必须是 count 个元素的向量，对每个元素调用 check(k, 元素) */
 static void _invoke_vector(
-    const _Ctx* ctx,
+    const Ctx* ctx,
     woort_IRConstantIndex c_entry,
     const char* tag,
     int count,
@@ -429,7 +429,7 @@ static void run_fields(int jit)
     g_run_tag = tag;
     const int failures_before = g_failures;
 
-    _Ctx ctx;
+    Ctx ctx;
     ctx.m_irc = woort_IRCompiler_create();
     woort_IRConstantIndex* const c_field = _add_field_consts(&ctx);
     const woort_IRConstantIndex c_new = woort_IRCompiler_add_constant(ctx.m_irc);
@@ -463,7 +463,7 @@ static void run_fields(int jit)
 /* 向量：[box(st.0), box(st.2), box(st.8), box(st.13), box(弹出的值)] */
 static int _check_sp(const woort_VMRuntime* vm, int k, woort_StackValue elem)
 {
-    static const _FieldSpec sentinel = { FT_INT, 12345, 0.0, "popped sentinel" };
+    static const FieldSpec sentinel = { FT_INT, 12345, 0.0, "popped sentinel" };
 
     switch (k)
     {
@@ -482,7 +482,7 @@ static void run_sp_untouched(int jit)
     g_run_tag = tag;
     const int failures_before = g_failures;
 
-    _Ctx ctx;
+    Ctx ctx;
     ctx.m_irc = woort_IRCompiler_create();
     woort_IRConstantIndex* const c_field = _add_field_consts(&ctx);
     const woort_IRConstantIndex c_sentinel = woort_IRCompiler_add_constant(ctx.m_irc);
@@ -539,7 +539,7 @@ static void run_sp_untouched(int jit)
 
 static int _check_far(const woort_VMRuntime* vm, int k, woort_StackValue elem)
 {
-    static const _FieldSpec sum = { FT_INT, 200, 0.0, "filler sum" };
+    static const FieldSpec sum = { FT_INT, 200, 0.0, "filler sum" };
 
     switch (k)
     {
@@ -559,7 +559,7 @@ static void run_far_slots(int jit)
     g_run_tag = tag;
     const int failures_before = g_failures;
 
-    _Ctx ctx;
+    Ctx ctx;
     ctx.m_irc = woort_IRCompiler_create();
     woort_IRConstantIndex* const c_field = _add_field_consts(&ctx);
     const woort_IRConstantIndex c_one = woort_IRCompiler_add_constant(ctx.m_irc);
@@ -707,7 +707,7 @@ static void run_mode3(void)
     g_run_tag = tag;
     const int failures_before = g_failures;
 
-    _Ctx ctx;
+    Ctx ctx;
     ctx.m_irc = woort_IRCompiler_create();
     woort_IRConstantIndex* const c_field = _add_field_consts(&ctx);
     const woort_IRConstantIndex c_entry = woort_IRCompiler_add_constant(ctx.m_irc);

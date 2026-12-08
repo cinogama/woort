@@ -37,7 +37,7 @@
   /*
    * 跳转修正记录
     */
-typedef struct _JumpPatch
+typedef struct JumpPatch
 {
     uint32_t m_block_idx;       /* 跳转指令所在 block 的索引 */
     uint32_t m_bc_idx;          /* 在 block 的 m_bytecodes 中的索引 */
@@ -45,7 +45,7 @@ typedef struct _JumpPatch
     woort_IROp_Kind m_kind;     /* 原始 IR 跳转类型 */
     int32_t m_src0_off;         /* 条件跳转的操作数偏移 (cond / a) */
     int32_t m_src1_off;         /* 比较跳转的第二操作数偏移 (b) */
-} _JumpPatch;
+} JumpPatch;
 
 /*
  * 字节码插入事件（由 _patch_jumps 在展开跳转时记录）
@@ -1592,7 +1592,7 @@ _handle_call_result:
     /* ============ 跳转指令：发射占位符 + 记录 patch ============ */
     case WOORT_IROP_KIND_JMP:
     {
-        _JumpPatch patch;
+        JumpPatch patch;
         patch.m_block_idx = block_idx;
         patch.m_bc_idx = (uint32_t)_woort_vector_size(&blk->m_bytecodes);
         patch.m_target = op->m_jump_target;
@@ -1612,7 +1612,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -126, &cond))
             return false;
 
-        _JumpPatch patch;
+        JumpPatch patch;
         patch.m_block_idx = block_idx;
         patch.m_bc_idx = (uint32_t)_woort_vector_size(&blk->m_bytecodes);
         patch.m_target = op->m_jump_target;
@@ -1632,7 +1632,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -126, &cond))
             return false;
 
-        _JumpPatch patch;
+        JumpPatch patch;
         patch.m_block_idx = block_idx;
         patch.m_bc_idx = (uint32_t)_woort_vector_size(&blk->m_bytecodes);
         patch.m_target = op->m_jump_target;
@@ -1684,7 +1684,7 @@ _handle_call_result:
                 return false;
         }
 
-        _JumpPatch patch;
+        JumpPatch patch;
         patch.m_block_idx = block_idx;
         patch.m_bc_idx = (uint32_t)_woort_vector_size(&blk->m_bytecodes);
         patch.m_target = op->m_jump_target;
@@ -1721,7 +1721,7 @@ _handle_call_result:
     /* ============ JIFINITED (一次性初始化守卫) ============ */
     case WOORT_IROP_KIND_JIFINITED:
     {
-        _JumpPatch patch;
+        JumpPatch patch;
         patch.m_block_idx = block_idx;
         patch.m_bc_idx = (uint32_t)_woort_vector_size(&blk->m_bytecodes);
         patch.m_target = op->m_jump_target;
@@ -1911,7 +1911,7 @@ WOORT_NODISCARD static bool _patch_jumps(
         /* 修正每条跳转指令 */
         for (size_t pi = 0; pi < _woort_vector_size(jump_patches); ++pi)
         {
-            _JumpPatch* patch = (_JumpPatch*)_woort_vector_at(jump_patches, pi);
+            JumpPatch* patch = (JumpPatch*)_woort_vector_at(jump_patches, pi);
             woort_IRBlock* src_blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, patch->m_block_idx);
 
             assert(patch->m_target->m_bound);
@@ -1984,7 +1984,7 @@ WOORT_NODISCARD static bool _patch_jumps(
                     /* 更新同 block 中后续 patch 的索引 */
                     for (size_t j = 0; j < _woort_vector_size(jump_patches); ++j)
                     {
-                        _JumpPatch* other = (_JumpPatch*)_woort_vector_at(jump_patches, j);
+                        JumpPatch* other = (JumpPatch*)_woort_vector_at(jump_patches, j);
                         if (other->m_block_idx == patch->m_block_idx &&
                             other->m_bc_idx > patch->m_bc_idx &&
                             other != patch)
@@ -2084,7 +2084,7 @@ WOORT_NODISCARD static bool _patch_jumps(
 
                     for (size_t j = 0; j < _woort_vector_size(jump_patches); ++j)
                     {
-                        _JumpPatch* other = (_JumpPatch*)_woort_vector_at(jump_patches, j);
+                        JumpPatch* other = (JumpPatch*)_woort_vector_at(jump_patches, j);
                         if (other->m_block_idx == patch->m_block_idx &&
                             other->m_bc_idx > patch->m_bc_idx &&
                             other != patch)
@@ -2283,7 +2283,7 @@ WOORT_NODISCARD static bool _compile_function(
 
     /* 第 2 步：发射字节码 */
     woort_Vector jump_patches;
-    _woort_vector_init(&jump_patches, sizeof(_JumpPatch));
+    _woort_vector_init(&jump_patches, sizeof(JumpPatch));
 
     if (!_emit_function(f, c, stack_space, &jump_patches, source_map_entries))
     {

@@ -917,26 +917,26 @@ static const long long g_expected_increment[5] = { 26, 52, 30, 55, 3 };
 
 /* ========== 字段读取与装箱的顺序 ========== */
 
-typedef enum _FieldWrite
+typedef enum FieldWrite
 {
-    _FIELD_SET,
-    _FIELD_CALL_BEFORE_BOX,
-    _FIELD_CALL_AFTER_BOX,
-    _FIELD_REBIND,
-} _FieldWrite;
+    FIELD_SET,
+    FIELD_CALL_BEFORE_BOX,
+    FIELD_CALL_AFTER_BOX,
+    FIELD_REBIND,
+} FieldWrite;
 
 /* 字段读取只被 cast 使用，但必须保留改写之前读到的 10。 */
-static void _build_field_order(woort_IRv2Compiler* c, _FieldWrite write)
+static void _build_field_order(woort_IRv2Compiler* c, FieldWrite write)
 {
     const woort_IRv2Value* const zero = _int(c, 0);
     const woort_IRv2Value* const ten = _int(c, 10);
     const woort_IRv2Value* const twenty = _int(c, 20);
 
-    if (write == _FIELD_REBIND)
+    if (write == FIELD_REBIND)
         woort_IRv2_set_debug_variables(c, true);
 
     woort_IRv2Function* mutate = NULL;
-    if (write == _FIELD_CALL_BEFORE_BOX || write == _FIELD_CALL_AFTER_BOX)
+    if (write == FIELD_CALL_BEFORE_BOX || write == FIELD_CALL_AFTER_BOX)
     {
         static const woort_IRv2Type params[] = { WOORT_IRv2_TYPE_STRUCT };
         woort_IRv2Block* body = NULL;
@@ -956,7 +956,7 @@ static void _build_field_order(woort_IRv2Compiler* c, _FieldWrite write)
     const woort_IRv2Value* s = woort_IRv2_mk_struct(e, &ten, 1);
     woort_IRv2Variable* var = NULL;
     const woort_IRv2Value* replacement = NULL;
-    if (write == _FIELD_REBIND)
+    if (write == FIELD_REBIND)
     {
         var = woort_IRv2_variable(main, WOORT_IRv2_TYPE_STRUCT, "s");
         _NOT_NULL(var);
@@ -967,17 +967,17 @@ static void _build_field_order(woort_IRv2Compiler* c, _FieldWrite write)
 
     const woort_IRv2Value* const field = woort_IRv2_index_struct(e, s, 0, WOORT_IRv2_TYPE_INT);
     const woort_IRv2Value* boxed = NULL;
-    if (write == _FIELD_CALL_AFTER_BOX)
+    if (write == FIELD_CALL_AFTER_BOX)
         boxed = woort_IRv2_cast(e, field, WOORT_IRv2_TYPE_DYN);
 
-    if (write == _FIELD_REBIND)
+    if (write == FIELD_REBIND)
         _store(e, var, replacement);
-    else if (write == _FIELD_SET)
+    else if (write == FIELD_SET)
         (void)woort_IRv2_set_struct(e, s, 0, twenty);
     else
         _call_none(e, mutate, &s, 1);
 
-    if (write != _FIELD_CALL_AFTER_BOX)
+    if (write != FIELD_CALL_AFTER_BOX)
         boxed = woort_IRv2_cast(e, field, WOORT_IRv2_TYPE_DYN);
 
     /* 先消费装箱结果，让 CALL_AFTER_BOX 中只有调用隔在 cast 和消费者之间。 */
@@ -989,10 +989,10 @@ static void _build_field_order(woort_IRv2Compiler* c, _FieldWrite write)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static void _build_field_set(woort_IRv2Compiler* c) { _build_field_order(c, _FIELD_SET); }
-static void _build_field_call_before_box(woort_IRv2Compiler* c) { _build_field_order(c, _FIELD_CALL_BEFORE_BOX); }
-static void _build_field_call_after_box(woort_IRv2Compiler* c) { _build_field_order(c, _FIELD_CALL_AFTER_BOX); }
-static void _build_field_rebind(woort_IRv2Compiler* c) { _build_field_order(c, _FIELD_REBIND); }
+static void _build_field_set(woort_IRv2Compiler* c) { _build_field_order(c, FIELD_SET); }
+static void _build_field_call_before_box(woort_IRv2Compiler* c) { _build_field_order(c, FIELD_CALL_BEFORE_BOX); }
+static void _build_field_call_after_box(woort_IRv2Compiler* c) { _build_field_order(c, FIELD_CALL_AFTER_BOX); }
+static void _build_field_rebind(woort_IRv2Compiler* c) { _build_field_order(c, FIELD_REBIND); }
 
 static const long long g_expected_field_order[2] = { 10, 20 };
 
@@ -3148,16 +3148,16 @@ static void _build_read_merged_order_snapshot(woort_IRv2Compiler* c)
     (void)woort_IRv2_br(e, b, NULL, 0);
 }
 
-typedef void (*_ReadBuild)(woort_IRv2Compiler*);
+typedef void (*ReadBuild)(woort_IRv2Compiler*);
 
-typedef struct _ReadProgram
+typedef struct ReadProgram
 {
     const char* m_name;
-    _ReadBuild m_build;
+    ReadBuild m_build;
     const long long* m_expected;
     int m_count;
 
-} _ReadProgram;
+} ReadProgram;
 
 static const long long g_expected_read_straight[5] = { 2, 3, 11, 2, 1 };
 static const long long g_expected_read_call[1] = { 111 };
@@ -3172,7 +3172,7 @@ static const long long g_expected_read_once[2] = { 0, 2 };
 static const long long g_expected_read_merged_order_cache[2] = { 100, 105 };
 static const long long g_expected_read_merged_order_snapshot[2] = { 100, 100 };
 
-static const _ReadProgram g_read_programs[] = {
+static const ReadProgram g_read_programs[] = {
     { "straight", &_build_read_straight, g_expected_read_straight, 5 },
     { "call", &_build_read_call, g_expected_read_call, 1 },
     { "nested", &_build_read_nested, g_expected_read_call, 1 },
@@ -3190,7 +3190,7 @@ static const _ReadProgram g_read_programs[] = {
 };
 
 /* 当前要建的程序，以及要不要开调试变量模式 */
-static const _ReadProgram* g_read_program;
+static const ReadProgram* g_read_program;
 static bool g_read_debug;
 
 static void _build_read(woort_IRv2Compiler* c)

@@ -76,7 +76,7 @@ struct woort_GCUnit {
 woort_mem 通过两个 trampoline 回调到 WooRT，再由 proxy 分派（`src/woort_gc.c`）：
 
 ```c
-static void _GC_marker_callback(void* unit) {
+static void _gc_marker_callback(void* unit) {
     woort_GCUnit* gcunit = unit;
     gcunit->m_proxy->m_marker(gcunit);
 }
@@ -189,9 +189,9 @@ void _woort_GC_shutdown(void);                          /* woort_shutdown 内部
 
 | 回调 | 作用 |
 |------|------|
-| `_GC_start_callback` | mark 阶段开始：遍历所有 root VM，请求 GC 检查点 |
-| `_GC_stop_mark_callback` | mark 阶段结束 |
-| `_GC_marker_callback` | 分派到对象的 `m_proxy->m_marker` |
+| `_gc_start_callback` | mark 阶段开始：遍历所有 root VM，请求 GC 检查点 |
+| `_gc_stop_mark_callback` | mark 阶段结束 |
+| `_gc_marker_callback` | 分派到对象的 `m_proxy->m_marker` |
 | `_woort_GC_destroier_callback` | 分派到对象的 `m_proxy->m_destructor` |
 
 ### 回收触发
@@ -236,7 +236,7 @@ void _woort_GC_unregister_root_vm(vm);
 void _woort_GC_foreach_root_vm(callback, user_data);
 ```
 
-每个运行中的 VM 都是 root。mark 开始时，`_GC_start_callback` 遍历所有 root VM，请求 GC 检查点，等待 VM 自标记其栈/env（`_woort_VMRuntime_mark_vm_after_sync`），或由 GC 线程代理标记。
+每个运行中的 VM 都是 root。mark 开始时，`_gc_start_callback` 遍历所有 root VM，请求 GC 检查点，等待 VM 自标记其栈/env（`_woort_VMRuntime_mark_vm_after_sync`），或由 GC 线程代理标记。
 
 ### 2. 弱 VM（手动标记）
 

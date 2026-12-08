@@ -224,7 +224,7 @@ struct woort_CodeEnv {
     /* OPTIONAL */ woort_JIT_Backend_DropCode
                                     m_jit_drop_code;
     /* OPTIONAL, NULL if not JIT-compiled yet. One-shot malloc'd during
-       _woort_JIT_compile_env, freed in _CodeEnv_GC_destroy. */
+       _woort_JIT_compile_env, freed in _codeenv_gc_destroy. */
     /* OPTIONAL */ woort_CodeEnv_JITCompiledRecord* 
                                     m_jit_functions;
     size_t                          m_jit_function_count;

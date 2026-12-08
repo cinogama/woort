@@ -83,39 +83,39 @@ static int g_failures = 0;
     } while (0)
 
 /* 收集某源码行关联的全部指令地址（与 break 命令相同的正向映射） */
-typedef struct _LineIpsContext
+typedef struct LineIpsContext
 {
     woort_CodeEnv* m_cenv;
     const woort_Bytecode* m_ips[16];
     size_t m_count;
-} _LineIpsContext;
+} LineIpsContext;
 
 static bool collect_line_ip_callback(uint32_t bytecode_offset, void* user_data)
 {
-    _LineIpsContext* ctx = (_LineIpsContext*)user_data;
+    LineIpsContext* ctx = (LineIpsContext*)user_data;
     if (ctx->m_count < 16)
         ctx->m_ips[ctx->m_count++] =
             ctx->m_cenv->m_code_begin + bytecode_offset;
     return true;
 }
 
-typedef struct _QueryCountContext
+typedef struct QueryCountContext
 {
     size_t m_count;
-} _QueryCountContext;
+} QueryCountContext;
 
 static bool count_breakpoint_callback(
     const woort_WAIPO_Debugger_BreakpointInfo* info, void* user_data)
 {
     (void)info;
-    _QueryCountContext* ctx = (_QueryCountContext*)user_data;
+    QueryCountContext* ctx = (QueryCountContext*)user_data;
     ++ctx->m_count;
     return true;
 }
 
 static size_t query_breakpoint_count(void)
 {
-    _QueryCountContext ctx;
+    QueryCountContext ctx;
     ctx.m_count = 0;
     (void)woort_WAIPO_Debugger_query_breakpoints(
         g_dbg, &count_breakpoint_callback, &ctx);
@@ -244,7 +244,7 @@ int main(int argc, char** argv)
     CHECK(id1 != 0);
     CHECK(query_breakpoint_count() == 1);
 
-    _LineIpsContext line_ips;
+    LineIpsContext line_ips;
     line_ips.m_cenv = cenv;
     line_ips.m_count = 0;
     CHECK(woort_CodeEnv_foreach_offset_by_srcloc(

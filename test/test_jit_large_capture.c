@@ -20,14 +20,14 @@
 #define MAX_CAPTURED 130
 #define MAX_PROBES 8
 
-typedef struct _Probe
+typedef struct Probe
 {
     uint32_t m_idx;             /* 探测的 captured_idx */
     woort_IRFunction* m_inner;
     woort_IRFunction* m_outer;
     woort_IRConstantIndex m_tmpl;
     woort_IRConstantIndex m_entry;
-} _Probe;
+} Probe;
 
 /*
  * inner_vregs：内层同时活跃的 vreg 数（0 = 直接返回 captured[IDX]，
@@ -44,7 +44,7 @@ static int run_case(
 
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
-    _Probe probes[MAX_PROBES];
+    Probe probes[MAX_PROBES];
     woort_IRConstantIndex c_vals[MAX_CAPTURED];
 
     for (uint32_t k = 0; k < captured_count; ++k)

@@ -125,7 +125,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const void* _map_get(
  * 函数的规模
  * ======================================================================== */
 
-typedef struct _Size
+typedef struct Size
 {
     uint32_t m_blocks;          /* 可达块数 */
     uint32_t m_ops;             /* 可达指令数 */
@@ -136,7 +136,7 @@ typedef struct _Size
     bool m_has_once;
     bool m_has_debugtrap;
 
-} _Size;
+} Size;
 
 /* 消费指令展开后的值的个数（变参函数的调用含计数槽）；带运行期展开时为 UINT32_MAX */
 WOORT_NODISCARD static uint32_t _consumer_count(const woort_IRv2Op* op)
@@ -149,7 +149,7 @@ WOORT_NODISCARD static uint32_t _consumer_count(const woort_IRv2Op* op)
 }
 
 /* 统计可达块的规模与指令种类 */
-static void _measure(const woort_IRv2Function* f, const bool* reach, _Size* out)
+static void _measure(const woort_IRv2Function* f, const bool* reach, Size* out)
 {
     memset(out, 0, sizeof(*out));
 
@@ -206,16 +206,16 @@ static void _measure(const woort_IRv2Function* f, const bool* reach, _Size* out)
  * _estimate 的峰值统计：把每个值的活跃区间记到差分数组上。
  * key 是键的存储地址，value 是值的存储地址（位置 + 1）。
  */
-typedef struct _EstimatePeak
+typedef struct EstimatePeak
 {
     woort_HashMap* m_last;
     int32_t* m_diff;
 
-} _EstimatePeak;
+} EstimatePeak;
 
 WOORT_NODISCARD static bool _estimate_peak(const void* key, void* value, void* user_data)
 {
-    _EstimatePeak* const peak = (_EstimatePeak*)user_data;
+    EstimatePeak* const peak = (EstimatePeak*)user_data;
 
     const void* const v = *(const void* const*)key;
     const uint32_t d = (uint32_t)(uintptr_t)*(const void* const*)value - 1;
@@ -263,7 +263,7 @@ WOORT_NODISCARD static bool _estimate(
     uint32_t window = 0;
 
     /* 变量的写：哪个变量、在哪条指令、写进去的值的根 */
-    typedef struct _Write { uint32_t m_variable; uint32_t m_block; uint32_t m_position; const woort_IRv2Value* m_value; } _Write;
+    typedef struct Write { uint32_t m_variable; uint32_t m_block; uint32_t m_position; const woort_IRv2Value* m_value; } Write;
 
     woort_Vector operands;
     woort_Vector writes;
@@ -275,7 +275,7 @@ WOORT_NODISCARD static bool _estimate(
     if (ok)
     {
         _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
-        _woort_vector_init(&writes, sizeof(_Write));
+        _woort_vector_init(&writes, sizeof(Write));
 
         /* 各块的起始位置 */
         for (uint32_t rank = 0; rank < reachable; ++rank)
@@ -321,7 +321,7 @@ WOORT_NODISCARD static bool _estimate(
 
             if (!terminator && op->m_kind == WOORT_IRV2_OP_STORE_VAR)
             {
-                _Write write;
+                Write write;
                 write.m_variable = ((const woort_IRv2Variable*)op->m_aux)->m_index;
                 write.m_block = b->m_index;
                 write.m_position = k;
@@ -368,11 +368,11 @@ WOORT_NODISCARD static bool _estimate(
         const uint32_t variable = ((const woort_IRv2Variable*)w->m_extra)->m_index;
 
         /* 同块里读取之前最近的写 */
-        const _Write* nearest = NULL;
+        const Write* nearest = NULL;
         bool any = false;
         for (size_t n = 0; n < _woort_vector_size(&writes); ++n)
         {
-            const _Write* const write = (const _Write*)_woort_vector_at(&writes, n);
+            const Write* const write = (const Write*)_woort_vector_at(&writes, n);
             if (write->m_variable != variable)
                 continue;
 
@@ -389,7 +389,7 @@ WOORT_NODISCARD static bool _estimate(
 
         for (size_t n = 0; ok && n < _woort_vector_size(&writes); ++n)
         {
-            const _Write* const write = (const _Write*)_woort_vector_at(&writes, n);
+            const Write* const write = (const Write*)_woort_vector_at(&writes, n);
             if (write->m_variable != variable || (nearest != NULL && write != nearest))
                 continue;
 
@@ -406,7 +406,7 @@ WOORT_NODISCARD static bool _estimate(
     /* 峰值：差分数组的前缀和的最大值 */
     if (ok)
     {
-        _EstimatePeak peak_state;
+        EstimatePeak peak_state;
         peak_state.m_last = &last;
         peak_state.m_diff = diff;
         (void)_woort_hashmap_foreach(&first, &_estimate_peak, &peak_state);
@@ -588,8 +588,8 @@ WOORT_NODISCARD static bool _decide(
     const woort_IRv2Function* caller,
     const woort_IRv2Op* call,
     const woort_IRv2Function* callee,
-    const _Size* caller_size,
-    const _Size* callee_size,
+    const Size* caller_size,
+    const Size* callee_size,
     uint32_t callee_peak,
     uint32_t callee_consts,
     uint32_t callee_window,
@@ -691,7 +691,7 @@ WOORT_NODISCARD static bool _decide(
  * 克隆：把被调方的可达块复制进调用方
  * ======================================================================== */
 
-typedef struct _Clone
+typedef struct Clone
 {
     woort_IRv2Compiler* m_compiler;
     woort_IRv2Function* m_caller;
@@ -721,7 +721,7 @@ typedef struct _Clone
     /* 被调方入口块的指令拼进调用块时整体后移的量（调用点的位置） */
     uint32_t m_entry_offset;
 
-} _Clone;
+} Clone;
 
 /* 块参数的类型：types 是块参数个数大小的缓冲区 */
 static void _param_types(
@@ -732,7 +732,7 @@ static void _param_types(
 }
 
 /* 被调方的源码位置在调用方里的下标（去重；没有源码信息时原样） */
-WOORT_NODISCARD static uint32_t _map_srcloc(_Clone* k, uint32_t index)
+WOORT_NODISCARD static uint32_t _map_srcloc(Clone* k, uint32_t index)
 {
     if (index == WOORT_SRCLOC_INVALID_INDEX)
         return index;
@@ -772,7 +772,7 @@ WOORT_NODISCARD static uint32_t _map_srcloc(_Clone* k, uint32_t index)
  * 读取时刻不能改成「使用它的那条指令」：前端常常先把几个变量都读出来再交叉写回，
  * 读取时刻一变，后面的写就成了读到的新值。
  */
-WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _map_read(_Clone* k, const woort_IRv2Value* read)
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _map_read(Clone* k, const woort_IRv2Value* read)
 {
     const woort_IRv2Value* mapped = (const woort_IRv2Value*)_map_get(&k->m_values, read);
     if (mapped != NULL)
@@ -800,7 +800,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _map_read(_Clone* k
  * 同一个类型的这样一个值。同一个值只建一次。
  */
 WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _map_never_read(
-    _Clone* k, const woort_IRv2Value* value)
+    Clone* k, const woort_IRv2Value* value)
 {
     const woort_IRv2Value* mapped = (const woort_IRv2Value*)_map_get(&k->m_values, value);
     if (mapped != NULL)
@@ -819,7 +819,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _map_never_read(
  * 照原样换算（见 _map_read）。返回 NULL 表示 OOM。
  */
 WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _mapped(
-    _Clone* k, const woort_IRv2Value* value)
+    Clone* k, const woort_IRv2Value* value)
 {
 
     switch (value->m_kind)
@@ -852,7 +852,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _mapped(
  * *out_count 是它们的个数。
  */
 WOORT_NODISCARD static bool _clone_prepare(
-    _Clone* k,
+    Clone* k,
     const bool* reach,
     uint32_t* out_count,
     woort_IRv2Block*** out_order,
@@ -1053,7 +1053,7 @@ WOORT_NODISCARD static bool _clone_prepare(
  * 把 source 的指令 [begin, end) 克隆追加到 to。操作数逐个映射；指令的种类、类型参数、
  * 谓词、立即数、静态槽、被调函数原样。返回 false 表示 OOM。
  */
-WOORT_NODISCARD static bool _clone_ops(_Clone* k, const woort_IRv2Block* source, uint32_t begin, uint32_t end, woort_IRv2Block* to)
+WOORT_NODISCARD static bool _clone_ops(Clone* k, const woort_IRv2Block* source, uint32_t begin, uint32_t end, woort_IRv2Block* to)
 {
     woort_IRv2Function* const caller = k->m_caller;
 
@@ -1207,7 +1207,7 @@ WOORT_NODISCARD static bool _clone_ops(_Clone* k, const woort_IRv2Block* source,
 
 /* 映射实参数组（count 为 0 时 *out 为 NULL） */
 WOORT_NODISCARD static bool _mapped_args(
-    _Clone* k,
+    Clone* k,
     /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* args,
     uint32_t count,
     const woort_IRv2Value* const** out)
@@ -1238,7 +1238,7 @@ WOORT_NODISCARD static bool _mapped_args(
  * 克隆一个块的终结指令：跳转的目标换成克隆块（接续块不在被调方里，不会出现）；
  * 返回（RET）换成跳到接续块，返回值是接续块的参数。
  */
-WOORT_NODISCARD static bool _clone_terminator(_Clone* k, const woort_IRv2Block* source, woort_IRv2Block* to)
+WOORT_NODISCARD static bool _clone_terminator(Clone* k, const woort_IRv2Block* source, woort_IRv2Block* to)
 {
     const woort_IRv2Op* const term = &source->m_term;
 
@@ -1328,7 +1328,7 @@ WOORT_NODISCARD static bool _inline_call(
     woort_IRv2Block* call_block,
     uint32_t position,
     const woort_IRv2Function* callee,
-    const _Size* callee_size,
+    const Size* callee_size,
     const bool* reach)
 {
     woort_IRv2Compiler* const c = caller->m_compiler;
@@ -1340,7 +1340,7 @@ WOORT_NODISCARD static bool _inline_call(
     /* 不返回值的调用，结果不是值（NO_RESULT），也没有使用者 */
     const bool returns = result->m_kind != WOORT_IRv2_VALUE_NO_RESULT && result->m_use_count != 0;
 
-    _Clone k;
+    Clone k;
     memset(&k, 0, sizeof(k));
     k.m_compiler = c;
     k.m_caller = caller;
@@ -1614,7 +1614,7 @@ WOORT_NODISCARD static bool _inline_calls(
     woort_IRv2Function* f)
 {
     /* 进入内联时的规模：挡位 2 的增长预算按它算 */
-    _Size original;
+    Size original;
     if (!_reach(&g->m_caller, f))
         return false;
     _measure(f, g->m_caller.m_reach, &original);
@@ -1633,7 +1633,7 @@ WOORT_NODISCARD static bool _inline_calls(
 
     while (ok)
     {
-        _Size caller_size;
+        Size caller_size;
         ok = _reach(&g->m_caller, f);
         if (!ok)
             break;
@@ -1663,7 +1663,7 @@ WOORT_NODISCARD static bool _inline_calls(
         /* 扫描调用点：按排布顺序找到第一个要内联的 */
         woort_IRv2Block* chosen_block = NULL;
         uint32_t chosen_position = 0;
-        _Size chosen_size;
+        Size chosen_size;
         const woort_IRv2Function* chosen_callee = NULL;
 
         const uint32_t blocks = (uint32_t)_woort_vector_size(&f->m_blocks);
@@ -1684,7 +1684,7 @@ WOORT_NODISCARD static bool _inline_calls(
                 const woort_IRv2Function* const callee = (const woort_IRv2Function*)op->m_aux;
                 const uint32_t index = callee->m_index;
 
-                _Size callee_size;
+                Size callee_size;
                 if (!_reach(&g->m_callee, callee))
                 {
                     ok = false;

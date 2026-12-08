@@ -255,14 +255,14 @@ static void test_stack_margin_not_crossed(void)
  *   浅区（0/50/125）、窗口三槽（126/127/128）、窗口下方（129）。
  */
 
-typedef struct _CaptureProbe
+typedef struct CaptureProbe
 {
     uint32_t m_idx;             /* 探测的 captured_idx */
     woort_IRFunction* m_inner;
     woort_IRFunction* m_outer;
     woort_IRConstantIndex m_tmpl;
     woort_IRConstantIndex m_entry;
-} _CaptureProbe;
+} CaptureProbe;
 
 /*
  * inner_vregs：内层函数同时活跃的 vreg 数。
@@ -280,7 +280,7 @@ static void run_large_capture_case(
 {
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
-    _CaptureProbe probes[16];
+    CaptureProbe probes[16];
     assert(probe_count <= 16);
 
     woort_IRConstantIndex c_vals[256];

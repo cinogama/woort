@@ -53,7 +53,7 @@ WOORT_NODISCARD woort_GCVec* _woort_GCVec_new_sized_for_vm(size_t size)
 }
 
 /* 把 src 的元素逐个写进 dst；dst 至少有 src->m_length 个元素的空间，内容尚未初始化。不分配 */
-static void _GCVec_copy_elements(woort_GCVec* dst, const woort_GCVec* src)
+static void _gc_vec_copy_elements(woort_GCVec* dst, const woort_GCVec* src)
 {
     for (size_t i = 0; i < src->m_length; ++i)
     {
@@ -66,12 +66,12 @@ WOORT_NODISCARD woort_GCVec* _woort_GCVec_new_with_copy_for_vm(const woort_GCVec
 {
     woort_GCVec* const dst = _woort_GCVec_new_sized_for_vm(src->m_length);
 
-    _GCVec_copy_elements(dst, src);
+    _gc_vec_copy_elements(dst, src);
 
     return dst;
 }
 
-static void _GCVec_assure_vec_space(woort_GCVec* vec, size_t size)
+static void _gc_vec_assure_vec_space(woort_GCVec* vec, size_t size)
 {
     if (vec->m_space >= size)
         return;
@@ -96,11 +96,11 @@ static void _GCVec_assure_vec_space(woort_GCVec* vec, size_t size)
     vec->m_space = new_space;
 }
 
-static void _GCVec_extern(woort_GCVec* vec, size_t size)
+static void _gc_vec_extern(woort_GCVec* vec, size_t size)
 {
     assert(vec->m_length <= size);
 
-    _GCVec_assure_vec_space(vec, size);
+    _gc_vec_assure_vec_space(vec, size);
     vec->m_length = size;
 }
 void _woort_GCVec_resize_without_init(woort_GCVec* vec, size_t size)
@@ -115,7 +115,7 @@ void _woort_GCVec_resize_without_init(woort_GCVec* vec, size_t size)
         vec->m_datas[size].m_boxed = 0;
     }
 
-    _GCVec_assure_vec_space(vec, size);
+    _gc_vec_assure_vec_space(vec, size);
     vec->m_length = size;
 }
 
@@ -132,7 +132,7 @@ void _woort_GCVec_resize_with(woort_GCVec* vec, size_t size, woort_DynBox init_v
         vec->m_datas[size].m_boxed = 0;
     }
 
-    _GCVec_assure_vec_space(vec, size);
+    _gc_vec_assure_vec_space(vec, size);
 
     if (size > origin_size)
     {
@@ -178,7 +178,7 @@ WOORT_NODISCARD bool _woort_GCVec_shrink(woort_GCVec* vec, size_t new_size)
 
 void _woort_GCVec_push_back(woort_GCVec* vec, woort_DynBox boxed_value)
 {
-    _GCVec_assure_vec_space(vec, vec->m_length + 1);
+    _gc_vec_assure_vec_space(vec, vec->m_length + 1);
 
     _woort_GC_init_write_barrier_dynbox(
         &vec->m_datas[vec->m_length++], boxed_value);
@@ -186,7 +186,7 @@ void _woort_GCVec_push_back(woort_GCVec* vec, woort_DynBox boxed_value)
 
 WOORT_NODISCARD woort_DynBox* _woort_GCVec_emplace_back(woort_GCVec* vec, size_t count)
 {
-    _GCVec_assure_vec_space(vec, vec->m_length + count);
+    _gc_vec_assure_vec_space(vec, vec->m_length + count);
 
     woort_DynBox* const result = &vec->m_datas[vec->m_length];
     vec->m_length += count;
@@ -229,7 +229,7 @@ WOORT_NODISCARD bool _woort_GCVec_insert(woort_GCVec* vec, size_t index, woort_D
     if (index > vec->m_length)
         return false;
 
-    _GCVec_assure_vec_space(vec, vec->m_length + 1);
+    _gc_vec_assure_vec_space(vec, vec->m_length + 1);
 
     for (size_t i = vec->m_length; i > index; i--)
     {
@@ -279,9 +279,9 @@ void _woort_GCVec_copy(woort_GCVec* dst, const woort_GCVec* src)
         return;
 
     _woort_GCVec_clear(dst);
-    _GCVec_extern(dst, src->m_length);
+    _gc_vec_extern(dst, src->m_length);
 
-    _GCVec_copy_elements(dst, src);
+    _gc_vec_copy_elements(dst, src);
 }
 
 void _woort_GCVec_swap(woort_GCVec* a, woort_GCVec* b)

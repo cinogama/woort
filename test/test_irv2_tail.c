@@ -7,15 +7,15 @@
 #include "woort_irv2_core.h"
 #include "woort_setting.h"
 
-typedef struct _Shape
+typedef struct Shape
 {
     const woort_IRv2Function* m_function;
     int m_calls_off;
     int m_calls_on;
     const woort_IRv2Function* m_target; /* if set, all remaining calls must target this function */
-} _Shape;
+} Shape;
 
-static _Shape g_shapes[8];
+static Shape g_shapes[8];
 static size_t g_shape_count;
 static int g_calls;
 static int g_backedges;
@@ -43,7 +43,7 @@ static void _expect_calls_to(const woort_IRv2Function* f, int calls_off, int cal
         _fail("too many functions to inspect");
         return;
     }
-    g_shapes[g_shape_count++] = (_Shape){ f, calls_off, calls_on, target };
+    g_shapes[g_shape_count++] = (Shape){ f, calls_off, calls_on, target };
 }
 
 static void _expect_shape(const woort_IRv2Function* f, int calls_off, int calls_on)
@@ -80,7 +80,7 @@ static void _check_shapes(woort_CodeEnv* cenv)
     const bool enabled = _tail_enabled();
     for (size_t i = 0; i < g_shape_count; ++i)
     {
-        const _Shape* const s = &g_shapes[i];
+        const Shape* const s = &g_shapes[i];
         const woort_IRv2Function* const f = s->m_function;
         const woort_Bytecode* p = woort_IRv2_function_address(f);
         if (p == NULL || f->m_lir->m_code_length == 0)
@@ -242,12 +242,12 @@ static void _build_mixed(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, &result, 1));
 }
 
-typedef enum _Guard
+typedef enum Guard
 {
     VARIADIC, SPREAD, CALL_VALUE, DIFFERENT_RESULT, CAPTURED
-} _Guard;
+} Guard;
 
-static woort_IRv2Function* _make_guard(woort_IRv2Compiler* c, const char* name, _Guard guard)
+static woort_IRv2Function* _make_guard(woort_IRv2Compiler* c, const char* name, Guard guard)
 {
     woort_IRv2Block* e = NULL;
     const bool captured = guard == CAPTURED;

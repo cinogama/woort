@@ -1106,14 +1106,14 @@ WOORT_NODISCARD static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
     woort_IRv2Function* const f = L->m_f;
 
     /* 每个变量最近一次找到的下一次写：同一个块里更靠后的读取点之前没有别的写时直接复用 */
-    typedef struct _NextStore
+    typedef struct NextStore
     {
         const woort_IRv2Block* m_block;
         uint32_t m_next;
 
-    } _NextStore;
+    } NextStore;
 
-    _NextStore* const found = (_NextStore*)calloc(f->m_variable_count, sizeof(_NextStore));
+    NextStore* const found = (NextStore*)calloc(f->m_variable_count, sizeof(NextStore));
     woort_Vector reads;
     woort_Vector operands;
     woort_Vector queue;
@@ -1148,7 +1148,7 @@ WOORT_NODISCARD static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
         const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
         const uint32_t count = (uint32_t)_woort_vector_size(&b->m_ops);
 
-        _NextStore* const next = &found[v->m_index];
+        NextStore* const next = &found[v->m_index];
         if (next->m_block != b || next->m_next < w->m_def_op)
         {
             next->m_block = b;
