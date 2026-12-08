@@ -95,15 +95,6 @@ WOORT_NODISCARD bool _woort_IRv2_recount_constants(
     const woort_IRv2Compiler* c);
 
 /*
- * 块里定义的值（指令的结果、变量读取、运行期展开）作废：它们所在的块要从块列表里拿掉了，
- * 定义点不能再指向它。变量读取改成不会被读到的值——lowering 按变量读取的定义点找所在的块，
- * 不再有人读这些值，换成不依赖定义点的种类只是让它有个合法的样子。
- */
-void _woort_IRv2_detach_values(
-    woort_IRv2Function* f,
-    const woort_IRv2Block* block);
-
-/*
  * 从块列表里拿掉不可达的块。调用方先把 reach 算好（按块的下标）。块里的指令对常量的使用随之退掉；
  * 指令引用的本函数的值留在值池里，没有人再读它们。
  * 先按指针收集要删的块再删：删掉一个块，后面的块下标就变了，reach 不能再按下标用。返回 false 表示 OOM。

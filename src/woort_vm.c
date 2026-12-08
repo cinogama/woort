@@ -43,6 +43,8 @@ static const uint8_t WOORT_VM_SHRINK_EDGE_CEIL = 8;
 static const uint8_t WOORT_VM_SHRINK_EDGE_AFTER_GROW = 16;
 static const uint8_t WOORT_VM_SHRINK_GROWTH_FACTOR = 4;
 
+static void _VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm);
+
 WOORT_NODISCARD static uint8_t _shrink_edge_for_capacity(size_t capacity)
 {
     size_t ratio = capacity / WOORT_VM_DEFAULT_STACK_BEGIN_SIZE;
@@ -280,19 +282,6 @@ WOORT_NODISCARD static bool _VMRuntime_shrink_stack(
         WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING);
 
     return true;
-}
-
-WOORT_NODISCARD bool _woort_VMRuntime_advise_shrink_stack(
-    woort_VMRuntime* vm)
-{
-    return ++vm->m_shrink_stack_count >= vm->m_shrink_stack_edge;
-}
-
-void _woort_VMRuntime_decay_shrink_stack_count(
-    woort_VMRuntime* vm)
-{
-    if (vm->m_shrink_stack_count > 0)
-        --vm->m_shrink_stack_count;
 }
 
 void _woort_VMRuntime_hangup(woort_VMRuntime* vm)
@@ -3959,7 +3948,7 @@ _label_continue_execution:
                 & (WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK
                     | WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
             {
-                _woort_VMRuntime_handle_gc_check_request_and_mark(vm);
+                _VMRuntime_handle_gc_check_request_and_mark(vm);
             }
             else if (request_mask
                 & WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING)
@@ -4134,7 +4123,7 @@ WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_JIT_request_handler(woort_VM
             & (WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK
                 | WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
         {
-            _woort_VMRuntime_handle_gc_check_request_and_mark(vm);
+            _VMRuntime_handle_gc_check_request_and_mark(vm);
         }
         else if (request_mask
             & WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING)
@@ -4218,14 +4207,15 @@ static void _VMRuntime_advise_to_shrink_vm_stack_after_sync(woort_VMRuntime* vm)
     if (current_vm_stack_usage * 4 < current_stack_size
         && current_stack_size >= 2 * WOORT_VM_DEFAULT_STACK_BEGIN_SIZE)
     {
-        if (_woort_VMRuntime_advise_shrink_stack(vm))
+        if (++vm->m_shrink_stack_count >= vm->m_shrink_stack_edge)
             (void)_woort_VMRuntime_request_set(
                 vm,
                 WOORT_VMRUNTIME_CHECK_REQUEST_SHRINK_STACK);
     }
     else
     {
-        _woort_VMRuntime_decay_shrink_stack_count(vm);
+        if (vm->m_shrink_stack_count > 0)
+            --vm->m_shrink_stack_count;
     }
 }
 
@@ -4251,7 +4241,7 @@ void _woort_VMRuntime_mark_weak_vm_after_sync(woort_VMRuntime* vm)
     _VMRuntime_advise_to_shrink_vm_stack_after_sync(vm);
 }
 
-void _woort_VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm)
+static void _VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm)
 {
     if (_woort_VMRuntime_request_set(
         vm, WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
@@ -4306,7 +4296,7 @@ void _woort_VMRuntime_gc_checkpoint(woort_VMRuntime* vm)
         | WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK
         | WOORT_VMRUNTIME_CHECK_REQUEST_GC_MARK_FINISHED))
     {
-        _woort_VMRuntime_handle_gc_check_request_and_mark(vm);
+        _VMRuntime_handle_gc_check_request_and_mark(vm);
     }
 }
 

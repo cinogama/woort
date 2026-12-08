@@ -133,7 +133,7 @@ static void _GC_mark_vm_proxy(woort_VMRuntime* vm_to_request_gc_mark, bool skip_
 
                     /*
                     NOTE: WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING 已经被 VM 接收
-                        说明此 VM 仍在执行，考虑到：_woort_VMRuntime_handle_gc_check_request_and_mark
+                        说明此 VM 仍在执行，考虑到：_VMRuntime_handle_gc_check_request_and_mark
                         的实现，如果在此时 WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING 被接收，VM 的自
                         我标记阶段将不会执行——这会导致大问题。
 

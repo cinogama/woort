@@ -300,8 +300,6 @@ struct woort_VMRuntime
 void _woort_VMRuntime_mark_vm_after_sync(woort_VMRuntime* vm);
 void _woort_VMRuntime_mark_weak_vm_after_sync(woort_VMRuntime* vm);
 
-void _woort_VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm);
-
 void _woort_VMRuntime_gc_checkpoint(woort_VMRuntime* vm);
 
 /* ====================================================== */
@@ -320,10 +318,6 @@ void _woort_VMRuntime_hangup(woort_VMRuntime* vm);
 void _woort_VMRuntime_wakeup(woort_VMRuntime* vm);
 
 WOORT_NODISCARD bool _woort_VMRuntime_extern_stack(woort_VMRuntime* vm);
-
-WOORT_NODISCARD bool _woort_VMRuntime_advise_shrink_stack(woort_VMRuntime* vm);
-
-void _woort_VMRuntime_decay_shrink_stack_count(woort_VMRuntime* vm);
 
 WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_dispatch(
     woort_VMRuntime* vm);

@@ -462,7 +462,8 @@ WOORT_NODISCARD woort_IRv2Op* _woort_IRv2_op_at_mutable(
  * 源码位置
  * ======================================================================== */
 
-WOORT_NODISCARD /* OPTIONAL */ const char* _woort_IRv2_intern_string(
+/* 把 str 复制进编译器的字符串池，返回稳定指针；str 为 NULL 或 OOM 时返回 NULL */
+WOORT_NODISCARD static /* OPTIONAL */ const char* _IRv2_intern_string(
     woort_IRv2Compiler* c,
     /* OPTIONAL */ const char* str)
 {
@@ -884,8 +885,8 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _extern_constant(
     /* OPTIONAL */ const char* library_name,
     /* OPTIONAL */ const char* symbol_name)
 {
-    /* OPTIONAL */ const char* const library = _woort_IRv2_intern_string(c, library_name);
-    /* OPTIONAL */ const char* const symbol = _woort_IRv2_intern_string(c, symbol_name);
+    /* OPTIONAL */ const char* const library = _IRv2_intern_string(c, library_name);
+    /* OPTIONAL */ const char* const symbol = _IRv2_intern_string(c, symbol_name);
 
     if ((library_name != NULL && library == NULL) ||
         (symbol_name != NULL && symbol == NULL))
@@ -989,7 +990,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Global* woort_IRv2_global(
 
     if (name != NULL)
     {
-        g->m_name = _woort_IRv2_intern_string(c, name);
+        g->m_name = _IRv2_intern_string(c, name);
         if (g->m_name == NULL)
         {
             free(g);
@@ -1119,7 +1120,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
     {
         if (name != NULL)
         {
-            f->m_name = _woort_IRv2_intern_string(c, name);
+            f->m_name = _IRv2_intern_string(c, name);
             if (f->m_name == NULL)
                 break;
         }
@@ -1212,7 +1213,7 @@ WOORT_NODISCARD bool woort_IRv2_function_export(
         assert(g->m_export_name == NULL || strcmp(g->m_export_name, symbol) != 0);
     }
 
-    f->m_export_name = _woort_IRv2_intern_string(c, symbol);
+    f->m_export_name = _IRv2_intern_string(c, symbol);
     if (f->m_export_name == NULL)
         return false;
 
@@ -1519,7 +1520,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Variable* woort_IRv2_variable(
 
     if (name != NULL)
     {
-        v->m_name = _woort_IRv2_intern_string(f->m_compiler, name);
+        v->m_name = _IRv2_intern_string(f->m_compiler, name);
         if (v->m_name == NULL)
             return NULL;
     }
@@ -1576,7 +1577,7 @@ WOORT_NODISCARD bool woort_IRv2_push_srcloc(
     assert(f != NULL);
 
     woort_SourceLocation loc;
-    loc.m_filepath = _woort_IRv2_intern_string(f->m_compiler, filepath);
+    loc.m_filepath = _IRv2_intern_string(f->m_compiler, filepath);
     loc.m_begin_line = begin_line;
     loc.m_begin_column = begin_column;
     loc.m_end_line = end_line;

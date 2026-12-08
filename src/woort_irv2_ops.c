@@ -122,7 +122,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit(
  * 追加一条带结果的指令：结果值先于指令分配，分配失败时块里不会留下半条指令。
  * 调用方随后填写操作数。
  */
-WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit_result(
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Op* _IRv2_emit_result(
     woort_IRv2Block* b,
     woort_IRv2OpKind kind,
     woort_IRv2ValueKind result_kind,
@@ -154,7 +154,7 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Value* _emit_typed(
     _woort_IRv2_use(b->m_function, a);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT, result_type);
+        _IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT, result_type);
     if (op == NULL)
         return NULL;
 
@@ -173,7 +173,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_copy(
     _woort_IRv2_use(b->m_function, value);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_COPY, WOORT_IRv2_VALUE_RESULT, value->m_type);
+        _IRv2_emit_result(b, WOORT_IRV2_OP_COPY, WOORT_IRv2_VALUE_RESULT, value->m_type);
     if (op == NULL)
         return NULL;
 
@@ -213,7 +213,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load(
     _check_global(b, g);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_LOAD, WOORT_IRv2_VALUE_RESULT, g->m_type);
+        _IRv2_emit_result(b, WOORT_IRV2_OP_LOAD, WOORT_IRv2_VALUE_RESULT, g->m_type);
     if (op == NULL)
         return NULL;
 
@@ -251,7 +251,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_pvalue(
     _woort_IRv2_use(b->m_function, value);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_MKPVALUE, WOORT_IRv2_VALUE_RESULT,
+        _IRv2_emit_result(b, WOORT_IRV2_OP_MKPVALUE, WOORT_IRv2_VALUE_RESULT,
             WOORT_IRv2_TYPE_PVALUE);
     if (op == NULL)
         return NULL;
@@ -316,7 +316,7 @@ static void _check_arith(woort_IRv2OpKind kind, const woort_IRv2Value* a, const 
         _woort_IRv2_use(b->m_function, lhs);                                      \
         _woort_IRv2_use(b->m_function, rhs);                                      \
         woort_IRv2Op* const op =                                                  \
-            _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT,             \
+            _IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT,             \
                 lhs->m_type);                                                     \
         if (op == NULL)                                                           \
             return NULL;                                                          \
@@ -333,7 +333,7 @@ static void _check_arith(woort_IRv2OpKind kind, const woort_IRv2Value* a, const 
         check;                                                                    \
         _woort_IRv2_use(b->m_function, value);                                    \
         woort_IRv2Op* const op =                                                  \
-            _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT,             \
+            _IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT,             \
                 value->m_type);                                                   \
         if (op == NULL)                                                           \
             return NULL;                                                          \
@@ -377,7 +377,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
     _woort_IRv2_use(b->m_function, rhs);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_CMP, WOORT_IRv2_VALUE_RESULT,
+        _IRv2_emit_result(b, WOORT_IRV2_OP_CMP, WOORT_IRv2_VALUE_RESULT,
             WOORT_IRv2_TYPE_BOOL);
     if (op == NULL)
         return NULL;
@@ -400,7 +400,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_and(
     _woort_IRv2_use(b->m_function, rhs);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_AND, WOORT_IRv2_VALUE_RESULT,
+        _IRv2_emit_result(b, WOORT_IRV2_OP_AND, WOORT_IRv2_VALUE_RESULT,
             WOORT_IRv2_TYPE_BOOL);
     if (op == NULL)
         return NULL;
@@ -422,7 +422,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
     _woort_IRv2_use(b->m_function, rhs);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_OR, WOORT_IRv2_VALUE_RESULT, WOORT_IRv2_TYPE_BOOL);
+        _IRv2_emit_result(b, WOORT_IRV2_OP_OR, WOORT_IRv2_VALUE_RESULT, WOORT_IRv2_TYPE_BOOL);
     if (op == NULL)
         return NULL;
 
@@ -441,7 +441,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
     _woort_IRv2_use(b->m_function, value);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_NOT, WOORT_IRv2_VALUE_RESULT,
+        _IRv2_emit_result(b, WOORT_IRV2_OP_NOT, WOORT_IRv2_VALUE_RESULT,
             WOORT_IRv2_TYPE_BOOL);
     if (op == NULL)
         return NULL;
@@ -579,7 +579,7 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Value* _emit_get(
     woort_IRv2Type type)
 {
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_GET, WOORT_IRv2_VALUE_RESULT, type);
+        _IRv2_emit_result(b, WOORT_IRV2_OP_GET, WOORT_IRv2_VALUE_RESULT, type);
     if (op == NULL)
         return NULL;
 
@@ -772,8 +772,8 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
         return NULL;
 
     woort_IRv2Op* const op = result_type != NULL
-        ? _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT, *result_type)
-        : _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_NO_RESULT, 0);
+        ? _IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT, *result_type)
+        : _IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_NO_RESULT, 0);
     if (op == NULL)
     {
         free((void*)copy);
@@ -1109,7 +1109,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_union(
     _woort_IRv2_use(b->m_function, payload);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_MKUNION, WOORT_IRv2_VALUE_RESULT,
+        _IRv2_emit_result(b, WOORT_IRV2_OP_MKUNION, WOORT_IRv2_VALUE_RESULT,
             WOORT_IRv2_TYPE_STRUCT);
     if (op == NULL)
         return NULL;
@@ -1126,7 +1126,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_pack_args(
     assert(b->m_function->m_variadic);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_PACKARGS, WOORT_IRv2_VALUE_RESULT,
+        _IRv2_emit_result(b, WOORT_IRV2_OP_PACKARGS, WOORT_IRv2_VALUE_RESULT,
             WOORT_IRv2_TYPE_VEC);
     return op != NULL ? op->m_result : NULL;
 }
@@ -1279,7 +1279,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_a_load(
     assert(g->m_type == WOORT_IRv2_TYPE_INT);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_ALOAD, WOORT_IRv2_VALUE_RESULT,
+        _IRv2_emit_result(b, WOORT_IRV2_OP_ALOAD, WOORT_IRv2_VALUE_RESULT,
             WOORT_IRv2_TYPE_INT);
     if (op == NULL)
         return NULL;
@@ -1323,7 +1323,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cas(
     _woort_IRv2_use(b->m_function, desired);
 
     woort_IRv2Op* const op =
-        _woort_IRv2_emit_result(b, WOORT_IRV2_OP_CAS, WOORT_IRv2_VALUE_RESULT, WOORT_IRv2_TYPE_INT);
+        _IRv2_emit_result(b, WOORT_IRV2_OP_CAS, WOORT_IRv2_VALUE_RESULT, WOORT_IRv2_TYPE_INT);
     if (op == NULL)
         return NULL;
 

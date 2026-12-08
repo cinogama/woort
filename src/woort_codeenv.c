@@ -46,6 +46,8 @@ typedef struct woort_CodeEnv_Code
 
 } woort_CodeEnv_Code;
 
+static void _CodeEnv_dejit(woort_CodeEnv* cenv);
+
 WOORT_NODISCARD static bool _extern_constants_free_key(
     const void* key,
     void* value,
@@ -101,7 +103,7 @@ WOORT_NODISCARD static bool _codeenv_unjit_callback(
 
     _woort_CodeEnv_lock_state(code_env);
     {
-        _woort_CodeEnv_dejit(code_env);
+        _CodeEnv_dejit(code_env);
     }
     _woort_CodeEnv_unlock_state(code_env);
 
@@ -123,7 +125,7 @@ WOORT_NODISCARD static bool _codeenv_foreach_callback(
     return ctx->m_callback(code_env, ctx->m_user_data);
 }
 
-void _woort_CodeEnv_PDB_init(woort_CodeEnv_PDB* pdb)
+static void _CodeEnv_PDB_init(woort_CodeEnv_PDB* pdb)
 {
     pdb->m_source_map.m_entries = NULL;
     pdb->m_source_map.m_entry_count = 0;
@@ -147,7 +149,7 @@ WOORT_NODISCARD static bool _local_var_bucket_deinit_cb(
     return true;
 }
 
-void _woort_CodeEnv_PDB_deinit(woort_CodeEnv_PDB* pdb)
+static void _CodeEnv_PDB_deinit(woort_CodeEnv_PDB* pdb)
 {
     free(pdb->m_source_map.m_entries);
     pdb->m_source_map.m_entries = NULL;
@@ -232,7 +234,7 @@ static void _CodeEnv_GC_destroy(woort_GCUnit* unit)
     if (code_env->m_trap_mutex != NULL)
         _woort_mutex_destroy(code_env->m_trap_mutex);
 
-    _woort_CodeEnv_PDB_deinit(&code_env->m_pdb);
+    _CodeEnv_PDB_deinit(&code_env->m_pdb);
 
     _woort_vector_deinit(&code_env->m_function_boundaries);
 
@@ -363,7 +365,7 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
     code_env_instance->m_code_end =
         code_env_instance->m_code_begin + bytecodes_count;
 
-    _woort_CodeEnv_PDB_init(&code_env_instance->m_pdb);
+    _CodeEnv_PDB_init(&code_env_instance->m_pdb);
 
     _woort_vector_init(&code_env_instance->m_function_boundaries,
         sizeof(woort_FunctionBoundary));
@@ -1213,7 +1215,7 @@ WOORT_NODISCARD woort_Opcode_Global _woort_CodeEnv_cidx_for_script_function(
     abort();
 }
 
-void _woort_CodeEnv_dejit(woort_CodeEnv* cenv)
+static void _CodeEnv_dejit(woort_CodeEnv* cenv)
 {
     if (!cenv->m_jit_linked)
         return;

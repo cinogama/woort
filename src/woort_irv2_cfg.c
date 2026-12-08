@@ -92,7 +92,12 @@ WOORT_NODISCARD uint32_t _woort_IRv2_reach(
     return reachable;
 }
 
-WOORT_NODISCARD uint32_t _woort_IRv2_reverse_postorder(
+/*
+ * 可达块的逆后序：order[名次] 是块的下标，名次 0 是入口块；rpo[块下标] 是名次。
+ * 从入口出发按出边的顺序深度优先，迭代实现；不可达的块没有名次。
+ * 返回可达块数；OOM 返回 UINT32_MAX（调用方不能把 0 当成成功，否则后续会用没算过的数据）。块的下标必须有效。
+ */
+WOORT_NODISCARD static uint32_t _IRv2_reverse_postorder(
     const woort_IRv2Function* f,
     uint32_t* order,
     uint32_t* rpo)
@@ -173,7 +178,11 @@ WOORT_NODISCARD uint32_t _woort_IRv2_reverse_postorder(
     return ok ? reachable : UINT32_MAX;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_dominators(
+/*
+ * 支配者：idom[块] 是直接支配它的块，入口块指向自己，不可达的块为 -1。
+ * order / rpo / reachable 来自 _IRv2_reverse_postorder。返回 false 表示 OOM。
+ */
+WOORT_NODISCARD static bool _IRv2_dominators(
     const woort_IRv2Function* f,
     const uint32_t* order,
     const uint32_t* rpo,
@@ -289,7 +298,8 @@ WOORT_NODISCARD bool _woort_IRv2_dominators(
     return ok;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_dominates_idom(
+/* 按 _IRv2_dominators 的结果，块 a 是否支配块 b（两者都可达） */
+WOORT_NODISCARD static bool _IRv2_dominates_idom(
     const int32_t* idom,
     uint32_t a,
     uint32_t b)
@@ -387,7 +397,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
     if ((analyses & _WOORT_IRV2_ANALYSIS_ORDER) != 0 && (cfg->m_valid & _WOORT_IRV2_ANALYSIS_ORDER) == 0)
     {
         const uint32_t reachable =
-            _woort_IRv2_reverse_postorder(cfg->m_f, cfg->m_order, cfg->m_rpo);
+            _IRv2_reverse_postorder(cfg->m_f, cfg->m_order, cfg->m_rpo);
         if (reachable == UINT32_MAX)
             return false;
 
@@ -397,7 +407,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
 
     if ((analyses & _WOORT_IRV2_ANALYSIS_DOM) != 0 && (cfg->m_valid & _WOORT_IRV2_ANALYSIS_DOM) == 0)
     {
-        if (!_woort_IRv2_dominators(cfg->m_f, cfg->m_order, cfg->m_rpo, cfg->m_reachable_count, cfg->m_idom))
+        if (!_IRv2_dominators(cfg->m_f, cfg->m_order, cfg->m_rpo, cfg->m_reachable_count, cfg->m_idom))
             return false;
 
         cfg->m_valid |= _WOORT_IRV2_ANALYSIS_DOM;
@@ -412,7 +422,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_dominates(
     uint32_t b)
 {
     assert((cfg->m_valid & _WOORT_IRV2_ANALYSIS_DOM) != 0);
-    return _woort_IRv2_dominates_idom(cfg->m_idom, a, b);
+    return _IRv2_dominates_idom(cfg->m_idom, a, b);
 }
 
 /* ========================================================================

@@ -16,7 +16,7 @@ extern const woort_GCUnitProxy WOORT_GCVEC_UNIT_PROXY;
 WOORT_NODISCARD woort_GCVec* _woort_GCVec_new(void);
 
 /*
- * 创建长度为 size 的向量，等价于 _woort_GCVec_new() 之后 _woort_GCVec_extern(vec, size)。
+ * 创建长度为 size 的向量，等价于 _woort_GCVec_new() 之后再把长度扩展到 size。
  * 用于构造期间没有地方安放实例的调用方（VM 的 MKVEC* / PACKARG，装箱值的副本）：
  * 数据区的分配在实例标注为就绪之前完成，分配失败让出 GC 作用域时实例尚未向 GC 注册，
  * 不会被回收，调用方不必先把实例写进栈里——指令因此可以先读完栈上的元素，最后才写目的槽。
@@ -30,7 +30,6 @@ WOORT_NODISCARD woort_GCVec* _woort_GCVec_new_sized_for_vm(size_t size);
  */
 WOORT_NODISCARD woort_GCVec* _woort_GCVec_new_with_copy_for_vm(const woort_GCVec* src);
 
-void _woort_GCVec_extern(woort_GCVec* vec, size_t size);
 void _woort_GCVec_resize_without_init(woort_GCVec* vec, size_t size);
 void _woort_GCVec_resize_with(woort_GCVec* vec, size_t size, woort_DynBox init_val);
 WOORT_NODISCARD bool _woort_GCVec_shrink(woort_GCVec* vec, size_t new_size);

@@ -5,7 +5,6 @@ woort_log.h
 */
 #include <stdarg.h>
 
-void _woort_vlog(const char* format, va_list va);
 void _woort_log(const char* format, ...);
 
 #ifdef NDEBUG

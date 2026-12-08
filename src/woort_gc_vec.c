@@ -96,7 +96,7 @@ static void _GCVec_assure_vec_space(woort_GCVec* vec, size_t size)
     vec->m_space = new_space;
 }
 
-void _woort_GCVec_extern(woort_GCVec* vec, size_t size)
+static void _GCVec_extern(woort_GCVec* vec, size_t size)
 {
     assert(vec->m_length <= size);
 
@@ -279,7 +279,7 @@ void _woort_GCVec_copy(woort_GCVec* dst, const woort_GCVec* src)
         return;
 
     _woort_GCVec_clear(dst);
-    _woort_GCVec_extern(dst, src->m_length);
+    _GCVec_extern(dst, src->m_length);
 
     _GCVec_copy_elements(dst, src);
 }

@@ -273,6 +273,8 @@ void woort_VMRuntime_Debugger_try_breakdown_any_vm(void)
     _woort_mem_trigger_gc(true);
 }
 
+typedef void(*woort_VMRuntime_Debugger_VerifyVmDoCallback)(woort_VMRuntime*, void*);
+
 typedef struct woort_VMRuntime_Debugger_VerifyVmCheckContext
 {
     woort_VMRuntime* m_vm_may_invalid;
@@ -283,7 +285,7 @@ typedef struct woort_VMRuntime_Debugger_VerifyVmCheckContext
 
 }woort_VMRuntime_Debugger_VerifyVmCheckContext;
 
-WOORT_NODISCARD static bool _VMRuntime_Debugger_verify_vm_and_do_in_lock(
+WOORT_NODISCARD static bool _VMRuntime_Debugger_verify_vm_callback(
     woort_VMRuntime* vm, void* user_data)
 {
     woort_VMRuntime_Debugger_VerifyVmCheckContext* const ctx = user_data;
@@ -296,7 +298,7 @@ WOORT_NODISCARD static bool _VMRuntime_Debugger_verify_vm_and_do_in_lock(
     return true;
 }
 
-WOORT_NODISCARD bool _woort_VMRuntime_Debugger_verify_vm_and_do_in_lock(
+WOORT_NODISCARD static bool _VMRuntime_Debugger_verify_vm_and_do_in_lock(
     woort_VMRuntime* vm_may_invalid,
     woort_VMRuntime_Debugger_VerifyVmDoCallback callback,
     void* userdata)
@@ -308,7 +310,7 @@ WOORT_NODISCARD bool _woort_VMRuntime_Debugger_verify_vm_and_do_in_lock(
 
         .m_done = false,
     };
-    _woort_GC_foreach_root_vm(&_VMRuntime_Debugger_verify_vm_and_do_in_lock, &ctx);
+    _woort_GC_foreach_root_vm(&_VMRuntime_Debugger_verify_vm_callback, &ctx);
     return ctx.m_done;
 }
 
@@ -320,7 +322,7 @@ static void _VMRuntime_Debugger_breakdown_vm(woort_VMRuntime* vm, void* userdata
 
 WOORT_NODISCARD bool woort_VMRuntime_Debugger_try_breakdown_vm(woort_VMRuntime* vm_may_invalid)
 {
-    return _woort_VMRuntime_Debugger_verify_vm_and_do_in_lock(
+    return _VMRuntime_Debugger_verify_vm_and_do_in_lock(
         vm_may_invalid,
         &_VMRuntime_Debugger_breakdown_vm,
         NULL);
@@ -382,7 +384,7 @@ static void _VMRuntime_Debugger_terminate_vm(woort_VMRuntime* vm, void* userdata
 WOORT_NODISCARD bool woort_VMRuntime_Debugger_try_terminate_vm(
     woort_VMRuntime* vm_may_invalid)
 {
-    return _woort_VMRuntime_Debugger_verify_vm_and_do_in_lock(
+    return _VMRuntime_Debugger_verify_vm_and_do_in_lock(
         vm_may_invalid,
         &_VMRuntime_Debugger_terminate_vm,
         NULL);

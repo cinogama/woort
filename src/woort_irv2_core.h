@@ -487,11 +487,6 @@ WOORT_NODISCARD uint32_t _woort_IRv2_function_raw_const(
     woort_IRv2Compiler* c,
     const woort_IRv2Function* function);
 
-/* 把 str 复制进编译器的字符串池，返回稳定指针；str 为 NULL 或 OOM 时返回 NULL */
-WOORT_NODISCARD /* OPTIONAL */ const char* _woort_IRv2_intern_string(
-    woort_IRv2Compiler* c,
-    /* OPTIONAL */ const char* str);
-
 /*
  * 在 f 里创建一个值。def_block / def_op / m_index 等由调用方按种类填写。
  * 不是值的种类（展开值、NO_RESULT）没有类型，type 传 0。
@@ -566,17 +561,6 @@ WOORT_NODISCARD woort_IRv2Op* _woort_IRv2_op_at_mutable(
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit(
     woort_IRv2Block* b,
     woort_IRv2OpKind kind);
-
-/*
- * 追加一条带结果的指令：结果值先于指令分配。调用方随后填写操作数。
- * result_kind 是 RESULT；不返回值的调用是 NO_RESULT——不是值，没有类型，只是这条调用的身份。
- * 返回 NULL 表示 OOM。
- */
-WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit_result(
-    woort_IRv2Block* b,
-    woort_IRv2OpKind kind,
-    woort_IRv2ValueKind result_kind,
-    woort_IRv2Type result_type);
 
 /* 创建一个块但不放进函数的块列表；返回 NULL 表示 OOM */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Block* _woort_IRv2_new_block(

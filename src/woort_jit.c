@@ -27,6 +27,8 @@ typedef struct woort_JITContext {
 
 static woort_JITContext g_jit_context;
 
+static void _JIT_set_backend(/* OPTIONAL */ const woort_JIT_Backend* backend);
+
 WOORT_NODISCARD bool _woort_JIT_bootup(bool enable)
 {
 #ifdef WOORT_BUILD_WITH_ASMJIT
@@ -40,11 +42,11 @@ WOORT_NODISCARD bool _woort_JIT_bootup(bool enable)
     if (enable)
     {
 #if defined(WOORT_PLATFORM_X64) && defined(WOORT_JIT_SUPPORT_X64)
-        _woort_JIT_set_backend(&WOORT_JIT_BACKEND_IMPL_X64);
+        _JIT_set_backend(&WOORT_JIT_BACKEND_IMPL_X64);
 #elif defined(WOORT_PLATFORM_ARM64)  && defined(WOORT_JIT_SUPPORT_ARM64)
-        _woort_JIT_set_backend(&WOORT_JIT_BACKEND_IMPL_ARM64);
+        _JIT_set_backend(&WOORT_JIT_BACKEND_IMPL_ARM64);
 #else
-        /* _woort_JIT_set_backend(NULL); */
+        /* _JIT_set_backend(NULL); */
 #endif
     }
 
@@ -60,7 +62,7 @@ void _woort_JIT_shutdown(void)
 #endif
 }
 
-void _woort_JIT_set_backend(/* OPTIONAL */ const woort_JIT_Backend* backend)
+static void _JIT_set_backend(/* OPTIONAL */ const woort_JIT_Backend* backend)
 {
     _woort_rwspinlock_write_lock(&g_jit_context.m_jit_backend_mx);
     g_jit_context.m_jit_backend = backend;

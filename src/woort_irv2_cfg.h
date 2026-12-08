@@ -41,33 +41,6 @@ WOORT_NODISCARD uint32_t _woort_IRv2_reach(
     bool* reach,
     const woort_IRv2Block** scratch);
 
-/*
- * 可达块的逆后序：order[名次] 是块的下标，名次 0 是入口块；rpo[块下标] 是名次。
- * 从入口出发按出边的顺序深度优先，迭代实现；不可达的块没有名次。
- * 返回可达块数；OOM 返回 UINT32_MAX（调用方不能把 0 当成成功，否则后续会用没算过的数据）。块的下标必须有效。
- */
-WOORT_NODISCARD uint32_t _woort_IRv2_reverse_postorder(
-    const woort_IRv2Function* f,
-    uint32_t* order,
-    uint32_t* rpo);
-
-/*
- * 支配者：idom[块] 是直接支配它的块，入口块指向自己，不可达的块为 -1。
- * order / rpo / reachable 来自 _woort_IRv2_reverse_postorder。返回 false 表示 OOM。
- */
-WOORT_NODISCARD bool _woort_IRv2_dominators(
-    const woort_IRv2Function* f,
-    const uint32_t* order,
-    const uint32_t* rpo,
-    uint32_t reachable,
-    int32_t* idom);
-
-/* 按 _woort_IRv2_dominators 的结果，块 a 是否支配块 b（两者都可达） */
-WOORT_NODISCARD bool _woort_IRv2_dominates_idom(
-    const int32_t* idom,
-    uint32_t a,
-    uint32_t b);
-
 /* 一个函数的 CFG 分析：缓冲区按需增长，换一个函数时复用 */
 typedef struct _woort_IRv2Cfg
 {
@@ -77,7 +50,7 @@ typedef struct _woort_IRv2Cfg
     /* OPTIONAL */ bool* m_reach;                    /* 按块下标：从入口可达 */
     /* OPTIONAL */ uint32_t* m_order;                /* 名次 → 块下标 */
     /* OPTIONAL */ uint32_t* m_rpo;                  /* 块下标 → 名次 */
-    /* OPTIONAL */ int32_t* m_idom;                  /* 直接支配者，同 _woort_IRv2_dominators */
+    /* OPTIONAL */ int32_t* m_idom;                  /* 直接支配者：入口块指向自己，不可达的块为 -1 */
     /* OPTIONAL */ const woort_IRv2Block** m_scratch;  /* 遍历栈 */
 
     uint32_t m_reachable_count;  /* 可达块数 */

@@ -220,7 +220,19 @@ WOORT_NODISCARD bool woort_vfs_is_virtual_uri(const char* uri)
     return strncmp(uri, WOORT_VFS_SCHEME, WOORT_VFS_SCHEME_LEN) == 0;
 }
 
-WOORT_NODISCARD bool _woort_vfs_open(
+/**
+ * @brief Look up a virtual file entry by path and acquire a reference.
+ *
+ * The path may be supplied with or without the "woovf://" prefix.
+ * On success @p out_vfsentry receives a pointer to the entry whose lifetime
+ * is extended until _vfs_close() is called.  The caller must not free
+ * the entry directly.
+ *
+ * @param filepath     The virtual file path.
+ * @param out_vfsentry Receives the entry pointer.
+ * @return true if the file was found.
+ */
+WOORT_NODISCARD static bool _vfs_open(
     const char* filepath,
     woort_VFSEntry** out_vfsentry)
 {
@@ -252,7 +264,15 @@ WOORT_NODISCARD bool _woort_vfs_open(
     return true;
 }
 
-void _woort_vfs_close(woort_VFSEntry* entry)
+/**
+ * @brief Release a reference acquired with _vfs_open().
+ *
+ * When the last reference is released (and the entry has been removed from
+ * the registry), the entry is freed.
+ *
+ * @param entry  The entry pointer returned by _vfs_open().
+ */
+static void _vfs_close(woort_VFSEntry* entry)
 {
     assert(entry != NULL);
     _vfs_entry_unref(entry);
@@ -592,7 +612,7 @@ WOORT_NODISCARD bool woort_vfile_open(
         file->m_type = WOORT_VFILE_TYPE_VIRTUAL;
 
         woort_VFSEntry* entry = NULL;
-        if (!_woort_vfs_open(filepath, &entry))
+        if (!_vfs_open(filepath, &entry))
         {
             free(file);
             return false;
@@ -765,7 +785,7 @@ void woort_vfile_close(woort_VFile* file)
     assert(file != NULL);
 
     if (file->m_type == WOORT_VFILE_TYPE_VIRTUAL)
-        _woort_vfs_close(file->m_virtual.m_entry);
+        _vfs_close(file->m_virtual.m_entry);
     else if (file->m_type == WOORT_VFILE_TYPE_REAL)
         fclose(file->m_real_file);
     /* WOORT_VFILE_TYPE_READER: external buffer, nothing to free */

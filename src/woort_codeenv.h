@@ -114,9 +114,6 @@ typedef struct woort_CodeEnv_PDB
 
 } woort_CodeEnv_PDB;
 
-void _woort_CodeEnv_PDB_init(woort_CodeEnv_PDB* pdb);
-void _woort_CodeEnv_PDB_deinit(woort_CodeEnv_PDB* pdb);
-
 /* ========================================================================
  * 常量池类型记录 —— 用于二进制序列化/反序列化
  * ======================================================================== */
@@ -333,8 +330,6 @@ void _woort_CodeEnv_foreach(
 WOORT_NODISCARD woort_Opcode_Global _woort_CodeEnv_cidx_for_script_function(
     const woort_CodeEnv* cenv,
     const woort_Bytecode* script_function);
-
-void _woort_CodeEnv_dejit(woort_CodeEnv* cenv);
 
 WOORT_NODISCARD
 /* OPTIONAL */ const woort_FunctionBoundary* _woort_CodeEnv_find_function_boundary_by_offset(
