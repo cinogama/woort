@@ -61,7 +61,7 @@ struct woort_OrderMap
 */
 
 /* 获取节点中键的地址 */
-static inline void* _woort_ordermap_node_key(woort_OrderMapNode* node)
+WOORT_NODISCARD static inline void* _woort_ordermap_node_key(woort_OrderMapNode* node)
 {
     return node->m_kv_storage;
 }
@@ -450,7 +450,7 @@ static void _woort_ordermap_clear_subtree(
 }
 
 /* 中序遍历 */
-static bool _woort_ordermap_inorder_foreach(
+WOORT_NODISCARD static bool _woort_ordermap_inorder_foreach(
     const woort_OrderMap* map,
     woort_OrderMapNode* node,
     woort_OrderMapForEachCallback callback,

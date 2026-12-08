@@ -486,7 +486,7 @@ WOORT_NODISCARD static bool _woort_WAIPO_BreakpointCollection_query_breakpoints(
     return !canceled;
 }
 
-static bool _woort_WAIPO_collect_debug_break_ip_callback(
+WOORT_NODISCARD static bool _woort_WAIPO_collect_debug_break_ip_callback(
     const void* key, void* value, void* user_data)
 {
     (void)value; /* 持有计数不导出，仅需地址 */
@@ -521,7 +521,7 @@ typedef struct _woort_WAIPO_CollectBreakIpsContext
     woort_Vector /* const woort_Bytecode* */* m_ips;
 } _woort_WAIPO_CollectBreakIpsContext;
 
-static bool _woort_WAIPO_collect_break_ip_callback(
+WOORT_NODISCARD static bool _woort_WAIPO_collect_break_ip_callback(
     uint32_t bytecode_offset, void* user_data)
 {
     _woort_WAIPO_CollectBreakIpsContext* ctx =
@@ -666,7 +666,7 @@ static void _woort_WAIPO_VMLocalContext_deinit(woort_WAIPO_VMLocalContext* vmcon
     _woort_WAIPO_VMLocalContext_clean_step_breakpoint(vmcontext);
 }
 
-static bool _woort_WAIPO_VMLocalContext_meet_step_breakdown(
+WOORT_NODISCARD static bool _woort_WAIPO_VMLocalContext_meet_step_breakdown(
     const woort_WAIPO_VMLocalContext* vmcontext, const woort_Bytecode* ip)
 {
     return vmcontext->m_step_breakpoints[0] == ip
@@ -809,7 +809,7 @@ static void _woort_WAIPO_Debugger_out_of_focus(
     }
 }
 
-static int _woort_WAIPO_empty_cb(const char* fmt, ...)
+WOORT_NODISCARD static int _woort_WAIPO_empty_cb(const char* fmt, ...)
 {
     (void)fmt;
     return 0;
@@ -1136,7 +1136,7 @@ WOORT_NODISCARD static bool _woort_WAIPO_get_next_ip(
     }
 }
 
-static bool _woort_WAIPO_Debugger_is_focus_vm(
+WOORT_NODISCARD static bool _woort_WAIPO_Debugger_is_focus_vm(
     const woort_WAIPO_Debugger* debugger_instance, const woort_VMRuntime* vm)
 {
     return woort_hashmap_contains(&debugger_instance->m_focusing_vms, &vm);
@@ -1155,7 +1155,7 @@ typedef struct _woort_WAIPO_SavedStepBreakContext
 
 }_woort_WAIPO_SavedStepBreakContext;
 
-static bool _woort_WAIPO_Debugger_meet_breakpoint(
+WOORT_NODISCARD static bool _woort_WAIPO_Debugger_meet_breakpoint(
     woort_WAIPO_Debugger* debugger_instance, woort_VMRuntime* vm, bool breakdown_by_request)
 {
     const woort_Bytecode* current_ip = vm->m_ip;
@@ -1453,7 +1453,7 @@ static void woort_WAIPO_Debugger_active(
     }
 }
 
-static bool _woort_WAIPO_VMLocalContext_deinit_callback(
+WOORT_NODISCARD static bool _woort_WAIPO_VMLocalContext_deinit_callback(
     const void* key,
     void* value,
     void* user_data)
@@ -1741,7 +1741,7 @@ typedef struct _woort_WAIPO_BreakByFileLineContext
     woort_Vector m_ips;
 } _woort_WAIPO_BreakByFileLineContext;
 
-static bool _woort_WAIPO_break_by_file_line_callback(
+WOORT_NODISCARD static bool _woort_WAIPO_break_by_file_line_callback(
     woort_CodeEnv* cenv, void* user_data)
 {
     _woort_WAIPO_BreakByFileLineContext* ctx =
@@ -1797,7 +1797,7 @@ typedef struct _woort_WAIPO_BreakByFuncContext
     woort_Vector m_ips;
 } _woort_WAIPO_BreakByFuncContext;
 
-static bool _woort_WAIPO_break_by_func_callback(
+WOORT_NODISCARD static bool _woort_WAIPO_break_by_func_callback(
     woort_CodeEnv* cenv, void* user_data)
 {
     _woort_WAIPO_BreakByFuncContext* ctx =

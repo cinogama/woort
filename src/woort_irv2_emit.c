@@ -108,7 +108,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* _woort_IRv2_lir(
 }
 
 /* INT / REAL 常量的寄存器：下标、计数、与零比较 */
-static /* OPTIONAL */ woort_IRValue* _int_lir(
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRValue* _int_lir(
     const _woort_IRv2LowerFunc* L,
     woort_Int value)
 {
@@ -116,7 +116,7 @@ static /* OPTIONAL */ woort_IRValue* _int_lir(
     return constant != NULL ? _woort_IRv2_lir(L, constant) : NULL;
 }
 
-static /* OPTIONAL */ woort_IRValue* _real_lir(
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRValue* _real_lir(
     const _woort_IRv2LowerFunc* L,
     woort_Real value)
 {
@@ -125,7 +125,7 @@ static /* OPTIONAL */ woort_IRValue* _real_lir(
 }
 
 /* 把 LIR 的源码位置切到 index；WOORT_SRCLOC_INVALID_INDEX 表示不带源码位置 */
-static bool _set_srcloc(
+WOORT_NODISCARD static bool _set_srcloc(
     _woort_IRv2LowerFunc* L,
     uint32_t index)
 {
@@ -156,7 +156,7 @@ static bool _set_srcloc(
 }
 
 /* 窗口里读序为 index 的槽 */
-static /* OPTIONAL */ woort_IRValue* _slot(
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRValue* _slot(
     _woort_IRv2LowerFunc* L,
     uint32_t index)
 {
@@ -164,7 +164,7 @@ static /* OPTIONAL */ woort_IRValue* _slot(
 }
 
 /* IRv2 类型在 VM 指令的 T8 里的编码（装箱、拆箱、字符串转换） */
-static uint8_t _t8(woort_IRv2Type type)
+WOORT_NODISCARD static uint8_t _t8(woort_IRv2Type type)
 {
     switch (type)
     {
@@ -216,7 +216,7 @@ WOORT_NODISCARD const _woort_IRv2Item* _woort_IRv2_item(
     return (_woort_IRv2Item*)L->m_items.m_data + L->m_item_base + pos;
 }
 
-static bool _reserve_items(
+WOORT_NODISCARD static bool _reserve_items(
     _woort_IRv2LowerFunc* L,
     size_t count)
 {
@@ -363,7 +363,7 @@ WOORT_NODISCARD uint32_t _woort_IRv2_read_index(
 }
 
 /* 读序槽 index 上是值列表里的第几个值（_read_index 的逆） */
-static uint32_t _pos_of_index(
+WOORT_NODISCARD static uint32_t _pos_of_index(
     woort_IRv2OpKind kind,
     uint32_t index,
     uint32_t count)
@@ -420,7 +420,7 @@ WOORT_NODISCARD uint32_t _woort_IRv2_consumer_count(const woort_IRv2Op* op)
  *   - 除数是常量 -1：只查左操作数会不会溢出（CHKDIVIL）；
  *   - 其余：左操作数与除数都查（CHKDIVILR）。
  */
-static bool _emit_div_check(
+WOORT_NODISCARD static bool _emit_div_check(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     const woort_IRValue* divisor)
@@ -440,7 +440,7 @@ static bool _emit_div_check(
     return woort_IR_CHKDIVIL(L->m_lir, _woort_IRv2_lir(L, op->m_a));
 }
 
-static bool _emit_get(
+WOORT_NODISCARD static bool _emit_get(
     const _woort_IRv2LowerFunc* L,
     woort_IRValue* dst,
     const woort_IRv2Op* op)
@@ -510,7 +510,7 @@ static bool _emit_get(
 }
 
 /* 值放进向量：按值的类型选 STIDVEC 的变体，INT、REAL、BOOL 各按自己的装箱写入 */
-static bool _stid_vec(
+WOORT_NODISCARD static bool _stid_vec(
     woort_IRFunction* lf,
     const woort_IRValue* container,
     const woort_IRValue* index,
@@ -534,7 +534,7 @@ static bool _stid_vec(
 }
 
 /* 值放进 map：STIDDICT* 要求键已经存在，STIDMAP* 不存在时插入 */
-static bool _stid_map(
+WOORT_NODISCARD static bool _stid_map(
     woort_IRFunction* lf,
     const woort_IRValue* container,
     const woort_IRValue* key,
@@ -588,7 +588,7 @@ static bool _stid_map(
 #undef _STID
 }
 
-static bool _emit_set(
+WOORT_NODISCARD static bool _emit_set(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     bool insert)
@@ -621,12 +621,12 @@ static bool _emit_set(
     }
 }
 
-static bool _emit_def(
+WOORT_NODISCARD static bool _emit_def(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     /* OPTIONAL */ woort_IRValue* into);
 
-static bool _can_reuse_lir(const woort_IRv2Value* v)
+WOORT_NODISCARD static bool _can_reuse_lir(const woort_IRv2Value* v)
 {
     if ((v->m_flags & WOORT_IRV2_VALUE_SUNK) != 0)
         return false;
@@ -650,7 +650,7 @@ static bool _can_reuse_lir(const woort_IRv2Value* v)
     }
 }
 
-static bool _emit_copy_into(
+WOORT_NODISCARD static bool _emit_copy_into(
     _woort_IRv2LowerFunc* L,
     woort_IRValue* dst,
     const woort_IRv2Value* src_val)
@@ -678,7 +678,7 @@ static bool _emit_copy_into(
     return woort_IR_MOV(lf, dst, src);
 }
 
-static bool _emit_cast(
+WOORT_NODISCARD static bool _emit_cast(
     _woort_IRv2LowerFunc* L,
     woort_IRValue* dst,
     const woort_IRv2Op* op)
@@ -803,7 +803,7 @@ static bool _emit_cast(
  * ======================================================================== */
 
 /* 展开出来的一个元素 / 字段直接读进 dst */
-static bool _emit_spread_item(
+WOORT_NODISCARD static bool _emit_spread_item(
     const _woort_IRv2LowerFunc* L,
     const _woort_IRv2Item* item,
     woort_IRValue* dst)
@@ -845,7 +845,7 @@ static bool _emit_spread_item(
 }
 
 /* 向量和 map 里放的都是装箱：INT、BOOL 与 REAL 的值要装箱；其它容器与调用原样 */
-static bool _needs_boxing(
+WOORT_NODISCARD static bool _needs_boxing(
     const woort_IRv2Op* op,
     woort_IRv2Type type)
 {
@@ -858,7 +858,7 @@ static bool _needs_boxing(
  * 常量直接加载（装箱的元素加载按值自己的类型装箱后的常量），下沉的定义直接算进槽，
  * 寄存器里的值一条 MOV 或 BOXDYN 写进槽。
  */
-static bool _write_item(
+WOORT_NODISCARD static bool _write_item(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     uint32_t pos,
@@ -905,7 +905,7 @@ static bool _write_item(
 }
 
 /* 压栈路径：把展开后第 pos 个值压栈（带栈检查）；要装箱的元素先装进一个临时寄存器 */
-static bool _push_item(
+WOORT_NODISCARD static bool _push_item(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     uint32_t pos)
@@ -953,7 +953,7 @@ static bool _push_item(
  * 没有运行期展开时，值按读序从靠后的到靠前的压栈（第一项在栈顶），然后是 MK* 或者带 argc 的调用。
  * L->m_items 里当前这一段是展开后的列表。
  */
-static bool _emit_push_path(
+WOORT_NODISCARD static bool _emit_push_path(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     uint32_t count,
@@ -1086,7 +1086,7 @@ static bool _emit_push_path(
  * 调用或构造。值放得进操作数窗口、也没有运行期展开时，把它们写进窗口槽，再执行不弹栈的消费指令；
  * 否则走压栈路径。into 非空时结果直接写进它（下沉到窗口槽的内层调用）。
  */
-static bool _emit_consumer(
+WOORT_NODISCARD static bool _emit_consumer(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     /* OPTIONAL */ woort_IRValue* into)
@@ -1198,7 +1198,7 @@ static bool _emit_consumer(
  * 本块里已经做过「参数 := 实参」这条搬运（前驱的条件跳转提前到分支之前的，见搬运提前的插槽）。
  * 按值比，不按寄存器比：另一个值即使算进了同一个寄存器，也是后来的事，提前的那条搬运搬的不是它。
  */
-bool _woort_IRv2_hoisted(
+WOORT_NODISCARD bool _woort_IRv2_hoisted(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Value* param,
     const woort_IRv2Value* src)
@@ -1217,7 +1217,7 @@ bool _woort_IRv2_hoisted(
  * 从边上对应的实参取值。没人读的参数不搬；实参已经在参数寄存器里的（共用寄存器的块参数、
  * 规划成直接写进参数寄存器的定义）不用搬，本块里已经搬过的也不搬。列表里只有真的要发的搬运。
  */
-static bool _collect_edge(
+WOORT_NODISCARD static bool _collect_edge(
     _woort_IRv2LowerFunc* L,
     const _woort_IRv2Edge* edge)
 {
@@ -1268,7 +1268,7 @@ static bool _collect_edge(
  * 另一条还没发射的搬运要读的寄存器，所以每次挑一条这样的先发；
  * 全都互相等着（成环，例如两个参数互换）时，先把一个来源存进临时寄存器。
  */
-static bool _emit_copies(
+WOORT_NODISCARD static bool _emit_copies(
     const _woort_IRv2LowerFunc* L,
     size_t begin,
     size_t count)
@@ -1384,7 +1384,7 @@ static bool _emit_copies(
  *   L_split:     搬运；JMP 目标
  *   L_continue:
  */
-static bool _emit_once(
+WOORT_NODISCARD static bool _emit_once(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op)
 {
@@ -1445,7 +1445,7 @@ static bool _emit_once(
  * 一条指令的发射
  * ======================================================================== */
 
-static bool _emit_def(
+WOORT_NODISCARD static bool _emit_def(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     /* OPTIONAL */ woort_IRValue* into)
@@ -1829,7 +1829,7 @@ WOORT_NODISCARD const _woort_IRv2Edge* _woort_IRv2_terminator_edge(
  * ======================================================================== */
 
 /* 目标不是下一个块时发跳转 */
-static bool _jump(
+WOORT_NODISCARD static bool _jump(
     _woort_IRv2LowerFunc* L,
     woort_IRv2Block* target)
 {
@@ -1841,7 +1841,7 @@ static bool _jump(
 }
 
 /* 比较跳转：a predicate b 时跳到 label */
-static bool _cond_jump(
+WOORT_NODISCARD static bool _cond_jump(
     const _woort_IRv2LowerFunc* L,
     woort_IRv2Predicate predicate,
     const woort_IRValue* a,
@@ -1873,7 +1873,7 @@ static bool _cond_jump(
 }
 
 /* 条件取反：真分支是下一个块时，改成条件为假才跳走 */
-static woort_IRv2Predicate _inverse(woort_IRv2Predicate predicate)
+WOORT_NODISCARD static woort_IRv2Predicate _inverse(woort_IRv2Predicate predicate)
 {
     switch (predicate)
     {
@@ -1927,7 +1927,7 @@ WOORT_NODISCARD bool _woort_IRv2_copies_write(
  * 所以：两边都能提前时，搬完再发一条（必要时取反的）条件跳转；只有一边能提前时，另一边的搬运
  * 落在分支之后；都不能提前时，两边各开一个块。
  */
-static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
+WOORT_NODISCARD static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
 {
     woort_IRFunction* const lf = L->m_lir;
     const woort_IRv2Op* const term = &b->m_term;
@@ -2101,7 +2101,7 @@ static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
     return _emit_copies(L, 0, split_count_true) && _jump(L, if_true);
 }
 
-static bool _emit_terminator(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
+WOORT_NODISCARD static bool _emit_terminator(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
 {
     woort_IRFunction* const lf = L->m_lir;
 
@@ -2141,7 +2141,7 @@ static bool _emit_terminator(_woort_IRv2LowerFunc* L, const woort_IRv2Block* b)
  * 调试变量模式：读取位置在 position 之前的变量读取先从变量的寄存器里读出来（_plan_debug_reads）。
  * 它们的某个用途之前寄存器会被改写，不能等到使用时再读。
  */
-static bool _emit_snapshots(
+WOORT_NODISCARD static bool _emit_snapshots(
     _woort_IRv2LowerFunc* L,
     uint32_t position)
 {

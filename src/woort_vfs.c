@@ -32,7 +32,7 @@ void _woort_vfs_bootup(void)
     woort_rwspinlock_init(&g_vfs_lock);
 }
 
-static bool _woort_vfs_shutdown_foreach_callback(
+WOORT_NODISCARD static bool _woort_vfs_shutdown_foreach_callback(
     const void* key,
     void* value,
     /* OPTIONAL */ void* user_data)
@@ -65,7 +65,7 @@ void _woort_vfs_shutdown(void)
  Must be called with at least a read lock held.
  Returns the entry pointer, or NULL if not found.
  */
-static /* OPTIONAL */ woort_VFSEntry* _woort_vfs_find_entry(
+WOORT_NODISCARD static /* OPTIONAL */ woort_VFSEntry* _woort_vfs_find_entry(
     const char* filepath)
 {
     void* value_addr;
@@ -283,7 +283,7 @@ typedef struct _woort_vfs_get_all_paths_context
 
 } _woort_vfs_get_all_paths_context;
 
-static bool _woort_vfs_get_all_paths_foreach(
+WOORT_NODISCARD static bool _woort_vfs_get_all_paths_foreach(
     const void* key,
     void* value,
     /* OPTIONAL */ void* user_data)
@@ -368,7 +368,7 @@ WOORT_NODISCARD bool woort_fs_is_file_readable(const char* path)
  Walk through a list of search directories and try to resolve filepath.
  For each directory, try both virtual and real file lookups.
  */
-static bool _woort_vfs_try_search_dir(
+WOORT_NODISCARD static bool _woort_vfs_try_search_dir(
     const char* filepath,
     const char* search_dir,
     /* OPTIONAL */ char** out_resolved_path)

@@ -114,7 +114,7 @@ void _woort_IRv2_touch_operand(const woort_IRv2Value* value, bool count)
  * 常量在函数之间共用，它的次数跟着指令走：指令被克隆、被删除时在这里加减。
  * 本函数的值在 _woort_IRv2_recompute 里按可达块重算，这里不管。
  */
-bool _woort_IRv2_touch_operands(const woort_IRv2Op* op, woort_IRv2Terminator terminator, bool count, woort_Vector* operands)
+WOORT_NODISCARD bool _woort_IRv2_touch_operands(const woort_IRv2Op* op, woort_IRv2Terminator terminator, bool count, woort_Vector* operands)
 {
     woort_vector_clear(operands);
     if (!_woort_IRv2_operands(op, terminator, operands))
@@ -150,7 +150,7 @@ bool _woort_IRv2_touch_operands(const woort_IRv2Op* op, woort_IRv2Terminator ter
  * 操作数改成指向常量（折叠、传播、削减参数、调用的结果）时由改指向的地方把使用次数转过去。
  * 不可达块不在这里删（见 _woort_IRv2_remove_unreachable），但它们的使用不计。
  */
-bool _woort_IRv2_recompute(const woort_IRv2Function* f, const bool* reach)
+WOORT_NODISCARD bool _woort_IRv2_recompute(const woort_IRv2Function* f, const bool* reach)
 {
     /* 块的下标 */
     for (size_t i = 0; i < woort_vector_size(&f->m_blocks); ++i)
@@ -223,7 +223,7 @@ bool _woort_IRv2_recompute(const woort_IRv2Function* f, const bool* reach)
  * 一个块里的指令（含终结指令）引用常量的次数：count 为真时加到常量身上，为假时退掉。
  * 终结指令两条边上的实参都算。
  */
-static bool _recount_block(const woort_IRv2Block* b, bool count, woort_Vector* operands)
+WOORT_NODISCARD static bool _recount_block(const woort_IRv2Block* b, bool count, woort_Vector* operands)
 {
     const uint32_t ops = (uint32_t)woort_vector_size(&b->m_ops);
     bool ok = true;
@@ -278,7 +278,7 @@ static bool _recount_block(const woort_IRv2Block* b, bool count, woort_Vector* o
  * 这里能修正的只有偏低的账面：中途少记的使用让计数低于块列表里的实际引用数，退到 0 就停
  * （_woort_IRv2_touch_operand 的保护），再加回实际引用数。账面若偏高，退完还剩多出来的那部分，这里修正不了。
  */
-bool _woort_IRv2_recount_constants(const woort_IRv2Compiler* c)
+WOORT_NODISCARD bool _woort_IRv2_recount_constants(const woort_IRv2Compiler* c)
 {
     const size_t count = woort_vector_size(&c->m_functions);
     woort_Vector operands;
@@ -358,7 +358,7 @@ void _woort_IRv2_detach_values(woort_IRv2Function* f, const woort_IRv2Block* blo
  * 指令引用的本函数的值留在值池里，没有人再读它们。
  * 先按指针收集要删的块再删：删掉一个块，后面的块下标就变了，reach 不能再按下标用。
  */
-bool _woort_IRv2_remove_unreachable(woort_IRv2Function* f, const bool* reach, woort_Vector* operands)
+WOORT_NODISCARD bool _woort_IRv2_remove_unreachable(woort_IRv2Function* f, const bool* reach, woort_Vector* operands)
 {
     const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
     woort_IRv2Block** const dead = (woort_IRv2Block**)malloc((blocks + 1) * sizeof(woort_IRv2Block*));
@@ -411,7 +411,7 @@ bool _woort_IRv2_remove_unreachable(woort_IRv2Function* f, const bool* reach, wo
  * 压缩块里要删掉的指令（delete_flags 按指令下标）。留下的指令挪到前面，
  * 本块里的定义点与读取时刻按前面的删除数往前挪，被删指令对操作数的使用退掉。
  */
-bool _woort_IRv2_erase_ops(const woort_IRv2Function* f, woort_IRv2Block* b, const uint8_t* delete_flags, woort_Vector* operands)
+WOORT_NODISCARD bool _woort_IRv2_erase_ops(const woort_IRv2Function* f, woort_IRv2Block* b, const uint8_t* delete_flags, woort_Vector* operands)
 {
     const uint32_t count = (uint32_t)woort_vector_size(&b->m_ops);
     if (count == 0)
@@ -479,7 +479,7 @@ bool _woort_IRv2_erase_ops(const woort_IRv2Function* f, woort_IRv2Block* b, cons
  * 块 b 并入块 a：a 以无条件跳转到 b 结尾，b 只有 a 这一个前驱、没有参数。
  * b 的指令接在 a 的后面，a 的终结指令换成 b 的。b 从块列表里拿掉。
  */
-bool _woort_IRv2_merge_block(woort_IRv2Function* f, uint32_t a_index, uint32_t b_index, woort_Vector* operands)
+WOORT_NODISCARD bool _woort_IRv2_merge_block(woort_IRv2Function* f, uint32_t a_index, uint32_t b_index, woort_Vector* operands)
 {
     woort_IRv2Block* const a = _woort_IRv2_block_at(f, a_index);
     woort_IRv2Block* const b = _woort_IRv2_block_at(f, b_index);

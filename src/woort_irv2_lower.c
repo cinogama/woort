@@ -52,7 +52,7 @@ WOORT_NODISCARD bool _woort_IRv2_type_needs_boxing(woort_IRv2Type type)
         type == WOORT_IRv2_TYPE_BOOL;
 }
 
-static bool _add_edge(
+WOORT_NODISCARD static bool _add_edge(
     _woort_IRv2LowerFunc* L,
     woort_IRv2Block* from,
     woort_IRv2Block* target,
@@ -105,7 +105,7 @@ static bool _add_edge(
  * 建可达块的出边与入边。终结指令的边在块尾；ONCE 的边在指令所在的位置，
  * 变量在那条边上的值要按这个位置往前找。
  */
-static bool _build_cfg(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _build_cfg(_woort_IRv2LowerFunc* L)
 {
     /* 可达块、逆后序、支配树（块的下标由此有效）；分析在下降这个函数期间有效 */
     _woort_IRv2_reindex_blocks(L->m_f);
@@ -184,7 +184,7 @@ static void _destroy_infos(const _woort_IRv2LowerFunc* L)
  * ======================================================================== */
 
 /* 块里 position 之前（不含）对变量 v 的最后一次写；position 为 UINT32_MAX 时扫到块尾 */
-static /* OPTIONAL */ const woort_IRv2Op* _last_store(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Op* _last_store(
     const woort_IRv2Block* b,
     const woort_IRv2Variable* v,
     uint32_t position)
@@ -224,7 +224,7 @@ static void _scan_stores(
  * 变量在块里 position 处的值（position 为 UINT32_MAX 时是块尾）：
  * 之前有写就是写进去的值，否则是块入口的值。NULL 表示这里没有可用的值。
  */
-static /* OPTIONAL */ const woort_IRv2Value* _value_at(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _value_at(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* b,
     const woort_IRv2Variable* v,
@@ -258,7 +258,7 @@ static /* OPTIONAL */ const woort_IRv2Value* _value_at(
  * 再从各个前驱求值。参数先登记再递归，所以回边上的实参就是这个参数本身。
  * 返回 NULL 表示 OOM；有条路径上没写过是无效的 IR，断言。
  */
-static /* OPTIONAL */ const woort_IRv2Value* _value_at_entry(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _value_at_entry(
     _woort_IRv2LowerFunc* L,
     woort_IRv2Block* b,
     const woort_IRv2Variable* v)
@@ -371,7 +371,7 @@ static /* OPTIONAL */ const woort_IRv2Value* _value_at_entry(
  * 解析一次变量读取：记录 read -> 最终值 的映射，并把使用次数转给那个值。
  * 返回 1 表示已解析，0 表示读到的值自己还没解析（有效的 IR 下不会发生），-1 表示 OOM。
  */
-static int _resolve_read(
+WOORT_NODISCARD static int _resolve_read(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* b,
     woort_IRv2Value* read,
@@ -403,7 +403,7 @@ static int _resolve_read(
     return 1;
 }
 
-static bool _resolve_reads(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _resolve_reads(_woort_IRv2LowerFunc* L)
 {
     woort_IRv2Function* const f = L->m_f;
     const uint32_t count = L->m_block_count;
@@ -551,7 +551,7 @@ static bool _resolve_reads(_woort_IRv2LowerFunc* L)
  * 把函数里每个变量的读取都解析成值，按需生成块参数。
  * 读取的值在块里之前有写时就是那个写，所以只有真正跨块读取的地方才会出现参数。
  */
-static bool _promote(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _promote(_woort_IRv2LowerFunc* L)
 {
     woort_IRv2Function* const f = L->m_f;
     const size_t table_size = (size_t)L->m_block_count * f->m_variable_count;
@@ -659,7 +659,7 @@ static void _index_params(_woort_IRv2LowerFunc* L)
  * 活性位图的存储：各块的 m_uses（块里直接读到的参数）、m_live_out（块末还活着的参数）、
  * 各块自己的参数掩码，三张，按当时的编号。编号之后只会合并，所以分配一次就够。
  */
-static bool _alloc_liveness(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _alloc_liveness(_woort_IRv2LowerFunc* L)
 {
     L->m_param_words = (L->m_param_count + 63) / 64;
     L->m_liveness = NULL;
@@ -683,7 +683,7 @@ static bool _alloc_liveness(_woort_IRv2LowerFunc* L)
 }
 
 /* 块自己的参数的掩码 */
-static uint64_t* _own_mask(const _woort_IRv2LowerFunc* L, uint32_t block)
+WOORT_NODISCARD static uint64_t* _own_mask(const _woort_IRv2LowerFunc* L, uint32_t block)
 {
     return L->m_liveness + ((size_t)L->m_block_count * 2 + block) * L->m_param_words;
 }
@@ -692,7 +692,7 @@ static uint64_t* _own_mask(const _woort_IRv2LowerFunc* L, uint32_t block)
  * 各块读到的块参数：指令（写变量的不算，它们不发射）、终结指令、出边上追加的实参。
  * 三张表一起清零：共用寄存器之后编号变了，上一次算出的块末活性不能再用。返回 false 表示 OOM。
  */
-static bool _collect_uses(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _collect_uses(_woort_IRv2LowerFunc* L)
 {
     if (L->m_param_count == 0)
         return true;
@@ -757,7 +757,7 @@ static bool _collect_uses(_woort_IRv2LowerFunc* L)
  * 旧值还活着当且仅当：目标块读了它、或者目标块末还活着，并且它不是目标块的参数。
  * 返回 false 表示 OOM（位图没有算完，不能拿去规划直接写）。
  */
-static bool _fixpoint(const _woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _fixpoint(const _woort_IRv2LowerFunc* L)
 {
     const uint32_t words = L->m_param_words;
     uint64_t* const scratch = (uint64_t*)malloc(words * sizeof(uint64_t));
@@ -885,7 +885,7 @@ WOORT_NODISCARD int _woort_IRv2_count_exit_reads(
  * ======================================================================== */
 
 /* 调试模式：每个变量独占一个寄存器，有名字的记进调试信息 */
-static bool _create_homes(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _create_homes(_woort_IRv2LowerFunc* L)
 {
     for (woort_IRv2Variable* v =
              (woort_IRv2Variable*)woort_linklist_iter(&L->m_f->m_variable_pool);
@@ -904,7 +904,7 @@ static bool _create_homes(_woort_IRv2LowerFunc* L)
 }
 
 /* 块里第 position 条指令起对变量 v 的第一次写；没有则 UINT32_MAX */
-static uint32_t _next_store(
+WOORT_NODISCARD static uint32_t _next_store(
     const woort_IRv2Block* b,
     const woort_IRv2Variable* v,
     uint32_t position)
@@ -932,7 +932,7 @@ typedef struct _woort_IRv2Reach
  * 块 b 第 from 条指令起、第 until 条之前的出边的目标压进队列：ONCE 在指令的位置；until 为 UINT32_MAX 时
  * 连同块末终结指令的边。clobbered 是走这条边出去之后变量算不算写过。返回 false 表示 OOM。
  */
-static bool _push_exits(
+WOORT_NODISCARD static bool _push_exits(
     const woort_IRv2Block* b,
     uint32_t from,
     uint32_t until,
@@ -977,7 +977,7 @@ static bool _push_exits(
 }
 
 /* 块 x 从第 from 条指令到块尾、连同终结指令，读 value 的次数（找到一次就停）；-1 表示 OOM */
-static int _reads_from(
+WOORT_NODISCARD static int _reads_from(
     const woort_IRv2Block* x,
     uint32_t from,
     const woort_IRv2Value* value,
@@ -1003,7 +1003,7 @@ static int _reads_from(
  * 用途只能在读取所在的块支配的块里，别的块只是路过。回到读取所在的块不算，那是下一轮的读取。
  * 返回 1 表示有用途会读到新值，0 表示没有，-1 表示 OOM。
  */
-static int _later_use_clobbered(
+WOORT_NODISCARD static int _later_use_clobbered(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Value* read,
     woort_Vector* operands,
@@ -1072,7 +1072,7 @@ typedef struct _woort_IRv2DebugRead
 
 } _woort_IRv2DebugRead;
 
-static int _compare_debug_reads(const void* a, const void* b)
+WOORT_NODISCARD static int _compare_debug_reads(const void* a, const void* b)
 {
     const woort_IRv2Value* const lhs = ((const _woort_IRv2DebugRead*)a)->m_read;
     const woort_IRv2Value* const rhs = ((const _woort_IRv2DebugRead*)b)->m_read;
@@ -1101,7 +1101,7 @@ static int _compare_debug_reads(const void* a, const void* b)
  * 因此先按 (m_def_block->m_index, m_def_op) 排好再扫描。
  * 返回 false 表示 OOM。
  */
-static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _plan_debug_reads(_woort_IRv2LowerFunc* L)
 {
     woort_IRv2Function* const f = L->m_f;
 
@@ -1273,7 +1273,7 @@ static void _plan_window(_woort_IRv2LowerFunc* L)
  *   4. 操作数窗口；
  *   5. 逐块发射（woort_irv2_emit.c），发射时跑发射层的插槽。
  */
-static bool _lower_function(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _lower_function(_woort_IRv2LowerFunc* L)
 {
     woort_IRv2Function* const f = L->m_f;
     const bool debug_variables = L->m_compiler->m_debug_variables;
@@ -1384,7 +1384,7 @@ static bool _lower_function(_woort_IRv2LowerFunc* L)
     return ok;
 }
 
-static bool _lower_all(woort_IRv2Compiler* c)
+WOORT_NODISCARD static bool _lower_all(woort_IRv2Compiler* c)
 {
     for (size_t i = 0; i < woort_vector_size(&c->m_functions); ++i)
     {
@@ -1433,7 +1433,7 @@ static bool _lower_all(woort_IRv2Compiler* c)
  * lowering 期间还会补上常量（展开用的下标、变参的计数、近调用的目标），
  * 所以分两次分配，返回这次分到了多少个。
  */
-static size_t _alloc_constants(const woort_IRv2Compiler* c, size_t from)
+WOORT_NODISCARD static size_t _alloc_constants(const woort_IRv2Compiler* c, size_t from)
 {
     for (size_t i = from; i < woort_vector_size(&c->m_constants); ++i)
         (void)woort_IRCompiler_add_constant(c->m_lir);
@@ -1460,7 +1460,7 @@ static void _alloc_statics(const woort_IRv2Compiler* c)
  * 常量池槽。woort_IRv2_const_closure() 建过值的已经有了；其余的（导出、模板与入口函数）
  * 在这里补上，排在数据常量之后；近调用的目标常量在 lowering 期间按需创建，排在最后。
  */
-static bool _alloc_closure_constants(woort_IRv2Compiler* c)
+WOORT_NODISCARD static bool _alloc_closure_constants(woort_IRv2Compiler* c)
 {
     for (size_t i = 0; i < woort_vector_size(&c->m_functions); ++i)
     {
@@ -1487,7 +1487,7 @@ static bool _alloc_closure_constants(woort_IRv2Compiler* c)
     return true;
 }
 
-static bool _fill_constants(const woort_IRv2Compiler* c, woort_CodeEnv* cenv)
+WOORT_NODISCARD static bool _fill_constants(const woort_IRv2Compiler* c, woort_CodeEnv* cenv)
 {
     /* 空字符串常量没有数据，而 set_const_buffer 要求指针非空 */
     static const char empty[1] = { 0 };

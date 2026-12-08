@@ -23,7 +23,7 @@
 #ifdef WOORT_PLATFORM_OS_WINDOWS
 #   define WOORT_DYLIB_EXT ".dll"
 
-static void* _woort_dylib_os_loadlib(const char* path)
+WOORT_NODISCARD static void* _woort_dylib_os_loadlib(const char* path)
 {
     assert(path != NULL);
 
@@ -37,7 +37,7 @@ static void* _woort_dylib_os_loadlib(const char* path)
     free(wpath);
     return handle;
 }
-static void* _woort_dylib_os_loadfunc(void* handle, const char* name)
+WOORT_NODISCARD static void* _woort_dylib_os_loadfunc(void* handle, const char* name)
 {
     return (void*)GetProcAddress((HMODULE)handle, name);
 }
@@ -53,14 +53,14 @@ static void _woort_dylib_os_freelib(void* handle)
 #       define WOORT_DYLIB_EXT ".so"
 #   endif
 
-static void* _woort_dylib_os_loadlib(const char* path)
+WOORT_NODISCARD static void* _woort_dylib_os_loadlib(const char* path)
 {
     assert(path != NULL);
 
     return dlopen(path, RTLD_LAZY);
 }
 
-static void* _woort_dylib_os_loadfunc(void* handle, const char* name)
+WOORT_NODISCARD static void* _woort_dylib_os_loadfunc(void* handle, const char* name)
 {
     return dlsym(handle, name);
 }
@@ -90,7 +90,7 @@ static void _woort_dylib_os_freelib(void* handle)
 #   endif
 #endif
 
-static bool _woort_dylib_file_exists(const char* path)
+WOORT_NODISCARD static bool _woort_dylib_file_exists(const char* path)
 {
     assert(path != NULL);
 
@@ -98,7 +98,7 @@ static bool _woort_dylib_file_exists(const char* path)
     return stat(path, &st) == 0;
 }
 
-static char* _woort_dylib_build_search_path(const char* dir, const char* name)
+WOORT_NODISCARD static char* _woort_dylib_build_search_path(const char* dir, const char* name)
 {
     size_t dir_len = strlen(dir);
     size_t name_len = strlen(name);
@@ -112,7 +112,7 @@ static char* _woort_dylib_build_search_path(const char* dir, const char* name)
     return result;
 }
 
-static char* _woort_dylib_append_ext(const char* name, const char* ext)
+WOORT_NODISCARD static char* _woort_dylib_append_ext(const char* name, const char* ext)
 {
     size_t name_len = strlen(name);
     size_t ext_len = strlen(ext);
@@ -125,7 +125,7 @@ static char* _woort_dylib_append_ext(const char* name, const char* ext)
     return result;
 }
 
-static void* _woort_dylib_try_open_lib(const char* path)
+WOORT_NODISCARD static void* _woort_dylib_try_open_lib(const char* path)
 {
     if (_woort_dylib_file_exists(path))
     {
@@ -178,7 +178,7 @@ static void _woort_dylib_free_fake_function_list(woort_ExternLibFunc* fake_libs)
     free(fake_libs);
 }
 
-static bool _woort_dylib_resolved_funcs_foreach_free(
+WOORT_NODISCARD static bool _woort_dylib_resolved_funcs_foreach_free(
     const void* key,
     void* value,
     /* OPTIONAL */ void* user_data)
@@ -273,7 +273,7 @@ static void _woort_dylib_leave_callback(woort_Dylib* dylib)
     } while (0);
 }
 
-static bool _woort_dylib_shutdown_foreach_callback(
+WOORT_NODISCARD static bool _woort_dylib_shutdown_foreach_callback(
     const void* key,
     void* value,
     /* OPTIONAL */ void* user_data)
@@ -314,7 +314,7 @@ void _woort_dylib_shutdown(void)
     g_named_libs_mx = NULL;
 }
 
-static woort_Dylib* _woort_dylib_registry_find(const char* name)
+WOORT_NODISCARD static woort_Dylib* _woort_dylib_registry_find(const char* name)
 {
     void* value_storage = NULL;
     if (woort_hashmap_find(&g_named_libs, (const void*)&name, &value_storage))
@@ -782,7 +782,7 @@ void woort_dylib_keep(woort_Dylib* lib)
         &lib->m_use_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 }
 
-static bool _woort_dylib_find_by_resolved_func_foreach(
+WOORT_NODISCARD static bool _woort_dylib_find_by_resolved_func_foreach(
     const void* key,
     void* value,
     /* OPTIONAL */ void* user_data)

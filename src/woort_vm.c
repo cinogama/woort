@@ -43,7 +43,7 @@ static const uint8_t WOORT_VM_SHRINK_EDGE_CEIL = 8;
 static const uint8_t WOORT_VM_SHRINK_EDGE_AFTER_GROW = 16;
 static const uint8_t WOORT_VM_SHRINK_GROWTH_FACTOR = 4;
 
-static uint8_t _woort_shrink_edge_for_capacity(size_t capacity)
+WOORT_NODISCARD static uint8_t _woort_shrink_edge_for_capacity(size_t capacity)
 {
     size_t ratio = capacity / WOORT_VM_DEFAULT_STACK_BEGIN_SIZE;
     uint8_t edge = 0;
@@ -59,7 +59,7 @@ static uint8_t _woort_shrink_edge_for_capacity(size_t capacity)
     return edge;
 }
 
-static size_t _woort_shrink_target_size(
+WOORT_NODISCARD static size_t _woort_shrink_target_size(
     size_t used_stack_size, size_t current_stack_size)
 {
     size_t need = used_stack_size * WOORT_VM_SHRINK_GROWTH_FACTOR;

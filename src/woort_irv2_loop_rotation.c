@@ -32,7 +32,7 @@
 #include <string.h>
 
 /* 可以搬到最后再算一遍的指令：运算、比较与逻辑、COPY、INT 转 BOOL 的 cast 与免费 cast，不会陷入、没有副作用 */
-static bool _recomputable(const woort_IRv2Op* op)
+WOORT_NODISCARD static bool _recomputable(const woort_IRv2Op* op)
 {
     switch (op->m_kind)
     {
@@ -70,7 +70,7 @@ typedef struct _woort_IRv2Rotation
  * 变量读取按读取位置区分：在 head 里创建的是每轮进 head 时的重读，换成 latch 末尾的读取；
  * 在别的块（循环之前）创建的读取只发生过一次，照用那个值。
  */
-static /* OPTIONAL */ const woort_IRv2Value* _at_latch(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _at_latch(
     const _woort_IRv2Rotation* r, const woort_IRv2Value* value)
 {
     switch (value->m_kind)
@@ -98,7 +98,7 @@ static /* OPTIONAL */ const woort_IRv2Value* _at_latch(
 }
 
 /* 在 latch 里照 op 的样子再算一遍，操作数已经换好 */
-static /* OPTIONAL */ const woort_IRv2Value* _copy_op(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _copy_op(
     woort_IRv2Block* latch,
     const woort_IRv2Op* op,
     const woort_IRv2Value* a,
@@ -144,7 +144,7 @@ static /* OPTIONAL */ const woort_IRv2Value* _copy_op(
 /*
  * 值在 head 里的使用次数：head 的指令、条件、两条出边上的实参。返回 -1 表示 OOM。
  */
-static int _uses_in_head(
+WOORT_NODISCARD static int _uses_in_head(
     const woort_IRv2Block* head,
     const woort_IRv2Value* value,
     woort_Vector* operands)
@@ -175,7 +175,7 @@ static int _uses_in_head(
  * 扫一遍各块用到的值（指令的操作数、条件、出边上的实参），读到别的块里创建的读取就给那个块打上标记。
  * 旋转回边时循环头里创建的读取得留在头里用（_rotatable）。返回 false 表示 OOM。
  */
-static bool _mark_escaping_reads(
+WOORT_NODISCARD static bool _mark_escaping_reads(
     const _woort_IRv2Cfg* cfg,
     bool* escaping,
     woort_Vector* operands)
@@ -222,7 +222,7 @@ static bool _mark_escaping_reads(
  * （escaping）只能在 head 里用（指令、条件、出边上的实参）：回边不再经过 head，别处读到的会是进循环
  * 那一轮的值。返回 1 表示可以，0 表示不可以，-1 表示 OOM。
  */
-static int _rotatable(
+WOORT_NODISCARD static int _rotatable(
     const _woort_IRv2Cfg* cfg,
     const woort_IRv2Block* head,
     const woort_IRv2Block* latch,
@@ -268,7 +268,7 @@ static int _rotatable(
 }
 
 /* 旋转一条回边：latch 的 br head 换成「head 的指令的拷贝 + cond_br(head 的两边)」 */
-static bool _rotate(
+WOORT_NODISCARD static bool _rotate(
     woort_IRv2Block* head,
     woort_IRv2Block* latch)
 {
@@ -337,7 +337,7 @@ static bool _rotate(
  * 分析重算之后再找。回边旋转之后就不再是 br，所以总会停。返回 1 表示旋转过，0 表示没有可旋转的回边，
  * -1 表示 OOM。
  */
-static int _rotate_loops(
+WOORT_NODISCARD static int _rotate_loops(
     const woort_IRv2Function* f,
     _woort_IRv2Cfg* cfg)
 {

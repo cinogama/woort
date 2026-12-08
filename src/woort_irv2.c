@@ -20,7 +20,7 @@
  * ======================================================================== */
 
 /* FNV-1a：种类加上值的全部字节 */
-static uint64_t _hash_bytes(uint64_t h, /* OPTIONAL: size == 0 */ const void* data, size_t size)
+WOORT_NODISCARD static uint64_t _hash_bytes(uint64_t h, /* OPTIONAL: size == 0 */ const void* data, size_t size)
 {
     const uint8_t* p = (const uint8_t*)data;
     for (size_t i = 0; i < size; ++i)
@@ -32,7 +32,7 @@ static uint64_t _hash_bytes(uint64_t h, /* OPTIONAL: size == 0 */ const void* da
 }
 
 /* 名字的全部字节，连结尾的 0 一起；NULL 记一个 0 字节，与空串分得开 */
-static uint64_t _hash_name(uint64_t h, /* OPTIONAL */ const char* name)
+WOORT_NODISCARD static uint64_t _hash_name(uint64_t h, /* OPTIONAL */ const char* name)
 {
     static const char none = 0;
     return name != NULL
@@ -42,7 +42,7 @@ static uint64_t _hash_name(uint64_t h, /* OPTIONAL */ const char* name)
 
 #define WOORT_IRV2_FNV_OFFSET 1469598103934665603ULL
 
-static uint64_t _hash_constant(const woort_IRv2Constant* e)
+WOORT_NODISCARD static uint64_t _hash_constant(const woort_IRv2Constant* e)
 {
     uint64_t h = WOORT_IRV2_FNV_OFFSET;
     h = _hash_bytes(h, &e->m_kind, sizeof(e->m_kind));
@@ -83,7 +83,7 @@ static uint64_t _hash_constant(const woort_IRv2Constant* e)
     }
 }
 
-static bool _same_constant(const woort_IRv2Constant* a, const woort_IRv2Constant* b)
+WOORT_NODISCARD static bool _same_constant(const woort_IRv2Constant* a, const woort_IRv2Constant* b)
 {
     if (a->m_kind != b->m_kind || a->m_hash != b->m_hash)
         return false;
@@ -126,7 +126,7 @@ static bool _same_constant(const woort_IRv2Constant* a, const woort_IRv2Constant
 }
 
 /* 去重表扩容并重填。表里只放参与去重的常量：函数、闭包常量各不相同，不需要查重 */
-static bool _grow_const_slots(woort_IRv2Compiler* c)
+WOORT_NODISCARD static bool _grow_const_slots(woort_IRv2Compiler* c)
 {
     const size_t capacity =
         woort_vector_size(&c->m_const_slots) < 16 ? 16 : woort_vector_size(&c->m_const_slots) * 2;
@@ -162,7 +162,7 @@ static bool _grow_const_slots(woort_IRv2Compiler* c)
  * （lowering 期间按需创建，排在最后）各占各的槽，不查重。
  * 返回常量的值，NULL 表示内存不足。
  */
-static /* OPTIONAL */ const woort_IRv2Value* _intern_constant(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _intern_constant(
     woort_IRv2Compiler* c,
     woort_IRv2Constant* io_entry)
 {
@@ -296,7 +296,7 @@ void _woort_IRv2_use(
 }
 
 /* 把一个操作数追加到列表：展开值给被展开的容器 */
-static bool _push_operand(
+WOORT_NODISCARD static bool _push_operand(
     woort_Vector* out,
     const woort_IRv2Value* v)
 {
@@ -310,7 +310,7 @@ static bool _push_operand(
     return woort_vector_push_back(out, 1, &v);
 }
 
-static bool _push_operands(
+WOORT_NODISCARD static bool _push_operands(
     woort_Vector* out,
     /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* values,
     uint32_t count)
@@ -734,7 +734,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_string(
  * 自己就是装箱的常量的 DYN 视图：同一个常量池槽，值的类型是 DYN。挂在常量条目上，按需创建。
  * 返回 NULL 表示 OOM。
  */
-static /* OPTIONAL */ const woort_IRv2Value* _dyn_view(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _dyn_view(
     woort_IRv2Compiler* c,
     uint32_t index)
 {
@@ -877,7 +877,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure(
  * 同一个函数带着同样的库名与符号名只占一个常量池槽；名字进字符串池。
  * 返回常量的值，NULL 表示内存不足。
  */
-static /* OPTIONAL */ const woort_IRv2Value* _extern_constant(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _extern_constant(
     woort_IRv2Compiler* c,
     woort_IRv2ConstKind kind,
     woort_NativeFunction function,
@@ -1018,7 +1018,7 @@ WOORT_NODISCARD woort_IRStaticIndex woort_IRv2_global_index(
  * ======================================================================== */
 
 /* 把类型数组复制一份 */
-static /* OPTIONAL */ woort_IRv2Type* _copy_types(
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Type* _copy_types(
     /* OPTIONAL: count == 0 */ const woort_IRv2Type* types,
     uint32_t count)
 {
@@ -1036,7 +1036,7 @@ static /* OPTIONAL */ woort_IRv2Type* _copy_types(
 }
 
 /* 为函数入口可用的值（参数或捕获）建值 */
-static bool _new_inputs(
+WOORT_NODISCARD static bool _new_inputs(
     woort_IRv2Function* f,
     woort_IRv2ValueKind kind,
     uint32_t count,
@@ -1376,7 +1376,7 @@ WOORT_NODISCARD const woort_IRv2Value* woort_IRv2_block_param(
  * 终结指令的公共检查：块还没有终结；目标是同一个函数里非入口的块，
  * 实参的个数与类型和它的参数相符。返回目标块已声明的参数个数。
  */
-static uint32_t _check_branch(
+WOORT_NODISCARD static uint32_t _check_branch(
     const woort_IRv2Block* b,
     const woort_IRv2Block* target,
     /* OPTIONAL: arg_count == 0 */ const woort_IRv2Value* const* args,

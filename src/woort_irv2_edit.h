@@ -61,7 +61,7 @@ void _woort_IRv2_touch_operand(
  * 常量在函数之间共用，它的次数跟着指令走：指令被克隆、被删除时在这里加减。
  * 本函数的值在 _woort_IRv2_recompute 里按可达块重算，这里不管。返回 false 表示 OOM。
  */
-bool _woort_IRv2_touch_operands(
+WOORT_NODISCARD bool _woort_IRv2_touch_operands(
     const woort_IRv2Op* op,
     woort_IRv2Terminator terminator,
     bool count,
@@ -76,7 +76,7 @@ bool _woort_IRv2_touch_operands(
  * 操作数改成指向常量（折叠、传播、削减参数、调用的结果）时由改指向的地方把使用次数转过去。
  * 不可达块不在这里删，但它们的使用不计。reach 按块的下标。返回 false 表示 OOM。
  */
-bool _woort_IRv2_recompute(
+WOORT_NODISCARD bool _woort_IRv2_recompute(
     const woort_IRv2Function* f,
     const bool* reach);
 
@@ -91,7 +91,7 @@ bool _woort_IRv2_recompute(
  * （_woort_IRv2_touch_operand 的保护），再加回实际引用数。账面若偏高，退完还剩多出来的那部分，这里修正不了。
  * 返回 false 表示 OOM。
  */
-bool _woort_IRv2_recount_constants(
+WOORT_NODISCARD bool _woort_IRv2_recount_constants(
     const woort_IRv2Compiler* c);
 
 /*
@@ -108,7 +108,7 @@ void _woort_IRv2_detach_values(
  * 指令引用的本函数的值留在值池里，没有人再读它们。
  * 先按指针收集要删的块再删：删掉一个块，后面的块下标就变了，reach 不能再按下标用。返回 false 表示 OOM。
  */
-bool _woort_IRv2_remove_unreachable(
+WOORT_NODISCARD bool _woort_IRv2_remove_unreachable(
     woort_IRv2Function* f,
     const bool* reach,
     woort_Vector* operands);
@@ -117,7 +117,7 @@ bool _woort_IRv2_remove_unreachable(
  * 压缩块里要删掉的指令（delete_flags 按指令下标）。留下的指令挪到前面，
  * 本块里的定义点与读取时刻按前面的删除数往前挪，被删指令对操作数的使用退掉。返回 false 表示 OOM。
  */
-bool _woort_IRv2_erase_ops(
+WOORT_NODISCARD bool _woort_IRv2_erase_ops(
     const woort_IRv2Function* f,
     woort_IRv2Block* b,
     const uint8_t* delete_flags,
@@ -127,7 +127,7 @@ bool _woort_IRv2_erase_ops(
  * 块 b 并入块 a：a 以无条件跳转到 b 结尾，b 只有 a 这一个前驱、没有参数。
  * b 的指令接在 a 的后面，a 的终结指令换成 b 的。b 从块列表里拿掉。返回 false 表示 OOM。
  */
-bool _woort_IRv2_merge_block(
+WOORT_NODISCARD bool _woort_IRv2_merge_block(
     woort_IRv2Function* f,
     uint32_t a_index,
     uint32_t b_index,

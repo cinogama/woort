@@ -67,7 +67,7 @@ void woort_JIT_set_backend(/* OPTIONAL */ const woort_JIT_Backend* backend)
     woort_rwspinlock_write_unlock(&g_jit_context.m_jit_backend_mx);
 }
 
-static /* OPTIONAL */ const woort_JIT_Backend* _woort_JIT_get_backend(void)
+WOORT_NODISCARD static /* OPTIONAL */ const woort_JIT_Backend* _woort_JIT_get_backend(void)
 {
     woort_rwspinlock_read_lock(&g_jit_context.m_jit_backend_mx);
     const woort_JIT_Backend* backend = g_jit_context.m_jit_backend;
@@ -90,7 +90,7 @@ typedef struct woort_JIT_CompileWalkContext
     const woort_HashMap* m_func_map; /* script_function -> CompileFunctionContext */
 } woort_JIT_CompileWalkContext;
 
-static bool /* false if break loop. */ _woort_JIT_walk_through_function_to_compile(
+WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_walk_through_function_to_compile(
     const void* key,
     void* value,
     void* user_data)
@@ -167,7 +167,7 @@ static bool /* false if break loop. */ _woort_JIT_walk_through_function_to_compi
     return true;
 }
 
-static bool /* false if break loop. */ _woort_JIT_drop_compiled_function(
+WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_drop_compiled_function(
     const void* key,
     void* value,
     void* user_data)
@@ -186,7 +186,7 @@ static bool /* false if break loop. */ _woort_JIT_drop_compiled_function(
     return true;
 }
 
-static bool /* false if break loop. */ _woort_JIT_collect_jit_function(
+WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_collect_jit_function(
     const void* key,
     void* value,
     void* user_data)

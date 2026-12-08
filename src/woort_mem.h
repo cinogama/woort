@@ -5,6 +5,8 @@ woort_mem.h
 Public API for the GC-enabled memory allocator (formerly woomem).
 */
 
+#include "woort.h"
+
 #ifdef __cplusplus
 #   include <cstddef>
 #   include <cstdint>
@@ -34,7 +36,7 @@ typedef void (*woort_mem_GCCallback)(void);
 typedef void (*woort_mem_GCMainThreadEntryCallback)(void);
 typedef void (*woort_mem_GCWorkerThreadEntryCallback)(void);
 
-bool woort_mem_init(
+WOORT_NODISCARD bool woort_mem_init(
     size_t reserved_chunk_size,
     woort_mem_GCCallback gc_callback_at_begin,
     woort_mem_GCCallback gc_callback_at_stop_marking,
@@ -47,17 +49,17 @@ void woort_mem_shutdown(void);
 
 void woort_mem_trigger_gc(bool async);
 
-/* OPTIONAL */ void* woort_mem_allocate_begin(size_t size);
+WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_allocate_begin(size_t size);
 void woort_mem_allocate_end(void* p, int attrib);
 void woort_mem_allocate_end_as_root(void* p, int attrib);
 void woort_mem_remove_from_root_set(void* p);
 
 /* Do not reallocate a root; the old unit will not be released. */
-/* OPTIONAL */ void* woort_mem_reallocate(void* ptr, size_t size);
+WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_reallocate(void* ptr, size_t size);
 
-/* OPTIONAL */ void* woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid);
-/* OPTIONAL */ void* woort_mem_validate_addr_head(/* OPTIONAL */ void* ptr_may_invalid);
-size_t woort_mem_get_capacity_of_addr_head(const void* ptr);
+WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid);
+WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_validate_addr_head(/* OPTIONAL */ void* ptr_may_invalid);
+WOORT_NODISCARD size_t woort_mem_get_capacity_of_addr_head(const void* ptr);
 
 void woort_mem_mark_unit_head(/* OPTIONAL */ void* ptr_head_may_null);
 void woort_mem_mark_fuzzy_unit(/* OPTIONAL */ void* ptr_may_invalid_or_null);

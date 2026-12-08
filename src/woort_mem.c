@@ -14,7 +14,7 @@ Public API implementations (formerly woomem.cpp).
 #include <string.h>
 #include <stdlib.h>
 
-bool woort_mem_init(
+WOORT_NODISCARD bool woort_mem_init(
     size_t reserved_chunk_size,
     woort_mem_GCCallback gc_callback_at_begin,
     woort_mem_GCCallback gc_callback_at_stop_marking,
@@ -63,7 +63,7 @@ void woort_mem_trigger_gc(bool async)
     woort_mem_gc_trigger_gc(g_woort_mem_gc, async);
 }
 
-/* OPTIONAL */ void* woort_mem_allocate_begin(size_t size)
+WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_allocate_begin(size_t size)
 {
     assert(g_woort_mem_gc != NULL);
 
@@ -133,7 +133,7 @@ void woort_mem_remove_from_root_set(void* p)
     woort_mem_gc_unregister_root_unit_head(g_woort_mem_gc, unit_head);
 }
 
-/* OPTIONAL */ void* woort_mem_reallocate(void* ptr, size_t size)
+WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_reallocate(void* ptr, size_t size)
 {
     assert(ptr != NULL);
 
@@ -157,7 +157,7 @@ void woort_mem_remove_from_root_set(void* p)
     return new_ptr;
 }
 
-/* OPTIONAL */ void* woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid)
+WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid)
 {
     if (ptr_may_invalid == NULL)
         return NULL;
@@ -211,7 +211,7 @@ void woort_mem_remove_from_root_set(void* p)
     return NULL;
 }
 
-/* OPTIONAL */ void* woort_mem_validate_addr_head(
+WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_validate_addr_head(
     /* OPTIONAL */ void* ptr_may_invalid)
 {
     if (((intptr_t)ptr_may_invalid & 0b0111) == 0)
@@ -221,7 +221,7 @@ void woort_mem_remove_from_root_set(void* p)
     return NULL;
 }
 
-size_t woort_mem_get_capacity_of_addr_head(const void* ptr)
+WOORT_NODISCARD size_t woort_mem_get_capacity_of_addr_head(const void* ptr)
 {
     return woort_mem_unit_get_available_size((woort_mem_UnitHead*)ptr - 1);
 }

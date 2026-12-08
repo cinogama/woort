@@ -53,7 +53,7 @@ static woort_api woort_builtin_panic(void)
     return woort_ret_panic("%s", woort_string(0));
 }
 
-static bool woort_builtin_print_impl(void)
+WOORT_NODISCARD static bool woort_builtin_print_impl(void)
 {
     const woort_Int argn = woort_int(0);
     for (woort_Int i = 1; i <= argn; ++i)
@@ -107,7 +107,7 @@ static woort_api woort_builtin_println(void)
 /* ASCII whitespace test that is safe for EOF and high (UTF-8) bytes:
  * non-ASCII continuation/lead bytes are never whitespace, so they form part
  * of a token, which keeps non-ASCII input intact. */
-static int woort_builtin_input_is_space(int c)
+WOORT_NODISCARD static int woort_builtin_input_is_space(int c)
 {
     return c == ' ' || c == '\t' || c == '\n'
         || c == '\r' || c == '\v' || c == '\f';
@@ -264,7 +264,7 @@ static woort_api woort_builtin_input_readline(void)
         return r;
     }
 }
-static uint64_t _woort_random_u64(void)
+WOORT_NODISCARD static uint64_t _woort_random_u64(void)
 {
     uint64_t z;
     uint64_t old = woort_atomic_load(&g_random_state);
@@ -1553,7 +1553,7 @@ static woort_api woort_builtin_array_empty(void)
     return woort_ret_bool(len == 0);
 }
 
-static size_t _woort_builtin_array_create()
+WOORT_NODISCARD static size_t _woort_builtin_array_create()
 {
     woort_set_vec(WOORT_RETURN_SLOT);
 
@@ -2063,7 +2063,7 @@ static woort_api woort_builtin_array_back_val_r(void)
     return woort_ret();
 }
 
-static size_t _woort_builtin_array_resize(void)
+WOORT_NODISCARD static size_t _woort_builtin_array_resize(void)
 {
     const size_t cur_len = woort_vec_len(0);
     const size_t new_len = (size_t)woort_int(1);
@@ -3735,7 +3735,7 @@ static woort_api woort_builtin_debug_runtime_version(void)
     return woort_ret();
 }
 
-static bool woort_builtin_debug_print_impl(void)
+WOORT_NODISCARD static bool woort_builtin_debug_print_impl(void)
 {
     const woort_Int argn = woort_int(0);
     for (woort_Int i = 1; i <= argn; ++i)
@@ -4096,7 +4096,7 @@ static const woort_ExternLibFunc g_woolang_funcs[] = {
     WOORT_EXTERN_LIB_FUNC_END,
 };
 
-bool _woort_builtin_bootup(int argc, char** argv)
+WOORT_NODISCARD bool _woort_builtin_bootup(int argc, char** argv)
 {
     g_cmdlines_argc = argc;
     g_cmdlines_argv = argv;

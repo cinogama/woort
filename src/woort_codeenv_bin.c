@@ -110,7 +110,7 @@ typedef struct _CodeEnvBinStrPool
 } _CodeEnvBinStrPool;
 
 /* 自定义 hashmap 回调：key 指向某 length-prefix 缓冲区起始。 */
-static size_t _strpool_hash_cb(const void* key)
+WOORT_NODISCARD static size_t _strpool_hash_cb(const void* key)
 {
     const char* p = *(const char* const*)key;
     uint32_t len;
@@ -118,7 +118,7 @@ static size_t _strpool_hash_cb(const void* key)
     return woort_hash_string(p + sizeof(uint32_t), (size_t)len);
 }
 
-static bool _strpool_equal_cb(const void* key1, const void* key2)
+WOORT_NODISCARD static bool _strpool_equal_cb(const void* key1, const void* key2)
 {
     const char* p1 = *(const char* const*)key1;
     const char* p2 = *(const char* const*)key2;
@@ -157,7 +157,7 @@ static void _bin_strpool_deinit(_CodeEnvBinStrPool* sp)
  * 字符串以长度前缀格式存储（二进制安全）。
  * 返回 false 仅在 OOM。
  */
-static bool _bin_strpool_insert(
+WOORT_NODISCARD static bool _bin_strpool_insert(
     _CodeEnvBinStrPool* sp,
     /* OPTIONAL */ const char* str,
     size_t len,
@@ -259,7 +259,7 @@ static bool _bin_strpool_insert(
  * 从池数据区读取字符串（反序列化侧使用）。
  * 返回指向池数据区中跳过长度前缀后的指针（稳定），或 NULL（off == STRREF_NULL）。
  */
-static /* OPTIONAL */ const char* _bin_strpool_get(
+WOORT_NODISCARD static /* OPTIONAL */ const char* _bin_strpool_get(
     const char* data, uint32_t offset,
     /* OPTIONAL */ size_t* out_len)
 {
@@ -295,34 +295,34 @@ static void _bin_writer_deinit(_BinWriter* w)
     woort_vector_deinit(&w->m_buf);
 }
 
-static bool _bin_write_raw(_BinWriter* w, const void* data, size_t len)
+WOORT_NODISCARD static bool _bin_write_raw(_BinWriter* w, const void* data, size_t len)
 {
     if (len == 0)
         return true;
     return woort_vector_push_back(&w->m_buf, len, data);
 }
 
-static bool _bin_write_u8(_BinWriter* w, uint8_t v)
+WOORT_NODISCARD static bool _bin_write_u8(_BinWriter* w, uint8_t v)
 {
     return _bin_write_raw(w, &v, sizeof(v));
 }
 
-static bool _bin_write_u32(_BinWriter* w, uint32_t v)
+WOORT_NODISCARD static bool _bin_write_u32(_BinWriter* w, uint32_t v)
 {
     return _bin_write_raw(w, &v, sizeof(v));
 }
 
-static bool _bin_write_u64(_BinWriter* w, uint64_t v)
+WOORT_NODISCARD static bool _bin_write_u64(_BinWriter* w, uint64_t v)
 {
     return _bin_write_raw(w, &v, sizeof(v));
 }
 
-static bool _bin_write_i64(_BinWriter* w, int64_t v)
+WOORT_NODISCARD static bool _bin_write_i64(_BinWriter* w, int64_t v)
 {
     return _bin_write_raw(w, &v, sizeof(v));
 }
 
-static bool _bin_write_f64(_BinWriter* w, double v)
+WOORT_NODISCARD static bool _bin_write_f64(_BinWriter* w, double v)
 {
     return _bin_write_raw(w, &v, sizeof(v));
 }
@@ -331,7 +331,7 @@ static bool _bin_write_f64(_BinWriter* w, double v)
  * 分离出最终 buffer。malloc(0) 行为未定义，对空 buffer 显式返回非 NULL 的零长度分配。
  * 调用方负责 free()。
  */
-static /* OPTIONAL */ void* _bin_writer_detach(const _BinWriter* w, size_t* out_len)
+WOORT_NODISCARD static /* OPTIONAL */ void* _bin_writer_detach(const _BinWriter* w, size_t* out_len)
 {
     const size_t sz = woort_vector_size(&w->m_buf);
     *out_len = sz;
@@ -371,7 +371,7 @@ static void _bin_reader_init_vfile(
     r->m_file = f;
 }
 
-static bool _bin_read_raw(_BinReader* r, void* out, size_t len)
+WOORT_NODISCARD static bool _bin_read_raw(_BinReader* r, void* out, size_t len)
 {
     if (r->m_pos + len > r->m_size)
         return false;
@@ -389,27 +389,27 @@ static bool _bin_read_raw(_BinReader* r, void* out, size_t len)
     return true;
 }
 
-static bool _bin_read_u8(_BinReader* r, uint8_t* out)
+WOORT_NODISCARD static bool _bin_read_u8(_BinReader* r, uint8_t* out)
 {
     return _bin_read_raw(r, out, sizeof(*out));
 }
 
-static bool _bin_read_u32(_BinReader* r, uint32_t* out)
+WOORT_NODISCARD static bool _bin_read_u32(_BinReader* r, uint32_t* out)
 {
     return _bin_read_raw(r, out, sizeof(*out));
 }
 
-static bool _bin_read_u64(_BinReader* r, uint64_t* out)
+WOORT_NODISCARD static bool _bin_read_u64(_BinReader* r, uint64_t* out)
 {
     return _bin_read_raw(r, out, sizeof(*out));
 }
 
-static bool _bin_read_i64(_BinReader* r, int64_t* out)
+WOORT_NODISCARD static bool _bin_read_i64(_BinReader* r, int64_t* out)
 {
     return _bin_read_raw(r, out, sizeof(*out));
 }
 
-static bool _bin_read_f64(_BinReader* r, double* out)
+WOORT_NODISCARD static bool _bin_read_f64(_BinReader* r, double* out)
 {
     return _bin_read_raw(r, out, sizeof(*out));
 }
@@ -422,7 +422,7 @@ static bool _bin_read_f64(_BinReader* r, double* out)
  *  返回 false 表示无法解析（视为状态异常，应令 save 失败）。
  * ================================================================ */
 
-static bool _save_resolve_extern_names(
+WOORT_NODISCARD static bool _save_resolve_extern_names(
     woort_ConstRecordType type,
     const woort_Value* val,
     /* OUT */ const char** out_lib_name,
@@ -458,7 +458,7 @@ static bool _save_resolve_extern_names(
  * 取得 extern 函数/闭包的 lib/func 名（优先用 record 已登记的，否则运行时解析）。
  * 成功返回 true 并输出两个非 NULL 指针（指向 record 或 dylib 内的稳定内存）。
  */
-static bool _save_get_extern_names(
+WOORT_NODISCARD static bool _save_get_extern_names(
     const woort_ConstRecord* rec,
     const woort_Value* val,
     /* OUT */ const char** out_lib_name,
@@ -482,7 +482,7 @@ static bool _save_get_extern_names(
  *  因为那会写入错误的常量索引。
  * ================================================================ */
 
-static bool _const_value_matches(
+WOORT_NODISCARD static bool _const_value_matches(
     const woort_ConstRecord* rec, const woort_Value* cv, const woort_Value* mv)
 {
     switch (rec->m_type)
@@ -513,7 +513,7 @@ static bool _const_value_matches(
     }
 }
 
-static bool _find_const_index_for_value(
+WOORT_NODISCARD static bool _find_const_index_for_value(
     const woort_CodeEnv* code_env,
     const woort_Value* mv,
     size_t const_count,
@@ -547,7 +547,7 @@ struct _StrpoolCollectCtx {
     bool* m_ok;
 };
 
-static bool _strpool_collect_key_cb(const void* key, void* value, void* user_data)
+WOORT_NODISCARD static bool _strpool_collect_key_cb(const void* key, void* value, void* user_data)
 {
     (void)value;
     struct _StrpoolCollectCtx* ctx = (struct _StrpoolCollectCtx*)user_data;
@@ -558,7 +558,7 @@ static bool _strpool_collect_key_cb(const void* key, void* value, void* user_dat
 }
 
 /* 收集局部变量调试信息名称到字符串池（collect 阶段，逐函数桶遍历）。 */
-static bool _strpool_collect_local_var_names_cb(
+WOORT_NODISCARD static bool _strpool_collect_local_var_names_cb(
     const void* key, void* value, void* user_data)
 {
     (void)key;
@@ -582,7 +582,7 @@ struct _LocalVarCountCtx {
     size_t* m_total;
 };
 
-static bool _local_var_count_cb(const void* key, void* value, void* user_data)
+WOORT_NODISCARD static bool _local_var_count_cb(const void* key, void* value, void* user_data)
 {
     (void)key;
     const woort_Vector* bucket = (const woort_Vector*)value;
@@ -599,7 +599,7 @@ struct _WriteLocalVarCtx {
     bool* m_ok;
 };
 
-static bool _write_local_var_cb(const void* key, void* value, void* user_data)
+WOORT_NODISCARD static bool _write_local_var_cb(const void* key, void* value, void* user_data)
 {
     struct _WriteLocalVarCtx* ctx = (struct _WriteLocalVarCtx*)user_data;
     const woort_FunctionBoundary* const boundary =
@@ -635,7 +635,7 @@ struct _WriteExternConstCtx {
     bool* m_ok;
 };
 
-static bool _write_extern_const_cb(const void* key, void* value, void* user_data)
+WOORT_NODISCARD static bool _write_extern_const_cb(const void* key, void* value, void* user_data)
 {
     struct _WriteExternConstCtx* ctx = (struct _WriteExternConstCtx*)user_data;
     const char* name = *(const char**)key;
@@ -656,7 +656,7 @@ struct _WriteTrapCtx {
     bool* m_ok;
 };
 
-static bool _write_trap_cb(const void* key, void* value, void* user_data)
+WOORT_NODISCARD static bool _write_trap_cb(const void* key, void* value, void* user_data)
 {
     struct _WriteTrapCtx* ctx = (struct _WriteTrapCtx*)user_data;
     const woort_Bytecode* addr = *(const woort_Bytecode**)key;
@@ -1161,7 +1161,7 @@ static void _rst_strtracker_deinit(_RestoreStrTracker* t)
  * off/len 来自二进制引用。off == STRREF_NULL 返回 NULL（非 OOM）。
  * 真正 OOM 时置 t->m_oom=true 并返回 NULL。
  */
-static /* OPTIONAL */ const char* _rst_make_cstr(
+WOORT_NODISCARD static /* OPTIONAL */ const char* _rst_make_cstr(
     _RestoreStrTracker* t,
     /* OPTIONAL */ const char* strpool_data,
     uint32_t off, uint32_t len)
@@ -1199,7 +1199,7 @@ static /* OPTIONAL */ const char* _rst_make_cstr(
  *
  * 用这个统一封装消除各调用点反复遗漏 OOM 检查的问题。
  */
-static bool _restore_read_str_ref(
+WOORT_NODISCARD static bool _restore_read_str_ref(
     _BinReader* r,
     _RestoreStrTracker* t,
     /* OPTIONAL */ const char* strpool_data,

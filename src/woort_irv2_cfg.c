@@ -56,7 +56,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Block* _woort_IRv2_successor(
  * 可达块、逆后序、支配树
  * ======================================================================== */
 
-uint32_t _woort_IRv2_reach(
+WOORT_NODISCARD uint32_t _woort_IRv2_reach(
     const woort_IRv2Function* f,
     bool* reach,
     const woort_IRv2Block** scratch)
@@ -92,7 +92,7 @@ uint32_t _woort_IRv2_reach(
     return reachable;
 }
 
-uint32_t _woort_IRv2_reverse_postorder(
+WOORT_NODISCARD uint32_t _woort_IRv2_reverse_postorder(
     const woort_IRv2Function* f,
     uint32_t* order,
     uint32_t* rpo)
@@ -173,7 +173,7 @@ uint32_t _woort_IRv2_reverse_postorder(
     return ok ? reachable : UINT32_MAX;
 }
 
-bool _woort_IRv2_dominators(
+WOORT_NODISCARD bool _woort_IRv2_dominators(
     const woort_IRv2Function* f,
     const uint32_t* order,
     const uint32_t* rpo,
@@ -326,7 +326,7 @@ void _woort_IRv2_cfg_deinit(_woort_IRv2Cfg* cfg)
     _woort_IRv2_cfg_init(cfg);
 }
 
-bool _woort_IRv2_cfg_reset(
+WOORT_NODISCARD bool _woort_IRv2_cfg_reset(
     _woort_IRv2Cfg* cfg,
     const woort_IRv2Function* f)
 {
@@ -371,7 +371,7 @@ void _woort_IRv2_cfg_invalidate(
     cfg->m_valid &= ~analyses;
 }
 
-bool _woort_IRv2_cfg_ensure(
+WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
     _woort_IRv2Cfg* cfg,
     uint32_t analyses)
 {
@@ -423,7 +423,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_dominates(
  * 函数 f 的可达块里，从（块下标 *block、指令下标 *op）起第一条直接调用：返回被调函数，
  * 游标移到它的下一条指令。没有了返回 NULL。调用之间 *block 只会前进。
  */
-static /* OPTIONAL */ const woort_IRv2Function* _next_callee(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Function* _next_callee(
     const woort_IRv2Function* f,
     const bool* reach,
     uint32_t* block,
@@ -454,7 +454,7 @@ static /* OPTIONAL */ const woort_IRv2Function* _next_callee(
     return NULL;
 }
 
-bool _woort_IRv2_callgraph(
+WOORT_NODISCARD bool _woort_IRv2_callgraph(
     _woort_IRv2CallGraph* g,
     const woort_IRv2Compiler* c)
 {

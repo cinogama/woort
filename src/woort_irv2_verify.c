@@ -37,7 +37,7 @@ WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const _woort_IRv2LowerFunc* L)
  * 检查一个操作数在块 b 里能不能用。
  * 当前块的值必须在 b 之前的那条指令里定义，所以 position 给出使用点的指令下标。
  */
-static bool _check_use(
+WOORT_NODISCARD static bool _check_use(
     const _woort_IRv2Cfg* cfg,
     const woort_IRv2Block* b,
     uint32_t position,
@@ -71,7 +71,7 @@ static bool _check_use(
     return true;
 }
 
-static bool _check_op(
+WOORT_NODISCARD static bool _check_op(
     const _woort_IRv2Cfg* cfg,
     const woort_IRv2Block* b,
     uint32_t position,

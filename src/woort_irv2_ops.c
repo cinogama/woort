@@ -144,7 +144,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit_result(
 }
 
 /* 追加一条带类型参数的指令（CAST / UNBOX / CHECK） */
-static /* OPTIONAL */ woort_IRv2Value* _emit_typed(
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Value* _emit_typed(
     woort_IRv2Block* b,
     woort_IRv2OpKind kind,
     const woort_IRv2Value* a,
@@ -183,12 +183,12 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_copy(
 }
 
 /* 值的静态类型 */
-static woort_IRv2Type _type_of(const woort_IRv2Value* v)
+WOORT_NODISCARD static woort_IRv2Type _type_of(const woort_IRv2Value* v)
 {
     return v->m_type;
 }
 
-static bool _is_spread(const woort_IRv2Value* v)
+WOORT_NODISCARD static bool _is_spread(const woort_IRv2Value* v)
 {
     return v->m_kind == WOORT_IRv2_VALUE_SPREAD ||
         v->m_kind == WOORT_IRv2_VALUE_SPREAD_REST ||
@@ -455,7 +455,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
  * ======================================================================== */
 
 /* VM 能做的转换（见 woort_IRv2_cast 的表），含不产生指令的 */
-static bool _cast_allowed(woort_IRv2Type from, woort_IRv2Type to)
+WOORT_NODISCARD static bool _cast_allowed(woort_IRv2Type from, woort_IRv2Type to)
 {
     if (from == to)
         return true;
@@ -571,7 +571,7 @@ static void _check_key(const woort_IRv2Value* v)
 
 #define WOORT_IRV2_STRUCT_FIELD_MAX ((1u << 23) - 1)
 
-static /* OPTIONAL */ woort_IRv2Value* _emit_get(
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Value* _emit_get(
     woort_IRv2Block* b,
     const woort_IRv2Value* container,
     /* OPTIONAL: 读结构体的字段时 */ const woort_IRv2Value* index,
@@ -645,7 +645,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_index_struct(
  * SET 与 SET_OR_INSERT 的公共部分，与 _emit_get 对称：向量与 map 有下标值；
  * 结构体没有下标值，字段号是立即数（index 为 NULL）。
  */
-static /* OPTIONAL */ woort_IRv2Op* _emit_set(
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Op* _emit_set(
     woort_IRv2Block* b,
     woort_IRv2OpKind kind,
     const woort_IRv2Value* container,
@@ -670,7 +670,7 @@ static /* OPTIONAL */ woort_IRv2Op* _emit_set(
 }
 
 /* map 的两种写法的公共部分：键与值都要能放进 map */
-static bool _emit_set_map(
+WOORT_NODISCARD static bool _emit_set_map(
     woort_IRv2Block* b,
     woort_IRv2OpKind kind,
     const woort_IRv2Value* map,
@@ -753,7 +753,7 @@ static const woort_IRv2Type _struct_type = WOORT_IRv2_TYPE_STRUCT;
  * result_type 为 NULL 的调用不返回值：它照样有一个结果值，但那不是值（NO_RESULT，没有类型），
  * 只是这条调用的身份（内联链的键），接口也不把它交出去。
  */
-static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
     woort_IRv2Block* b,
     woort_IRv2OpKind kind,
     bool element_list,
@@ -835,7 +835,7 @@ static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
  * 返回是否见到了运行期展开；*out_static_count 是静态值的总个数（展开值按它代表的个数算，
  * 运行期展开之后的部分到运行时才知道，不计入）。
  */
-static bool _check_list(
+WOORT_NODISCARD static bool _check_list(
     /* OPTIONAL: argc == 0 */ const woort_IRv2Value* const* args,
     uint32_t argc,
     uint32_t prefix_count,

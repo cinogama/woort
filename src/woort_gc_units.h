@@ -31,7 +31,7 @@ void _woort_GCUnit_alloc_failed(void);
 WOORT_NODISCARD bool woort_GCUnit_bootup(void);
 void woort_GCUnit_shutdown(void);
 
-inline static void* woort_GCUnit_realloc(void* ptr, size_t sz)
+WOORT_NODISCARD inline static void* woort_GCUnit_realloc(void* ptr, size_t sz)
 {
     do
     {
@@ -44,7 +44,7 @@ inline static void* woort_GCUnit_realloc(void* ptr, size_t sz)
 
     } while (1);
 }
-inline static void* woort_GCUnit_alloc_delay_init(size_t sz)
+WOORT_NODISCARD inline static void* woort_GCUnit_alloc_delay_init(size_t sz)
 {
     do
     {

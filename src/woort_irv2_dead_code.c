@@ -15,7 +15,7 @@
 #include <assert.h>
 
 /* 结果没有人用时可以整条去掉的指令：不写内存、不会陷入 */
-static bool _is_removable(const woort_IRv2Op* op)
+WOORT_NODISCARD static bool _is_removable(const woort_IRv2Op* op)
 {
     switch (op->m_kind)
     {
@@ -49,7 +49,7 @@ static bool _is_removable(const woort_IRv2Op* op)
 /*
  * 从后往前删掉结果没人用的指令；它们用过的操作数随之少一次使用。
  */
-static bool _remove_dead(
+WOORT_NODISCARD static bool _remove_dead(
     _woort_IRv2LowerFunc* L,
     woort_Vector* operands)
 {

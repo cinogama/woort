@@ -76,7 +76,7 @@ typedef struct _woort_InsertionEvent
    * 将虚拟寄存器的栈偏移转为实际偏移。
    * 对于 <= -126 的偏移，额外偏移 3 以避开临时槽 -126/-127/-128。
    */
-static int32_t _get_fact_offset(int32_t place)
+WOORT_NODISCARD static int32_t _get_fact_offset(int32_t place)
 {
     if (place <= -126)
         return place - 3;
@@ -87,12 +87,12 @@ static int32_t _get_fact_offset(int32_t place)
  * 辅助函数：字节码发射
  * ======================================================================== */
 
-static bool _emit_bc(woort_IRBlock* blk, woort_Bytecode bc)
+WOORT_NODISCARD static bool _emit_bc(woort_IRBlock* blk, woort_Bytecode bc)
 {
     return woort_vector_push_back(&blk->m_bytecodes, 1, &bc);
 }
 
-static bool _emit_bc_ex32(woort_IRBlock* blk, woort_Bytecode bc, uint32_t ex32)
+WOORT_NODISCARD static bool _emit_bc_ex32(woort_IRBlock* blk, woort_Bytecode bc, uint32_t ex32)
 {
     const uint32_t pair[2] = { bc, ex32 };
     return woort_vector_push_back(&blk->m_bytecodes, 2, pair);
@@ -107,7 +107,7 @@ static bool _emit_bc_ex32(woort_IRBlock* blk, woort_Bytecode bc, uint32_t ex32)
   * 如果 vreg 的实际偏移在 S8 范围内，直接返回该偏移。
   * 否则，发射 MOV 到临时槽（temp_slot），返回临时槽偏移。
   */
-static bool _load_to_s8(
+WOORT_NODISCARD static bool _load_to_s8(
     woort_IRBlock* blk,
     const woort_IRValue* v,
     int8_t temp_slot,
@@ -144,7 +144,7 @@ static bool _load_to_s8(
 /*
  * 将 vreg 的值加载到 S16 可寻址的位置。
  */
-static bool _load_to_s16(
+WOORT_NODISCARD static bool _load_to_s16(
     woort_IRBlock* blk,
     const woort_IRValue* v,
     int8_t temp_slot,
@@ -174,7 +174,7 @@ static bool _load_to_s16(
  * 如果 vreg 的实际偏移在 S8 范围内，直接返回；否则返回临时槽。
  * 调用方在操作后需要调用 _apply_store 将结果搬回。
  */
-static int8_t _get_store_s8(const woort_IRValue* v, int8_t temp_slot)
+WOORT_NODISCARD static int8_t _get_store_s8(const woort_IRValue* v, int8_t temp_slot)
 {
     assert(temp_slot == -126 || temp_slot == -127 || temp_slot == -128);
     assert(v->m_assigned_stack_offset != WOORT_IRVALUE_STACK_NOT_ASSIGN);
@@ -188,7 +188,7 @@ static int8_t _get_store_s8(const woort_IRValue* v, int8_t temp_slot)
 /*
  * 获取用于写入结果的 S16 位置。
  */
-static int16_t _get_store_s16(const woort_IRValue* v, int8_t temp_slot)
+WOORT_NODISCARD static int16_t _get_store_s16(const woort_IRValue* v, int8_t temp_slot)
 {
     assert(temp_slot == -126 || temp_slot == -127 || temp_slot == -128);
     assert(v->m_assigned_stack_offset != WOORT_IRVALUE_STACK_NOT_ASSIGN);
@@ -203,7 +203,7 @@ static int16_t _get_store_s16(const woort_IRValue* v, int8_t temp_slot)
  * 将临时槽的值搬运回 vreg 的实际栈位置。
  * 如果 storage == vreg 的实际偏移，则不需要搬运。
  */
-static bool _apply_store(
+WOORT_NODISCARD static bool _apply_store(
     woort_IRBlock* blk,
     const woort_IRValue* v,
     int32_t storage)
@@ -234,7 +234,7 @@ static bool _apply_store(
  * 辅助函数：常量加载发射
  * ======================================================================== */
 
-static bool _emit_const_load(
+WOORT_NODISCARD static bool _emit_const_load(
     woort_IRBlock* blk,
     int32_t stack_offset,
     uint32_t const_index)
@@ -270,7 +270,7 @@ static bool _emit_const_load(
  * 辅助函数：静态存储 LOAD/STORE 发射
  * ======================================================================== */
 
-static bool _emit_static_store(
+WOORT_NODISCARD static bool _emit_static_store(
     woort_IRBlock* blk,
     int32_t stack_offset,
     uint32_t storage_place)
@@ -462,7 +462,7 @@ static bool _emit_static_store(
  * 单条 IR 指令的字节码发射
  * ======================================================================== */
 
-static bool _emit_op(
+WOORT_NODISCARD static bool _emit_op(
     woort_IRBlock* blk,
     woort_IROp* op,
     const woort_IRCompiler* c,
@@ -1776,7 +1776,7 @@ _handle_call_result:
  * 单个函数的字节码发射
  * ======================================================================== */
 
-static bool _emit_function(
+WOORT_NODISCARD static bool _emit_function(
     woort_IRFunction* f,
     const woort_IRCompiler* c,
     size_t stack_space,
@@ -1867,7 +1867,7 @@ static bool _emit_function(
  * 跳转修正
  * ======================================================================== */
 
-static bool _patch_jumps(
+WOORT_NODISCARD static bool _patch_jumps(
     woort_IRFunction* f,
     woort_Vector* jump_patches,
     size_t stack_space,
@@ -2268,7 +2268,7 @@ static void _fixup_source_map_offsets(
  * 单个函数的完整编译流程
  * ======================================================================== */
 
-static bool _compile_function(
+WOORT_NODISCARD static bool _compile_function(
     woort_IRFunction* f,
     woort_IRCompiler* c,
     woort_Vector* source_map_entries)

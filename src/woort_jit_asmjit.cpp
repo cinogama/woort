@@ -27,7 +27,7 @@ void woort_JIT_Asmjit_shutdown(void)
     _woort_asmjit_runtime = nullptr;
 }
 
-void* woort_JIT_Asmjit_get_runtime(void)
+WOORT_NODISCARD void* woort_JIT_Asmjit_get_runtime(void)
 {
     assert(_woort_asmjit_runtime != nullptr);
     return _woort_asmjit_runtime;

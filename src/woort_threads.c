@@ -91,7 +91,7 @@ struct woort_Thread
     woort_ThreadData* data;
 };
 
-static int _woort_thread_entry_c11(void* arg)
+WOORT_NODISCARD static int _woort_thread_entry_c11(void* arg)
 {
     woort_ThreadData* data = (woort_ThreadData*)arg;
     data->job(data->user_data);
@@ -468,7 +468,7 @@ struct woort_Thread
     woort_ThreadData* data;
 };
 
-static DWORD WINAPI _woort_thread_entry_win32(LPVOID arg)
+WOORT_NODISCARD static DWORD WINAPI _woort_thread_entry_win32(LPVOID arg)
 {
     woort_ThreadData* data = (woort_ThreadData*)arg;
     data->job(data->user_data);
@@ -908,7 +908,7 @@ struct woort_Thread
     woort_ThreadData* data;
 };
 
-static void* _woort_thread_entry_pthread(void* arg)
+WOORT_NODISCARD static void* _woort_thread_entry_pthread(void* arg)
 {
     woort_ThreadData* data = (woort_ThreadData*)arg;
     data->job(data->user_data);

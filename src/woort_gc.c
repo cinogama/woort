@@ -57,7 +57,7 @@ static void _woort_GC_destroyer_callback(void* unit)
     gcunit->m_proxy->m_destructor(gcunit);
 }
 
-static bool _woort_GC_walk_through_to_start_gc_vm_mark(
+WOORT_NODISCARD static bool _woort_GC_walk_through_to_start_gc_vm_mark(
     const void* key,
     void* value,
     void* pmark_debug_request)
@@ -187,7 +187,7 @@ static void _woort_GC_mark_vm_proxy(woort_VMRuntime* vm_to_request_gc_mark, bool
     }
 }
 
-static bool _woort_GC_walk_through_to_sync_vm_mark(
+WOORT_NODISCARD static bool _woort_GC_walk_through_to_sync_vm_mark(
     const void* key,
     void* value,
     void* user_data)
@@ -235,7 +235,7 @@ static void _woort_GC_start_callback(void)
     woort_CodeEnv_GC_mark_all_envs();
 }
 
-static bool _woort_GC_walk_through_to_sync_finish_mark(
+WOORT_NODISCARD static bool _woort_GC_walk_through_to_sync_finish_mark(
     const void* key,
     void* value,
     void* user_data)
@@ -266,7 +266,7 @@ static bool _woort_GC_walk_through_to_sync_finish_mark(
     return true;
 }
 
-static bool _woort_GC_walk_through_to_abort_vm(
+WOORT_NODISCARD static bool _woort_GC_walk_through_to_abort_vm(
     const void* key,
     void* value,
     void* user_data)
@@ -364,7 +364,7 @@ WOORT_NODISCARD bool woort_GC_bootup(size_t reserving_memory_size)
 
     return true;
 }
-static bool _woort_GC_shutdown_abort_vm_callback(
+WOORT_NODISCARD static bool _woort_GC_shutdown_abort_vm_callback(
     const void* key,
     void* value,
     /* OPTIONAL */ void* user_data)
@@ -388,7 +388,7 @@ typedef struct _woort_GC_shutdown_dump_traces_context
     size_t m_total_vm_count;
 } _woort_GC_shutdown_dump_traces_context;
 
-static bool _woort_GC_shutdown_dump_vm_trace_callback(
+WOORT_NODISCARD static bool _woort_GC_shutdown_dump_vm_trace_callback(
     const void* key,
     void* value,
     /* OPTIONAL */ void* user_data)
@@ -556,7 +556,7 @@ typedef struct _woort_GC_ForeachContext
     void* m_user_data;
 } _woort_GC_ForeachContext;
 
-static bool _woort_GC_foreach_root_vm_callback_adapter(
+WOORT_NODISCARD static bool _woort_GC_foreach_root_vm_callback_adapter(
     const void* key,
     void* value,
     void* user_data)
@@ -710,7 +710,7 @@ WOORT_NODISCARD bool woort_GC_sync_marking_held(void)
     return WOORT_t_in_gc_external_marking_sync_guard;
 }
 
-static bool _woort_GC_walk_through_to_send_suspend(
+WOORT_NODISCARD static bool _woort_GC_walk_through_to_send_suspend(
     const void* key,
     void* value,
     void* user_data)
@@ -727,7 +727,7 @@ static bool _woort_GC_walk_through_to_send_suspend(
     return true;
 }
 
-static bool _woort_GC_walk_through_to_sync_suspend(
+WOORT_NODISCARD static bool _woort_GC_walk_through_to_sync_suspend(
     const void* key,
     void* value,
     void* user_data)
@@ -754,7 +754,7 @@ static bool _woort_GC_walk_through_to_sync_suspend(
     return true;
 }
 
-static bool _woort_GC_walk_through_to_send_resume(
+WOORT_NODISCARD static bool _woort_GC_walk_through_to_send_resume(
     const void* key,
     void* value,
     void* user_data)

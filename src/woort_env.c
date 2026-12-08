@@ -52,7 +52,7 @@
  * only in which wchar_t is substituted on Ctrl+C (ERROR_OPERATION_ABORTED).
  */
 
-static int _woort_console_is_console_handle(void)
+WOORT_NODISCARD static int _woort_console_is_console_handle(void)
 {
     HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
     return (GetFileType(hin) == FILE_TYPE_CHAR) ? 1 : 0;
@@ -62,7 +62,7 @@ static int _woort_console_is_console_handle(void)
  * buffer (*pbuf / *pcap / *plen / *ppos).  ctrlc_sub is delivered in
  * place of a real character when Ctrl+C interrupts the read.
  * Returns 1 if bytes became available, 0 on EOF / unrecoverable error. */
-static int _woort_console_refill(
+WOORT_NODISCARD static int _woort_console_refill(
     char** pbuf, size_t* pcap, size_t* plen, size_t* ppos,
     wchar_t ctrlc_sub)
 {
@@ -391,7 +391,7 @@ static int    g_conin_ungot  = EOF;    /* 1-deep ungetc slot    */
 static int    g_conin_is_console = -1; /* lazy: -1 unknown, 0/1 */
 
 /* Ctrl+C in the conin stream behaves like an empty line. */
-static int woort_conin_refill(void)
+WOORT_NODISCARD static int woort_conin_refill(void)
 {
     return _woort_console_refill(
         &g_conin_u8buf, &g_conin_u8cap, &g_conin_u8len, &g_conin_u8pos,
@@ -552,7 +552,7 @@ WOORT_NODISCARD /* OPTIONAL */ char* woort_conin_readline(size_t* out_len)
  * process-global singleton with no locking, mirroring woort_conin_*.
  * ================================================================ */
 
-bool woort_stdin_isatty(void)
+WOORT_NODISCARD bool woort_stdin_isatty(void)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
     HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
@@ -572,7 +572,7 @@ static size_t g_raw_u8pos      = 0;     /* next byte to serve          */
 static int    g_raw_is_console = -1;    /* lazy: -1 unknown, 0/1       */
 
 /* Ctrl+C in the raw stream delivers ETX (0x03) for key decoders. */
-static int woort_raw_refill(void)
+WOORT_NODISCARD static int woort_raw_refill(void)
 {
     return _woort_console_refill(
         &g_raw_u8buf, &g_raw_u8cap, &g_raw_u8len, &g_raw_u8pos,
@@ -594,7 +594,7 @@ static void woort_raw_reset(void)
 /* 1-deep pushback slot shared by both backends. */
 static int g_raw_ungot = EOF;
 
-int woort_console_getc(void)
+WOORT_NODISCARD int woort_console_getc(void)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
     if (g_raw_ungot != EOF)
@@ -645,7 +645,7 @@ int woort_console_getc(void)
 #endif
 }
 
-int woort_console_ungetc(int ch)
+WOORT_NODISCARD int woort_console_ungetc(int ch)
 {
     if (ch == EOF)
         return EOF;

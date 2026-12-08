@@ -16,7 +16,7 @@
 #include <stdlib.h>
 
 /* 与 param 共用寄存器的块参数被一条指令读的次数；返回 -1 表示 OOM */
-static int _count_register_reads(
+WOORT_NODISCARD static int _count_register_reads(
     const woort_IRv2Op* op,
     woort_IRv2Terminator terminator,
     const woort_IRv2Value* param,
@@ -38,7 +38,7 @@ static int _count_register_reads(
 }
 
 /* 与 param 共用寄存器的块参数被块 b 的终结指令与各条出边上追加的实参读的次数；-1 表示 OOM */
-static int _count_register_exit_reads(
+WOORT_NODISCARD static int _count_register_exit_reads(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* b,
     const woort_IRv2Value* param,
@@ -70,7 +70,7 @@ static int _count_register_exit_reads(
  * 链上的块在 b 之前发射，b 的终结指令的边上可以用它们定义的值。
  * chain[0] 是链首，chain[count - 1] 是 b；返回块数。
  */
-static uint32_t _chain(
+WOORT_NODISCARD static uint32_t _chain(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* b,
     const woort_IRv2Block** chain)
@@ -116,7 +116,7 @@ static uint32_t _chain(
  * 后续删除死代码可能让多用途的值变成单用途。UINT32_MAX 是块尾。
  * 按需计算，每个块至多算一次；NULL 表示 OOM。
  */
-static /* OPTIONAL */ uint32_t* _latest_emission(
+WOORT_NODISCARD static /* OPTIONAL */ uint32_t* _latest_emission(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* b,
     woort_Vector* operands)
@@ -220,7 +220,7 @@ static /* OPTIONAL */ uint32_t* _latest_emission(
  * latest 为 NULL 时不查推迟发射（没有下沉、融合这些插槽时指令不会推迟）。
  * 返回 1 表示还会被读，0 表示不会，-1 表示 OOM。
  */
-static int _param_read_after(
+WOORT_NODISCARD static int _param_read_after(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* c,
     uint32_t def_op,
@@ -288,7 +288,7 @@ static int _param_read_after(
 }
 
 /* value 在链上（第 j 块的 def_op 起）与链上各块的终结边上被读的次数；返回 -1 表示 OOM */
-static int _chain_reads(
+WOORT_NODISCARD static int _chain_reads(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* const* chain,
     uint32_t count,
@@ -326,7 +326,7 @@ static int _chain_reads(
 /*
  * x 的出边里，不通向 next 的那些上，有没有与 param 共用寄存器的块参数要搬进 src 以外的值。
  */
-static bool _other_edge_writes(
+WOORT_NODISCARD static bool _other_edge_writes(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* x,
     const woort_IRv2Block* next,
@@ -368,7 +368,7 @@ static bool _other_edge_writes(
  * （x0 = a; x2 = b; if (c) { x2 = x0 } else { x2 = x2 % m }：x0 与 x2 的新值都直接写进 x2 的寄存器就互相盖掉）。
  * 都要在发射之前做完：一条链上前面的块先发射。
  */
-static bool _plan_direct(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _plan_direct(_woort_IRv2LowerFunc* L)
 {
     if (L->m_param_count == 0)
         return true;

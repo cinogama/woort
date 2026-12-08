@@ -163,7 +163,7 @@ WOORT_LIB_API void woort_free(/* OPTIONAL */ void* buf);
  *
  * @return 1 if stdin is an interactive console, 0 otherwise.
  */
-WOORT_LIB_API bool woort_stdin_isatty(void);
+WOORT_NODISCARD WOORT_LIB_API bool woort_stdin_isatty(void);
 
 /**
  * @brief Read one raw UTF-8 byte from the console (char-at-a-time stream).
@@ -184,7 +184,7 @@ WOORT_LIB_API bool woort_stdin_isatty(void);
  *
  * @return The next byte (0-255), or EOF (-1) on end-of-stream / read error.
  */
-WOORT_LIB_API int woort_console_getc(void);
+WOORT_NODISCARD WOORT_LIB_API int woort_console_getc(void);
 
 /**
  * @brief Push back one byte (1-deep) onto the console byte stream.
@@ -196,7 +196,7 @@ WOORT_LIB_API int woort_console_getc(void);
  * @param ch  The byte (0-255) to push back; EOF is ignored.
  * @return The pushed byte, or EOF if @p ch was EOF.
  */
-WOORT_LIB_API int woort_console_ungetc(int ch);
+WOORT_NODISCARD WOORT_LIB_API int woort_console_ungetc(int ch);
 
 /**
  * @brief Get the default locale name for the current platform.

@@ -40,12 +40,12 @@ typedef struct _woort_LiveInterval
  * 辅助函数：指令分类
  * ======================================================================== */
 
-static bool _is_unconditional_jump(woort_IROp_Kind kind)
+WOORT_NODISCARD static bool _is_unconditional_jump(woort_IROp_Kind kind)
 {
     return kind == WOORT_IROP_KIND_JMP;
 }
 
-static bool _is_conditional_jump(woort_IROp_Kind kind)
+WOORT_NODISCARD static bool _is_conditional_jump(woort_IROp_Kind kind)
 {
     switch (kind)
     {
@@ -64,17 +64,17 @@ static bool _is_conditional_jump(woort_IROp_Kind kind)
     }
 }
 
-static bool _is_jump_op(woort_IROp_Kind kind)
+WOORT_NODISCARD static bool _is_jump_op(woort_IROp_Kind kind)
 {
     return _is_unconditional_jump(kind) || _is_conditional_jump(kind);
 }
 
-static bool _is_return_op(woort_IROp_Kind kind)
+WOORT_NODISCARD static bool _is_return_op(woort_IROp_Kind kind)
 {
     return kind == WOORT_IROP_KIND_RET || kind == WOORT_IROP_KIND_RET_VOID;
 }
 
-static bool _is_terminator(woort_IROp_Kind kind)
+WOORT_NODISCARD static bool _is_terminator(woort_IROp_Kind kind)
 {
     return _is_jump_op(kind) || _is_return_op(kind);
 }
@@ -83,7 +83,7 @@ static bool _is_terminator(woort_IROp_Kind kind)
  * 辅助函数：CFG 边
  * ======================================================================== */
 
-static bool _add_cfg_edge(
+WOORT_NODISCARD static bool _add_cfg_edge(
     woort_IRBlock* from_block, uint32_t from_idx,
     woort_IRBlock* to_block, uint32_t to_idx)
 {
@@ -101,7 +101,7 @@ static bool _add_cfg_edge(
  /*
   * dst |= src ，返回是否有位发生改变
   */
-static bool _bitset_union_into(woort_Bitset* dst, const woort_Bitset* src)
+WOORT_NODISCARD static bool _bitset_union_into(woort_Bitset* dst, const woort_Bitset* src)
 {
     assert(dst->m_word_count == src->m_word_count);
     bool changed = false;
@@ -119,7 +119,7 @@ static bool _bitset_union_into(woort_Bitset* dst, const woort_Bitset* src)
  * dst = use | (out & ~def)
  * 返回 dst 是否与原来不同
  */
-static bool _bitset_assign_live_in(
+WOORT_NODISCARD static bool _bitset_assign_live_in(
     woort_Bitset* dst,
     const woort_Bitset* use_set,
     const woort_Bitset* out_set,
@@ -146,7 +146,7 @@ static bool _bitset_assign_live_in(
  * 辅助函数：qsort 比较
  * ======================================================================== */
 
-static int _compare_intervals_by_start(const void* a, const void* b)
+WOORT_NODISCARD static int _compare_intervals_by_start(const void* a, const void* b)
 {
     const _woort_LiveInterval* ia = (const _woort_LiveInterval*)a;
     const _woort_LiveInterval* ib = (const _woort_LiveInterval*)b;
@@ -164,7 +164,7 @@ static int _compare_intervals_by_start(const void* a, const void* b)
  * 不占栈槽）、无放置块的常量、以及无任何活跃区间的 vreg。
  * 非 const_direct 的 CONST vreg 参与统一线性扫描。
  */
-static bool _should_allocate_interval(
+WOORT_NODISCARD static bool _should_allocate_interval(
     const woort_IRValue* v,
     /* OPTIONAL */ const uint32_t* const_placement_block,
     uint32_t first_point)
@@ -587,7 +587,7 @@ static void _phase0_jump_chaining(const woort_IRFunction* f)
  * 到达同一条实际指令，则该跳转无意义，替换为 EMPTY。
  * =================================================================== */
 
-static size_t _skip_labels(const woort_IROp* instrs, size_t instr_count, size_t idx)
+WOORT_NODISCARD static size_t _skip_labels(const woort_IROp* instrs, size_t instr_count, size_t idx)
 {
     while (idx < instr_count)
     {
@@ -605,7 +605,7 @@ static size_t _skip_labels(const woort_IROp* instrs, size_t instr_count, size_t 
     return idx;
 }
 
-static bool _is_noop_jump(
+WOORT_NODISCARD static bool _is_noop_jump(
     const woort_IROp* instrs,
     size_t instr_count,
     size_t jump_idx,
@@ -649,7 +649,7 @@ static void _phase2b_remove_noop_jumps(const woort_IRFunction* f)
  * Phase 1: Label → 基本块切分 + CFG 构建
  * =================================================================== */
 
-static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction* f)
+WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction* f)
 {
     const size_t instr_count = woort_vector_size(&f->m_instructions);
     if (instr_count == 0)
@@ -937,7 +937,7 @@ static void _record_def(
     (void)woort_bitset_set(def_set, val->m_id);
 }
 
-static bool _phase2_liveness_analysis(
+WOORT_NODISCARD static bool _phase2_liveness_analysis(
     const woort_IRFunction* f,
     /* OPTIONAL */ const uint32_t* const_placement_block)
 {
@@ -1048,7 +1048,7 @@ static bool _phase2_liveness_analysis(
  * 它们只作为其他指令的 m_src[] 出现。
  * =================================================================== */
 
-static bool _phase3b_const_optimization(const woort_IRFunction* f)
+WOORT_NODISCARD static bool _phase3b_const_optimization(const woort_IRFunction* f)
 {
     const uint32_t vreg_count = f->m_next_vreg_id;
     const size_t instr_count = woort_vector_size(&f->m_instructions);
@@ -1248,7 +1248,7 @@ static void _woort_compute_frame(
  * Phase 3: 栈槽分配（线性扫描）
  * =================================================================== */
 
-static bool _phase3_stack_allocation(
+WOORT_NODISCARD static bool _phase3_stack_allocation(
     woort_IRFunction* f,
     size_t* out_stack_space,
     /* OPTIONAL */ const uint32_t* const_placement_block)
@@ -1528,7 +1528,7 @@ static bool _phase3_stack_allocation(
  * Phase 4a: Dominator tree (Cooper-Harvey-Kennedy)
  * =================================================================== */
 
-static bool _phase4a_build_dominator_tree(const woort_IRFunction* f)
+WOORT_NODISCARD static bool _phase4a_build_dominator_tree(const woort_IRFunction* f)
 {
     const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
     if (block_count == 0)
@@ -1727,7 +1727,7 @@ static bool _phase4a_build_dominator_tree(const woort_IRFunction* f)
  * Phase 4b: 循环检测
  * =================================================================== */
 
-static bool _phase4b_detect_loops(const woort_IRFunction* f)
+WOORT_NODISCARD static bool _phase4b_detect_loops(const woort_IRFunction* f)
 {
     const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
     if (block_count == 0)
@@ -1834,7 +1834,7 @@ static bool _phase4b_detect_loops(const woort_IRFunction* f)
  /*
   * 求两个 block 的最近公共支配者
   */
-static int32_t _find_common_dominator(const woort_IRFunction* f, int32_t a, int32_t b)
+WOORT_NODISCARD static int32_t _find_common_dominator(const woort_IRFunction* f, int32_t a, int32_t b)
 {
     if (a < 0) return b;
     if (b < 0) return a;
@@ -1871,7 +1871,7 @@ static int32_t _find_common_dominator(const woort_IRFunction* f, int32_t a, int3
     return fa;
 }
 
-static bool _phase4c_determine_const_load_placement(
+WOORT_NODISCARD static bool _phase4c_determine_const_load_placement(
     const woort_IRFunction* f,
     uint32_t** out_const_placement_block)
 {
@@ -2044,7 +2044,7 @@ static bool _phase4c_determine_const_load_placement(
  * Phase 4c_part2: 更新常量加载的实际栈偏移
  * =================================================================== */
 
-static bool _phase4c_update_const_load_offsets(const woort_IRFunction* f)
+WOORT_NODISCARD static bool _phase4c_update_const_load_offsets(const woort_IRFunction* f)
 {
     const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
 
@@ -2150,7 +2150,7 @@ static bool _phase4c_update_const_load_offsets(const woort_IRFunction* f)
  */
 
 /* 隐式读写操作数窗口或 sp 的指令，以及 CAS / 调试陷阱 / panic 屏障 */
-static bool _phase5_is_barrier(woort_IROp_Kind kind)
+WOORT_NODISCARD static bool _phase5_is_barrier(woort_IROp_Kind kind)
 {
     switch (kind)
     {
@@ -2192,7 +2192,7 @@ static bool _phase5_is_barrier(woort_IROp_Kind kind)
     }
 }
 
-static bool _phase5_is_call(woort_IROp_Kind kind)
+WOORT_NODISCARD static bool _phase5_is_call(woort_IROp_Kind kind)
 {
     return kind == WOORT_IROP_KIND_CALLNWO ||
         kind == WOORT_IROP_KIND_CALLNFP ||
@@ -2200,13 +2200,13 @@ static bool _phase5_is_call(woort_IROp_Kind kind)
         kind == WOORT_IROP_KIND_CALL;
 }
 
-static bool _phase5_is_valid_producer(woort_IROp_Kind kind)
+WOORT_NODISCARD static bool _phase5_is_valid_producer(woort_IROp_Kind kind)
 {
     /* 调用也可以是生产者：它的结果在返回之后才写进目的地 */
     return !_phase5_is_barrier(kind) || _phase5_is_call(kind);
 }
 
-static bool _phase5_is_nop_like(woort_IROp_Kind kind)
+WOORT_NODISCARD static bool _phase5_is_nop_like(woort_IROp_Kind kind)
 {
     return kind == WOORT_IROP_KIND_NOP ||
         kind == WOORT_IROP_KIND_EMPTY ||
@@ -2214,27 +2214,27 @@ static bool _phase5_is_nop_like(woort_IROp_Kind kind)
 }
 
 /* a 与 dst 在同一个栈槽（dst 已分配；没有栈槽的值，比如常量，不算） */
-static bool _phase5_shares_slot(const woort_IRValue* a, const woort_IRValue* dst)
+WOORT_NODISCARD static bool _phase5_shares_slot(const woort_IRValue* a, const woort_IRValue* dst)
 {
     return a != NULL &&
         a->m_assigned_stack_offset == dst->m_assigned_stack_offset;
 }
 
-static bool _phase5_op_reads_slot(const woort_IROp* op, const woort_IRValue* dst)
+WOORT_NODISCARD static bool _phase5_op_reads_slot(const woort_IROp* op, const woort_IRValue* dst)
 {
     return _phase5_shares_slot(op->m_src[0], dst) ||
         _phase5_shares_slot(op->m_src[1], dst) ||
         _phase5_shares_slot(op->m_src[2], dst);
 }
 
-static bool _phase5_op_reads_vreg(const woort_IROp* op, const woort_IRValue* v)
+WOORT_NODISCARD static bool _phase5_op_reads_vreg(const woort_IROp* op, const woort_IRValue* v)
 {
     return op->m_src[0] == v ||
         op->m_src[1] == v ||
         op->m_src[2] == v;
 }
 
-static bool _phase5_block_reachable(const woort_IRFunction* f, uint32_t b)
+WOORT_NODISCARD static bool _phase5_block_reachable(const woort_IRFunction* f, uint32_t b)
 {
     if (b == 0)
         return true;
@@ -2242,7 +2242,7 @@ static bool _phase5_block_reachable(const woort_IRFunction* f, uint32_t b)
     return blk->m_idom >= 0;
 }
 
-static bool _phase5_const_loads_write_slot(const woort_IRBlock* blk, int32_t slot)
+WOORT_NODISCARD static bool _phase5_const_loads_write_slot(const woort_IRBlock* blk, int32_t slot)
 {
     const size_t count = woort_vector_size(&blk->m_const_loads);
     for (size_t i = 0; i < count; ++i)
@@ -2269,7 +2269,7 @@ typedef struct _Phase5Ctx
 
 } _Phase5Ctx;
 
-static uint32_t _phase5_next_stamp(_Phase5Ctx* ctx)
+WOORT_NODISCARD static uint32_t _phase5_next_stamp(_Phase5Ctx* ctx)
 {
     if (++ctx->m_stamp == 0)
     {
@@ -2284,7 +2284,7 @@ static uint32_t _phase5_next_stamp(_Phase5Ctx* ctx)
  * 返回 false 表示遇到屏障、dst 栈槽冲突、src 栈槽被异名写或绕回 move_idx；
  * 返回 true 时，*out_found 表示是否在本范围内找到了合法生产者（下标写入 *out_producer）。
  */
-static bool _phase5_scan_backward_range(
+WOORT_NODISCARD static bool _phase5_scan_backward_range(
     const _Phase5Ctx* ctx,
     uint32_t b,
     uint32_t end_idx,
@@ -2331,7 +2331,7 @@ static bool _phase5_scan_backward_range(
     return true;
 }
 
-static bool _phase5_enqueue_reachable_preds(
+WOORT_NODISCARD static bool _phase5_enqueue_reachable_preds(
     _Phase5Ctx* ctx,
     uint32_t b,
     uint32_t stamp,
@@ -2385,7 +2385,7 @@ static void _phase5_enqueue_succs(
     }
 }
 
-static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move_block, uint32_t move_idx)
+WOORT_NODISCARD static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move_block, uint32_t move_idx)
 {
     woort_IROp* const move = &ctx->m_instrs[move_idx];
     const woort_IRValue* const src = move->m_src[0];

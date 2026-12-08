@@ -34,7 +34,7 @@ WOORT_NODISCARD woort_GCMap* woort_GCMap_new(void)
 #define NULL_BUCKET_INDEX UINT32_MAX
 
 /* 计算大于等于 n 的最小 2 的幂（下限为 8） */
-static size_t _woort_next_power_of_two(size_t n)
+WOORT_NODISCARD static size_t _woort_next_power_of_two(size_t n)
 {
     if (n <= 8)
         return 8;
@@ -54,7 +54,7 @@ static size_t _woort_next_power_of_two(size_t n)
 
 /* 查找 key 对应的 bucket 索引，未找到返回 NULL_BUCKET_INDEX。
    若 out_entry_idx 非 NULL，写入 key 对应的 entry 槽位索引。 */
-static uint32_t _woort_GCMap_find_bucket(
+WOORT_NODISCARD static uint32_t _woort_GCMap_find_bucket(
     const woort_GCMap* gcmap,
     woort_DynBox key,
     /* OPTIONAL */ size_t* out_entry_idx)
@@ -199,7 +199,7 @@ WOORT_NODISCARD woort_GCMap* woort_GCMap_new_with_copy_for_vm(const woort_GCMap*
 
 /* 假定 key 不存在于 map 中，创建新 bucket（dynbox key + init 写屏障）
    并链接到冲突链头部。调用者负责后续写入 m_val。 */
-static woort_GCMap_Bucket* _woort_GCMap_create_bucket(
+WOORT_NODISCARD static woort_GCMap_Bucket* _woort_GCMap_create_bucket(
     woort_GCMap* gcmap, woort_DynBox key)
 {
     if (gcmap->m_size >= gcmap->m_mask)
@@ -221,7 +221,7 @@ static woort_GCMap_Bucket* _woort_GCMap_create_bucket(
     return new_bucket;
 }
 
-static woort_GCMap_Bucket* _woort_GCMap_get_writable_bucket_for_key(
+WOORT_NODISCARD static woort_GCMap_Bucket* _woort_GCMap_get_writable_bucket_for_key(
     woort_GCMap* gcmap, woort_DynBox key)
 {
     /* 查找已存在的 key */

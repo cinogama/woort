@@ -15,7 +15,7 @@
 #include <stdlib.h>
 
 /* 并查集：共用寄存器的块参数。查找时顺手把路径压缩（所以 parent 不是 const） */
-static uint32_t _class_of(uint32_t* parent, uint32_t x)
+WOORT_NODISCARD static uint32_t _class_of(uint32_t* parent, uint32_t x)
 {
     while (parent[x] != x)
     {
@@ -37,7 +37,7 @@ static uint32_t _class_of(uint32_t* parent, uint32_t x)
  * 「这个寄存器之后还会不会被读」就把同类的参数都算进去。
  * 在第一次活性分析之后、规划之前做。返回 false 表示 OOM。
  */
-static bool _classes_clash(const uint64_t* where, uint32_t words, uint32_t a, uint32_t b)
+WOORT_NODISCARD static bool _classes_clash(const uint64_t* where, uint32_t words, uint32_t a, uint32_t b)
 {
     for (uint32_t w = 0; w < words; ++w)
     {
@@ -48,7 +48,7 @@ static bool _classes_clash(const uint64_t* where, uint32_t words, uint32_t a, ui
     return false;
 }
 
-static bool _coalesce_params(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _coalesce_params(_woort_IRv2LowerFunc* L)
 {
     const uint32_t count = L->m_param_count;
     if (count == 0)

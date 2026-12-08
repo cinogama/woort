@@ -28,7 +28,7 @@
  * 互不干扰的参数共用寄存器）也是同一个寄存器。
  * 返回 false 表示 OOM。
  */
-static bool _drop_redundant(
+WOORT_NODISCARD static bool _drop_redundant(
     _woort_IRv2LowerFunc* L,
     size_t begin,
     size_t count,
@@ -82,7 +82,7 @@ static bool _drop_redundant(
  * - 目标块不接管这个寄存器时，它的后面不能再读它：共用寄存器的别的块参数（比如循环头的）不被
  *   任何一个目标支配，支配关系看不出来。
  */
-static bool _hoist_group(
+WOORT_NODISCARD static bool _hoist_group(
     _woort_IRv2LowerFunc* L,
     const _woort_IRv2Edge* other,
     size_t begin,
@@ -127,7 +127,7 @@ static bool _hoist_group(
  * 两组搬运都提前时它们先后执行，两条路都会执行后面那组：后面这组里的一条若写了前面那组的目标
  * 自己接管的寄存器，那个块在前面那条边上期待的值必须就是现在写进去的值。
  */
-static bool _same_expectation(
+WOORT_NODISCARD static bool _same_expectation(
     _woort_IRv2LowerFunc* L,
     const _woort_IRv2Edge* first,
     const _woort_IRv2Copy* copy)
@@ -153,7 +153,7 @@ static bool _same_expectation(
  * 本块只从前驱 from 的终结指令进来，自己所有的出边也都在块末：
  * 进来之后、出去之前，路上没有别的边上的搬运。
  */
-static bool _straight_after(
+WOORT_NODISCARD static bool _straight_after(
     const _woort_IRv2LowerFunc* L,
     const _woort_IRv2BlockInfo* info,
     const woort_IRv2Block* from)

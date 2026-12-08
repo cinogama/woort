@@ -46,7 +46,7 @@ typedef struct woort_CodeEnv_Code
 
 } woort_CodeEnv_Code;
 
-static bool _extern_constants_free_key(
+WOORT_NODISCARD static bool _extern_constants_free_key(
     const void* key,
     void* value,
     void* user_data)
@@ -58,7 +58,7 @@ static bool _extern_constants_free_key(
     return true;
 }
 
-static int _compare_code_begin(const void* key1, const void* key2)
+WOORT_NODISCARD static int _compare_code_begin(const void* key1, const void* key2)
 {
     const woort_Bytecode* a = *(const woort_Bytecode**)key1;
     const woort_Bytecode* b = *(const woort_Bytecode**)key2;
@@ -67,7 +67,7 @@ static int _compare_code_begin(const void* key1, const void* key2)
     return 0;
 }
 
-static bool _codeenv_drop_callback(
+WOORT_NODISCARD static bool _codeenv_drop_callback(
     const void* key, void* value, void* user_data)
 {
     (void)key;
@@ -79,7 +79,7 @@ static bool _codeenv_drop_callback(
     return true;
 }
 
-static bool _codeenv_mark_callback(
+WOORT_NODISCARD static bool _codeenv_mark_callback(
     const void* key, void* value, void* user_data)
 {
     (void)key;
@@ -92,7 +92,7 @@ static bool _codeenv_mark_callback(
     return true;
 }
 
-static bool _codeenv_unjit_callback(
+WOORT_NODISCARD static bool _codeenv_unjit_callback(
     const void* key, void* value, void* user_data)
 {
     (void)key;
@@ -113,7 +113,7 @@ struct _CodeEnv_Foreach_Ctx {
     void* m_user_data;
 };
 
-static bool _codeenv_foreach_callback(
+WOORT_NODISCARD static bool _codeenv_foreach_callback(
     const void* key, void* value, void* user_data)
 {
     (void)key;
@@ -138,7 +138,7 @@ void woort_CodeEnv_PDB_init(woort_CodeEnv_PDB* pdb)
         sizeof(woort_StaticVarDebugInfo));
 }
 
-static bool _local_var_bucket_deinit_cb(
+WOORT_NODISCARD static bool _local_var_bucket_deinit_cb(
     const void* key, void* value, void* user_data)
 {
     (void)key;
@@ -1193,7 +1193,7 @@ void woort_CodeEnv_foreach(
     woort_rwspinlock_read_unlock(&g_codeenv_global_ctx->m_codeenvs_lock);
 }
 
-woort_Opcode_Global woort_CodeEnv_cidx_for_script_function(
+WOORT_NODISCARD woort_Opcode_Global woort_CodeEnv_cidx_for_script_function(
     const woort_CodeEnv* cenv,
     const woort_Bytecode* script_function)
 {

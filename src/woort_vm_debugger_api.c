@@ -218,7 +218,7 @@ WOORT_NODISCARD bool woort_VMRuntime_Debugger_try_trap(bool breakdown_by_request
     return false;
 }
 
-static bool _woort_VMRuntime_Debugger_reset_vm_external_debug_break_request(
+WOORT_NODISCARD static bool _woort_VMRuntime_Debugger_reset_vm_external_debug_break_request(
     woort_VMRuntime* vm, void* user_data)
 {
     (void)user_data;
@@ -237,7 +237,7 @@ typedef struct _woort_VMRuntime_Debugger_QueryVMsContext
     size_t m_vm_count;
 } _woort_VMRuntime_Debugger_QueryVMsContext;
 
-static bool _woort_VMRuntime_Debugger_query_vms_callback(
+WOORT_NODISCARD static bool _woort_VMRuntime_Debugger_query_vms_callback(
     woort_VMRuntime* vm, void* user_data)
 {
     _woort_VMRuntime_Debugger_QueryVMsContext* const ctx =
@@ -283,7 +283,7 @@ typedef struct woort_VMRuntime_Debugger_VerifyVmCheckContext
 
 }woort_VMRuntime_Debugger_VerifyVmCheckContext;
 
-static bool _woort_VMRuntime_Debugger_verify_vm_and_do_in_lock(
+WOORT_NODISCARD static bool _woort_VMRuntime_Debugger_verify_vm_and_do_in_lock(
     woort_VMRuntime* vm, void* user_data)
 {
     woort_VMRuntime_Debugger_VerifyVmCheckContext* const ctx = user_data;
@@ -358,7 +358,7 @@ WOORT_NODISCARD bool woort_VMRuntime_Debugger_handle_external_debug_break_race(
     return race_succeed;
 }
 
-static bool _woort_woort_VMRuntime_Debugger_terminate_vm_callback(
+WOORT_NODISCARD static bool _woort_woort_VMRuntime_Debugger_terminate_vm_callback(
     woort_VMRuntime* vm, void* user_data)
 {
     (void)user_data;

@@ -26,19 +26,19 @@
  * 内部工具：输出字符到缓冲区
  * ======================================================================== */
 
-static bool _woort_serialize_append_char(woort_Vector* buf, char ch)
+WOORT_NODISCARD static bool _woort_serialize_append_char(woort_Vector* buf, char ch)
 {
     return woort_vector_push_back(buf, 1, &ch);
 }
 
-static bool _woort_serialize_append_str(woort_Vector* buf, const char* str)
+WOORT_NODISCARD static bool _woort_serialize_append_str(woort_Vector* buf, const char* str)
 {
     const size_t len = strlen(str);
     return woort_vector_push_back(buf, len, str);
 }
 
 /* 前向声明 */
-static bool _woort_serialize_append_cstr(woort_Vector* buf, const char* str, size_t len)
+WOORT_NODISCARD static bool _woort_serialize_append_cstr(woort_Vector* buf, const char* str, size_t len)
 {
     return woort_vector_push_back(buf, len, str);
 }
@@ -46,7 +46,7 @@ static bool _woort_serialize_append_cstr(woort_Vector* buf, const char* str, siz
 /*
 将整数写入缓冲区（使用 snprintf）。
 */
-static bool _woort_serialize_append_int(woort_Vector* buf, woort_Int val)
+WOORT_NODISCARD static bool _woort_serialize_append_int(woort_Vector* buf, woort_Int val)
 {
     char tmp[32];
     const int n = snprintf(tmp, sizeof(tmp), "%" PRId64, (int64_t)val);
@@ -58,7 +58,7 @@ static bool _woort_serialize_append_int(woort_Vector* buf, woort_Int val)
 /*
 将实数写入缓冲区（使用 snprintf）。
 */
-static bool _woort_serialize_append_real(woort_Vector* buf, woort_Real val)
+WOORT_NODISCARD static bool _woort_serialize_append_real(woort_Vector* buf, woort_Real val)
 {
     /* 各平台 printf 对非有限值的拼写不一致（MSVC 输出 "-nan(ind)"，
      * glibc 可能输出 "-nan"），统一归一化为固定拼写以保证 round-trip。 */
@@ -100,7 +100,7 @@ static bool _woort_serialize_append_real(woort_Vector* buf, woort_Real val)
 /*
 写入缩进（仅 PRETTY 模式）。
 */
-static bool _woort_serialize_append_indent(woort_Vector* buf, int depth, uint32_t flags)
+WOORT_NODISCARD static bool _woort_serialize_append_indent(woort_Vector* buf, int depth, uint32_t flags)
 {
     if (!(flags & WOORT_SERIALIZE_FLAG_PRETTY))
         return true;
@@ -305,7 +305,7 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
  * 内部辅助：snprintf 到临时缓冲区，然后写入 Vector
  * ======================================================================== */
 
-static bool _woort_serialize_append_vfmt(woort_Vector* buf, const char* fmt, ...)
+WOORT_NODISCARD static bool _woort_serialize_append_vfmt(woort_Vector* buf, const char* fmt, ...)
 {
     char tmp[256];
     va_list args;

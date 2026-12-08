@@ -32,7 +32,7 @@
  * ======================================================================== */
 
 /* 块里 position 之前（不含）对变量 v 的最后一次写 */
-static /* OPTIONAL */ const woort_IRv2Op* _last_store(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Op* _last_store(
     const woort_IRv2Block* b, const woort_IRv2Variable* v, uint32_t position)
 {
     const uint32_t end = position < woort_vector_size(&b->m_ops) ? position : (uint32_t)woort_vector_size(&b->m_ops);
@@ -52,7 +52,7 @@ static /* OPTIONAL */ const woort_IRv2Op* _last_store(
  *   - 同一块里读取之前有写，写进去的是常量；
  *   - 否则，这个变量在整个函数里所有的写写进去的都是同一个常量（那就一定是它）。
  */
-static bool _propagate_constants(woort_IRv2Function* f, const bool* reach, woort_HashMap* replace, bool* changed)
+WOORT_NODISCARD static bool _propagate_constants(woort_IRv2Function* f, const bool* reach, woort_HashMap* replace, bool* changed)
 {
     const uint32_t variables = f->m_variable_count;
     const woort_IRv2Value** const constant = (const woort_IRv2Value**)calloc(variables + 1, sizeof(const woort_IRv2Value*));
@@ -146,7 +146,7 @@ static bool _propagate_constants(woort_IRv2Function* f, const bool* reach, woort
 }
 
 /* 值的常量：是常量时返回常量表里的条目；NULL 或者不是常量时返回 NULL */
-static /* OPTIONAL */ const woort_IRv2Constant* _constant_of(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Constant* _constant_of(
     const woort_IRv2Compiler* c, /* OPTIONAL */ const woort_IRv2Value* v)
 {
     if (v == NULL || v->m_kind != WOORT_IRv2_VALUE_CONST)
@@ -159,24 +159,24 @@ static /* OPTIONAL */ const woort_IRv2Constant* _constant_of(
  * 整数常量：INT，以及经 cast(x, INT) 以整数身份出现的 BOOL——BOOL 的 0 / 1 就是整数的 0 / 1。
  * NIL 是独立的类型，不是整数，它的常量不在这里。
  */
-static bool _is_int_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
+WOORT_NODISCARD static bool _is_int_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
 {
     return e != NULL && (e->m_kind == WOORT_IRV2_CONST_INT ||
         e->m_kind == WOORT_IRV2_CONST_BOOL);
 }
 
-static bool _is_bool_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
+WOORT_NODISCARD static bool _is_bool_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
 {
     return e != NULL && e->m_kind == WOORT_IRV2_CONST_BOOL;
 }
 
-static bool _is_real_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
+WOORT_NODISCARD static bool _is_real_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
 {
     return e != NULL && e->m_kind == WOORT_IRV2_CONST_REAL;
 }
 
 /* 有符号比较 */
-static bool _compare_int(woort_Int a, woort_IRv2Predicate predicate, woort_Int b)
+WOORT_NODISCARD static bool _compare_int(woort_Int a, woort_IRv2Predicate predicate, woort_Int b)
 {
     switch (predicate)
     {
@@ -189,7 +189,7 @@ static bool _compare_int(woort_Int a, woort_IRv2Predicate predicate, woort_Int b
     }
 }
 
-static bool _compare_real(woort_Real a, woort_IRv2Predicate predicate, woort_Real b)
+WOORT_NODISCARD static bool _compare_real(woort_Real a, woort_IRv2Predicate predicate, woort_Real b)
 {
     switch (predicate)
     {
@@ -208,7 +208,7 @@ static bool _compare_real(woort_Real a, woort_IRv2Predicate predicate, woort_Rea
  * 整数除法与取余只在除数非 0、且不是 INT64_MIN 除以 -1 时折叠，其余保留运行时的检查。
  * 每种实数运算单独算一次，不与别的运算合并成融合乘加。
  */
-static /* OPTIONAL */ const woort_IRv2Value* _fold_op(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _fold_op(
     woort_IRv2Compiler* c, const woort_IRv2Op* op, const woort_HashMap* replace)
 {
     const woort_IRv2OpKind kind = op->m_kind;
@@ -398,7 +398,7 @@ static /* OPTIONAL */ const woort_IRv2Value* _fold_op(
  * 常量折叠与复制传播：操作数都是常量的运算、比较、逻辑与转换在编译时算出，
  * COPY 与同类型 CAST 直接折叠为源值，指令本身删掉，随后重写函数内的操作数指针。
  */
-static bool _fold_constants(woort_IRv2Function* f, const bool* reach, woort_Vector* operands, woort_HashMap* replace, bool* changed)
+WOORT_NODISCARD static bool _fold_constants(woort_IRv2Function* f, const bool* reach, woort_Vector* operands, woort_HashMap* replace, bool* changed)
 {
     woort_IRv2Compiler* const c = f->m_compiler;
     const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
@@ -458,7 +458,7 @@ static bool _fold_constants(woort_IRv2Function* f, const bool* reach, woort_Vect
  * 常量条件分支：COND_BR 的条件是常量时换成那条一定走的 BR，另一条边上的实参放掉。
  * 走不到的块由随后的 _woort_IRv2_remove_unreachable 清理。
  */
-static bool _prune_branches(const woort_IRv2Function* f, const bool* reach, woort_Vector* operands, bool* changed)
+WOORT_NODISCARD static bool _prune_branches(const woort_IRv2Function* f, const bool* reach, woort_Vector* operands, bool* changed)
 {
     const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
     bool ok = true;
@@ -510,7 +510,7 @@ static bool _prune_branches(const woort_IRv2Function* f, const bool* reach, woor
  * pred 的第 e 条终结边（e 为 0 或 1：BR 只有一条，COND_BR 先真后假）通向 b 时，
  * 给出那条边上的实参数组与个数。不通向 b、或者没有第 e 条边时返回 false。
  */
-static bool _edge_to(
+WOORT_NODISCARD static bool _edge_to(
     const woort_IRv2Block* pred,
     uint32_t e,
     const woort_IRv2Block* b,
@@ -546,7 +546,7 @@ static bool _edge_to(
  * 值 v 在块 block 的入口是否一定有定义：常量、函数参数、捕获值、不会被读到的值处处有；
  * 其余的要看定义点是否支配 block（支配树来自 cfg）。
  */
-static bool _defined_at_entry(const _woort_IRv2Cfg* cfg, const woort_IRv2Value* v, uint32_t block)
+WOORT_NODISCARD static bool _defined_at_entry(const _woort_IRv2Cfg* cfg, const woort_IRv2Value* v, uint32_t block)
 {
     if (v->m_kind == WOORT_IRv2_VALUE_CONST || v->m_kind == WOORT_IRv2_VALUE_PARAM ||
         v->m_kind == WOORT_IRv2_VALUE_CAPTURE || v->m_kind == WOORT_IRv2_VALUE_NEVER_READ)
@@ -568,7 +568,7 @@ static bool _defined_at_entry(const _woort_IRv2Cfg* cfg, const woort_IRv2Value* 
  * 「各边实参相同」不够：两个前驱各自算出同一个值对象的情况不存在，但实参可以是定义在其中一个
  * 前驱里的值——另一条路上它没有定义，所以还要看支配。
  */
-static bool _prune_params(
+WOORT_NODISCARD static bool _prune_params(
     woort_IRv2Function* f,
     _woort_IRv2Cfg* cfg,
     woort_HashMap* replace,
@@ -702,7 +702,7 @@ static bool _prune_params(
  * 合并直线块：a 以无条件跳转到 b 结尾，b 只有 a 这一个前驱、没有参数、不是 once 的目标时，
  * b 并入 a。反复扫到没有可合并的。调用之前不可达的块已经删掉，这里所有的块都可达。
  */
-static bool _merge_blocks(woort_IRv2Function* f, woort_Vector* operands, bool* changed)
+WOORT_NODISCARD static bool _merge_blocks(woort_IRv2Function* f, woort_Vector* operands, bool* changed)
 {
     bool ok = true;
     bool again = true;
@@ -767,7 +767,7 @@ static bool _merge_blocks(woort_IRv2Function* f, woort_Vector* operands, bool* c
 }
 
 /* 指向这个函数：重编下标，已有的分析全部作废，把可达块补上 */
-static bool _reach(
+WOORT_NODISCARD static bool _reach(
     woort_IRv2Function* f,
     _woort_IRv2Cfg* cfg)
 {

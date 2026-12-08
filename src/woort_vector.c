@@ -27,7 +27,7 @@ void woort_vector_deinit(woort_Vector* vector)
     }
     vector->m_capacity = 0;
 }
-size_t woort_vector_size(const woort_Vector* vector)
+WOORT_NODISCARD size_t woort_vector_size(const woort_Vector* vector)
 {
     return vector->m_size;
 }

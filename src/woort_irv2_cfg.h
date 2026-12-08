@@ -36,7 +36,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Block* _woort_IRv2_successor(
  * 从入口出发标记可达的块（reach 按块的 m_index，这里先清零），返回可达块数。
  * scratch 是块数大小的缓冲区，当遍历栈用。块的下标必须有效。
  */
-uint32_t _woort_IRv2_reach(
+WOORT_NODISCARD uint32_t _woort_IRv2_reach(
     const woort_IRv2Function* f,
     bool* reach,
     const woort_IRv2Block** scratch);
@@ -46,7 +46,7 @@ uint32_t _woort_IRv2_reach(
  * 从入口出发按出边的顺序深度优先，迭代实现；不可达的块没有名次。
  * 返回可达块数；OOM 返回 UINT32_MAX（调用方不能把 0 当成成功，否则后续会用没算过的数据）。块的下标必须有效。
  */
-uint32_t _woort_IRv2_reverse_postorder(
+WOORT_NODISCARD uint32_t _woort_IRv2_reverse_postorder(
     const woort_IRv2Function* f,
     uint32_t* order,
     uint32_t* rpo);
@@ -55,7 +55,7 @@ uint32_t _woort_IRv2_reverse_postorder(
  * 支配者：idom[块] 是直接支配它的块，入口块指向自己，不可达的块为 -1。
  * order / rpo / reachable 来自 _woort_IRv2_reverse_postorder。返回 false 表示 OOM。
  */
-bool _woort_IRv2_dominators(
+WOORT_NODISCARD bool _woort_IRv2_dominators(
     const woort_IRv2Function* f,
     const uint32_t* order,
     const uint32_t* rpo,
@@ -92,7 +92,7 @@ void _woort_IRv2_cfg_deinit(_woort_IRv2Cfg* cfg);
  * 指向另一个函数（块的下标必须有效），已有的分析全部失效；
  * 缓冲区放不下更大的函数时重新分配。返回 false 表示 OOM（此后的 ensure 都会失败）。
  */
-bool _woort_IRv2_cfg_reset(
+WOORT_NODISCARD bool _woort_IRv2_cfg_reset(
     _woort_IRv2Cfg* cfg,
     const woort_IRv2Function* f);
 
@@ -102,7 +102,7 @@ void _woort_IRv2_cfg_invalidate(
     uint32_t analyses);
 
 /* 把缺的分析补上（必须已经用 _woort_IRv2_cfg_reset 指向一个函数）。返回 false 表示 OOM */
-bool _woort_IRv2_cfg_ensure(
+WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
     _woort_IRv2Cfg* cfg,
     uint32_t analyses);
 
@@ -137,7 +137,7 @@ typedef struct _woort_IRv2CallGraph
  * 建调用图：每个函数可达块里的直接调用。*g 先清零。
  * 调用方的块下标由此有效。返回 false 表示 OOM。
  */
-bool _woort_IRv2_callgraph(
+WOORT_NODISCARD bool _woort_IRv2_callgraph(
     _woort_IRv2CallGraph* g,
     const woort_IRv2Compiler* c);
 

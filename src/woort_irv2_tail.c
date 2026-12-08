@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static /* OPTIONAL */ woort_IRv2Op* _tail_call(const woort_IRv2Block* b)
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Op* _tail_call(const woort_IRv2Block* b)
 {
     const size_t count = woort_vector_size(&b->m_ops);
     if (b->m_terminator != WOORT_IRv2_TERM_RET || count == 0)
@@ -53,7 +53,7 @@ static /* OPTIONAL */ woort_IRv2Op* _tail_call(const woort_IRv2Block* b)
     return call;
 }
 
-static bool _add_entry(woort_IRv2Function* f, woort_IRv2Block* head)
+WOORT_NODISCARD static bool _add_entry(woort_IRv2Function* f, woort_IRv2Block* head)
 {
     const uint32_t count = f->m_param_count;
     assert(woort_vector_size(&head->m_params) == 0);

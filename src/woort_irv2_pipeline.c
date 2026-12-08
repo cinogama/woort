@@ -105,7 +105,7 @@ WOORT_NODISCARD uint32_t _woort_IRv2_lower_slots(
 typedef bool (*_woort_IRv2ModuleSlot)(woort_IRv2Function* f, _woort_IRv2Cfg* cfg, bool* out_changed);
 
 /* 跑模块层的一个插槽（开关关着时什么都不做）。返回 false 表示 OOM */
-static bool _run_pass(
+WOORT_NODISCARD static bool _run_pass(
     woort_IRv2Function* f,
     _woort_IRv2Cfg* cfg,
     _woort_IRv2Pass pass,

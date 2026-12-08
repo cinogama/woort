@@ -7,7 +7,7 @@
 #include "woort_opcode.h"
 #include "woort_opcode_formal.h"
 
-extern "C" woort_GCVec* woort_GCVec_new_sized_for_vm(size_t size);
+extern "C" WOORT_NODISCARD woort_GCVec* woort_GCVec_new_sized_for_vm(size_t size);
 
 #include "woort_mem.h"
 
@@ -155,7 +155,7 @@ struct woort_JIT_Asmjit_x64_emitter
             delete c;
     }
 
-    bool is_okay() const
+    WOORT_NODISCARD bool is_okay() const
     {
         return m_last_error == Error::kOk;
     }
@@ -379,11 +379,11 @@ struct woort_JIT_Asmjit_x64_emitter
     }
 
     // ===================================================== //
-    Mem sb_slot(woort_Opcode_Stack slot) const
+    WOORT_NODISCARD Mem sb_slot(woort_Opcode_Stack slot) const
     {
         return qword_ptr(m_sb, slot * static_cast<int32_t>(sizeof(woort_Value)));
     }
-    Gp load_stack_gp(woort_Opcode_Stack src)
+    WOORT_NODISCARD Gp load_stack_gp(woort_Opcode_Stack src)
     {
         auto* const em = this;
 
@@ -420,7 +420,7 @@ struct woort_JIT_Asmjit_x64_emitter
         WOORT_JIT_CODE(mov(sb_slot(dst), reg));
     }
 
-    Label get_label(const woort_Bytecode* c)
+    WOORT_NODISCARD Label get_label(const woort_Bytecode* c)
     {
         auto* const em = this;
 
@@ -454,25 +454,25 @@ struct woort_JIT_Asmjit_x64_emitter
             case WOORT_OPCODE_JFWD:
             case WOORT_OPCODE_JBCK:
             case WOORT_OPCODE_JIFINITED:
-                get_label(m_cenv_codes + WOORT_BYTECODE(MABC26, bc));
+                (void)get_label(m_cenv_codes + WOORT_BYTECODE(MABC26, bc));
                 break;
             case WOORT_OPCODE_JFWDCND:
                 if (m2 <= 1u)
-                    get_label(cur + (uint16_t)WOORT_BYTECODE(BC16, bc));
+                    (void)get_label(cur + (uint16_t)WOORT_BYTECODE(BC16, bc));
                 else
-                    get_label(cur + (uint8_t)WOORT_BYTECODE(C8, bc));
+                    (void)get_label(cur + (uint8_t)WOORT_BYTECODE(C8, bc));
                 break;
             case WOORT_OPCODE_JBCKCND:
                 if (m2 <= 1u)
-                    get_label(cur - (uint16_t)WOORT_BYTECODE(BC16, bc));
+                    (void)get_label(cur - (uint16_t)WOORT_BYTECODE(BC16, bc));
                 else
-                    get_label(cur - (uint8_t)WOORT_BYTECODE(C8, bc));
+                    (void)get_label(cur - (uint8_t)WOORT_BYTECODE(C8, bc));
                 break;
             case WOORT_OPCODE_JFDCMP:
-                get_label(cur + (uint8_t)WOORT_BYTECODE(C8, bc));
+                (void)get_label(cur + (uint8_t)WOORT_BYTECODE(C8, bc));
                 break;
             case WOORT_OPCODE_JBCKCMP:
-                get_label(cur - (uint8_t)WOORT_BYTECODE(C8, bc));
+                (void)get_label(cur - (uint8_t)WOORT_BYTECODE(C8, bc));
                 break;
             default:
                 break;
@@ -483,7 +483,7 @@ struct woort_JIT_Asmjit_x64_emitter
     }
 };
 
-bool woort_JIT_Backend_x64_prologue(
+WOORT_NODISCARD bool woort_JIT_Backend_x64_prologue(
     const woort_CodeEnv* cenv,
     const woort_Bytecode** ip,
     void** out_emitter)
@@ -541,7 +541,7 @@ bool woort_JIT_Backend_x64_prologue(
     return true;
 }
 
-bool woort_JIT_Backend_x64_epilogue(
+WOORT_NODISCARD bool woort_JIT_Backend_x64_epilogue(
     void* emitter,
     woort_JitFunction* out_code)
 {
@@ -698,7 +698,7 @@ bool woort_JIT_Backend_x64_epilogue(
     return err == Error::kOk;
 }
 
-bool woort_JIT_Backend_x64_pre_dispatch(
+WOORT_NODISCARD bool woort_JIT_Backend_x64_pre_dispatch(
     void* emitter)
 {
     woort_JIT_Asmjit_x64_emitter* const em =
@@ -711,7 +711,7 @@ bool woort_JIT_Backend_x64_pre_dispatch(
     return true;
 }
 
-bool woort_JIT_Backend_x64_post_dispatch(
+WOORT_NODISCARD bool woort_JIT_Backend_x64_post_dispatch(
     void* emitter)
 {
     woort_JIT_Asmjit_x64_emitter* const em =
