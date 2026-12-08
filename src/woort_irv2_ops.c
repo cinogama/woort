@@ -98,7 +98,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit(
     assert(b->m_terminator == WOORT_IRv2_TERM_NONE);
 
     void* storage;
-    if (!woort_vector_emplace_back(&b->m_ops, 1, &storage))
+    if (!_woort_vector_emplace_back(&b->m_ops, 1, &storage))
         return NULL;
 
     woort_IRv2Op* const op = (woort_IRv2Op*)storage;
@@ -108,7 +108,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit(
     op->m_prev_consumer = b->m_last_consumer;
     op->m_prev_effect = b->m_last_effect;
 
-    const uint32_t index = (uint32_t)(woort_vector_size(&b->m_ops) - 1);
+    const uint32_t index = (uint32_t)(_woort_vector_size(&b->m_ops) - 1);
     if (_woort_IRv2_is_consumer(kind))
         b->m_last_consumer = index;
     /* OP_CAST 的操作数与目标类型尚未写入，在 _emit_typed 填完后再判断是否更新 m_last_effect */
@@ -139,7 +139,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit_result(
 
     op->m_result = result;
     result->m_def_block = b;
-    result->m_def_op = (uint32_t)(woort_vector_size(&b->m_ops) - 1);
+    result->m_def_op = (uint32_t)(_woort_vector_size(&b->m_ops) - 1);
     return op;
 }
 
@@ -161,7 +161,7 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Value* _emit_typed(
     op->m_a = a;
     op->m_type = type;
     if (kind == WOORT_IRV2_OP_CAST && _woort_IRv2_is_barrier(op))
-        b->m_last_effect = (uint32_t)(woort_vector_size(&b->m_ops) - 1);
+        b->m_last_effect = (uint32_t)(_woort_vector_size(&b->m_ops) - 1);
     return op->m_result;
 }
 
@@ -764,7 +764,7 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
     assert(args != NULL || argc == 0);
 
     woort_IRv2Function* const f = b->m_function;
-    const uint32_t op_index = (uint32_t)woort_vector_size(&b->m_ops);
+    const uint32_t op_index = (uint32_t)_woort_vector_size(&b->m_ops);
 
     /* 先把分配做完再往块里追加：失败时块里不会留下半条指令 */
     /* OPTIONAL */ const woort_IRv2Value* const* copy = NULL;
@@ -1342,8 +1342,8 @@ WOORT_NODISCARD bool woort_IRv2_once(
     _check_global(b, flag);
     assert(flag->m_type == WOORT_IRv2_TYPE_INT);
     assert(target->m_function == b->m_function);
-    assert(target != *(woort_IRv2Block* const*)woort_vector_at(&b->m_function->m_blocks, 0));
-    assert(woort_vector_size(&target->m_params) == 0);
+    assert(target != *(woort_IRv2Block* const*)_woort_vector_at(&b->m_function->m_blocks, 0));
+    assert(_woort_vector_size(&target->m_params) == 0);
 
     woort_IRv2Op* const op = _woort_IRv2_emit(b, WOORT_IRV2_OP_ONCE);
     if (op == NULL)

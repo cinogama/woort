@@ -7,7 +7,7 @@
 
 #define WOORT_BITSET_WORD_BITS 64
 
-WOORT_NODISCARD bool woort_bitset_init(woort_Bitset* bitset, size_t bit_count)
+WOORT_NODISCARD bool _woort_bitset_init(woort_Bitset* bitset, size_t bit_count)
 {
     bitset->m_bit_count = bit_count;
     bitset->m_word_count = (bit_count + (WOORT_BITSET_WORD_BITS - 1)) / WOORT_BITSET_WORD_BITS;
@@ -21,7 +21,7 @@ WOORT_NODISCARD bool woort_bitset_init(woort_Bitset* bitset, size_t bit_count)
     return true;
 }
 
-void woort_bitset_deinit(woort_Bitset* bitset)
+void _woort_bitset_deinit(woort_Bitset* bitset)
 {
     /* Safe to call even if _init failed (m_data may be NULL). */
     if (bitset->m_data != NULL)
@@ -33,37 +33,37 @@ void woort_bitset_deinit(woort_Bitset* bitset)
     bitset->m_word_count = 0;
 }
 
-WOORT_NODISCARD bool woort_bitset_set(woort_Bitset* bitset, size_t index)
+WOORT_NODISCARD bool _woort_bitset_set(woort_Bitset* bitset, size_t index)
 {
     assert(index < bitset->m_bit_count);
     bitset->m_data[index / WOORT_BITSET_WORD_BITS] |= (1ULL << (index % WOORT_BITSET_WORD_BITS));
     return true;
 }
 
-WOORT_NODISCARD bool woort_bitset_reset(woort_Bitset* bitset, size_t index)
+WOORT_NODISCARD bool _woort_bitset_reset(woort_Bitset* bitset, size_t index)
 {
     assert(index < bitset->m_bit_count);
     bitset->m_data[index / WOORT_BITSET_WORD_BITS] &= ~(1ULL << (index % WOORT_BITSET_WORD_BITS));
     return true;
 }
 
-WOORT_NODISCARD bool woort_bitset_test(const woort_Bitset* bitset, size_t index)
+WOORT_NODISCARD bool _woort_bitset_test(const woort_Bitset* bitset, size_t index)
 {
     assert(index < bitset->m_bit_count);
     return (bitset->m_data[index / WOORT_BITSET_WORD_BITS] & (1ULL << (index % WOORT_BITSET_WORD_BITS))) != 0;
 }
 
-void woort_bitset_clear(woort_Bitset* bitset)
+void _woort_bitset_clear(woort_Bitset* bitset)
 {
     memset(bitset->m_data, 0, bitset->m_word_count * sizeof(uint64_t));
 }
 
-WOORT_NODISCARD size_t woort_bitset_size(const woort_Bitset* bitset)
+WOORT_NODISCARD size_t _woort_bitset_size(const woort_Bitset* bitset)
 {
     return bitset->m_bit_count;
 }
 
-WOORT_NODISCARD bool woort_bitset_find_first_unset(const woort_Bitset* bitset, size_t* out_index)
+WOORT_NODISCARD bool _woort_bitset_find_first_unset(const woort_Bitset* bitset, size_t* out_index)
 {
     for (size_t i = 0; i < bitset->m_word_count; ++i)
     {

@@ -36,7 +36,7 @@ typedef void (*woort_mem_GCCallback)(void);
 typedef void (*woort_mem_GCMainThreadEntryCallback)(void);
 typedef void (*woort_mem_GCWorkerThreadEntryCallback)(void);
 
-WOORT_NODISCARD bool woort_mem_init(
+WOORT_NODISCARD bool _woort_mem_init(
     size_t reserved_chunk_size,
     woort_mem_GCCallback gc_callback_at_begin,
     woort_mem_GCCallback gc_callback_at_stop_marking,
@@ -45,29 +45,29 @@ WOORT_NODISCARD bool woort_mem_init(
     woort_mem_FreeCallback free_callback,
     woort_mem_GCMainThreadEntryCallback main_entry_callback,
     woort_mem_GCWorkerThreadEntryCallback worker_entry_callback);
-void woort_mem_shutdown(void);
+void _woort_mem_shutdown(void);
 
-void woort_mem_trigger_gc(bool async);
+void _woort_mem_trigger_gc(bool async);
 
-WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_allocate_begin(size_t size);
-void woort_mem_allocate_end(void* p, int attrib);
-void woort_mem_allocate_end_as_root(void* p, int attrib);
-void woort_mem_remove_from_root_set(void* p);
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_allocate_begin(size_t size);
+void _woort_mem_allocate_end(void* p, int attrib);
+void _woort_mem_allocate_end_as_root(void* p, int attrib);
+void _woort_mem_remove_from_root_set(void* p);
 
 /* Do not reallocate a root; the old unit will not be released. */
-WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_reallocate(void* ptr, size_t size);
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_reallocate(void* ptr, size_t size);
 
-WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid);
-WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_validate_addr_head(/* OPTIONAL */ void* ptr_may_invalid);
-WOORT_NODISCARD size_t woort_mem_get_capacity_of_addr_head(const void* ptr);
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid);
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr_head(/* OPTIONAL */ void* ptr_may_invalid);
+WOORT_NODISCARD size_t _woort_mem_get_capacity_of_addr_head(const void* ptr);
 
-void woort_mem_mark_unit_head(/* OPTIONAL */ void* ptr_head_may_null);
-void woort_mem_mark_fuzzy_unit(/* OPTIONAL */ void* ptr_may_invalid_or_null);
-void woort_mem_mark_fuzzy_unit_head(/* OPTIONAL */ void* ptr_head_may_invalid_null);
+void _woort_mem_mark_unit_head(/* OPTIONAL */ void* ptr_head_may_null);
+void _woort_mem_mark_fuzzy_unit(/* OPTIONAL */ void* ptr_may_invalid_or_null);
+void _woort_mem_mark_fuzzy_unit_head(/* OPTIONAL */ void* ptr_head_may_invalid_null);
 
-void woort_mem_mark_root_unit_head(/* OPTIONAL */ void* ptr_head_may_null);
-void woort_mem_mark_root_fuzzy_unit(/* OPTIONAL */ void* ptr_may_invalid_or_null);
-void woort_mem_mark_root_fuzzy_unit_head(/* OPTIONAL */ void* ptr_head_may_invalid_null);
+void _woort_mem_mark_root_unit_head(/* OPTIONAL */ void* ptr_head_may_null);
+void _woort_mem_mark_root_fuzzy_unit(/* OPTIONAL */ void* ptr_may_invalid_or_null);
+void _woort_mem_mark_root_fuzzy_unit_head(/* OPTIONAL */ void* ptr_head_may_invalid_null);
 
 #ifdef __cplusplus
 }

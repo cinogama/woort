@@ -134,11 +134,11 @@ typedef struct woort_mem_UnitHead
 _Static_assert(sizeof(woort_mem_UnitHead) == 8,
     "UnitHead must be 8 bytes");
 
-void woort_mem_init_page_for_unit_allocating(
+void _woort_mem_init_page_for_unit_allocating(
     woort_mem_PageHead* page, woort_mem_UnitAllocGroup group_type);
 
 WOORT_NODISCARD static inline woort_mem_UnitAllocGroup
-woort_mem_eval_group_by_small_unit_size(size_t unit_size)
+_woort_mem_eval_group_by_small_unit_size(size_t unit_size)
 {
     if (unit_size <= WOORT_MEM_MAX_SMALL_UNIT_SIZE)
     {
@@ -165,7 +165,7 @@ woort_mem_eval_group_by_small_unit_size(size_t unit_size)
 }
 
 WOORT_NODISCARD static inline size_t
-woort_mem_unit_get_available_size(const woort_mem_UnitHead* self)
+_woort_mem_unit_get_available_size(const woort_mem_UnitHead* self)
 {
     if (self->m_next_free_unit_offset != 0)
     {
@@ -187,7 +187,7 @@ woort_mem_unit_get_available_size(const woort_mem_UnitHead* self)
 }
 
 WOORT_NODISCARD static inline woort_mem_UnitHead*
-woort_mem_pick_unit_from_page_without_init(const woort_mem_PageHead* page)
+_woort_mem_pick_unit_from_page_without_init(const woort_mem_PageHead* page)
 {
     const uint16_t UNIT_PAGE_HEAD_SIZE = (uint16_t)(
         sizeof(woort_mem_PageHead) + sizeof(woort_mem_PageUnitAlloc));
@@ -244,7 +244,7 @@ woort_mem_pick_unit_from_page_without_init(const woort_mem_PageHead* page)
 }
 
 static inline void
-woort_mem_drop_freed_unit_into_page(
+_woort_mem_drop_freed_unit_into_page(
     const woort_mem_PageHead* page, woort_mem_UnitHead* unit)
 {
     woort_mem_PageUnitAlloc* const page_alloc_head =

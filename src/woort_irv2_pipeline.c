@@ -153,7 +153,7 @@ WOORT_NODISCARD bool _woort_IRv2_run_module(
     {
         const uint32_t index = graph.m_order[rank];
         woort_IRv2Function* const f =
-            *(woort_IRv2Function* const*)woort_vector_at(&c->m_functions, index);
+            *(woort_IRv2Function* const*)_woort_vector_at(&c->m_functions, index);
 
         if (in.m_compiler != NULL && graph.m_has_calls[index])
             ok = _woort_IRv2_inline_caller(&in, f);
@@ -167,7 +167,7 @@ WOORT_NODISCARD bool _woort_IRv2_run_module(
     for (uint32_t rank = 0; ok && rank < graph.m_count; ++rank)
     {
         woort_IRv2Function* const f = *(woort_IRv2Function* const*)
-            woort_vector_at(&c->m_functions, graph.m_order[rank]);
+            _woort_vector_at(&c->m_functions, graph.m_order[rank]);
 
         ok = (c->m_debug_variables ||
                 _run_pass(f, &cfg, WOORT_IRV2_PASS_TAIL_RECURSION, _woort_IRv2_tailrec)) &&

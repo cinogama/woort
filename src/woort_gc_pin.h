@@ -24,5 +24,5 @@ struct woort_GCPin
 
 extern const woort_GCUnitProxy WOORT_GCPIN_UNIT_PROXY;
 
-void woort_GCPin_bootup(void);
-void woort_GCPin_shutdown(void);
+void _woort_GCPin_bootup(void);
+void _woort_GCPin_shutdown(void);

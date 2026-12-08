@@ -11,7 +11,7 @@ using namespace asmjit::x86;
 
 static JitRuntime* _woort_asmjit_runtime = nullptr;
 
-WOORT_NODISCARD bool woort_JIT_Asmjit_bootup(void)
+WOORT_NODISCARD bool _woort_JIT_Asmjit_bootup(void)
 {
     assert(_woort_asmjit_runtime == nullptr);
     _woort_asmjit_runtime = new (std::nothrow) JitRuntime();
@@ -21,13 +21,13 @@ WOORT_NODISCARD bool woort_JIT_Asmjit_bootup(void)
 
     return true;
 }
-void woort_JIT_Asmjit_shutdown(void)
+void _woort_JIT_Asmjit_shutdown(void)
 {
     delete _woort_asmjit_runtime;
     _woort_asmjit_runtime = nullptr;
 }
 
-WOORT_NODISCARD void* woort_JIT_Asmjit_get_runtime(void)
+WOORT_NODISCARD void* _woort_JIT_Asmjit_get_runtime(void)
 {
     assert(_woort_asmjit_runtime != nullptr);
     return _woort_asmjit_runtime;

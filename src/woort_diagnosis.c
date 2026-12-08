@@ -16,7 +16,7 @@
 static woort_AtomicPtr /* OPTIONAL woort_PanicHandlerFunction */
 g_panic_handler_callback = NULL;
 
-WOORT_NODISCARD static bool _woort_diagnosis_str_may_null_equal(
+WOORT_NODISCARD static bool _diagnosis_str_may_null_equal(
     /* OPTIONAL */ const char* a, /* OPTIONAL */ const char* b)
 {
     if (a == b)
@@ -26,13 +26,13 @@ WOORT_NODISCARD static bool _woort_diagnosis_str_may_null_equal(
     return strcmp(a, b) == 0;
 }
 
-WOORT_NODISCARD static bool _woort_diagnosis_trace_equal(
+WOORT_NODISCARD static bool _diagnosis_trace_equal(
     const woort_VMRuntime_TraceCallstack* a,
     const woort_VMRuntime_TraceCallstack* b)
 {
-    if (!_woort_diagnosis_str_may_null_equal(a->m_function_name, b->m_function_name))
+    if (!_diagnosis_str_may_null_equal(a->m_function_name, b->m_function_name))
         return false;
-    if (!_woort_diagnosis_str_may_null_equal(a->m_file_or_lib_name, b->m_file_or_lib_name))
+    if (!_diagnosis_str_may_null_equal(a->m_file_or_lib_name, b->m_file_or_lib_name))
         return false;
     if (a->m_has_location != b->m_has_location
         || a->m_location_begin[0] != b->m_location_begin[0]
@@ -46,7 +46,7 @@ WOORT_NODISCARD static bool _woort_diagnosis_trace_equal(
 static const char* const DEFAULT_PANIC_DESCRIBE_MESSAGE =
 "Failed to get panic describe message.";
 
-static void _woort_abort_vm_by_panic(
+static void _abort_vm_by_panic(
     woort_VMRuntime* panic_vm,
     /* OPTIONAL */ const char* msg)
 {
@@ -54,12 +54,12 @@ static void _woort_abort_vm_by_panic(
         msg = DEFAULT_PANIC_DESCRIBE_MESSAGE;
 
     const woort_GCString* panic_str =
-        woort_GCString_make_string(msg, strlen(msg));
+        _woort_GCString_make_string(msg, strlen(msg));
 
     panic_vm->m_sp->m_string = panic_str;
 }
 
-WOORT_NODISCARD bool woort_raise_panic_v(
+WOORT_NODISCARD bool _woort_raise_panic_v(
     woort_PanicReason reason,
     const char* funcname,
     const char* location,
@@ -68,7 +68,7 @@ WOORT_NODISCARD bool woort_raise_panic_v(
     va_list args)
 {
     /* OPTIONAL */ char* panic_describe_message =
-        woort_dupstr_with_format_v(msgfmt, args);
+        _woort_dupstr_with_format_v(msgfmt, args);
 
     /* OPTIONAL */ woort_PanicHandlerFunction handler =
         (woort_PanicHandlerFunction)woort_atomic_load_explicit(
@@ -79,7 +79,7 @@ WOORT_NODISCARD bool woort_raise_panic_v(
     woort_VMRuntime* const panic_vm = WOORT_t_this_thread_vm;
     {
         if (panic_vm == NULL
-            || woort_VMRuntime_request_set(panic_vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT))
+            || _woort_VMRuntime_request_set(panic_vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT))
         {
             woort_PanicHandler_Action user_handler_action =
                 WOORT_PANIC_HANDLER_ACTION_USE_DEFAULT_HANDLER;
@@ -104,16 +104,16 @@ WOORT_NODISCARD bool woort_raise_panic_v(
             case WOORT_PANIC_HANDLER_ACTION_CONTINUE:
                 vm_has_been_aborted = false;
                 if (panic_vm != NULL)
-                    (void)woort_VMRuntime_request_accept(
+                    (void)_woort_VMRuntime_request_accept(
                         panic_vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT);
                 break;
             case WOORT_PANIC_HANDLER_ACTION_USE_DEFAULT_HANDLER:
-                woort_log(
+                _woort_log(
                     "WooRT Panic: Fatal runtime error(%X). "
                     "Program execution terminated:\n    ", 
                     reason);
 
-                woort_log("%s\nLocation:\n    %s @ `%s:%d`\nTrace:\n", 
+                _woort_log("%s\nLocation:\n    %s @ `%s:%d`\nTrace:\n",
                     panic_describe_message != NULL ? panic_describe_message : DEFAULT_PANIC_DESCRIBE_MESSAGE,
                     funcname,
                     location,
@@ -131,7 +131,7 @@ WOORT_NODISCARD bool woort_raise_panic_v(
                     while (woort_VMRuntime_trace_next(&trace_iter, &trace))
                     {
                         if (has_prev
-                            && _woort_diagnosis_trace_equal(&prev_trace, &trace))
+                            && _diagnosis_trace_equal(&prev_trace, &trace))
                         {
                             repeat_count++;
                         }
@@ -139,12 +139,12 @@ WOORT_NODISCARD bool woort_raise_panic_v(
                         {
                             if (has_prev)
                             {
-                                woort_log("    at ");
+                                _woort_log("    at ");
                                 woort_VMRuntime_log_trace(&prev_trace);
-                                woort_log("\n");
+                                _woort_log("\n");
 
                                 if (repeat_count > 0)
-                                    woort_log("    ... (repeated %zu time%s)\n",
+                                    _woort_log("    ... (repeated %zu time%s)\n",
                                         repeat_count, repeat_count > 1 ? "s" : "");
                             }
                             prev_trace = trace;
@@ -155,46 +155,46 @@ WOORT_NODISCARD bool woort_raise_panic_v(
 
                     if (has_prev)
                     {
-                        woort_log("    at ");
+                        _woort_log("    at ");
                         woort_VMRuntime_log_trace(&prev_trace);
-                        woort_log("\n");
+                        _woort_log("\n");
 
                         if (repeat_count > 0)
-                            woort_log("    ... (repeated %zu time%s)\n",
+                            _woort_log("    ... (repeated %zu time%s)\n",
                                 repeat_count, repeat_count > 1 ? "s" : "");
                     }
                 }
                 else
-                    woort_log("    No vm running on this thread.\n");
+                    _woort_log("    No vm running on this thread.\n");
 
                 switch (g_woort_settings.m_halt_panic_vm_mode)
                 {
                 case WOORT_HALT_PANIC_VM_MODE_VM_ITSELF:
                     if (panic_vm != NULL)
-                        woort_log("Current VM will be aborted.\n");
+                        _woort_log("Current VM will be aborted.\n");
                     break;
                 case WOORT_HALT_PANIC_VM_MODE_PROCESS:
-                    woort_log("Current process will be aborted.\n");
+                    _woort_log("Current process will be aborted.\n");
                     abort();
                 case WOORT_HALT_PANIC_VM_MODE_SIGNAL:
-                    woort_log("Current process will be aborted by SIGABRT.\n");
+                    _woort_log("Current process will be aborted by SIGABRT.\n");
                     raise(SIGABRT);
 
                     /* Signal handled? */
                     abort();
                 default:
-                    woort_log("Unknown panic mode: %d.\n", (int)g_woort_settings.m_halt_panic_vm_mode);
+                    _woort_log("Unknown panic mode: %d.\n", (int)g_woort_settings.m_halt_panic_vm_mode);
                     /* fallthrough */
                 case WOORT_HALT_PANIC_VM_MODE_DONOT_HALT:
-                    woort_log("1) Abort process.\n");
-                    woort_log("2) Ignore.\n");
+                    _woort_log("1) Abort process.\n");
+                    _woort_log("2) Ignore.\n");
                     if (panic_vm != NULL)
                     {
-                        woort_log("3) Terminate current vm.\n");
-                        woort_log("4) Attach debuggee.\n");
+                        _woort_log("3) Terminate current vm.\n");
+                        _woort_log("4) Attach debuggee.\n");
                     }
 
-                    woort_log("Please input your choice: ");
+                    _woort_log("Please input your choice: ");
 
                     bool option_selected = false;
                     do
@@ -209,7 +209,7 @@ WOORT_NODISCARD bool woort_raise_panic_v(
                         {
                         case EOF:
                             /* Failed to read from stdin. */
-                            woort_log("Failed to receive from STDIN.");
+                            _woort_log("Failed to receive from STDIN.");
                             abort();
                         case '\n':
                         case '\r':
@@ -225,7 +225,7 @@ WOORT_NODISCARD bool woort_raise_panic_v(
                             if (panic_vm != NULL)
                             {
                                 /* Cancel WOORT_VMRUNTIME_CHECK_REQUEST_ABORT request to make vm continue. */
-                                (void)woort_VMRuntime_request_accept(
+                                (void)_woort_VMRuntime_request_accept(
                                     panic_vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT);
                             }
                             break;
@@ -243,9 +243,9 @@ WOORT_NODISCARD bool woort_raise_panic_v(
                                 vm_has_been_aborted = false;
 
                                 /* Cancel WOORT_VMRUNTIME_CHECK_REQUEST_ABORT request to make vm continue. */
-                                (void)woort_VMRuntime_request_accept(
+                                (void)_woort_VMRuntime_request_accept(
                                     panic_vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT);
-                                (void)woort_VMRuntime_request_set(
+                                (void)_woort_VMRuntime_request_set(
                                     panic_vm, WOORT_VMRUNTIME_CHECK_REQUEST_DEBUG_BREAK);
 
                                 switch (woort_WAIPO_Debugger_attach(NULL, NULL))
@@ -254,14 +254,14 @@ WOORT_NODISCARD bool woort_raise_panic_v(
                                 case WOORT_DEBUGGER_ATTACH_RESULT_ALREADY_ATTACHED:
                                     break;
                                 case WOORT_DEBUGGER_ATTACH_RESULT_FAILED:
-                                    woort_log("Failed to attach debugger (out of memory).\n");
+                                    _woort_log("Failed to attach debugger (out of memory).\n");
                                     break;
                                 }
                                 break;
                             }
                             /* fallthrough */
                         default:
-                            woort_log("Invalid choice.");
+                            _woort_log("Invalid choice.");
                             break;
                         }
 
@@ -279,7 +279,7 @@ WOORT_NODISCARD bool woort_raise_panic_v(
     }
 
     if (vm_has_been_aborted && panic_vm)
-        _woort_abort_vm_by_panic(panic_vm, panic_describe_message);
+        _abort_vm_by_panic(panic_vm, panic_describe_message);
 
     if (panic_describe_message != NULL)
         free(panic_describe_message);
@@ -298,7 +298,7 @@ void woort_raise_panic(
     va_list args;
     va_start(args, msgfmt);
 
-    (void)woort_raise_panic_v(reason, funcname, location, line, msgfmt, args);
+    (void)_woort_raise_panic_v(reason, funcname, location, line, msgfmt, args);
 
     va_end(args);
 }

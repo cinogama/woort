@@ -37,72 +37,72 @@ const int32_t WOORT_GCCLOSURE_OFFSETOF_SIZE =
 const int32_t WOORT_GCCLOSURE_OFFSETOF_DATAS =
     (int32_t)offsetof(woort_GCClosure, m_datas);
 
-void woort_JIT_GC_mixed_write_barrier_value(
+void _woort_JIT_GC_mixed_write_barrier_value(
     woort_Value* modified_value, woort_Value src_value)
 {
-    woort_GC_mixed_write_barrier_value(modified_value, src_value);
+    _woort_GC_mixed_write_barrier_value(modified_value, src_value);
 }
 
 /*
  * make_vec / make_map：JIT 的 MKVEC* / MKMAP* 调用。元素全部读完之后结果才由
  * JIT 代码写进目的槽；构造期间实例只在本函数的局部变量里，所以容器用
- * woort_GCVec_new_sized_for_vm / woort_GCMap_new_reserved_for_vm 创建——分配失败
+ * _woort_GCVec_new_sized_for_vm / _woort_GCMap_new_reserved_for_vm 创建——分配失败
  * 让出 GC 作用域时实例尚未向 GC 注册。
  */
-WOORT_NODISCARD woort_GCVec* woort_JIT_make_vec(
+WOORT_NODISCARD woort_GCVec* _woort_JIT_make_vec(
     woort_Value* sp, size_t count)
 {
-    woort_GCVec* const gcvec = woort_GCVec_new_sized_for_vm(count);
+    woort_GCVec* const gcvec = _woort_GCVec_new_sized_for_vm(count);
 
     for (size_t i = 1; i <= count; ++i)
-        woort_GC_init_write_barrier_dynbox(
+        _woort_GC_init_write_barrier_dynbox(
             &gcvec->m_datas[count - i], sp[i].m_dynamic);
 
     return gcvec;
 }
 
-WOORT_NODISCARD woort_GCMap* woort_JIT_make_map(
+WOORT_NODISCARD woort_GCMap* _woort_JIT_make_map(
     woort_Value* sp, size_t count)
 {
-    woort_GCMap* const gcmap = woort_GCMap_new_reserved_for_vm(count);
+    woort_GCMap* const gcmap = _woort_GCMap_new_reserved_for_vm(count);
 
     for (size_t i = 0; i < count; ++i)
     {
         woort_DynBox val = sp[1 + i * 2].m_dynamic;
         woort_DynBox key = sp[2 + i * 2].m_dynamic;
-        woort_GCMap_set_or_insert(gcmap, key, val);
+        _woort_GCMap_set_or_insert(gcmap, key, val);
     }
 
     return gcmap;
 }
 
-WOORT_NODISCARD woort_GCStruct* woort_JIT_make_struct(
+WOORT_NODISCARD woort_GCStruct* _woort_JIT_make_struct(
     woort_Value* sp, size_t count)
 {
-    woort_GCStruct* const gcstruct = woort_GCStruct_new(count);
+    woort_GCStruct* const gcstruct = _woort_GCStruct_new(count);
 
     for (size_t i = 1; i <= count; ++i)
-        woort_GC_init_write_barrier_value(
+        _woort_GC_init_write_barrier_value(
             &gcstruct->m_datas[count - i], sp[i]);
 
     return gcstruct;
 }
 
-WOORT_NODISCARD woort_GCStruct* woort_JIT_make_union(
+WOORT_NODISCARD woort_GCStruct* _woort_JIT_make_union(
     woort_Int idx, woort_Value src)
 {
-    woort_GCStruct* const gcstruct = woort_GCStruct_new(2);
+    woort_GCStruct* const gcstruct = _woort_GCStruct_new(2);
 
     gcstruct->m_datas[0].m_integer = idx;
-    woort_GC_init_write_barrier_value(&gcstruct->m_datas[1], src);
+    _woort_GC_init_write_barrier_value(&gcstruct->m_datas[1], src);
 
     return gcstruct;
 }
 
-WOORT_NODISCARD woort_GCClosure* woort_JIT_make_closure(
+WOORT_NODISCARD woort_GCClosure* _woort_JIT_make_closure(
     const woort_GCClosure* tmpl, woort_Value* sp, size_t count)
 {
-    woort_GCClosure* const gcclosure = woort_GCClosure_new(tmpl, count);
+    woort_GCClosure* const gcclosure = _woort_GCClosure_new(tmpl, count);
 
     for (size_t i = 0; i < count; ++i)
         gcclosure->m_datas[i] = sp[1 + i];
@@ -110,20 +110,20 @@ WOORT_NODISCARD woort_GCClosure* woort_JIT_make_closure(
     return gcclosure;
 }
 
-WOORT_NODISCARD woort_Value* woort_JIT_make_pvalue(woort_Value src)
+WOORT_NODISCARD woort_Value* _woort_JIT_make_pvalue(woort_Value src)
 {
     woort_Value* const vp =
-        woort_GCUnit_alloc_delay_init(sizeof(woort_Value));
+        _woort_GCUnit_alloc_delay_init(sizeof(woort_Value));
 
-    woort_GC_init_write_barrier_value(vp, src);
+    _woort_GC_init_write_barrier_value(vp, src);
     woort_GCUnit_init_delay_alloc(A, vp);
 
     return vp;
 }
 
-WOORT_NODISCARD woort_BoxedValue woort_JIT_box_int_ex(woort_Int val)
+WOORT_NODISCARD woort_BoxedValue _woort_JIT_box_int_ex(woort_Int val)
 {
-    woort_BoxedExValue* const ex_box = woort_GCUnit_alloc_delay_init(
+    woort_BoxedExValue* const ex_box = _woort_GCUnit_alloc_delay_init(
         sizeof(woort_BoxedExValue));
 
     ex_box->m_unit.m_proxy = &WOORT_EX_BOX_PROXY;
@@ -136,9 +136,9 @@ WOORT_NODISCARD woort_BoxedValue woort_JIT_box_int_ex(woort_Int val)
     return _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
 }
 
-WOORT_NODISCARD woort_BoxedValue woort_JIT_box_real_ex(woort_Real val)
+WOORT_NODISCARD woort_BoxedValue _woort_JIT_box_real_ex(woort_Real val)
 {
-    woort_BoxedExValue* const ex_box = woort_GCUnit_alloc_delay_init(
+    woort_BoxedExValue* const ex_box = _woort_GCUnit_alloc_delay_init(
         sizeof(woort_BoxedExValue));
 
     ex_box->m_unit.m_proxy = &WOORT_EX_BOX_PROXY;
@@ -151,7 +151,7 @@ WOORT_NODISCARD woort_BoxedValue woort_JIT_box_real_ex(woort_Real val)
     return _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
 }
 
-WOORT_NODISCARD bool woort_JIT_unbox_int_ex(woort_BoxedValue val, woort_Int* out)
+WOORT_NODISCARD bool _woort_JIT_unbox_int_ex(woort_BoxedValue val, woort_Int* out)
 {
     if (val != 0
         && _woort_boxed_to_gcunit(val)->m_proxy == &WOORT_EX_BOX_PROXY
@@ -163,7 +163,7 @@ WOORT_NODISCARD bool woort_JIT_unbox_int_ex(woort_BoxedValue val, woort_Int* out
     return false;
 }
 
-WOORT_NODISCARD bool woort_JIT_unbox_real_ex(woort_BoxedValue val, woort_Real* out)
+WOORT_NODISCARD bool _woort_JIT_unbox_real_ex(woort_BoxedValue val, woort_Real* out)
 {
     if (val != 0
         && _woort_boxed_to_gcunit(val)->m_proxy == &WOORT_EX_BOX_PROXY
@@ -175,7 +175,7 @@ WOORT_NODISCARD bool woort_JIT_unbox_real_ex(woort_BoxedValue val, woort_Real* o
     return false;
 }
 
-WOORT_NODISCARD bool woort_JIT_unbox_gc(
+WOORT_NODISCARD bool _woort_JIT_unbox_gc(
     woort_BoxedValue val, woort_BoxValueType type, woort_Value* out)
 {
     if (type == WOORT_BOX_VALUE_TYPE_NIL)
@@ -208,36 +208,36 @@ WOORT_NODISCARD bool woort_JIT_unbox_gc(
     return false;
 }
 
-WOORT_NODISCARD woort_Value woort_JIT_unbox_dyn_no_check(woort_DynBox val)
+WOORT_NODISCARD woort_Value _woort_JIT_unbox_dyn_no_check(woort_DynBox val)
 {
     woort_Value out;
-    woort_DynBox_unbox_no_check(val, &out);
+    _woort_DynBox_unbox_no_check(val, &out);
     return out;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_int(const woort_GCMap* map, woort_Int key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_int(const woort_GCMap* map, woort_Int key)
 {
-    return woort_GCMap_get_bucket_val_by_int(map, key);
+    return _woort_GCMap_get_bucket_val_by_int(map, key);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_real(woort_GCMap* map, woort_BoxedValue real_bits)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_real(woort_GCMap* map, woort_BoxedValue real_bits)
 {
     woort_Real key;
     memcpy(&key, &real_bits, sizeof(woort_Real));
-    return woort_GCMap_get_bucket_val_by_real(map, key);
+    return _woort_GCMap_get_bucket_val_by_real(map, key);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_bool(const woort_GCMap* map, woort_Int key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_bool(const woort_GCMap* map, woort_Int key)
 {
-    return woort_GCMap_get_bucket_val_by_bool(map, key != 0);
+    return _woort_GCMap_get_bucket_val_by_bool(map, key != 0);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_dyn(const woort_GCMap* map, woort_DynBox key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_dyn(const woort_GCMap* map, woort_DynBox key)
 {
-    return woort_GCMap_get_bucket_val_by_dynbox(map, key);
+    return _woort_GCMap_get_bucket_val_by_dynbox(map, key);
 }
 
-WOORT_NODISCARD bool woort_JIT_ldidstring(
+WOORT_NODISCARD bool _woort_JIT_ldidstring(
     const woort_GCString* str, woort_Int idx, woort_Value* out)
 {
     char32_t ch;
@@ -249,65 +249,65 @@ WOORT_NODISCARD bool woort_JIT_ldidstring(
     return false;
 }
 
-void woort_JIT_store_dynbox_int(woort_DynBox* dst, woort_Int val)
+void _woort_JIT_store_dynbox_int(woort_DynBox* dst, woort_Int val)
 {
-    woort_DynBox_box_int_with_barrier(dst, val);
+    _woort_DynBox_box_int_with_barrier(dst, val);
 }
 
-void woort_JIT_store_dynbox_real(woort_DynBox* dst, woort_BoxedValue real_bits)
+void _woort_JIT_store_dynbox_real(woort_DynBox* dst, woort_BoxedValue real_bits)
 {
     woort_Real val;
     memcpy(&val, &real_bits, sizeof(woort_Real));
-    woort_DynBox_box_real_with_barrier(dst, val);
+    _woort_DynBox_box_real_with_barrier(dst, val);
 }
 
-void woort_JIT_store_dynbox_bool(woort_DynBox* dst, woort_Int val)
+void _woort_JIT_store_dynbox_bool(woort_DynBox* dst, woort_Int val)
 {
-    woort_DynBox_box_bool_with_barrier(dst, val != 0);
+    _woort_DynBox_box_bool_with_barrier(dst, val != 0);
 }
 
-void woort_JIT_store_dynbox_dyn(woort_DynBox* dst, woort_DynBox val)
+void _woort_JIT_store_dynbox_dyn(woort_DynBox* dst, woort_DynBox val)
 {
-    woort_GC_mixed_write_barrier_dynbox(dst, val);
+    _woort_GC_mixed_write_barrier_dynbox(dst, val);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_or_create_int(woort_GCMap* map, woort_Int key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_or_create_int(woort_GCMap* map, woort_Int key)
 {
-    return woort_GCMap_get_or_create_bucket_val_by_int(map, key);
+    return _woort_GCMap_get_or_create_bucket_val_by_int(map, key);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_or_create_real(woort_GCMap* map, woort_BoxedValue real_bits)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_or_create_real(woort_GCMap* map, woort_BoxedValue real_bits)
 {
     woort_Real key;
     memcpy(&key, &real_bits, sizeof(woort_Real));
-    return woort_GCMap_get_or_create_bucket_val_by_real(map, key);
+    return _woort_GCMap_get_or_create_bucket_val_by_real(map, key);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_or_create_bool(woort_GCMap* map, woort_Int key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_or_create_bool(woort_GCMap* map, woort_Int key)
 {
-    return woort_GCMap_get_or_create_bucket_val_by_bool(map, key != 0);
+    return _woort_GCMap_get_or_create_bucket_val_by_bool(map, key != 0);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* woort_JIT_map_get_or_create_dyn(woort_GCMap* map, woort_DynBox key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_or_create_dyn(woort_GCMap* map, woort_DynBox key)
 {
-    return woort_GCMap_get_or_create_bucket_val_by_dynbox(map, key);
+    return _woort_GCMap_get_or_create_bucket_val_by_dynbox(map, key);
 }
 
-WOORT_NODISCARD bool woort_JIT_check_int_ex(woort_BoxedValue val)
+WOORT_NODISCARD bool _woort_JIT_check_int_ex(woort_BoxedValue val)
 {
     return val != 0
         && _woort_boxed_to_gcunit(val)->m_proxy == &WOORT_EX_BOX_PROXY
         && _woort_boxed_to_exvalue(val)->m_is_int;
 }
 
-WOORT_NODISCARD bool woort_JIT_check_real_ex(woort_BoxedValue val)
+WOORT_NODISCARD bool _woort_JIT_check_real_ex(woort_BoxedValue val)
 {
     return val != 0
         && _woort_boxed_to_gcunit(val)->m_proxy == &WOORT_EX_BOX_PROXY
         && !_woort_boxed_to_exvalue(val)->m_is_int;
 }
 
-WOORT_NODISCARD bool woort_JIT_check_gc(
+WOORT_NODISCARD bool _woort_JIT_check_gc(
     woort_BoxedValue val, woort_BoxValueType type)
 {
     if (type == WOORT_BOX_VALUE_TYPE_NIL)
@@ -328,19 +328,19 @@ WOORT_NODISCARD bool woort_JIT_check_gc(
     return unit->m_proxy == expected;
 }
 
-WOORT_NODISCARD woort_Int woort_JIT_GCString_to_bool(const woort_GCString* str)
+WOORT_NODISCARD woort_Int _woort_JIT_GCString_to_bool(const woort_GCString* str)
 {
     return (woort_Int)(0 == strcmp("true", str->m_content));
 }
 
-WOORT_NODISCARD const woort_GCString* woort_JIT_GCString_from_bool(woort_Int value)
+WOORT_NODISCARD const woort_GCString* _woort_JIT_GCString_from_bool(woort_Int value)
 {
     return value
-        ? woort_GCString_make_string("true", 4)
-        : woort_GCString_make_string("false", 5);
+        ? _woort_GCString_make_string("true", 4)
+        : _woort_GCString_make_string("false", 5);
 }
 
-WOORT_NODISCARD const woort_GCString* woort_JIT_serialize_vec(woort_GCVec* src)
+WOORT_NODISCARD const woort_GCString* _woort_JIT_serialize_vec(woort_GCVec* src)
 {
     woort_Value tmp;
     tmp.m_vec = src;
@@ -350,7 +350,7 @@ WOORT_NODISCARD const woort_GCString* woort_JIT_serialize_vec(woort_GCVec* src)
     return out.m_string;
 }
 
-WOORT_NODISCARD const woort_GCString* woort_JIT_serialize_map(woort_GCMap* src)
+WOORT_NODISCARD const woort_GCString* _woort_JIT_serialize_map(woort_GCMap* src)
 {
     woort_Value tmp;
     tmp.m_map = src;
@@ -360,33 +360,33 @@ WOORT_NODISCARD const woort_GCString* woort_JIT_serialize_map(woort_GCMap* src)
     return out.m_string;
 }
 
-WOORT_NODISCARD const woort_Bytecode* woort_JIT_CodeEnv_codes(const woort_CodeEnv* cenv)
+WOORT_NODISCARD const woort_Bytecode* _woort_JIT_CodeEnv_codes(const woort_CodeEnv* cenv)
 {
     return cenv->m_code_begin;
 }
 
-WOORT_NODISCARD const woort_Bytecode* woort_JIT_CodeEnv_code_end(const woort_CodeEnv* cenv)
+WOORT_NODISCARD const woort_Bytecode* _woort_JIT_CodeEnv_code_end(const woort_CodeEnv* cenv)
 {
     return cenv->m_code_end;
 }
 
-WOORT_NODISCARD size_t woort_JIT_CodeEnv_constant_count(const woort_CodeEnv* cenv)
+WOORT_NODISCARD size_t _woort_JIT_CodeEnv_constant_count(const woort_CodeEnv* cenv)
 {
-    return woort_vector_size(&cenv->m_const_records);
+    return _woort_vector_size(&cenv->m_const_records);
 }
 
-WOORT_NODISCARD const woort_Value* woort_JIT_CodeEnv_static_data(const woort_CodeEnv* cenv)
+WOORT_NODISCARD const woort_Value* _woort_JIT_CodeEnv_static_data(const woort_CodeEnv* cenv)
 {
     return cenv->m_data_begin;
 }
 
-WOORT_NODISCARD const void* woort_JIT_CodeEnv_jit_function_slot(
+WOORT_NODISCARD const void* _woort_JIT_CodeEnv_jit_function_slot(
     const woort_CodeEnv* cenv, size_t index)
 {
     return &cenv->m_jit_functions[index].m_jit_function;
 }
 
-WOORT_NODISCARD const woort_Bytecode* woort_JIT_next_bytecode(const woort_Bytecode* bc)
+WOORT_NODISCARD const woort_Bytecode* _woort_JIT_next_bytecode(const woort_Bytecode* bc)
 {
-    return woort_OpcodeDispatcher_decode(bc, NULL, NULL);
+    return _woort_OpcodeDispatcher_decode(bc, NULL, NULL);
 }

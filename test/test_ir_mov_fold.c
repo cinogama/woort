@@ -128,7 +128,7 @@ static void _decode(const woort_CodeEnv* cenv, const woort_IRFunction* f, _Fn* f
         g_text_length = 0;
         g_text[0] = '\0';
 
-        const woort_Bytecode* const next = woort_disassembly(p, &_text_callback);
+        const woort_Bytecode* const next = _woort_disassembly(p, &_text_callback);
 
         _Ins* const ins = &fn->m_ins[fn->m_count++];
         ins->m_code = p;
@@ -814,7 +814,7 @@ static void _body_window_barrier(woort_IRFunction* f, _Module* m)
     woort_IRValue* const u = woort_IRFunction_new_vreg(f);
     woort_IRValue* const r = woort_IRFunction_new_vreg(f);
 
-    g_slot0 = woort_IRFunction_new_slot(f, 0);
+    g_slot0 = _woort_IRFunction_new_slot(f, 0);
 
     (void)woort_IR_MOV(f, g_slot0, b);         /* g 的实参 */
     (void)woort_IR_DIVI(f, t, a, b);
@@ -1358,7 +1358,7 @@ static void _body_cross_diverge_window_barrier(woort_IRFunction* f, _Module* m)
     woort_IRValue* const u2 = woort_IRFunction_new_vreg(f);
     woort_IRLabel* const l_b1 = woort_IRFunction_new_label(f);
 
-    g_slot0 = woort_IRFunction_new_slot(f, 0);
+    g_slot0 = _woort_IRFunction_new_slot(f, 0);
 
     (void)woort_IR_MOV(f, g_slot0, b);
     (void)woort_IR_DIVI(f, t, a, b);

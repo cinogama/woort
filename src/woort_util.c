@@ -11,14 +11,14 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-WOORT_NODISCARD size_t woort_util_abs_diff(
+WOORT_NODISCARD size_t _woort_util_abs_diff(
     size_t a,
     size_t b)
 {
     return (a > b) ? (a - b) : (b - a);
 }
 
-WOORT_NODISCARD size_t woort_util_ptr_hash(const void* ptr_addr)
+WOORT_NODISCARD size_t _woort_util_ptr_hash(const void* ptr_addr)
 {
     size_t hash = (size_t)(intptr_t) * (void**)ptr_addr;
 
@@ -41,13 +41,13 @@ WOORT_NODISCARD size_t woort_util_ptr_hash(const void* ptr_addr)
     return hash;
 }
 
-WOORT_NODISCARD bool woort_util_ptr_equal(
+WOORT_NODISCARD bool _woort_util_ptr_equal(
     const void* ptr_a_addr, const void* ptr_b_addr)
 {
     return *(void**)ptr_a_addr == *(void**)ptr_b_addr;
 }
 
-WOORT_NODISCARD size_t woort_hash_string(const char* str, size_t len)
+WOORT_NODISCARD size_t _woort_hash_string(const char* str, size_t len)
 {
     const unsigned char* ptr = (const unsigned char*)str;
     const unsigned char* const end = ptr + len;
@@ -73,13 +73,13 @@ WOORT_NODISCARD size_t woort_hash_string(const char* str, size_t len)
     return hash;
 }
 
-WOORT_NODISCARD size_t woort_util_cstr_hash(const void* key)
+WOORT_NODISCARD size_t _woort_util_cstr_hash(const void* key)
 {
     const char* str = *(const char* const*)key;
-    return woort_hash_string(str, strlen(str));
+    return _woort_hash_string(str, strlen(str));
 }
 
-WOORT_NODISCARD bool woort_util_cstr_equal(
+WOORT_NODISCARD bool _woort_util_cstr_equal(
     const void* key1,
     const void* key2)
 {
@@ -88,7 +88,7 @@ WOORT_NODISCARD bool woort_util_cstr_equal(
     return strcmp(s1, s2) == 0;
 }
 
-WOORT_NODISCARD char* woort_dupstr_with_format_v(
+WOORT_NODISCARD char* _woort_dupstr_with_format_v(
     const char* format, va_list args)
 {
     va_list args_copy;

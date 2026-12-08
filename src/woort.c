@@ -103,7 +103,7 @@ static const char* const _optimize_pass_help[WOORT_IRV2_PASS_COUNT] = {
 #undef woort_init
 void woort_init(int argc, char** argv)
 {
-    if (!woort_woodyn_init())
+    if (!_woort_woodyn_init())
     {
         WOORT_DEBUG("Failed to bootup dylib manager.");
         abort();
@@ -112,9 +112,9 @@ void woort_init(int argc, char** argv)
     _woort_env_bootup();
     _woort_path_bootup();
     _woort_vfs_bootup();
-    woort_GCPin_bootup();
+    _woort_GCPin_bootup();
 
-    if (!woort_CodeEnv_bootup())
+    if (!_woort_CodeEnv_bootup())
     {
         WOORT_DEBUG("Failed to bootup code env manager.");
         abort();
@@ -157,7 +157,7 @@ void woort_init(int argc, char** argv)
                     ++pass;
 
                 if (pass == WOORT_IRV2_PASS_COUNT)
-                    woort_log("WOORT: Unknown command line option named: `%s`.\n", current_arg);
+                    _woort_log("WOORT: Unknown command line option named: `%s`.\n", current_arg);
                 else
                 {
                     const uint32_t bit = WOORT_IRV2_PASS_BIT(pass);
@@ -167,26 +167,26 @@ void woort_init(int argc, char** argv)
                 }
             }
             else
-                woort_log("WOORT: Unknown command line option named: `%s`.\n", current_arg);
+                _woort_log("WOORT: Unknown command line option named: `%s`.\n", current_arg);
         }
     }
 
     if (g_woort_settings.m_hook_ctrl_c_bring_up_debugger)
         woort_ctrlc_setup();
 
-    if (!woort_JIT_bootup(g_woort_settings.m_enable_jit))
+    if (!_woort_JIT_bootup(g_woort_settings.m_enable_jit))
     {
         WOORT_DEBUG("Failed to bootup JIT.");
         abort();
     }
 
-    if (!woort_GCUnit_bootup())
+    if (!_woort_GCUnit_bootup())
     {
         WOORT_DEBUG("Failed to bootup gcunit.");
         abort();
     }
 
-    if (!woort_GC_bootup(g_woort_settings.m_max_reserved_memory_in_mb * 1024 * 1024))
+    if (!_woort_GC_bootup(g_woort_settings.m_max_reserved_memory_in_mb * 1024 * 1024))
     {
         WOORT_DEBUG("Failed to bootup gc.");
         abort();
@@ -198,7 +198,7 @@ void woort_init(int argc, char** argv)
         abort();
     }
 
-    if (!woort_VMRuntime_Debugger_bootup())
+    if (!_woort_VMRuntime_Debugger_bootup())
     {
         WOORT_DEBUG("Failed to bootup debugger support.");
         abort();
@@ -236,22 +236,22 @@ void woort_shutdown(woort_ShutdownPostCallback do_after_shutdown, void* custom_d
     if (g_woort_settings.m_hook_ctrl_c_bring_up_debugger)
         woort_ctrlc_teardown();
 
-    woort_VMRuntime_Debugger_shutdown();
+    _woort_VMRuntime_Debugger_shutdown();
 
-    woort_GC_shutdown();
-    woort_GCUnit_shutdown();
-    woort_GCPin_shutdown();
+    _woort_GC_shutdown();
+    _woort_GCUnit_shutdown();
+    _woort_GCPin_shutdown();
     _woort_builtin_shutdown();
 
     if (do_after_shutdown != NULL)
         do_after_shutdown(custom_data);
 
-    woort_CodeEnv_shutdown();
+    _woort_CodeEnv_shutdown();
     _woort_path_shutdown();
     _woort_vfs_shutdown();
     _woort_env_shutdown();
-    woort_JIT_shutdown();
-    woort_woodyn_shutdown();
+    _woort_JIT_shutdown();
+    _woort_woodyn_shutdown();
 }
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRCompiler* woort_IRCompiler_create(void)
@@ -259,7 +259,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRCompiler* woort_IRCompiler_create(void)
     woort_IRCompiler* c = malloc(sizeof(woort_IRCompiler));
     if (!c)
         return NULL;
-    woort_IRCompiler_init(c);
+    _woort_IRCompiler_init(c);
     return c;
 }
 
@@ -267,7 +267,7 @@ void woort_IRCompiler_close(woort_IRCompiler* c)
 {
     assert(c != NULL);
 
-    woort_IRCompiler_deinit(c);
+    _woort_IRCompiler_deinit(c);
     free(c);
 }
 
@@ -279,7 +279,7 @@ void woort_IRCompiler_close(woort_IRCompiler* c)
  * 否则屏障读到的「标记中」可能已经过时，迟到的标灰会留到下一轮才被弹出。这是调用方的责任
  * （见 woort.h 的说明），这里只在 Debug 下核对。
  */
-static void _woort_CodeEnv_assert_gc_scope(void)
+static void _CodeEnv_assert_gc_scope(void)
 {
 #ifndef NDEBUG
     assert(_woort_GC_Debug_current_thread_in_scope());
@@ -292,14 +292,14 @@ void woort_CodeEnv_set_const_int(
     woort_Int val)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
 
     woort_Value v;
     v.m_integer = val;
 
-    woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
-    (void)woort_CodeEnv_set_const_record(code_env, cidx,
+    _woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
+    (void)_woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_INT, NULL, NULL);
 }
 
@@ -309,14 +309,14 @@ void woort_CodeEnv_set_const_real(
     woort_Real val)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
 
     woort_Value v;
     v.m_real = val;
 
-    woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
-    (void)woort_CodeEnv_set_const_record(code_env, cidx,
+    _woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
+    (void)_woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_REAL, NULL, NULL);
 }
 
@@ -327,20 +327,20 @@ void woort_CodeEnv_set_const_buffer(
     size_t buflen)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
     assert(buf != NULL);
 
     const woort_GCString* str =
-        woort_GCString_make_string(buf, buflen);
+        _woort_GCString_make_string(buf, buflen);
 
     assert(str != NULL);
 
     woort_Value v;
     v.m_string = str;
 
-    woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
-    (void)woort_CodeEnv_set_const_record(code_env, cidx,
+    _woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
+    (void)_woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_STRING, NULL, NULL);
 }
 
@@ -350,14 +350,14 @@ void woort_CodeEnv_set_const_script_function(
     const woort_Bytecode* val)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
 
     woort_Value v;
     v.m_script_function = val;
 
-    woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
-    (void)woort_CodeEnv_set_const_record(code_env, cidx,
+    _woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
+    (void)_woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_SCRIPT_FUNC, NULL, NULL);
 }
 
@@ -369,14 +369,14 @@ WOORT_NODISCARD bool woort_CodeEnv_set_const_extern_function(
     /* OPTIONAL */ const char* func_name)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
 
     woort_Value v;
     v.m_native_function = val;
 
-    woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
-    return woort_CodeEnv_set_const_record(code_env, cidx,
+    _woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
+    return _woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_EXTERN_FUNC, lib_name, func_name);
 }
 
@@ -386,19 +386,19 @@ void woort_CodeEnv_set_const_script_closure(
     const woort_Bytecode* val)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
 
     woort_GCClosure* const closure =
-        woort_GCClosure_new_script_func(val);
+        _woort_GCClosure_new_script_func(val);
 
     assert(closure != NULL);
 
     woort_Value v;
     v.m_closure = closure;
 
-    woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
-    (void)woort_CodeEnv_set_const_record(code_env, cidx,
+    _woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
+    (void)_woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_SCRIPT_CLOSURE, NULL, NULL);
 }
 
@@ -410,19 +410,19 @@ WOORT_NODISCARD bool woort_CodeEnv_set_const_extern_closure(
     /* OPTIONAL */ const char* func_name)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
 
     woort_GCClosure* const closure =
-        woort_GCClosure_new_native_func(val);
+        _woort_GCClosure_new_native_func(val);
 
     assert(closure != NULL);
 
     woort_Value v;
     v.m_closure = closure;
 
-    woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
-    return woort_CodeEnv_set_const_record(code_env, cidx,
+    _woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
+    return _woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_EXTERN_CLOSURE, lib_name, func_name);
 }
 
@@ -432,12 +432,12 @@ void woort_CodeEnv_set_const_box_int(
     woort_Int val)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
 
-    woort_DynBox boxed = woort_DynBox_box_int(val);
-    woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
-    (void)woort_CodeEnv_set_const_record(code_env, cidx,
+    woort_DynBox boxed = _woort_DynBox_box_int(val);
+    _woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
+    (void)_woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_BOX_INT, NULL, NULL);
 }
 
@@ -447,12 +447,12 @@ void woort_CodeEnv_set_const_box_real(
     woort_Real val)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
 
-    woort_DynBox boxed = woort_DynBox_box_real(val);
-    woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
-    (void)woort_CodeEnv_set_const_record(code_env, cidx,
+    woort_DynBox boxed = _woort_DynBox_box_real(val);
+    _woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
+    (void)_woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_BOX_REAL, NULL, NULL);
 }
 
@@ -462,12 +462,12 @@ void woort_CodeEnv_set_const_box_bool(
     bool val)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
 
-    woort_DynBox boxed = woort_DynBox_box_bool(val);
-    woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
-    (void)woort_CodeEnv_set_const_record(code_env, cidx,
+    woort_DynBox boxed = _woort_DynBox_box_bool(val);
+    _woort_GC_init_write_barrier_dynbox(&code_env->m_data_begin[cidx].m_dynamic, boxed);
+    (void)_woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_BOX_BOOL, NULL, NULL);
 }
 
@@ -478,26 +478,26 @@ void woort_CodeEnv_set_const_struct(
     size_t member_count)
 {
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
-    _woort_CodeEnv_assert_gc_scope();
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
+    _CodeEnv_assert_gc_scope();
     assert(member_count == 0 || members != NULL);
 
     woort_GCStruct* const s = 
-        woort_GCStruct_new(member_count);
+        _woort_GCStruct_new(member_count);
 
     assert(s != NULL);
 
     for (size_t i = 0; i < member_count; ++i) {
-        assert((size_t)members[i] < woort_vector_size(&code_env->m_const_records));
-        woort_GC_init_write_barrier_value(
+        assert((size_t)members[i] < _woort_vector_size(&code_env->m_const_records));
+        _woort_GC_init_write_barrier_value(
             &s->m_datas[i], code_env->m_data_begin[members[i]]);
     }
 
     woort_Value v;
     v.m_struct = s;
 
-    woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
-    (void)woort_CodeEnv_set_const_record(code_env, cidx,
+    _woort_GC_mixed_write_barrier_value(&code_env->m_data_begin[cidx], v);
+    (void)_woort_CodeEnv_set_const_record(code_env, cidx,
         WOORT_CONST_TYPE_STRUCT, NULL, NULL);
 }
 
@@ -507,11 +507,11 @@ void woort_CodeEnv_set_static_value(
     const woort_Value* val)
 {
     assert(code_env != NULL);
-    const size_t const_count = woort_vector_size(&code_env->m_const_records);
+    const size_t const_count = _woort_vector_size(&code_env->m_const_records);
     assert((size_t)(const_count + sidx) < code_env->m_data_count);
-    _woort_CodeEnv_assert_gc_scope();
+    _CodeEnv_assert_gc_scope();
 
-    woort_GC_mixed_write_barrier_value(
+    _woort_GC_mixed_write_barrier_value(
         &code_env->m_data_begin[const_count + sidx], *val);
 }
 
@@ -521,7 +521,7 @@ void woort_CodeEnv_get_static_value(
     woort_Value* out_val)
 {
     assert(code_env != NULL);
-    const size_t const_count = woort_vector_size(&code_env->m_const_records);
+    const size_t const_count = _woort_vector_size(&code_env->m_const_records);
     assert((size_t)(const_count + sidx) < code_env->m_data_count);
 
     *out_val = code_env->m_data_begin[const_count + sidx];
@@ -531,14 +531,14 @@ WOORT_NODISCARD size_t woort_CodeEnv_get_static_storage_count(
     const woort_CodeEnv* code_env)
 {
     assert(code_env != NULL);
-    return code_env->m_data_count - woort_vector_size(&code_env->m_const_records);
+    return code_env->m_data_count - _woort_vector_size(&code_env->m_const_records);
 }
 
-WOORT_NODISCARD static woort_GCStruct* _woort_set_union(
+WOORT_NODISCARD static woort_GCStruct* _set_union(
     woort_Value* dst, woort_Int id)
 {
     assert(dst != NULL);
-    woort_GCStruct* const s = woort_GCStruct_new(2);
+    woort_GCStruct* const s = _woort_GCStruct_new(2);
 
     s->m_datas[0].m_integer = id;
     /* s->m_datas[1] = ... */
@@ -566,7 +566,7 @@ void woort_CodeEnv_load_const(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
     assert(code_env != NULL);
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
 
     _WOORT_API_STACK(dst) = code_env->m_data_begin[cidx];
 }
@@ -583,7 +583,7 @@ WOORT_NODISCARD bool woort_load_extern_const(
     if (!woort_CodeEnv_find_extern_constant(code_env, name, &cidx))
         return false;
 
-    assert((size_t)cidx < woort_vector_size(&code_env->m_const_records));
+    assert((size_t)cidx < _woort_vector_size(&code_env->m_const_records));
     _WOORT_API_STACK(dst) = code_env->m_data_begin[cidx];
     return true;
 }
@@ -659,7 +659,7 @@ void woort_set_string(
     assert(vm != NULL);
 
     const size_t len = strlen(src);
-    const woort_GCString* const str = woort_GCString_make_string(src, len);
+    const woort_GCString* const str = _woort_GCString_make_string(src, len);
     assert(str != NULL);
 
     _WOORT_API_STACK(dst).m_string = str;
@@ -673,7 +673,7 @@ void woort_set_string_fmt(
 
     va_list args;
     va_start(args, fmt);
-    const woort_GCString* const str = woort_GCString_make_format_va(fmt, args);
+    const woort_GCString* const str = _woort_GCString_make_format_va(fmt, args);
     va_end(args);
     assert(str != NULL);
 
@@ -686,7 +686,7 @@ void woort_set_buffer(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    const woort_GCString* const buf = woort_GCString_make_string((const char*)src, len);
+    const woort_GCString* const buf = _woort_GCString_make_string((const char*)src, len);
     assert(buf != NULL);
 
     _WOORT_API_STACK(dst).m_string = buf;
@@ -698,7 +698,7 @@ void woort_set_vec(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCVec* const vec = woort_GCVec_new();
+    woort_GCVec* const vec = _woort_GCVec_new();
     assert(vec != NULL);
 
     _WOORT_API_STACK(dst).m_vec = vec;
@@ -710,7 +710,7 @@ void woort_set_map(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCMap* const map = woort_GCMap_new();
+    woort_GCMap* const map = _woort_GCMap_new();
     assert(map != NULL);
 
     _WOORT_API_STACK(dst).m_map = map;
@@ -722,7 +722,7 @@ void woort_set_struct(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = woort_GCStruct_new(cap);
+    woort_GCStruct* const s = _woort_GCStruct_new(cap);
     assert(s != NULL);
 
     _WOORT_API_STACK(dst).m_struct = s;
@@ -734,7 +734,7 @@ void woort_set_box_int(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_DynBox const boxed = woort_DynBox_box_int(src);
+    woort_DynBox const boxed = _woort_DynBox_box_int(src);
     _WOORT_API_STACK(dst).m_dynamic = boxed;
 }
 
@@ -744,7 +744,7 @@ void woort_set_box_real(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_DynBox const boxed = woort_DynBox_box_real(src);
+    woort_DynBox const boxed = _woort_DynBox_box_real(src);
     _WOORT_API_STACK(dst).m_dynamic = boxed;
 }
 
@@ -754,7 +754,7 @@ void woort_set_box_bool(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_DynBox const boxed = woort_DynBox_box_bool(src);
+    woort_DynBox const boxed = _woort_DynBox_box_bool(src);
     _WOORT_API_STACK(dst).m_dynamic = boxed;
 }
 
@@ -768,7 +768,7 @@ void woort_set_gchandle(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    const woort_GCHandle* const handle = woort_GCHandle_new(
+    const woort_GCHandle* const handle = _woort_GCHandle_new(
         addr,
         hold != WOORT_IGNORE ? &_WOORT_API_STACK(hold) : NULL,
         close,
@@ -788,7 +788,7 @@ void woort_set_gcstruct(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    const woort_GCHandle* const handle = woort_GCHandle_new_with_marker(addr, mark, close, dylib);
+    const woort_GCHandle* const handle = _woort_GCHandle_new_with_marker(addr, mark, close, dylib);
     assert(handle != NULL);
 
     _WOORT_API_STACK(dst).m_gchandle = handle;
@@ -800,7 +800,7 @@ void woort_set_union_without_value(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
     s->m_datas[1].m_integer = 0;
 }
 void woort_set_union_value(
@@ -809,12 +809,12 @@ void woort_set_union_value(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    /* NOTE: We cannot use `_woort_set_union` here because dst and val may refer
+    /* NOTE: We cannot use `_set_union` here because dst and val may refer
        to the same stack location; we need to handle it manually to ensure the order
        of assignment. */
-    woort_GCStruct* const s = woort_GCStruct_new(2);
+    woort_GCStruct* const s = _woort_GCStruct_new(2);
     s->m_datas[0].m_integer = id;
-    woort_GC_init_write_barrier_value(&s->m_datas[1], _WOORT_API_STACK(val));
+    _woort_GC_init_write_barrier_value(&s->m_datas[1], _WOORT_API_STACK(val));
 
     _WOORT_API_STACK(dst).m_struct = s;
 }
@@ -825,7 +825,7 @@ void woort_set_union_nil(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
     memset(&s->m_datas[1], 0, sizeof(woort_Value));
 }
 
@@ -835,7 +835,7 @@ void woort_set_union_int(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
     s->m_datas[1].m_integer = src;
 }
 
@@ -845,7 +845,7 @@ void woort_set_union_real(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
     s->m_datas[1].m_real = src;
 }
 
@@ -855,7 +855,7 @@ void woort_set_union_float(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
     s->m_datas[1].m_real = (woort_Real)src;
 }
 
@@ -865,7 +865,7 @@ void woort_set_union_bool(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
     s->m_datas[1].m_integer = src ? 1 : 0;
 }
 
@@ -875,12 +875,12 @@ void woort_set_union_string(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
     const size_t len = strlen(src);
-    const woort_GCString* const str = woort_GCString_make_string(src, len);
+    const woort_GCString* const str = _woort_GCString_make_string(src, len);
     assert(str != NULL);
 
-    woort_GC_init_write_barrier_gcunit(
+    _woort_GC_init_write_barrier_gcunit(
         (void**)&s->m_datas[1].m_string, (void*)str);
 }
 
@@ -890,14 +890,14 @@ void woort_set_union_string_fmt(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
     va_list args;
     va_start(args, fmt);
-    const woort_GCString* const str = woort_GCString_make_format_va(fmt, args);
+    const woort_GCString* const str = _woort_GCString_make_format_va(fmt, args);
     va_end(args);
     assert(str != NULL);
 
-    woort_GC_init_write_barrier_gcunit(
+    _woort_GC_init_write_barrier_gcunit(
         (void**)&s->m_datas[1].m_string, (void*)str);
 }
 
@@ -907,11 +907,11 @@ void woort_set_union_buffer(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
-    const woort_GCString* const buf = woort_GCString_make_string((const char*)src, len);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
+    const woort_GCString* const buf = _woort_GCString_make_string((const char*)src, len);
     assert(buf != NULL);
 
-    woort_GC_init_write_barrier_gcunit(
+    _woort_GC_init_write_barrier_gcunit(
         (void**)&s->m_datas[1].m_string, (void*)buf);
 }
 
@@ -921,17 +921,17 @@ void woort_set_union_vec(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
-    woort_GCVec* const vec = woort_GCVec_new();
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCVec* const vec = _woort_GCVec_new();
     assert(vec != NULL);
 
     /* 先挂到联合上再预留空间：resize 里的分配可能让出 GC 作用域，
        此时实例已经能经栈上的联合被扫到 */
-    woort_GC_init_write_barrier_gcunit(
+    _woort_GC_init_write_barrier_gcunit(
         (void**)&s->m_datas[1].m_vec, vec);
 
     if (cap > 0)
-        woort_GCVec_resize_without_init(vec, cap);
+        _woort_GCVec_resize_without_init(vec, cap);
 }
 
 void woort_set_union_map(
@@ -940,16 +940,16 @@ void woort_set_union_map(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
-    woort_GCMap* const map = woort_GCMap_new();
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCMap* const map = _woort_GCMap_new();
     assert(map != NULL);
 
     /* 同 woort_set_union_vec：先挂到联合上，再做可能让出 GC 作用域的预留 */
-    woort_GC_init_write_barrier_gcunit(
+    _woort_GC_init_write_barrier_gcunit(
         (void**)&s->m_datas[1].m_map, map);
 
     if (reserve > 0)
-        woort_GCMap_reserve(map, reserve);
+        _woort_GCMap_reserve(map, reserve);
 }
 
 void woort_set_union_struct(
@@ -958,11 +958,11 @@ void woort_set_union_struct(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
-    woort_GCStruct* const inner = woort_GCStruct_new(cap);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const inner = _woort_GCStruct_new(cap);
     assert(inner != NULL);
 
-    woort_GC_init_write_barrier_gcunit(
+    _woort_GC_init_write_barrier_gcunit(
         (void**)&s->m_datas[1].m_struct, inner);
 }
 
@@ -977,16 +977,16 @@ void woort_set_union_gchandle(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
     const woort_GCHandle* const handle =
-        woort_GCHandle_new(
+        _woort_GCHandle_new(
             addr,
             hold != WOORT_IGNORE ? &_WOORT_API_STACK(hold) : NULL,
             close,
             dylib);
     assert(handle != NULL);
 
-    woort_GC_init_write_barrier_gcunit(
+    _woort_GC_init_write_barrier_gcunit(
         (void**)&s->m_datas[1].m_gchandle, (void*)handle);
 }
 
@@ -1001,12 +1001,12 @@ void woort_set_union_gcstruct(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
     const woort_GCHandle* const handle =
-        woort_GCHandle_new_with_marker(addr, mark, close, dylib);
+        _woort_GCHandle_new_with_marker(addr, mark, close, dylib);
     assert(handle != NULL);
 
-    woort_GC_init_write_barrier_gcunit(
+    _woort_GC_init_write_barrier_gcunit(
         (void**)&s->m_datas[1].m_gchandle, (void*)handle);
 }
 
@@ -1016,9 +1016,9 @@ void woort_set_union_box_int(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
-    woort_DynBox const boxed = woort_DynBox_box_int(src);
-    woort_GC_init_write_barrier_dynbox(&s->m_datas[1].m_dynamic, boxed);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
+    woort_DynBox const boxed = _woort_DynBox_box_int(src);
+    _woort_GC_init_write_barrier_dynbox(&s->m_datas[1].m_dynamic, boxed);
 }
 
 void woort_set_union_box_real(
@@ -1027,9 +1027,9 @@ void woort_set_union_box_real(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
-    woort_DynBox const boxed = woort_DynBox_box_real(src);
-    woort_GC_init_write_barrier_dynbox(&s->m_datas[1].m_dynamic, boxed);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
+    woort_DynBox const boxed = _woort_DynBox_box_real(src);
+    _woort_GC_init_write_barrier_dynbox(&s->m_datas[1].m_dynamic, boxed);
 }
 
 void woort_set_union_box_bool(
@@ -1038,9 +1038,9 @@ void woort_set_union_box_bool(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GCStruct* const s = _woort_set_union(&_WOORT_API_STACK(dst), id);
-    woort_DynBox const boxed = woort_DynBox_box_bool(src);
-    woort_GC_init_write_barrier_dynbox(&s->m_datas[1].m_dynamic, boxed);
+    woort_GCStruct* const s = _set_union(&_WOORT_API_STACK(dst), id);
+    woort_DynBox const boxed = _woort_DynBox_box_bool(src);
+    _woort_GC_init_write_barrier_dynbox(&s->m_datas[1].m_dynamic, boxed);
 }
 
 /* Read */
@@ -1159,12 +1159,12 @@ void woort_import_value(
     assert(vm != NULL);
     assert(src_vm != NULL);
 
-    woort_GC_mixed_write_barrier_value(
+    _woort_GC_mixed_write_barrier_value(
         &_WOORT_API_STACK(dst),
         _WOORT_API_VM_STACK(src_vm, src_in_vm));
 }
 
-WOORT_NODISCARD static bool _woort_pre_invoke(woort_VMRuntime* vm, const woort_GCClosure* target)
+WOORT_NODISCARD static bool _pre_invoke(woort_VMRuntime* vm, const woort_GCClosure* target)
 {
     while (vm->m_sp - 2 - target->m_size < vm->m_stack)
     {
@@ -1238,7 +1238,7 @@ WOORT_NODISCARD woort_VmCallStatus woort_spawn(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     const woort_GCClosure* const target = _WOORT_API_STACK(f).m_closure;
 
-    if (!_woort_pre_invoke(vm, target))
+    if (!_pre_invoke(vm, target))
         return WOORT_VM_CALL_STATUS_ABORTED;
 
     if (target->m_script_function != NULL)
@@ -1260,7 +1260,7 @@ WOORT_NODISCARD woort_VmCallStatus woort_spawn(
         {
             /* Target out of env, refetch env. */
             woort_CodeEnv* env;
-            if (!woort_CodeEnv_find(target->m_script_function, &env))
+            if (!_woort_CodeEnv_find(target->m_script_function, &env))
             {
                 woort_panic(
                     WOORT_PANIC_CODE_NOT_FOUND,
@@ -1366,7 +1366,7 @@ WOORT_NODISCARD woort_Int woort_unbox_int(woort_StackValue src)
     assert(vm != NULL);
 
     woort_Value out_val;
-    if (!woort_DynBox_unbox(
+    if (!_woort_DynBox_unbox(
         _WOORT_API_STACK(src).m_dynamic,
         WOORT_BOX_VALUE_TYPE_INT,
         &out_val))
@@ -1383,7 +1383,7 @@ WOORT_NODISCARD woort_Real woort_unbox_real(woort_StackValue src)
     assert(vm != NULL);
 
     woort_Value out_val;
-    if (!woort_DynBox_unbox(
+    if (!_woort_DynBox_unbox(
         _WOORT_API_STACK(src).m_dynamic,
         WOORT_BOX_VALUE_TYPE_REAL,
         &out_val))
@@ -1400,7 +1400,7 @@ WOORT_NODISCARD bool woort_unbox_bool(woort_StackValue src)
     assert(vm != NULL);
 
     woort_Value out_val;
-    if (!woort_DynBox_unbox(
+    if (!_woort_DynBox_unbox(
         _WOORT_API_STACK(src).m_dynamic,
         WOORT_BOX_VALUE_TYPE_BOOL,
         &out_val))
@@ -1470,7 +1470,7 @@ WOORT_NODISCARD woort_BoxValueType woort_unbox(
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    return woort_DynBox_unbox_no_check_and_get_type(
+    return _woort_DynBox_unbox_no_check_and_get_type(
         _WOORT_API_STACK(src).m_dynamic,
         &_WOORT_API_STACK(dst));
 }
@@ -1514,7 +1514,7 @@ void woort_struct_get(
     assert(s != NULL);
     assert(index < s->m_size);
 
-    woort_GC_mixed_write_barrier_value(&_WOORT_API_STACK(dst), s->m_datas[index]);
+    _woort_GC_mixed_write_barrier_value(&_WOORT_API_STACK(dst), s->m_datas[index]);
 }
 
 void woort_struct_set(
@@ -1529,7 +1529,7 @@ void woort_struct_set(
     assert(s != NULL);
     assert(index < s->m_size);
 
-    woort_GC_mixed_write_barrier_value(&s->m_datas[index], _WOORT_API_STACK(val));
+    _woort_GC_mixed_write_barrier_value(&s->m_datas[index], _WOORT_API_STACK(val));
 }
 
 WOORT_NODISCARD woort_Int woort_struct_get_int(
@@ -1600,7 +1600,7 @@ void woort_struct_set_int(
     assert(s != NULL);
     assert(index < s->m_size);
 
-    woort_GC_delete_barrier_value(s->m_datas[index]);
+    _woort_GC_delete_barrier_value(s->m_datas[index]);
     s->m_datas[index].m_integer = val;
 }
 
@@ -1616,7 +1616,7 @@ void woort_struct_set_real(
     assert(s != NULL);
     assert(index < s->m_size);
 
-    woort_GC_delete_barrier_value(s->m_datas[index]);
+    _woort_GC_delete_barrier_value(s->m_datas[index]);
     s->m_datas[index].m_real = val;
 }
 
@@ -1634,10 +1634,10 @@ void woort_struct_set_string(
     assert(index < s->m_size);
 
     const size_t len = strlen(val);
-    const woort_GCString* const str = woort_GCString_make_string(val, len);
+    const woort_GCString* const str = _woort_GCString_make_string(val, len);
     assert(str != NULL);
 
-    woort_GC_mixed_write_barrier_gcunit(
+    _woort_GC_mixed_write_barrier_gcunit(
         (void**)&s->m_datas[index].m_string, (void*)str);
 }
 
@@ -1653,7 +1653,7 @@ void woort_struct_set_bool(
     assert(s != NULL);
     assert(index < s->m_size);
 
-    woort_GC_delete_barrier_value(s->m_datas[index]);
+    _woort_GC_delete_barrier_value(s->m_datas[index]);
     s->m_datas[index].m_integer = val ? 1 : 0;
 }
 
@@ -1679,7 +1679,7 @@ void woort_vec_resize(woort_StackValue src, size_t new_size)
     assert(vec != NULL);
 
     const size_t origin_size = vec->m_length;
-    woort_GCVec_resize_without_init(vec, new_size);
+    _woort_GCVec_resize_without_init(vec, new_size);
     if (new_size > origin_size)
         memset(vec->m_datas + origin_size, 0, (new_size - origin_size) * sizeof(woort_DynBox));
 }
@@ -1695,7 +1695,7 @@ void woort_vec_resize_with(
     woort_GCVec* const vec = _WOORT_API_STACK(src).m_vec;
     assert(vec != NULL);
 
-    woort_GCVec_resize_with(vec, new_size, _WOORT_API_STACK(init_val).m_dynamic);
+    _woort_GCVec_resize_with(vec, new_size, _WOORT_API_STACK(init_val).m_dynamic);
 }
 
 WOORT_NODISCARD bool woort_vec_shrink(
@@ -1708,7 +1708,7 @@ WOORT_NODISCARD bool woort_vec_shrink(
     woort_GCVec* const vec = _WOORT_API_STACK(src).m_vec;
     assert(vec != NULL);
 
-    return woort_GCVec_shrink(vec, new_size);
+    return _woort_GCVec_shrink(vec, new_size);
 }
 
 WOORT_NODISCARD bool woort_vec_get(
@@ -1723,7 +1723,7 @@ WOORT_NODISCARD bool woort_vec_get(
     assert(vec != NULL);
 
     woort_DynBox boxval;
-    if (!woort_GCVec_get(vec, index, &boxval))
+    if (!_woort_GCVec_get(vec, index, &boxval))
         return false;
 
     _WOORT_API_STACK(dst_boxed).m_dynamic = boxval;
@@ -1741,7 +1741,7 @@ WOORT_NODISCARD bool woort_vec_set(
     woort_GCVec* const vec = _WOORT_API_STACK(src).m_vec;
     assert(vec != NULL);
 
-    return woort_GCVec_set(vec, index, _WOORT_API_STACK(boxed_elem).m_dynamic);
+    return _woort_GCVec_set(vec, index, _WOORT_API_STACK(boxed_elem).m_dynamic);
 }
 
 void woort_vec_push(
@@ -1754,7 +1754,7 @@ void woort_vec_push(
     woort_GCVec* const vec = _WOORT_API_STACK(src).m_vec;
     assert(vec != NULL);
 
-    woort_GCVec_push_back(vec, _WOORT_API_STACK(boxed_elem).m_dynamic);
+    _woort_GCVec_push_back(vec, _WOORT_API_STACK(boxed_elem).m_dynamic);
 }
 
 WOORT_NODISCARD bool woort_vec_pop(woort_StackValue src)
@@ -1765,7 +1765,7 @@ WOORT_NODISCARD bool woort_vec_pop(woort_StackValue src)
     woort_GCVec* const vec = _WOORT_API_STACK(src).m_vec;
     assert(vec != NULL);
 
-    return woort_GCVec_pop_back(vec);
+    return _woort_GCVec_pop_back(vec);
 }
 
 WOORT_NODISCARD bool woort_vec_insert(
@@ -1779,7 +1779,7 @@ WOORT_NODISCARD bool woort_vec_insert(
     woort_GCVec* const vec = _WOORT_API_STACK(src).m_vec;
     assert(vec != NULL);
 
-    return woort_GCVec_insert(vec, index, _WOORT_API_STACK(boxed_elem).m_dynamic);
+    return _woort_GCVec_insert(vec, index, _WOORT_API_STACK(boxed_elem).m_dynamic);
 }
 
 WOORT_NODISCARD bool woort_vec_erase(
@@ -1792,7 +1792,7 @@ WOORT_NODISCARD bool woort_vec_erase(
     woort_GCVec* const vec = _WOORT_API_STACK(src).m_vec;
     assert(vec != NULL);
 
-    return woort_GCVec_erase(vec, index);
+    return _woort_GCVec_erase(vec, index);
 }
 
 void woort_vec_clear(woort_StackValue src)
@@ -1803,7 +1803,7 @@ void woort_vec_clear(woort_StackValue src)
     woort_GCVec* const vec = _WOORT_API_STACK(src).m_vec;
     assert(vec != NULL);
 
-    woort_GCVec_clear(vec);
+    _woort_GCVec_clear(vec);
 }
 
 void woort_vec_copy(
@@ -1818,7 +1818,7 @@ void woort_vec_copy(
     assert(dst_vec != NULL);
     assert(src_vec != NULL);
 
-    woort_GCVec_copy(dst_vec, src_vec);
+    _woort_GCVec_copy(dst_vec, src_vec);
 }
 
 void woort_vec_swap(
@@ -1833,7 +1833,7 @@ void woort_vec_swap(
     assert(vec_a != NULL);
     assert(vec_b != NULL);
 
-    woort_GCVec_swap(vec_a, vec_b);
+    _woort_GCVec_swap(vec_a, vec_b);
 }
 
 /* ========== Mapping ========== */
@@ -1861,7 +1861,7 @@ void woort_map_reserve(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    woort_GCMap_reserve(gcmap, reserve);
+    _woort_GCMap_reserve(gcmap, reserve);
 }
 
 /* --- Mapping Lookup --- */
@@ -1878,7 +1878,7 @@ WOORT_NODISCARD bool woort_map_get(
     assert(gcmap != NULL);
 
     woort_DynBox out_val;
-    if (!woort_GCMap_get(gcmap, _WOORT_API_STACK(key_boxed).m_dynamic, &out_val))
+    if (!_woort_GCMap_get(gcmap, _WOORT_API_STACK(key_boxed).m_dynamic, &out_val))
         return false;
 
     _WOORT_API_STACK(dst).m_dynamic = out_val;
@@ -1896,7 +1896,7 @@ WOORT_NODISCARD bool woort_map_get_by_int(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    woort_DynBox* const val = woort_GCMap_get_bucket_val_by_int(gcmap, key);
+    woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, key);
     if (val == NULL)
         return false;
 
@@ -1915,7 +1915,7 @@ WOORT_NODISCARD bool woort_map_get_by_real(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    woort_DynBox* const val = woort_GCMap_get_bucket_val_by_real(gcmap, key);
+    woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, key);
     if (val == NULL)
         return false;
 
@@ -1934,7 +1934,7 @@ WOORT_NODISCARD bool woort_map_get_by_bool(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    woort_DynBox* const val = woort_GCMap_get_bucket_val_by_bool(gcmap, key);
+    woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, key);
     if (val == NULL)
         return false;
 
@@ -1954,7 +1954,7 @@ WOORT_NODISCARD bool woort_map_get_by_string(
     assert(gcmap != NULL);
 
     const size_t len = strlen(key);
-    woort_DynBox* const val = woort_GCMap_get_bucket_val_by_string(gcmap, key, len);
+    woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_string(gcmap, key, len);
     if (val == NULL)
         return false;
 
@@ -1979,7 +1979,7 @@ WOORT_NODISCARD bool woort_map_set(
     woort_DynBox val = _WOORT_API_STACK(val_boxed).m_dynamic;
 
     const size_t old_size = gcmap->m_size;
-    woort_GCMap_set_or_insert(gcmap, key, val);
+    _woort_GCMap_set_or_insert(gcmap, key, val);
     return gcmap->m_size > old_size;
 }
 
@@ -1997,8 +1997,8 @@ WOORT_NODISCARD bool woort_map_set_by_int(
     woort_DynBox val = _WOORT_API_STACK(val_boxed).m_dynamic;
 
     const size_t old_size = gcmap->m_size;
-    woort_DynBox* const slot = woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
-    woort_GC_mixed_write_barrier_dynbox(slot, val);
+    woort_DynBox* const slot = _woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
+    _woort_GC_mixed_write_barrier_dynbox(slot, val);
     return gcmap->m_size > old_size;
 }
 
@@ -2016,8 +2016,8 @@ WOORT_NODISCARD bool woort_map_set_by_real(
     woort_DynBox val = _WOORT_API_STACK(val_boxed).m_dynamic;
 
     const size_t old_size = gcmap->m_size;
-    woort_DynBox* const slot = woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
-    woort_GC_mixed_write_barrier_dynbox(slot, val);
+    woort_DynBox* const slot = _woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
+    _woort_GC_mixed_write_barrier_dynbox(slot, val);
     return gcmap->m_size > old_size;
 }
 
@@ -2035,8 +2035,8 @@ WOORT_NODISCARD bool woort_map_set_by_bool(
     woort_DynBox val = _WOORT_API_STACK(val_boxed).m_dynamic;
 
     const size_t old_size = gcmap->m_size;
-    woort_DynBox* const slot = woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
-    woort_GC_mixed_write_barrier_dynbox(slot, val);
+    woort_DynBox* const slot = _woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
+    _woort_GC_mixed_write_barrier_dynbox(slot, val);
     return gcmap->m_size > old_size;
 }
 
@@ -2055,8 +2055,8 @@ WOORT_NODISCARD bool woort_map_set_by_string(
     woort_DynBox val = _WOORT_API_STACK(val_boxed).m_dynamic;
 
     const size_t old_size = gcmap->m_size;
-    woort_DynBox* const slot = woort_GCMap_get_or_create_bucket_val_by_string(gcmap, key, len);
-    woort_GC_mixed_write_barrier_dynbox(slot, val);
+    woort_DynBox* const slot = _woort_GCMap_get_or_create_bucket_val_by_string(gcmap, key, len);
+    _woort_GC_mixed_write_barrier_dynbox(slot, val);
     return gcmap->m_size > old_size;
 }
 
@@ -2074,7 +2074,7 @@ WOORT_NODISCARD bool woort_map_insert(
     woort_DynBox key = _WOORT_API_STACK(key_boxed).m_dynamic;
     woort_DynBox val = _WOORT_API_STACK(val_boxed).m_dynamic;
 
-    return woort_GCMap_insert(gcmap, key, val);
+    return _woort_GCMap_insert(gcmap, key, val);
 }
 
 WOORT_NODISCARD bool woort_map_insert_by_int(
@@ -2090,7 +2090,7 @@ WOORT_NODISCARD bool woort_map_insert_by_int(
 
     woort_DynBox val = _WOORT_API_STACK(val_boxed).m_dynamic;
 
-    return woort_GCMap_insert_by_int(gcmap, key, val);
+    return _woort_GCMap_insert_by_int(gcmap, key, val);
 }
 
 WOORT_NODISCARD bool woort_map_insert_by_real(
@@ -2106,7 +2106,7 @@ WOORT_NODISCARD bool woort_map_insert_by_real(
 
     woort_DynBox val = _WOORT_API_STACK(val_boxed).m_dynamic;
 
-    return woort_GCMap_insert_by_real(gcmap, key, val);
+    return _woort_GCMap_insert_by_real(gcmap, key, val);
 }
 
 WOORT_NODISCARD bool woort_map_insert_by_bool(
@@ -2122,7 +2122,7 @@ WOORT_NODISCARD bool woort_map_insert_by_bool(
 
     woort_DynBox val = _WOORT_API_STACK(val_boxed).m_dynamic;
 
-    return woort_GCMap_insert_by_bool(gcmap, key, val);
+    return _woort_GCMap_insert_by_bool(gcmap, key, val);
 }
 
 WOORT_NODISCARD bool woort_map_insert_by_string(
@@ -2139,7 +2139,7 @@ WOORT_NODISCARD bool woort_map_insert_by_string(
     const size_t len = strlen(key);
     woort_DynBox val = _WOORT_API_STACK(val_boxed).m_dynamic;
 
-    return woort_GCMap_insert_by_string(gcmap, key, len, val);
+    return _woort_GCMap_insert_by_string(gcmap, key, len, val);
 }
 
 /* --- Mapping Erase --- */
@@ -2152,7 +2152,7 @@ void woort_map_clear(woort_StackValue src)
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    woort_GCMap_clear(gcmap);
+    _woort_GCMap_clear(gcmap);
 }
 
 void woort_map_copy(
@@ -2167,7 +2167,7 @@ void woort_map_copy(
     assert(dst_map != NULL);
     assert(src_map != NULL);
 
-    woort_GCMap_copy(dst_map, src_map);
+    _woort_GCMap_copy(dst_map, src_map);
 }
 
 void woort_map_swap(
@@ -2182,7 +2182,7 @@ void woort_map_swap(
     assert(map_a != NULL);
     assert(map_b != NULL);
 
-    woort_GCMap_swap(map_a, map_b);
+    _woort_GCMap_swap(map_a, map_b);
 }
 
 WOORT_NODISCARD bool woort_map_erase(
@@ -2195,7 +2195,7 @@ WOORT_NODISCARD bool woort_map_erase(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    return woort_GCMap_erase(gcmap, _WOORT_API_STACK(key_boxed).m_dynamic);
+    return _woort_GCMap_erase(gcmap, _WOORT_API_STACK(key_boxed).m_dynamic);
 }
 
 WOORT_NODISCARD bool woort_map_erase_by_int(
@@ -2208,8 +2208,8 @@ WOORT_NODISCARD bool woort_map_erase_by_int(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    woort_DynBox boxed_key = woort_DynBox_box_int(key);
-    return woort_GCMap_erase(gcmap, boxed_key);
+    woort_DynBox boxed_key = _woort_DynBox_box_int(key);
+    return _woort_GCMap_erase(gcmap, boxed_key);
 }
 
 WOORT_NODISCARD bool woort_map_erase_by_real(
@@ -2222,8 +2222,8 @@ WOORT_NODISCARD bool woort_map_erase_by_real(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    woort_DynBox boxed_key = woort_DynBox_box_real(key);
-    return woort_GCMap_erase(gcmap, boxed_key);
+    woort_DynBox boxed_key = _woort_DynBox_box_real(key);
+    return _woort_GCMap_erase(gcmap, boxed_key);
 }
 
 WOORT_NODISCARD bool woort_map_erase_by_bool(
@@ -2236,8 +2236,8 @@ WOORT_NODISCARD bool woort_map_erase_by_bool(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    woort_DynBox boxed_key = woort_DynBox_box_bool(key);
-    return woort_GCMap_erase(gcmap, boxed_key);
+    woort_DynBox boxed_key = _woort_DynBox_box_bool(key);
+    return _woort_GCMap_erase(gcmap, boxed_key);
 }
 
 WOORT_NODISCARD bool woort_map_erase_by_string(
@@ -2251,13 +2251,13 @@ WOORT_NODISCARD bool woort_map_erase_by_string(
     assert(gcmap != NULL);
 
     const size_t len = strlen(key);
-    const woort_GCString* const str = woort_GCString_make_string(key, len);
+    const woort_GCString* const str = _woort_GCString_make_string(key, len);
     assert(str != NULL);
 
     woort_DynBox boxed_key;
     boxed_key.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)str);
 
-    return woort_GCMap_erase(gcmap, boxed_key);
+    return _woort_GCMap_erase(gcmap, boxed_key);
 }
 
 /* --- Mapping Contains --- */
@@ -2272,7 +2272,7 @@ WOORT_NODISCARD bool woort_map_contains(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    return woort_GCMap_contains(gcmap, _WOORT_API_STACK(key_boxed).m_dynamic);
+    return _woort_GCMap_contains(gcmap, _WOORT_API_STACK(key_boxed).m_dynamic);
 }
 
 WOORT_NODISCARD bool woort_map_contains_int(
@@ -2285,7 +2285,7 @@ WOORT_NODISCARD bool woort_map_contains_int(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    return woort_GCMap_get_bucket_val_by_int(gcmap, key) != NULL;
+    return _woort_GCMap_get_bucket_val_by_int(gcmap, key) != NULL;
 }
 
 WOORT_NODISCARD bool woort_map_contains_real(
@@ -2298,7 +2298,7 @@ WOORT_NODISCARD bool woort_map_contains_real(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    return woort_GCMap_get_bucket_val_by_real(gcmap, key) != NULL;
+    return _woort_GCMap_get_bucket_val_by_real(gcmap, key) != NULL;
 }
 
 WOORT_NODISCARD bool woort_map_contains_bool(
@@ -2311,7 +2311,7 @@ WOORT_NODISCARD bool woort_map_contains_bool(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    return woort_GCMap_get_bucket_val_by_bool(gcmap, key) != NULL;
+    return _woort_GCMap_get_bucket_val_by_bool(gcmap, key) != NULL;
 }
 
 WOORT_NODISCARD bool woort_map_contains_string(
@@ -2325,7 +2325,7 @@ WOORT_NODISCARD bool woort_map_contains_string(
     assert(gcmap != NULL);
 
     const size_t len = strlen(key);
-    return woort_GCMap_get_bucket_val_by_string(gcmap, key, len) != NULL;
+    return _woort_GCMap_get_bucket_val_by_string(gcmap, key, len) != NULL;
 }
 
 /* --- Mapping Iteration --- */
@@ -2342,7 +2342,7 @@ WOORT_NODISCARD bool woort_map_iter(
     woort_GCMap* const gcmap = _WOORT_API_STACK(src).m_map;
     assert(gcmap != NULL);
 
-    return woort_GCMap_get_key_value_by_index(
+    return _woort_GCMap_get_key_value_by_index(
         gcmap,
         index,
         out_key_boxed != WOORT_IGNORE ? &_WOORT_API_STACK(out_key_boxed).m_dynamic : NULL,
@@ -2352,7 +2352,7 @@ WOORT_NODISCARD bool woort_map_iter(
 void woort_CodeEnv_dumps(
     const woort_CodeEnv* env)
 {
-    woort_dump_codes(env, printf);
+    _woort_dump_codes(env, printf);
 }
 
 WOORT_NODISCARD /* OPTIONAL */ woort_VMRuntime* woort_vm_create(void)
@@ -2374,15 +2374,15 @@ WOORT_NODISCARD /* OPTIONAL */ char* woort_serialize_dynbox(
     const woort_DynBox src_box = _WOORT_API_STACK(src).m_dynamic;
 
     woort_Vector buf;
-    woort_vector_init(&buf, sizeof(char));
+    _woort_vector_init(&buf, sizeof(char));
 
     woort_HashMap visited_set;
-    woort_hashmap_init(
+    _woort_hashmap_init(
         &visited_set,
         sizeof(const woort_GCUnit*),
         0,
-        woort_util_ptr_hash, 
-        woort_util_ptr_equal);
+        _woort_util_ptr_hash,
+        _woort_util_ptr_equal);
 
     if (!_woort_serialize_dynbox_to_buf(
         src_box, 
@@ -2391,21 +2391,21 @@ WOORT_NODISCARD /* OPTIONAL */ char* woort_serialize_dynbox(
         0, 
         flags))
     {
-        woort_hashmap_deinit(&visited_set);
-        woort_vector_deinit(&buf);
+        _woort_hashmap_deinit(&visited_set);
+        _woort_vector_deinit(&buf);
         return NULL;
     }
 
-    woort_hashmap_deinit(&visited_set);
+    _woort_hashmap_deinit(&visited_set);
 
-    if (!woort_vector_push_back(&buf, 1, ""))
+    if (!_woort_vector_push_back(&buf, 1, ""))
     {
-        woort_vector_deinit(&buf);
+        _woort_vector_deinit(&buf);
         return NULL;
     }
 
     size_t size;
-    /* OPTIONAL */ char* result = (char*)woort_vector_move_out(&buf, &size);
+    /* OPTIONAL */ char* result = (char*)_woort_vector_move_out(&buf, &size);
     return result;
 }
 
@@ -2423,15 +2423,15 @@ WOORT_NODISCARD /* OPTIONAL */ char* woort_serialize_map(
     box.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)src_val.m_map);
 
     woort_Vector buf;
-    woort_vector_init(&buf, sizeof(char));
+    _woort_vector_init(&buf, sizeof(char));
 
     woort_HashMap visited_set;
-    woort_hashmap_init(
+    _woort_hashmap_init(
         &visited_set,
         sizeof(const woort_GCUnit*),
         0,
-        woort_util_ptr_hash, 
-        woort_util_ptr_equal);
+        _woort_util_ptr_hash,
+        _woort_util_ptr_equal);
 
     if (!_woort_serialize_dynbox_to_buf(
         box, 
@@ -2440,21 +2440,21 @@ WOORT_NODISCARD /* OPTIONAL */ char* woort_serialize_map(
         0, 
         flags))
     {
-        woort_hashmap_deinit(&visited_set);
-        woort_vector_deinit(&buf);
+        _woort_hashmap_deinit(&visited_set);
+        _woort_vector_deinit(&buf);
         return NULL;
     }
 
-    woort_hashmap_deinit(&visited_set);
+    _woort_hashmap_deinit(&visited_set);
 
-    if (!woort_vector_push_back(&buf, 1, ""))
+    if (!_woort_vector_push_back(&buf, 1, ""))
     {
-        woort_vector_deinit(&buf);
+        _woort_vector_deinit(&buf);
         return NULL;
     }
 
     size_t size;
-    /* OPTIONAL */ char* result = (char*)woort_vector_move_out(&buf, &size);
+    /* OPTIONAL */ char* result = (char*)_woort_vector_move_out(&buf, &size);
     return result;
 }
 
@@ -2472,15 +2472,15 @@ WOORT_NODISCARD /* OPTIONAL */ char* woort_serialize_vec(
     box.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)src_val.m_vec);
 
     woort_Vector buf;
-    woort_vector_init(&buf, sizeof(char));
+    _woort_vector_init(&buf, sizeof(char));
 
     woort_HashMap visited_set;
-    woort_hashmap_init(
+    _woort_hashmap_init(
         &visited_set,
         sizeof(const woort_GCUnit*), 
         0,
-        woort_util_ptr_hash, 
-        woort_util_ptr_equal);
+        _woort_util_ptr_hash,
+        _woort_util_ptr_equal);
 
     if (!_woort_serialize_dynbox_to_buf(
         box, 
@@ -2489,21 +2489,21 @@ WOORT_NODISCARD /* OPTIONAL */ char* woort_serialize_vec(
         0,
         flags))
     {
-        woort_hashmap_deinit(&visited_set);
-        woort_vector_deinit(&buf);
+        _woort_hashmap_deinit(&visited_set);
+        _woort_vector_deinit(&buf);
         return NULL;
     }
 
-    woort_hashmap_deinit(&visited_set);
+    _woort_hashmap_deinit(&visited_set);
 
-    if (!woort_vector_push_back(&buf, 1, ""))
+    if (!_woort_vector_push_back(&buf, 1, ""))
     {
-        woort_vector_deinit(&buf);
+        _woort_vector_deinit(&buf);
         return NULL;
     }
 
     size_t size;
-    /* OPTIONAL */ char* result = (char*)woort_vector_move_out(&buf, &size);
+    /* OPTIONAL */ char* result = (char*)_woort_vector_move_out(&buf, &size);
     return result;
 }
 
@@ -2759,7 +2759,7 @@ WOORT_NODISCARD woort_VmCallStatus woort_ret_panic(const char* fmt, ...)
     va_start(args, fmt);
 
     const bool vm_aborted =
-        woort_raise_panic_v(
+        _woort_raise_panic_v(
             WOORT_PANIC_ABORTED,
             __FUNCTION__,
             __FILE__,
@@ -2789,7 +2789,7 @@ WOORT_NODISCARD woort_VmCallStatus woort_ret_yield(void)
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    (void)woort_VMRuntime_request_set(
+    (void)_woort_VMRuntime_request_set(
         vm,
         WOORT_VMRUNTIME_CHECK_REQUEST_YIELD);
 
@@ -2805,7 +2805,7 @@ void woort_GCPin_set(woort_GCPin* pin, size_t idx, woort_StackValue val)
     woort_VMRuntime* const vm = WOORT_t_this_thread_vm;
     assert(vm != NULL);
 
-    woort_GC_mixed_write_barrier_value(&pin->m_datas[idx], _WOORT_API_STACK(val));
+    _woort_GC_mixed_write_barrier_value(&pin->m_datas[idx], _WOORT_API_STACK(val));
 }
 void woort_GCPin_get(woort_StackValue dst, woort_GCPin* pin, size_t idx)
 {

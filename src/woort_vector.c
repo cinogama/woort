@@ -10,7 +10,7 @@
 #include <memory.h>
 #include <assert.h>
 
-void woort_vector_init(woort_Vector* vector, size_t element_size)
+void _woort_vector_init(woort_Vector* vector, size_t element_size)
 {
     vector->m_element_size = element_size;
     vector->m_size = 0;
@@ -18,7 +18,7 @@ void woort_vector_init(woort_Vector* vector, size_t element_size)
 
     vector->m_data = NULL;
 }
-void woort_vector_deinit(woort_Vector* vector)
+void _woort_vector_deinit(woort_Vector* vector)
 {
     if (vector->m_data != NULL)
     {
@@ -27,12 +27,12 @@ void woort_vector_deinit(woort_Vector* vector)
     }
     vector->m_capacity = 0;
 }
-WOORT_NODISCARD size_t woort_vector_size(const woort_Vector* vector)
+WOORT_NODISCARD size_t _woort_vector_size(const woort_Vector* vector)
 {
     return vector->m_size;
 }
 
-WOORT_NODISCARD bool woort_vector_reserve(woort_Vector* vector, size_t new_capacity)
+WOORT_NODISCARD bool _woort_vector_reserve(woort_Vector* vector, size_t new_capacity)
 {
     if (new_capacity <= vector->m_capacity)
         return true; /* No need to reserve. */
@@ -60,16 +60,16 @@ WOORT_NODISCARD bool woort_vector_reserve(woort_Vector* vector, size_t new_capac
     vector->m_capacity = capacity;
     return true;
 }
-WOORT_NODISCARD bool woort_vector_resize(woort_Vector* vector, size_t new_size)
+WOORT_NODISCARD bool _woort_vector_resize(woort_Vector* vector, size_t new_size)
 {
-    if (!woort_vector_reserve(vector, new_size))
+    if (!_woort_vector_reserve(vector, new_size))
         return false;
     vector->m_size = new_size;
     return true;
 }
-WOORT_NODISCARD bool woort_vector_emplace_back(woort_Vector* vector, size_t count, void** out_element)
+WOORT_NODISCARD bool _woort_vector_emplace_back(woort_Vector* vector, size_t count, void** out_element)
 {
-    if (!woort_vector_reserve(vector, vector->m_size + count))
+    if (!_woort_vector_reserve(vector, vector->m_size + count))
         return false;
 
     *out_element = vector->m_data + vector->m_size * vector->m_element_size;
@@ -77,19 +77,19 @@ WOORT_NODISCARD bool woort_vector_emplace_back(woort_Vector* vector, size_t coun
 
     return true;
 }
-WOORT_NODISCARD bool woort_vector_push_back(woort_Vector* vector, size_t count, const void* element)
+WOORT_NODISCARD bool _woort_vector_push_back(woort_Vector* vector, size_t count, const void* element)
 {
     void* new_element;
-    if (!woort_vector_emplace_back(vector, count, &new_element))
+    if (!_woort_vector_emplace_back(vector, count, &new_element))
         return false;
     memcpy(new_element, element, count * vector->m_element_size);
     return true;
 }
-void woort_vector_clear(woort_Vector* vector)
+void _woort_vector_clear(woort_Vector* vector)
 {
     vector->m_size = 0;
 }
-WOORT_NODISCARD bool woort_vector_pop_back(woort_Vector* vector)
+WOORT_NODISCARD bool _woort_vector_pop_back(woort_Vector* vector)
 {
     if (vector->m_size == 0)
         return false;
@@ -97,7 +97,7 @@ WOORT_NODISCARD bool woort_vector_pop_back(woort_Vector* vector)
     vector->m_size--;
     return true;
 }
-WOORT_NODISCARD bool woort_vector_index(const woort_Vector* vector, size_t index, void** out_element)
+WOORT_NODISCARD bool _woort_vector_index(const woort_Vector* vector, size_t index, void** out_element)
 {
     if (index >= vector->m_size)
         return false;
@@ -105,15 +105,15 @@ WOORT_NODISCARD bool woort_vector_index(const woort_Vector* vector, size_t index
     *out_element = vector->m_data + index * vector->m_element_size;
     return true;
 }
-WOORT_NODISCARD void* woort_vector_at(const woort_Vector* vector, size_t index)
+WOORT_NODISCARD void* _woort_vector_at(const woort_Vector* vector, size_t index)
 {
     void* result;
-    if (!woort_vector_index(vector, index, &result))
+    if (!_woort_vector_index(vector, index, &result))
         abort();
 
     return result;
 }
-WOORT_NODISCARD bool woort_vector_erase_at(woort_Vector* vector, size_t index)
+WOORT_NODISCARD bool _woort_vector_erase_at(woort_Vector* vector, size_t index)
 {
     if (index >= vector->m_size)
         return false;
@@ -131,12 +131,12 @@ WOORT_NODISCARD bool woort_vector_erase_at(woort_Vector* vector, size_t index)
     vector->m_size--;
     return true;
 }
-WOORT_NODISCARD bool woort_vector_insert(woort_Vector* vector, size_t place, const void* element)
+WOORT_NODISCARD bool _woort_vector_insert(woort_Vector* vector, size_t place, const void* element)
 {
     if (place > vector->m_size)
         return false;
 
-    if (!woort_vector_reserve(vector, vector->m_size + 1))
+    if (!_woort_vector_reserve(vector, vector->m_size + 1))
         return false;
 
     if (place < vector->m_size)
@@ -152,7 +152,7 @@ WOORT_NODISCARD bool woort_vector_insert(woort_Vector* vector, size_t place, con
 
     return true;
 }
-WOORT_NODISCARD /* OPTIONAL, Null if empty. */ void* woort_vector_move_out(woort_Vector* vector, size_t* out_count)
+WOORT_NODISCARD /* OPTIONAL, Null if empty. */ void* _woort_vector_move_out(woort_Vector* vector, size_t* out_count)
 {
     *out_count = vector->m_size;
     void* const result = vector->m_data;

@@ -32,7 +32,7 @@ woort_mem_GC* g_woort_mem_gc = NULL;
 /* Helpers                                                       */
 /* ============================================================ */
 
-WOORT_NODISCARD static size_t woort_mem_hardware_concurrency(void)
+WOORT_NODISCARD static size_t _mem_hardware_concurrency(void)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
     SYSTEM_INFO si;
@@ -46,7 +46,7 @@ WOORT_NODISCARD static size_t woort_mem_hardware_concurrency(void)
 #endif
 }
 
-WOORT_NODISCARD static uint64_t woort_mem_monotonic_ms(void)
+WOORT_NODISCARD static uint64_t _mem_monotonic_ms(void)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
     static LARGE_INTEGER freq = { 0 };
@@ -64,9 +64,9 @@ WOORT_NODISCARD static uint64_t woort_mem_monotonic_ms(void)
 #endif
 }
 
-WOORT_NODISCARD static size_t woort_mem_default_gc_worker_count(void)
+WOORT_NODISCARD static size_t _mem_default_gc_worker_count(void)
 {
-    const size_t count = woort_mem_hardware_concurrency() / 8;
+    const size_t count = _mem_hardware_concurrency() / 8;
     return count == 0 ? 1 : count;
 }
 
@@ -74,99 +74,99 @@ WOORT_NODISCARD static size_t woort_mem_default_gc_worker_count(void)
 /* GC synchronization primitives                                 */
 /* ============================================================ */
 
-static void woort_mem_gc_launch_worker_and_wait_until_done(
+static void _mem_gc_launch_worker_and_wait_until_done(
     woort_mem_GC* self, woort_mem_WorkerThresholdState expected_state)
 {
-    woort_mutex_lock(self->m_gc_worker_threshold_mx);
+    _woort_mutex_lock(self->m_gc_worker_threshold_mx);
     self->m_gc_worker_threshold_finish_counter = 0;
     self->m_gc_worker_threshold_launch_state = expected_state;
-    woort_condition_variable_broadcast(self->m_gc_worker_threshold_cv);
+    _woort_condition_variable_broadcast(self->m_gc_worker_threshold_cv);
 
     while (self->m_gc_worker_count
         != self->m_gc_worker_threshold_finish_counter)
     {
-        woort_condition_variable_wait(
+        _woort_condition_variable_wait(
             self->m_gc_worker_threshold_cv,
             self->m_gc_worker_threshold_mx);
     }
-    woort_mutex_unlock(self->m_gc_worker_threshold_mx);
+    _woort_mutex_unlock(self->m_gc_worker_threshold_mx);
 }
 
-static void woort_mem_gc_wait_for_worker_launch(
+static void _mem_gc_wait_for_worker_launch(
     woort_mem_GC* self, woort_mem_WorkerThresholdState expected_state)
 {
-    woort_mutex_lock(self->m_gc_worker_threshold_mx);
+    _woort_mutex_lock(self->m_gc_worker_threshold_mx);
     while (expected_state != self->m_gc_worker_threshold_launch_state)
     {
-        woort_condition_variable_wait(
+        _woort_condition_variable_wait(
             self->m_gc_worker_threshold_cv,
             self->m_gc_worker_threshold_mx);
     }
-    woort_mutex_unlock(self->m_gc_worker_threshold_mx);
+    _woort_mutex_unlock(self->m_gc_worker_threshold_mx);
 }
 
-WOORT_NODISCARD static bool woort_mem_gc_wait_for_worker_launch_or_shutdown(
+WOORT_NODISCARD static bool _mem_gc_wait_for_worker_launch_or_shutdown(
     woort_mem_GC* self, woort_mem_WorkerThresholdState expected_state)
 {
-    woort_mutex_lock(self->m_gc_worker_threshold_mx);
+    _woort_mutex_lock(self->m_gc_worker_threshold_mx);
     while (expected_state != self->m_gc_worker_threshold_launch_state
         && !woort_atomic_load_explicit(
             &self->m_worker_shutdown,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
     {
-        woort_condition_variable_wait(
+        _woort_condition_variable_wait(
             self->m_gc_worker_threshold_cv,
             self->m_gc_worker_threshold_mx);
     }
-    woort_mutex_unlock(self->m_gc_worker_threshold_mx);
+    _woort_mutex_unlock(self->m_gc_worker_threshold_mx);
 
     return !woort_atomic_load_explicit(
         &self->m_worker_shutdown,
         WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 }
 
-static void woort_mem_gc_signal_worker_shutdown(woort_mem_GC* self)
+static void _mem_gc_signal_worker_shutdown(woort_mem_GC* self)
 {
-    woort_mutex_lock(self->m_gc_worker_threshold_mx);
-    woort_mutex_unlock(self->m_gc_worker_threshold_mx);
-    woort_condition_variable_broadcast(self->m_gc_worker_threshold_cv);
+    _woort_mutex_lock(self->m_gc_worker_threshold_mx);
+    _woort_mutex_unlock(self->m_gc_worker_threshold_mx);
+    _woort_condition_variable_broadcast(self->m_gc_worker_threshold_cv);
 }
 
-static void woort_mem_gc_worker_done_and_notify(woort_mem_GC* self)
+static void _mem_gc_worker_done_and_notify(woort_mem_GC* self)
 {
-    woort_mutex_lock(self->m_gc_worker_threshold_mx);
+    _woort_mutex_lock(self->m_gc_worker_threshold_mx);
     {
         if (++self->m_gc_worker_threshold_finish_counter
             == self->m_gc_worker_count)
         {
-            woort_condition_variable_broadcast(
+            _woort_condition_variable_broadcast(
                 self->m_gc_worker_threshold_cv);
         }
     }
-    woort_mutex_unlock(self->m_gc_worker_threshold_mx);
+    _woort_mutex_unlock(self->m_gc_worker_threshold_mx);
 }
 
 /* ============================================================ */
 /* GC root set + marking                                         */
 /* ============================================================ */
 
-void woort_mem_gc_register_root_unit_head(
+void _woort_mem_gc_register_root_unit_head(
     woort_mem_GC* self, const woort_mem_UnitHead* unit_head)
 {
-    woort_spinlock_lock(&self->m_root_gc_unit_set_mx);
-    (void)woort_hashmap_insert(&self->m_root_gc_unit_set, &unit_head, NULL);
-    woort_spinlock_unlock(&self->m_root_gc_unit_set_mx);
+    _woort_spinlock_lock(&self->m_root_gc_unit_set_mx);
+    (void)_woort_hashmap_insert(&self->m_root_gc_unit_set, &unit_head, NULL);
+    _woort_spinlock_unlock(&self->m_root_gc_unit_set_mx);
 }
 
-void woort_mem_gc_unregister_root_unit_head(
+void _woort_mem_gc_unregister_root_unit_head(
     woort_mem_GC* self, const woort_mem_UnitHead* unit_head)
 {
-    woort_spinlock_lock(&self->m_root_gc_unit_set_mx);
-    (void)woort_hashmap_remove(&self->m_root_gc_unit_set, &unit_head);
-    woort_spinlock_unlock(&self->m_root_gc_unit_set_mx);
+    _woort_spinlock_lock(&self->m_root_gc_unit_set_mx);
+    (void)_woort_hashmap_remove(&self->m_root_gc_unit_set, &unit_head);
+    _woort_spinlock_unlock(&self->m_root_gc_unit_set_mx);
 }
 
-void woort_mem_gc_mark_root_unit_to_gray(
+void _woort_mem_gc_mark_root_unit_to_gray(
     woort_mem_GC* self, woort_mem_UnitHead* unit_head)
 {
     uint8_t expected = WOORT_MEM_UNIT_LIFE_UNMARKED;
@@ -188,17 +188,17 @@ void woort_mem_gc_mark_root_unit_to_gray(
             &self->m_gc_worker_threads[
                 assigned_worker_id % self->m_gc_worker_count];
 
-        woort_spinlock_lock(&worker->m_local_work_spin_for_root);
-        if (!woort_vector_push_back(&worker->m_local_work, 1, &unit_head))
+        _woort_spinlock_lock(&worker->m_local_work_spin_for_root);
+        if (!_woort_vector_push_back(&worker->m_local_work, 1, &unit_head))
         {
-            WOORT_DEBUG("woort_vector_push_back failed for GC root mark");
+            WOORT_DEBUG("_woort_vector_push_back failed for GC root mark");
             abort();
         }
-        woort_spinlock_unlock(&worker->m_local_work_spin_for_root);
+        _woort_spinlock_unlock(&worker->m_local_work_spin_for_root);
     }
 }
 
-WOORT_NODISCARD woort_mem_GCWorker* woort_mem_gc_fetch_thread_worker(woort_mem_GC* self)
+WOORT_NODISCARD woort_mem_GCWorker* _woort_mem_gc_fetch_thread_worker(woort_mem_GC* self)
 {
     const size_t assigned_worker_id =
         woort_atomic_fetch_add_explicit(
@@ -210,14 +210,14 @@ WOORT_NODISCARD woort_mem_GCWorker* woort_mem_gc_fetch_thread_worker(woort_mem_G
         assigned_worker_id % self->m_gc_worker_count];
 }
 
-void woort_mem_gc_trigger_gc(woort_mem_GC* self, bool async)
+void _woort_mem_gc_trigger_gc(woort_mem_GC* self, bool async)
 {
     if (async)
     {
         woort_atomic_store_explicit(
             &self->m_force_trigger_gc, true,
             WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
-        woort_condition_variable_signal(self->m_trigger_cv);
+        _woort_condition_variable_signal(self->m_trigger_cv);
     }
     else
     {
@@ -228,9 +228,9 @@ void woort_mem_gc_trigger_gc(woort_mem_GC* self, bool async)
         woort_atomic_store_explicit(
             &self->m_force_trigger_gc, true,
             WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
-        woort_condition_variable_signal(self->m_trigger_cv);
+        _woort_condition_variable_signal(self->m_trigger_cv);
 
-        woort_mutex_lock(self->m_trigger_mx);
+        _woort_mutex_lock(self->m_trigger_mx);
         while (woort_atomic_load_explicit(
             &self->m_gc_cycle_count,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE)
@@ -239,10 +239,10 @@ void woort_mem_gc_trigger_gc(woort_mem_GC* self, bool async)
                 &self->m_shutdown,
                 WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
         {
-            woort_condition_variable_wait(
+            _woort_condition_variable_wait(
                 self->m_trigger_cv, self->m_trigger_mx);
         }
-        woort_mutex_unlock(self->m_trigger_mx);
+        _woort_mutex_unlock(self->m_trigger_mx);
     }
 }
 
@@ -250,7 +250,7 @@ void woort_mem_gc_trigger_gc(woort_mem_GC* self, bool async)
 /* GCWorker                                                      */
 /* ============================================================ */
 
-void woort_mem_gcworker_mark_unit_to_gray(
+void _woort_mem_gcworker_mark_unit_to_gray(
     woort_mem_GCWorker* self, woort_mem_UnitHead* unit_head)
 {
     uint8_t expected = WOORT_MEM_UNIT_LIFE_UNMARKED;
@@ -260,41 +260,41 @@ void woort_mem_gcworker_mark_unit_to_gray(
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
     {
-        if (woort_thread_current_id() == self->m_worker_thread_id)
+        if (_woort_thread_current_id() == self->m_worker_thread_id)
         {
-            if (!woort_vector_push_back(&self->m_local_work, 1, &unit_head))
+            if (!_woort_vector_push_back(&self->m_local_work, 1, &unit_head))
             {
-                WOORT_DEBUG("woort_vector_push_back failed for GC worker mark");
+                WOORT_DEBUG("_woort_vector_push_back failed for GC worker mark");
                 abort();
             }
         }
         else
         {
-            while (!woort_mem_mpsc_try_enqueue(
+            while (!_woort_mem_mpsc_try_enqueue(
                 &self->m_gray_queue, unit_head))
             {
                 if (!woort_atomic_load_explicit(
                     &self->m_is_draining,
                     WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
                 {
-                    woort_spinlock_lock(&self->m_local_work_spin_for_root);
+                    _woort_spinlock_lock(&self->m_local_work_spin_for_root);
                     if (!woort_atomic_load_explicit(
                         &self->m_is_draining,
                         WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
                     {
-                        if (!woort_vector_push_back(
+                        if (!_woort_vector_push_back(
                             &self->m_local_work, 1, &unit_head))
                         {
                             WOORT_DEBUG(
-                                "woort_vector_push_back failed "
+                                "_woort_vector_push_back failed "
                                 "for GC worker fallback mark");
                             abort();
                         }
-                        woort_spinlock_unlock(
+                        _woort_spinlock_unlock(
                             &self->m_local_work_spin_for_root);
                         break;
                     }
-                    woort_spinlock_unlock(
+                    _woort_spinlock_unlock(
                         &self->m_local_work_spin_for_root);
                 }
             }
@@ -302,7 +302,7 @@ void woort_mem_gcworker_mark_unit_to_gray(
     }
 }
 
-WOORT_NODISCARD static bool woort_mem_gcworker_check_and_free_unmarked_unit(
+WOORT_NODISCARD static bool _mem_gcworker_check_and_free_unmarked_unit(
     woort_mem_GCWorker* self,
     woort_mem_UnitHead* unit, const woort_mem_PageHead* page_may_null)
 {
@@ -330,7 +330,7 @@ WOORT_NODISCARD static bool woort_mem_gcworker_check_and_free_unmarked_unit(
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
             if (page_may_null != NULL)
-                woort_mem_drop_freed_unit_into_page(page_may_null, unit);
+                _woort_mem_drop_freed_unit_into_page(page_may_null, unit);
 
             return false;
         }
@@ -352,7 +352,7 @@ WOORT_NODISCARD static bool woort_mem_gcworker_check_and_free_unmarked_unit(
     return true;
 }
 
-static void woort_mem_gcworker_sweep_units_in_page(
+static void _mem_gcworker_sweep_units_in_page(
     woort_mem_GCWorker* self, woort_mem_PageHead* page)
 {
     bool drop_page = false;
@@ -397,7 +397,7 @@ static void woort_mem_gcworker_sweep_units_in_page(
                 == WOORT_MEM_UNIT_LIFE_RELEASED)
                 continue;
 
-            if (woort_mem_gcworker_check_and_free_unmarked_unit(
+            if (_mem_gcworker_check_and_free_unmarked_unit(
                 self, unit, page))
             {
                 has_survivor = true;
@@ -418,10 +418,10 @@ static void woort_mem_gcworker_sweep_units_in_page(
                     0,
                     WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-                woort_mem_gpc_return_page(
+                _woort_mem_gpc_return_page(
                     &g_woort_mem_global_context.m_gpc,
                     page,
-                    woort_mem_eval_group_by_small_unit_size(
+                    _woort_mem_eval_group_by_small_unit_size(
                         page_alloc_head->m_unit_size_in_page));
             }
         }
@@ -440,7 +440,7 @@ static void woort_mem_gcworker_sweep_units_in_page(
     }
     else
     {
-        if (!woort_mem_gcworker_check_and_free_unmarked_unit(
+        if (!_mem_gcworker_check_and_free_unmarked_unit(
             self, (woort_mem_UnitHead*)(page + 1), NULL))
         {
             drop_page = true;
@@ -453,16 +453,16 @@ static void woort_mem_gcworker_sweep_units_in_page(
     }
 
     if (drop_page)
-        woort_mem_chunk_free_page(
+        _woort_mem_chunk_free_page(
             &g_woort_mem_global_context.m_chunk, page);
     else
-        woort_mem_global_context_add_page_back_to_into_chain(page);
+        _woort_mem_global_context_add_page_back_to_into_chain(page);
 }
 
-static void woort_mem_gcworker_drain_queue_into_local(
+static void _mem_gcworker_drain_queue_into_local(
     woort_mem_GCWorker* self)
 {
-    const size_t count = woort_mem_mpsc_drain(
+    const size_t count = _woort_mem_mpsc_drain(
         &self->m_gray_queue,
         self->m_drain_buf, WOORT_MEM_GRAY_QUEUE_CAPACITY);
 
@@ -470,30 +470,30 @@ static void woort_mem_gcworker_drain_queue_into_local(
     {
         for (size_t i = 0; i < count; ++i)
         {
-            if (!woort_vector_push_back(
+            if (!_woort_vector_push_back(
                 &self->m_local_work, 1, &self->m_drain_buf[i]))
             {
                 WOORT_DEBUG(
-                    "woort_vector_push_back failed during GC queue drain");
+                    "_woort_vector_push_back failed during GC queue drain");
                 abort();
             }
         }
     }
 }
 
-static void woort_mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
+static void _mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
 {
-    woort_spinlock_lock(&self->m_local_work_spin_for_root);
+    _woort_spinlock_lock(&self->m_local_work_spin_for_root);
     woort_atomic_store_explicit(
         &self->m_is_draining, true, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
-    woort_spinlock_unlock(&self->m_local_work_spin_for_root);
+    _woort_spinlock_unlock(&self->m_local_work_spin_for_root);
 
     while (true)
     {
-        if (woort_vector_size(&self->m_local_work) == 0)
-            woort_mem_gcworker_drain_queue_into_local(self);
+        if (_woort_vector_size(&self->m_local_work) == 0)
+            _mem_gcworker_drain_queue_into_local(self);
 
-        if (woort_vector_size(&self->m_local_work) == 0)
+        if (_woort_vector_size(&self->m_local_work) == 0)
         {
             woort_atomic_store_explicit(
                 &self->m_is_draining,
@@ -503,11 +503,11 @@ static void woort_mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
         }
 
         woort_mem_UnitHead* const unit =
-            *(woort_mem_UnitHead**)woort_vector_at(
-                &self->m_local_work, woort_vector_size(&self->m_local_work) - 1);
+            *(woort_mem_UnitHead**)_woort_vector_at(
+                &self->m_local_work, _woort_vector_size(&self->m_local_work) - 1);
 
-        (void)woort_vector_erase_at(
-            &self->m_local_work, woort_vector_size(&self->m_local_work) - 1);
+        (void)_woort_vector_erase_at(
+            &self->m_local_work, _woort_vector_size(&self->m_local_work) - 1);
 
         assert(WOORT_MEM_UNIT_LIFE_SELF_MARKED
             == woort_atomic_load_explicit(
@@ -520,11 +520,11 @@ static void woort_mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
         if (unit->m_attribute & WOORT_MEM_ATTRIB_AUTO_MARK)
         {
             const size_t auto_mark_step =
-                woort_mem_unit_get_available_size(unit) / sizeof(void*);
+                _woort_mem_unit_get_available_size(unit) / sizeof(void*);
 
             void** const p = (void**)(unit + 1);
             for (size_t i = 0; i < auto_mark_step; ++i)
-                woort_mem_mark_fuzzy_unit(p[i]);
+                _woort_mem_mark_fuzzy_unit(p[i]);
         }
 
         woort_atomic_store_explicit(
@@ -534,35 +534,35 @@ static void woort_mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
     }
 }
 
-static void _woort_mem_gcworker_thread_entry(void* user_data)
+static void _mem_gcworker_thread_entry(void* user_data)
 {
     woort_mem_GCWorker* self = (woort_mem_GCWorker*)user_data;
-    woort_mem_ThreadContext* tc = woort_mem_get_thread_context();
+    woort_mem_ThreadContext* tc = _woort_mem_get_thread_context();
 
     tc->m_is_gc_worker_context = true;
     tc->m_gc_marking_context = self;
-    self->m_worker_thread_id = woort_thread_current_id();
+    self->m_worker_thread_id = _woort_thread_current_id();
 
     self->m_gc_ctx->m_worker_entry_callback();
 
     do
     {
-        if (!woort_mem_gc_wait_for_worker_launch_or_shutdown(
+        if (!_mem_gc_wait_for_worker_launch_or_shutdown(
             self->m_gc_ctx, WOORT_MEM_WORKER_THRESHOLD_PARALLEL_MARK))
         {
             return;
         }
         else
-            woort_mem_gcworker_process_gray_units(self);
+            _mem_gcworker_process_gray_units(self);
 
-        woort_mem_gc_worker_done_and_notify(self->m_gc_ctx);
-        woort_mem_gc_wait_for_worker_launch(
+        _mem_gc_worker_done_and_notify(self->m_gc_ctx);
+        _mem_gc_wait_for_worker_launch(
             self->m_gc_ctx, WOORT_MEM_WORKER_THRESHOLD_FINAL_MARK);
         {
-            woort_mem_gcworker_process_gray_units(self);
+            _mem_gcworker_process_gray_units(self);
         }
-        woort_mem_gc_worker_done_and_notify(self->m_gc_ctx);
-        woort_mem_gc_wait_for_worker_launch(
+        _mem_gc_worker_done_and_notify(self->m_gc_ctx);
+        _mem_gc_wait_for_worker_launch(
             self->m_gc_ctx, WOORT_MEM_WORKER_THRESHOLD_SWEEP);
         {
             self->m_alive_memory_size_counter = 0;
@@ -571,16 +571,16 @@ static void _woort_mem_gcworker_thread_entry(void* user_data)
                 page != NULL;)
             {
                 woort_mem_PageHead* const next_page = page->m_next_page;
-                woort_mem_gcworker_sweep_units_in_page(self, page);
+                _mem_gcworker_sweep_units_in_page(self, page);
                 page = next_page;
             }
         }
-        woort_mem_gc_worker_done_and_notify(self->m_gc_ctx);
+        _mem_gc_worker_done_and_notify(self->m_gc_ctx);
 
     } while (1);
 }
 
-static void woort_mem_gcworker_init(
+static void _mem_gcworker_init(
     woort_mem_GCWorker* self, woort_mem_GC* gc_ctx)
 {
     self->m_gc_ctx = gc_ctx;
@@ -588,29 +588,29 @@ static void woort_mem_gcworker_init(
     self->m_alive_memory_size_counter = 0;
     self->m_worker_thread_id = 0;
 
-    woort_mem_mpsc_init(&self->m_gray_queue);
-    woort_spinlock_init(&self->m_local_work_spin_for_root);
-    woort_vector_init(&self->m_local_work, sizeof(woort_mem_UnitHead*));
+    _woort_mem_mpsc_init(&self->m_gray_queue);
+    _woort_spinlock_init(&self->m_local_work_spin_for_root);
+    _woort_vector_init(&self->m_local_work, sizeof(woort_mem_UnitHead*));
     woort_atomic_init(&self->m_is_draining, 0);
-    (void)woort_vector_reserve(
+    (void)_woort_vector_reserve(
         &self->m_local_work, WOORT_MEM_GRAY_QUEUE_CAPACITY);
 
-    if (!woort_thread_start(
-        _woort_mem_gcworker_thread_entry, self, &self->m_gc_worker_thread))
+    if (!_woort_thread_start(
+        _mem_gcworker_thread_entry, self, &self->m_gc_worker_thread))
     {
         WOORT_DEBUG("failed to start GC worker thread");
         abort();
     }
 }
 
-static void woort_mem_gcworker_deinit(
+static void _mem_gcworker_deinit(
     woort_mem_GCWorker* self, woort_mem_GC* gc_ctx)
 {
-    woort_mem_gc_signal_worker_shutdown(gc_ctx);
-    woort_thread_join(self->m_gc_worker_thread);
+    _mem_gc_signal_worker_shutdown(gc_ctx);
+    _woort_thread_join(self->m_gc_worker_thread);
 
-    woort_vector_deinit(&self->m_local_work);
-    woort_spinlock_deinit(&self->m_local_work_spin_for_root);
+    _woort_vector_deinit(&self->m_local_work);
+    _woort_spinlock_deinit(&self->m_local_work_spin_for_root);
 }
 
 /* ============================================================ */
@@ -622,7 +622,7 @@ typedef struct _woort_mem_root_mark_ctx
     woort_mem_GC* gc;
 } _woort_mem_root_mark_ctx;
 
-WOORT_NODISCARD static bool _woort_mem_root_mark_callback(
+WOORT_NODISCARD static bool _mem_root_mark_callback(
     const void* key, void* value, void* user_data)
 {
     (void)value;
@@ -631,7 +631,7 @@ WOORT_NODISCARD static bool _woort_mem_root_mark_callback(
     _woort_mem_root_mark_ctx* ctx =
         (_woort_mem_root_mark_ctx*)user_data;
 
-    woort_mem_gc_mark_root_unit_to_gray(ctx->gc, root_unit);
+    _woort_mem_gc_mark_root_unit_to_gray(ctx->gc, root_unit);
     return true;
 }
 
@@ -670,7 +670,7 @@ static const woort_mem_GCTriggerTier WOORT_MEM_GC_TRIGGER_TIERS[] = {
     { SIZE_MAX,              8 },  /* otherwise      -> 1/8 */
 };
 
-WOORT_NODISCARD static size_t woort_mem_gc_compute_trigger_threshold(
+WOORT_NODISCARD static size_t _mem_gc_compute_trigger_threshold(
     size_t live_bytes, size_t min_edge_bytes)
 {
     const size_t alive =
@@ -692,7 +692,7 @@ WOORT_NODISCARD static size_t woort_mem_gc_compute_trigger_threshold(
 /* GC main thread                                                */
 /* ============================================================ */
 
-static void _woort_mem_gc_main_thread_entry(void* user_data)
+static void _mem_gc_main_thread_entry(void* user_data)
 {
     woort_mem_GC* self = (woort_mem_GC*)user_data;
 
@@ -702,12 +702,12 @@ static void _woort_mem_gc_main_thread_entry(void* user_data)
     {
         /* Step 0: Wait with ratio-based early triggering */
         {
-            const uint64_t cycle_start = woort_mem_monotonic_ms();
+            const uint64_t cycle_start = _mem_monotonic_ms();
 
             while (true)
             {
                 {
-                    woort_mutex_lock(self->m_trigger_mx);
+                    _woort_mutex_lock(self->m_trigger_mx);
                     while (!woort_atomic_load_explicit(
                         &self->m_force_trigger_gc,
                         WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
@@ -715,11 +715,11 @@ static void _woort_mem_gc_main_thread_entry(void* user_data)
                             &self->m_shutdown,
                             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
                     {
-                        if (!woort_condition_variable_timed_wait(
+                        if (!_woort_condition_variable_timed_wait(
                             self->m_trigger_cv, self->m_trigger_mx, 100))
                             break;
                     }
-                    woort_mutex_unlock(self->m_trigger_mx);
+                    _woort_mutex_unlock(self->m_trigger_mx);
                 }
 
                 if (woort_atomic_load_explicit(
@@ -728,7 +728,7 @@ static void _woort_mem_gc_main_thread_entry(void* user_data)
                     return;
 
                 const uint64_t elapsed =
-                    woort_mem_monotonic_ms() - cycle_start;
+                    _mem_monotonic_ms() - cycle_start;
                 if (elapsed >= 10000)
                     break;
 
@@ -738,7 +738,7 @@ static void _woort_mem_gc_main_thread_entry(void* user_data)
                     break;
 
                 const size_t trigger_threshold =
-                    woort_mem_gc_compute_trigger_threshold(
+                    _mem_gc_compute_trigger_threshold(
                         woort_mem_gc_memory_size_after_last_round_sweep,
                         WOORT_MEM_GC_TRIGGER_MIN_EDGE_DEFAULT);
 
@@ -768,18 +768,18 @@ static void _woort_mem_gc_main_thread_entry(void* user_data)
         self->m_gc_callback_at_begin();
 
         /* Mark all root units */
-        woort_spinlock_lock(&self->m_root_gc_unit_set_mx);
+        _woort_spinlock_lock(&self->m_root_gc_unit_set_mx);
         {
             _woort_mem_root_mark_ctx ctx = { .gc = self };
-            (void)woort_hashmap_foreach(
+            (void)_woort_hashmap_foreach(
                 &self->m_root_gc_unit_set,
-                _woort_mem_root_mark_callback,
+                _mem_root_mark_callback,
                 &ctx);
         }
-        woort_spinlock_unlock(&self->m_root_gc_unit_set_mx);
+        _woort_spinlock_unlock(&self->m_root_gc_unit_set_mx);
 
         /* Step 3: Parallel mark */
-        woort_mem_gc_launch_worker_and_wait_until_done(
+        _mem_gc_launch_worker_and_wait_until_done(
             self, WOORT_MEM_WORKER_THRESHOLD_PARALLEL_MARK);
 
         /* Step 4: Stop marking callback */
@@ -787,7 +787,7 @@ static void _woort_mem_gc_main_thread_entry(void* user_data)
         self->m_gc_callback_at_stop_marking();
 
         /* Step 5: Final mark */
-        woort_mem_gc_launch_worker_and_wait_until_done(
+        _mem_gc_launch_worker_and_wait_until_done(
             self, WOORT_MEM_WORKER_THRESHOLD_FINAL_MARK);
 
         /* Step 5.5: After final mark callback
@@ -844,7 +844,7 @@ static void _woort_mem_gc_main_thread_entry(void* user_data)
                 }
             }
         }
-        woort_mem_gc_launch_worker_and_wait_until_done(
+        _mem_gc_launch_worker_and_wait_until_done(
             self, WOORT_MEM_WORKER_THRESHOLD_SWEEP);
 
         /* Step 7: Sum alive memory */
@@ -860,7 +860,7 @@ static void _woort_mem_gc_main_thread_entry(void* user_data)
                 total_alive_memory_size;
         }
 
-        woort_mem_gpc_remove_marked_run_out_pages(
+        _woort_mem_gpc_remove_marked_run_out_pages(
             &g_woort_mem_global_context.m_gpc);
 
         self->m_gc_worker_threshold_launch_state =
@@ -868,7 +868,7 @@ static void _woort_mem_gc_main_thread_entry(void* user_data)
 
         woort_atomic_fetch_add_explicit(
             &self->m_gc_cycle_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
-        woort_condition_variable_broadcast(self->m_trigger_cv);
+        _woort_condition_variable_broadcast(self->m_trigger_cv);
 
     } while (1);
 }
@@ -877,7 +877,7 @@ static void _woort_mem_gc_main_thread_entry(void* user_data)
 /* GC create / destroy                                           */
 /* ============================================================ */
 
-WOORT_NODISCARD woort_mem_GC* woort_mem_gc_create(
+WOORT_NODISCARD woort_mem_GC* _woort_mem_gc_create(
     size_t worker_count,
     void (*callback_for_marking_root)(void),
     void (*callback_stop_marking)(void),
@@ -894,7 +894,7 @@ WOORT_NODISCARD woort_mem_GC* woort_mem_gc_create(
 
     self->m_gc_worker_count =
         worker_count != 0 ? worker_count
-        : woort_mem_default_gc_worker_count();
+        : _mem_default_gc_worker_count();
 
     woort_atomic_init(&self->m_gc_assigned_thread_idx, 0);
     woort_atomic_init(&self->m_shutdown, false);
@@ -916,47 +916,47 @@ WOORT_NODISCARD woort_mem_GC* woort_mem_gc_create(
     woort_atomic_init(&self->m_gc_cycle_count, 0);
     woort_atomic_init(&self->m_new_allocated_size_since_last_gc, 0);
 
-    woort_spinlock_init(&self->m_root_gc_unit_set_mx);
-    woort_hashmap_init(
+    _woort_spinlock_init(&self->m_root_gc_unit_set_mx);
+    _woort_hashmap_init(
         &self->m_root_gc_unit_set,
         sizeof(woort_mem_UnitHead*),
         0,
-        woort_util_ptr_hash,
-        woort_util_ptr_equal);
+        _woort_util_ptr_hash,
+        _woort_util_ptr_equal);
 
-    if (!woort_mutex_create(&self->m_gc_worker_threshold_mx))
+    if (!_woort_mutex_create(&self->m_gc_worker_threshold_mx))
     {
-        woort_hashmap_deinit(&self->m_root_gc_unit_set);
-        woort_spinlock_deinit(&self->m_root_gc_unit_set_mx);
+        _woort_hashmap_deinit(&self->m_root_gc_unit_set);
+        _woort_spinlock_deinit(&self->m_root_gc_unit_set_mx);
         free(self);
         return NULL;
     }
-    if (!woort_condition_variable_create(
+    if (!_woort_condition_variable_create(
         &self->m_gc_worker_threshold_cv))
     {
-        woort_mutex_destroy(self->m_gc_worker_threshold_mx);
-        woort_hashmap_deinit(&self->m_root_gc_unit_set);
-        woort_spinlock_deinit(&self->m_root_gc_unit_set_mx);
+        _woort_mutex_destroy(self->m_gc_worker_threshold_mx);
+        _woort_hashmap_deinit(&self->m_root_gc_unit_set);
+        _woort_spinlock_deinit(&self->m_root_gc_unit_set_mx);
         free(self);
         return NULL;
     }
 
-    if (!woort_mutex_create(&self->m_trigger_mx))
+    if (!_woort_mutex_create(&self->m_trigger_mx))
     {
-        woort_condition_variable_destroy(self->m_gc_worker_threshold_cv);
-        woort_mutex_destroy(self->m_gc_worker_threshold_mx);
-        woort_hashmap_deinit(&self->m_root_gc_unit_set);
-        woort_spinlock_deinit(&self->m_root_gc_unit_set_mx);
+        _woort_condition_variable_destroy(self->m_gc_worker_threshold_cv);
+        _woort_mutex_destroy(self->m_gc_worker_threshold_mx);
+        _woort_hashmap_deinit(&self->m_root_gc_unit_set);
+        _woort_spinlock_deinit(&self->m_root_gc_unit_set_mx);
         free(self);
         return NULL;
     }
-    if (!woort_condition_variable_create(&self->m_trigger_cv))
+    if (!_woort_condition_variable_create(&self->m_trigger_cv))
     {
-        woort_mutex_destroy(self->m_trigger_mx);
-        woort_condition_variable_destroy(self->m_gc_worker_threshold_cv);
-        woort_mutex_destroy(self->m_gc_worker_threshold_mx);
-        woort_hashmap_deinit(&self->m_root_gc_unit_set);
-        woort_spinlock_deinit(&self->m_root_gc_unit_set_mx);
+        _woort_mutex_destroy(self->m_trigger_mx);
+        _woort_condition_variable_destroy(self->m_gc_worker_threshold_cv);
+        _woort_mutex_destroy(self->m_gc_worker_threshold_mx);
+        _woort_hashmap_deinit(&self->m_root_gc_unit_set);
+        _woort_spinlock_deinit(&self->m_root_gc_unit_set_mx);
         free(self);
         return NULL;
     }
@@ -967,44 +967,44 @@ WOORT_NODISCARD woort_mem_GC* woort_mem_gc_create(
         abort();
 
     for (size_t i = 0; i < self->m_gc_worker_count; ++i)
-        woort_mem_gcworker_init(&self->m_gc_worker_threads[i], self);
+        _mem_gcworker_init(&self->m_gc_worker_threads[i], self);
 
-    if (!woort_thread_start(
-        _woort_mem_gc_main_thread_entry, self, &self->m_gc_main_thread))
+    if (!_woort_thread_start(
+        _mem_gc_main_thread_entry, self, &self->m_gc_main_thread))
     {
         WOORT_DEBUG("failed to start GC main thread");
         abort();
     }
 
-    woort_mem_global_context_assign_marking_contexts(self);
+    _woort_mem_global_context_assign_marking_contexts(self);
 
     return self;
 }
 
-void woort_mem_gc_destroy(woort_mem_GC* self)
+void _woort_mem_gc_destroy(woort_mem_GC* self)
 {
     woort_atomic_store_explicit(
         &self->m_shutdown, true, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
-    woort_thread_join(self->m_gc_main_thread);
+    _woort_thread_join(self->m_gc_main_thread);
 
-    woort_mem_global_context_clear_marking_contexts();
+    _woort_mem_global_context_clear_marking_contexts();
 
     woort_atomic_store_explicit(
         &self->m_worker_shutdown, true,
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
     for (size_t i = 0; i < self->m_gc_worker_count; ++i)
-        woort_mem_gcworker_deinit(&self->m_gc_worker_threads[i], self);
+        _mem_gcworker_deinit(&self->m_gc_worker_threads[i], self);
 
     free(self->m_gc_worker_threads);
 
-    woort_condition_variable_destroy(self->m_trigger_cv);
-    woort_mutex_destroy(self->m_trigger_mx);
-    woort_condition_variable_destroy(self->m_gc_worker_threshold_cv);
-    woort_mutex_destroy(self->m_gc_worker_threshold_mx);
+    _woort_condition_variable_destroy(self->m_trigger_cv);
+    _woort_mutex_destroy(self->m_trigger_mx);
+    _woort_condition_variable_destroy(self->m_gc_worker_threshold_cv);
+    _woort_mutex_destroy(self->m_gc_worker_threshold_mx);
 
-    woort_hashmap_deinit(&self->m_root_gc_unit_set);
-    woort_spinlock_deinit(&self->m_root_gc_unit_set_mx);
+    _woort_hashmap_deinit(&self->m_root_gc_unit_set);
+    _woort_spinlock_deinit(&self->m_root_gc_unit_set_mx);
 
     free(self);
 }
@@ -1018,7 +1018,7 @@ typedef struct _woort_mem_assign_mc_ctx
     woort_mem_GC* gc;
 } _woort_mem_assign_mc_ctx;
 
-WOORT_NODISCARD static bool _woort_mem_assign_mc_callback(
+WOORT_NODISCARD static bool _mem_assign_mc_callback(
     const void* key, void* value, void* user_data)
 {
     (void)value;
@@ -1029,28 +1029,28 @@ WOORT_NODISCARD static bool _woort_mem_assign_mc_callback(
 
     if (!thread_ctx->m_is_gc_worker_context)
         thread_ctx->m_gc_marking_context =
-        woort_mem_gc_fetch_thread_worker(ctx->gc);
+        _woort_mem_gc_fetch_thread_worker(ctx->gc);
 
     return true;
 }
 
-void woort_mem_global_context_assign_marking_contexts(
+void _woort_mem_global_context_assign_marking_contexts(
     woort_mem_GC* gc)
 {
-    woort_spinlock_lock(
+    _woort_spinlock_lock(
         &g_woort_mem_global_context.m_thread_entries_mx);
     {
         _woort_mem_assign_mc_ctx ctx = { .gc = gc };
-        (void)woort_hashmap_foreach(
+        (void)_woort_hashmap_foreach(
             &g_woort_mem_global_context.m_thread_entries,
-            _woort_mem_assign_mc_callback,
+            _mem_assign_mc_callback,
             &ctx);
     }
-    woort_spinlock_unlock(
+    _woort_spinlock_unlock(
         &g_woort_mem_global_context.m_thread_entries_mx);
 }
 
-WOORT_NODISCARD static bool _woort_mem_clear_mc_callback(
+WOORT_NODISCARD static bool _mem_clear_mc_callback(
     const void* key, void* value, void* user_data)
 {
     (void)value;
@@ -1061,16 +1061,16 @@ WOORT_NODISCARD static bool _woort_mem_clear_mc_callback(
     return true;
 }
 
-void woort_mem_global_context_clear_marking_contexts(void)
+void _woort_mem_global_context_clear_marking_contexts(void)
 {
-    woort_spinlock_lock(
+    _woort_spinlock_lock(
         &g_woort_mem_global_context.m_thread_entries_mx);
     {
-        (void)woort_hashmap_foreach(
+        (void)_woort_hashmap_foreach(
             &g_woort_mem_global_context.m_thread_entries,
-            _woort_mem_clear_mc_callback,
+            _mem_clear_mc_callback,
             NULL);
     }
-    woort_spinlock_unlock(
+    _woort_spinlock_unlock(
         &g_woort_mem_global_context.m_thread_entries_mx);
 }

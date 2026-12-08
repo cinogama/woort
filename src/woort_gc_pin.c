@@ -11,7 +11,7 @@
 
 #include <assert.h>
 
-static void _woort_GCPin_mark_callback(const woort_GCUnit* p)
+static void _GCPin_mark_callback(const woort_GCUnit* p)
 {
     woort_GCPin* const pin = (woort_GCPin*)p;
 
@@ -24,45 +24,45 @@ static void _woort_GCPin_mark_callback(const woort_GCUnit* p)
 
 const woort_GCUnitProxy WOORT_GCPIN_UNIT_PROXY = {
     .m_destructor = NULL,
-    .m_marker = &_woort_GCPin_mark_callback,
+    .m_marker = &_GCPin_mark_callback,
 };
 
 static woort_Spinlock g_gcpin_chain_mx;
 static /* OPTIONAL */ woort_GCPin** g_gcpin_chain_head;
 
-void woort_GCPin_bootup(void)
+void _woort_GCPin_bootup(void)
 {
     g_gcpin_chain_head = NULL;
-    woort_spinlock_init(&g_gcpin_chain_mx);
+    _woort_spinlock_init(&g_gcpin_chain_mx);
 }
-void woort_GCPin_shutdown(void)
+void _woort_GCPin_shutdown(void)
 {
     assert(g_gcpin_chain_head == NULL);
-    woort_spinlock_deinit(&g_gcpin_chain_mx);
+    _woort_spinlock_deinit(&g_gcpin_chain_mx);
 }
 
 WOORT_NODISCARD woort_GCPin* woort_GCPin_create(size_t count)
 {
     assert(_woort_GC_Debug_current_thread_in_scope());
 
-    woort_GCPin* const p = woort_GCUnit_alloc_delay_init(
+    woort_GCPin* const p = _woort_GCUnit_alloc_delay_init(
         sizeof(woort_GCPin) + count * sizeof(woort_Value));
 
     p->m_gc_unit.m_proxy = &WOORT_GCPIN_UNIT_PROXY;
     p->m_size = count;
 
     p->m_prev = NULL;
-    woort_spinlock_lock(&g_gcpin_chain_mx);
+    _woort_spinlock_lock(&g_gcpin_chain_mx);
     {
         if (g_gcpin_chain_head == NULL)
         {
             /* No chain yet. */
             g_gcpin_chain_head =
-                woort_GCUnit_alloc_delay_init(sizeof(woort_GCPin*));
+                _woort_GCUnit_alloc_delay_init(sizeof(woort_GCPin*));
 
             *g_gcpin_chain_head = NULL;
 
-            woort_mem_allocate_end_as_root(
+            _woort_mem_allocate_end_as_root(
                 g_gcpin_chain_head,
                 WOORT_MEM_ATTRIB_NEED_SWEEP | WOORT_MEM_ATTRIB_AUTO_MARK);
 
@@ -70,16 +70,16 @@ WOORT_NODISCARD woort_GCPin* woort_GCPin_create(size_t count)
         }
         else
         {
-            woort_GC_init_write_barrier_gcunit(
+            _woort_GC_init_write_barrier_gcunit(
                 (void**)&p->m_next, *g_gcpin_chain_head);
 
-            woort_GC_init_write_barrier_gcunit(
+            _woort_GC_init_write_barrier_gcunit(
                 (void**)&p->m_next->m_prev, p);
         }
-        woort_GC_mixed_write_barrier_gcunit(
+        _woort_GC_mixed_write_barrier_gcunit(
             (void**)g_gcpin_chain_head, p);
     }
-    woort_spinlock_unlock(&g_gcpin_chain_mx);
+    _woort_spinlock_unlock(&g_gcpin_chain_mx);
 
     woort_GCUnit_init_delay_alloc(AM, p);
 
@@ -93,13 +93,13 @@ void woort_GCPin_destroy(woort_GCPin* pin)
     assert(pin->m_gc_unit.m_proxy == &WOORT_GCPIN_UNIT_PROXY);
     assert(g_gcpin_chain_head != NULL);
 
-    woort_GC_delete_barrier_gcunit(pin);
+    _woort_GC_delete_barrier_gcunit(pin);
 
-    woort_spinlock_lock(&g_gcpin_chain_mx);
+    _woort_spinlock_lock(&g_gcpin_chain_mx);
     {
         if (pin->m_prev != NULL)
         {
-            woort_GC_mixed_write_barrier_gcunit(
+            _woort_GC_mixed_write_barrier_gcunit(
                 (void**)&pin->m_prev->m_next, pin->m_next);
         }
         else
@@ -109,23 +109,23 @@ void woort_GCPin_destroy(woort_GCPin* pin)
             if (pin->m_next == NULL)
             {
                 /* No pin in chain. */
-                woort_mem_remove_from_root_set(g_gcpin_chain_head);
+                _woort_mem_remove_from_root_set(g_gcpin_chain_head);
                 g_gcpin_chain_head = NULL;
             }
             else
             {
-                woort_GC_mixed_write_barrier_gcunit(
+                _woort_GC_mixed_write_barrier_gcunit(
                     (void**)g_gcpin_chain_head, pin->m_next);
             }
         }
 
         if (pin->m_next != NULL)
         {
-            woort_GC_mixed_write_barrier_gcunit(
+            _woort_GC_mixed_write_barrier_gcunit(
                 (void**)&pin->m_next->m_prev, pin->m_prev);
         }
     }
-    woort_spinlock_unlock(&g_gcpin_chain_mx);
+    _woort_spinlock_unlock(&g_gcpin_chain_mx);
 }
 void woort_GCPin_set_internal(woort_GCPin* pin, size_t idx, const woort_Value* val)
 {
@@ -135,7 +135,7 @@ void woort_GCPin_set_internal(woort_GCPin* pin, size_t idx, const woort_Value* v
     assert(idx < pin->m_size);
     assert(val != NULL);
 
-    woort_GC_mixed_write_barrier_value(&pin->m_datas[idx], *val);
+    _woort_GC_mixed_write_barrier_value(&pin->m_datas[idx], *val);
 }
 void woort_GCPin_get_internal(woort_Value* dst, const woort_GCPin* pin, size_t idx)
 {
@@ -145,7 +145,7 @@ void woort_GCPin_get_internal(woort_Value* dst, const woort_GCPin* pin, size_t i
     assert(idx < pin->m_size);
     assert(dst != NULL);
 
-    woort_GC_mixed_write_barrier_value(dst, pin->m_datas[idx]);
+    _woort_GC_mixed_write_barrier_value(dst, pin->m_datas[idx]);
 }
 void woort_GCPin_get_internal_without_barrier(woort_Value* dst, woort_GCPin* pin, size_t idx)
 {
@@ -166,7 +166,7 @@ void woort_GCPin_set_dup_boxed_internal(
     assert(idx < pin->m_size);
     assert(val != NULL);
 
-    woort_GC_mixed_write_barrier_dynbox(
+    _woort_GC_mixed_write_barrier_dynbox(
         &pin->m_datas[idx].m_dynamic,
         _woort_DynBox_make_dup_boxed(val->m_dynamic));
 }

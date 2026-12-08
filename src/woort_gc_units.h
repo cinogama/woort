@@ -28,14 +28,14 @@ woort_gc_units.h
 
 void _woort_GCUnit_alloc_failed(void);
 
-WOORT_NODISCARD bool woort_GCUnit_bootup(void);
-void woort_GCUnit_shutdown(void);
+WOORT_NODISCARD bool _woort_GCUnit_bootup(void);
+void _woort_GCUnit_shutdown(void);
 
-WOORT_NODISCARD inline static void* woort_GCUnit_realloc(void* ptr, size_t sz)
+WOORT_NODISCARD inline static void* _woort_GCUnit_realloc(void* ptr, size_t sz)
 {
     do
     {
-        void* p = woort_mem_reallocate(ptr, sz);
+        void* p = _woort_mem_reallocate(ptr, sz);
         if (p != NULL)
             return p;
 
@@ -44,11 +44,11 @@ WOORT_NODISCARD inline static void* woort_GCUnit_realloc(void* ptr, size_t sz)
 
     } while (1);
 }
-WOORT_NODISCARD inline static void* woort_GCUnit_alloc_delay_init(size_t sz)
+WOORT_NODISCARD inline static void* _woort_GCUnit_alloc_delay_init(size_t sz)
 {
     do
     {
-        void* p = woort_mem_allocate_begin(sz);
+        void* p = _woort_mem_allocate_begin(sz);
         if (p != NULL)
             return p;
 
@@ -59,7 +59,7 @@ WOORT_NODISCARD inline static void* woort_GCUnit_alloc_delay_init(size_t sz)
 }
 
 #define woort_GCUnit_init_delay_alloc(ATTRIB, PTR)  \
-    woort_mem_allocate_end(                            \
+    _woort_mem_allocate_end(                            \
         PTR,                                        \
         WOORT_MEM_ATTRIB_NEED_SWEEP                    \
         | (WOORT_GCUNIT_ALLOC_ATTRIB_##ATTRIB))

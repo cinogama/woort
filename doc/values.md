@@ -112,26 +112,26 @@ woort_BoxValueType woort_unbox(woort_StackValue dst, woort_StackValue src);  /* 
 
 ```c
 /* 构造（优先内联，溢出时分配 ExValue） */
-woort_DynBox woort_DynBox_box_int(woort_Int val);
-woort_DynBox woort_DynBox_box_real(woort_Real val);
-woort_DynBox woort_DynBox_box_bool(bool val);
-woort_DynBox woort_DynBox_box(woort_Value val, woort_BoxValueType type);
+woort_DynBox _woort_DynBox_box_int(woort_Int val);
+woort_DynBox _woort_DynBox_box_real(woort_Real val);
+woort_DynBox _woort_DynBox_box_bool(bool val);
+woort_DynBox _woort_DynBox_box(woort_Value val, woort_BoxValueType type);
 
 /* 带写屏障的装箱（写入 GC 可观测位置时用，见 gc.md） */
-void woort_DynBox_box_int_with_barrier(woort_DynBox* dst, woort_Int val);
-void woort_DynBox_box_real_with_barrier(woort_DynBox* dst, woort_Real val);
-void woort_DynBox_box_bool_with_barrier(woort_DynBox* dst, bool val);
-void woort_DynBox_box_with_barrier(woort_DynBox* dst, woort_Value val, woort_BoxValueType type);
+void _woort_DynBox_box_int_with_barrier(woort_DynBox* dst, woort_Int val);
+void _woort_DynBox_box_real_with_barrier(woort_DynBox* dst, woort_Real val);
+void _woort_DynBox_box_bool_with_barrier(woort_DynBox* dst, bool val);
+void _woort_DynBox_box_with_barrier(woort_DynBox* dst, woort_Value val, woort_BoxValueType type);
 
 /* 检查/拆箱 */
-bool              woort_DynBox_check(woort_DynBox val, woort_BoxValueType type);
-bool              woort_DynBox_unbox(woort_DynBox val, woort_BoxValueType type, woort_Value* out_val);
-void              woort_DynBox_unbox_no_check(woort_DynBox val, woort_Value* out_val);
-woort_BoxValueType woort_DynBox_unbox_no_check_and_get_type(woort_DynBox val, woort_Value* out_val);
+bool              _woort_DynBox_check(woort_DynBox val, woort_BoxValueType type);
+bool              _woort_DynBox_unbox(woort_DynBox val, woort_BoxValueType type, woort_Value* out_val);
+void              _woort_DynBox_unbox_no_check(woort_DynBox val, woort_Value* out_val);
+woort_BoxValueType _woort_DynBox_unbox_no_check_and_get_type(woort_DynBox val, woort_Value* out_val);
 
 /* 哈希/相等（用于 map 键） */
-size_t woort_DynBox_hash(woort_DynBox val);
-bool   woort_DynBox_equal(woort_DynBox a, woort_DynBox b);
+size_t _woort_DynBox_hash(woort_DynBox val);
+bool   _woort_DynBox_equal(woort_DynBox a, woort_DynBox b);
 ```
 
 ---

@@ -1091,10 +1091,10 @@ static void _after_frontend(woort_CodeEnv* cenv)
     size_t named = 0;
     size_t closures = 0;
 
-    for (size_t i = 0; i < woort_vector_size(&cenv->m_const_records); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&cenv->m_const_records); ++i)
     {
         const woort_ConstRecord* const record =
-            (const woort_ConstRecord*)woort_vector_at(&cenv->m_const_records, i);
+            (const woort_ConstRecord*)_woort_vector_at(&cenv->m_const_records, i);
 
         if (record->m_lib_name == NULL || strcmp(record->m_lib_name, g_frontend_library) != 0)
             continue;

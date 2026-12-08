@@ -82,16 +82,16 @@ WOORT_NODISCARD static bool _check_op(
     if (!_woort_IRv2_operands(op, terminator, operands))
         return false;
 
-    for (size_t i = 0; i < woort_vector_size(operands); ++i)
+    for (size_t i = 0; i < _woort_vector_size(operands); ++i)
     {
         if (!_check_use(cfg, b, position,
-                *(const woort_IRv2Value* const*)woort_vector_at(operands, i)))
+                *(const woort_IRv2Value* const*)_woort_vector_at(operands, i)))
         {
             return false;
         }
     }
 
-    woort_vector_clear(operands);
+    _woort_vector_clear(operands);
     return true;
 }
 
@@ -102,11 +102,11 @@ WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2Cfg* cfg)
     assert((cfg->m_valid & _WOORT_IRV2_ANALYSIS_ALL) == _WOORT_IRV2_ANALYSIS_ALL);
 
     woort_Vector operands;
-    woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
+    _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     bool ok = true;
 
-    for (uint32_t i = 0; ok && i < woort_vector_size(&f->m_blocks); ++i)
+    for (uint32_t i = 0; ok && i < _woort_vector_size(&f->m_blocks); ++i)
     {
         if (!cfg->m_reach[i])
             continue;
@@ -125,9 +125,9 @@ WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2Cfg* cfg)
 
         ok = ok && b->m_terminator != WOORT_IRv2_TERM_NONE;
 
-        for (uint32_t k = 0; ok && k < woort_vector_size(&b->m_ops); ++k)
+        for (uint32_t k = 0; ok && k < _woort_vector_size(&b->m_ops); ++k)
         {
-            ok = _check_op(cfg, b, k, (const woort_IRv2Op*)woort_vector_at(&b->m_ops, k),
+            ok = _check_op(cfg, b, k, (const woort_IRv2Op*)_woort_vector_at(&b->m_ops, k),
                 WOORT_IRv2_TERM_NONE, &operands);
         }
 
@@ -138,7 +138,7 @@ WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2Cfg* cfg)
     assert(ok && "invalid IRv2 function: an unterminated reachable block, "
                  "the entry block is a branch target, or a value is used where its definition does not dominate");
 
-    woort_vector_deinit(&operands);
+    _woort_vector_deinit(&operands);
     return ok;
 }
 
@@ -154,15 +154,15 @@ WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const _woort_IRv2LowerFunc* L)
 
         const woort_IRv2Block* const b = _woort_IRv2_block_at(L->m_f, i);
         const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
-        for (size_t k = 0; ok && k < woort_vector_size(&info->m_edges); ++k)
+        for (size_t k = 0; ok && k < _woort_vector_size(&info->m_edges); ++k)
         {
             const _woort_IRv2Edge* const edge =
-                (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k);
+                (const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, k);
 
-            for (size_t j = 0; ok && j < woort_vector_size(&edge->m_promoted); ++j)
+            for (size_t j = 0; ok && j < _woort_vector_size(&edge->m_promoted); ++j)
             {
                 ok = _check_use(&L->m_cfg, b, UINT32_MAX,
-                    *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j));
+                    *(const woort_IRv2Value* const*)_woort_vector_at(&edge->m_promoted, j));
             }
         }
     }

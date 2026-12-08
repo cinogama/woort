@@ -56,7 +56,7 @@ static inline int prng_range(prng_t* p, int lo, int hi)
 
 static inline void spin_yield(void)
 {
-    woort_thread_yield();
+    _woort_thread_yield();
 }
 
 static inline unsigned test_hardware_concurrency(void)

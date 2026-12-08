@@ -341,7 +341,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_CodeEnv_add_extern_lib(
  * @brief JIT-compile every function in a code environment.
  *
  * Compiles all functions in @p cenv to native code through
- * woort_JIT_compile_env() and rewrites the script call opcodes in place so
+ * _woort_JIT_compile_env() and rewrites the script call opcodes in place so
  * the VM executes the compiled bodies on subsequent invocations. The CodeEnv
  * write lock is held for the whole compilation, serializing it against a
  * concurrent dejit.
@@ -1986,7 +1986,7 @@ WOORT_LIB_API void woort_CodeEnv_set_const_script_function(
  * @note The native function must follow the woort_api calling convention
  *       and return woort_VmCallStatus.
  *
- * @note lib_name/func_name correspond to woort_CodeEnv_set_const_record().
+ * @note lib_name/func_name correspond to _woort_CodeEnv_set_const_record().
  *       When both are given, woort_CodeEnv_save_binary() uses them to
  *       re-resolve the function on restore instead of reverse-looking up
  *       the dylib runtime table. Pass NULL to omit either.
@@ -2024,7 +2024,7 @@ WOORT_LIB_API void woort_CodeEnv_set_const_script_closure(
  * @note This creates a GCClosure wrapping the native function. The closure
  *       can be called from script code via CALL.
  *
- * @note lib_name/func_name correspond to woort_CodeEnv_set_const_record().
+ * @note lib_name/func_name correspond to _woort_CodeEnv_set_const_record().
  *       When both are given, woort_CodeEnv_save_binary() uses them to
  *       re-resolve the function on restore instead of reverse-looking up
  *       the dylib runtime table. Pass NULL to omit either.

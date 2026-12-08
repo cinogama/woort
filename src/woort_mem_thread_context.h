@@ -21,18 +21,18 @@ typedef struct woort_mem_ThreadContext
 
 } woort_mem_ThreadContext;
 
-void woort_mem_thread_context_init(woort_mem_ThreadContext** pself);
-void woort_mem_thread_context_deinit(woort_mem_ThreadContext* self);
+void _woort_mem_thread_context_init(woort_mem_ThreadContext** pself);
+void _woort_mem_thread_context_deinit(woort_mem_ThreadContext* self);
 
 /*
  * Returns the current thread's ThreadContext, initializing it lazily
- * on first call. The C++ thread_guard ensures woort_mem_thread_context_on_exit
+ * on first call. The C++ thread_guard ensures _woort_mem_thread_context_on_exit
  * is invoked at thread exit.
  */
-WOORT_NODISCARD woort_mem_ThreadContext* woort_mem_get_thread_context(void);
+WOORT_NODISCARD woort_mem_ThreadContext* _woort_mem_get_thread_context(void);
 
 /* Called by the C++ thread_guard destructor at thread exit. */
-void woort_mem_thread_context_on_exit(void);
+void _woort_mem_thread_context_on_exit(void);
 
 /* Touches the C++ thread_local guard to ensure its destructor runs. */
-void woort_mem_thread_guard_touch(void);
+void _woort_mem_thread_guard_touch(void);

@@ -1,6 +1,6 @@
 #include "woort_ir_value.h"
 
-void woort_IRValue_init_vreg(woort_IRValue* v, uint32_t id)
+void _woort_IRValue_init_vreg(woort_IRValue* v, uint32_t id)
 {
     v->m_source = WOORT_IRVALUE_SOURCE_VREG;
     v->m_id = id;
@@ -9,7 +9,7 @@ void woort_IRValue_init_vreg(woort_IRValue* v, uint32_t id)
     v->m_is_debug_variable = false;
 }
 
-void woort_IRValue_init_argument(woort_IRValue* v, uint32_t id, uint32_t argument_idx)
+void _woort_IRValue_init_argument(woort_IRValue* v, uint32_t id, uint32_t argument_idx)
 {
     v->m_source = WOORT_IRVALUE_SOURCE_ARGUMENT;
     v->m_id = id;
@@ -18,7 +18,7 @@ void woort_IRValue_init_argument(woort_IRValue* v, uint32_t id, uint32_t argumen
     v->m_is_debug_variable = false;
 }
 
-void woort_IRValue_init_captured(woort_IRValue* v, uint32_t id, uint32_t captured_idx)
+void _woort_IRValue_init_captured(woort_IRValue* v, uint32_t id, uint32_t captured_idx)
 {
     v->m_source = WOORT_IRVALUE_SOURCE_ARGUMENT;
     v->m_id = id;
@@ -27,7 +27,7 @@ void woort_IRValue_init_captured(woort_IRValue* v, uint32_t id, uint32_t capture
     v->m_is_debug_variable = false;
 }
 
-void woort_IRValue_init_const(woort_IRValue* v, uint32_t id, woort_IRConstantIndex const_idx)
+void _woort_IRValue_init_const(woort_IRValue* v, uint32_t id, woort_IRConstantIndex const_idx)
 {
     v->m_source = WOORT_IRVALUE_SOURCE_CONST;
     v->m_id = id;
@@ -37,7 +37,7 @@ void woort_IRValue_init_const(woort_IRValue* v, uint32_t id, woort_IRConstantInd
     v->m_is_debug_variable = false;
 }
 
-void woort_IRValue_init_slot(woort_IRValue* v, uint32_t id, uint32_t slot_index)
+void _woort_IRValue_init_slot(woort_IRValue* v, uint32_t id, uint32_t slot_index)
 {
     v->m_source = WOORT_IRVALUE_SOURCE_SLOT;
     v->m_id = id;

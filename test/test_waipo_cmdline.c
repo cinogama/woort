@@ -1,7 +1,7 @@
 /*
  * test_waipo_cmdline.c
  *
- * 端到端验证命令行调试器（woort_WAIPO_Debugger_process_cmdline）围绕 bt / frame 的
+ * 端到端验证命令行调试器（_woort_WAIPO_Debugger_process_cmdline）围绕 bt / frame 的
  * 调用栈展示：
  *   1. bt 为每一帧输出层号：自栈顶 #0 起向外递增，与 frame 命令的 frameid 同一套编号；
  *   2. frame 按层号选中一帧后，输出同一格式的帧行并展示该帧源码，bt 以 '>' 标出该帧；
@@ -212,7 +212,7 @@ static bool run_session(
 
     *out_behavior = WOORT_WAIPO_TRAP_CONTINUE;
     if (ok)
-        *out_behavior = woort_WAIPO_Debugger_process_cmdline(debugger, vm);
+        *out_behavior = _woort_WAIPO_Debugger_process_cmdline(debugger, vm);
 
     (void)fflush(stdout);
     if (saved_stdout >= 0)

@@ -73,13 +73,13 @@ struct woort_IRFunction
     woort_Vector /* woort_LocalVarRecord */ m_local_var_records;
 };
 
-void woort_IRFunction_init(
+void _woort_IRFunction_init(
     woort_IRFunction* f, 
     woort_IRCompiler* c,
     uint32_t param_count,
     uint32_t captured_count);
 
-void woort_IRFunction_deinit(woort_IRFunction* f);
+void _woort_IRFunction_deinit(woort_IRFunction* f);
 
 /* finish 阶段内部函数 */
 WOORT_NODISCARD bool _woort_IRFunction_analyze_and_allocate(
@@ -114,6 +114,6 @@ WOORT_NODISCARD uint32_t _woort_IRFunction_current_srcloc_index(
  * 改走压栈路径，不用这些槽（见 doc/irv2.md 的「窗口的上限」）。
  * 同一函数内多次调用返回各自的 woort_IRValue，下标相同的偏移也相同。返回 NULL 表示 OOM。
  */
-WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* woort_IRFunction_new_slot(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* _woort_IRFunction_new_slot(
     woort_IRFunction* f,
     uint32_t slot_index);

@@ -63,23 +63,23 @@ void _woort_vfs_shutdown(void);
  *
  * The path may be supplied with or without the "woovf://" prefix.
  * On success @p out_vfsentry receives a pointer to the entry whose lifetime
- * is extended until woort_vfs_close() is called.  The caller must not free
+ * is extended until _woort_vfs_close() is called.  The caller must not free
  * the entry directly.
  *
  * @param filepath     The virtual file path.
  * @param out_vfsentry Receives the entry pointer.
  * @return true if the file was found.
  */
-WOORT_NODISCARD bool woort_vfs_open(
+WOORT_NODISCARD bool _woort_vfs_open(
     const char* filepath,
     woort_VFSEntry** out_vfsentry);
 
 /**
- * @brief Release a reference acquired with woort_vfs_open().
+ * @brief Release a reference acquired with _woort_vfs_open().
  *
  * When the last reference is released (and the entry has been removed from
  * the registry), the entry is freed.
  *
- * @param entry  The entry pointer returned by woort_vfs_open().
+ * @param entry  The entry pointer returned by _woort_vfs_open().
  */
-void woort_vfs_close(woort_VFSEntry* entry);
+void _woort_vfs_close(woort_VFSEntry* entry);

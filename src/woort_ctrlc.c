@@ -17,11 +17,11 @@
 
 /* --------------------------------------------------------------- */
 
-static void _woort_ctrlc_signal_handler(int sig)
+static void _ctrlc_signal_handler(int sig)
 {
     (void)sig;
 
-    woort_log(
+    _woort_log(
         "CTRL+C: Trying to breakdown all virtual-machine by default debuggee "
         "immediately.\n");
 
@@ -31,7 +31,7 @@ static void _woort_ctrlc_signal_handler(int sig)
     case WOORT_DEBUGGER_ATTACH_RESULT_ALREADY_ATTACHED:
         break;
     case WOORT_DEBUGGER_ATTACH_RESULT_FAILED:
-        woort_log("CTRL+C: Failed to attach new debugger (out of memory).\n");
+        _woort_log("CTRL+C: Failed to attach new debugger (out of memory).\n");
         break;
     }
 
@@ -50,12 +50,12 @@ static void _woort_ctrlc_signal_handler(int sig)
     {
         if (hit_count >= 4)
         {
-            woort_log("CTRL+C: Panic termination.\n");
+            _woort_log("CTRL+C: Panic termination.\n");
             abort();
         }
         else
         {
-            woort_log(
+            _woort_log(
                 "CTRL+C: Continue pressing Ctrl+C %zu time(s) to trigger a "
                 "panic termination.\n",
                 4 - hit_count);
@@ -70,14 +70,14 @@ static void _woort_ctrlc_signal_handler(int sig)
     ++hit_count;
 
     /* Re-register ourselves (traditional Unix signal semantics). */
-    signal(SIGINT, _woort_ctrlc_signal_handler);
+    signal(SIGINT, _ctrlc_signal_handler);
 }
 
 /* --------------------------------------------------------------- */
 
 void woort_ctrlc_setup(void)
 {
-    signal(SIGINT, _woort_ctrlc_signal_handler);
+    signal(SIGINT, _ctrlc_signal_handler);
 }
 
 void woort_ctrlc_teardown(void)

@@ -7,7 +7,7 @@ woort_mem_unit.c
 
 #include <assert.h>
 
-void woort_mem_init_page_for_unit_allocating(
+void _woort_mem_init_page_for_unit_allocating(
     woort_mem_PageHead* page, woort_mem_UnitAllocGroup group_type)
 {
     woort_mem_PageUnitAlloc* const page_alloc_head =
@@ -62,5 +62,5 @@ void woort_mem_init_page_for_unit_allocating(
      * the current thread. If it is dropped back to the global list,
      * there will be a release/acquire order.
      */
-    woort_mem_global_context_add_new_page_into_chain(page);
+    _woort_mem_global_context_add_new_page_into_chain(page);
 }

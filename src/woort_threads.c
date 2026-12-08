@@ -42,7 +42,7 @@
   * Thread ID (OS-level, independent of threading backend)
   * ============================================================================ */
 
-WOORT_NODISCARD uint64_t woort_thread_current_id(void)
+WOORT_NODISCARD uint64_t _woort_thread_current_id(void)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
     return (uint64_t)GetCurrentThreadId();
@@ -61,7 +61,7 @@ WOORT_NODISCARD uint64_t woort_thread_current_id(void)
 
 #if defined(WOORT_THREADS_USE_C11)
 
-static void _woort_get_abs_timeout(struct timespec* ts, uint32_t timeout_ms)
+static void _get_abs_timeout(struct timespec* ts, uint32_t timeout_ms)
 {
 #if defined(WOORT_PLATFORM_OS_POSIX)
     clock_gettime(CLOCK_REALTIME, ts);
@@ -91,14 +91,14 @@ struct woort_Thread
     woort_ThreadData* data;
 };
 
-WOORT_NODISCARD static int _woort_thread_entry_c11(void* arg)
+WOORT_NODISCARD static int _thread_entry_c11(void* arg)
 {
     woort_ThreadData* data = (woort_ThreadData*)arg;
     data->job(data->user_data);
     return 0;
 }
 
-WOORT_NODISCARD bool woort_thread_start(
+WOORT_NODISCARD bool _woort_thread_start(
     woort_ThreadJobFunc job,
     void* user_data,
     woort_Thread** out_thread)
@@ -124,7 +124,7 @@ WOORT_NODISCARD bool woort_thread_start(
     thread->data->job = job;
     thread->data->user_data = user_data;
 
-    if (thrd_create(&thread->handle, _woort_thread_entry_c11, thread->data) != thrd_success)
+    if (thrd_create(&thread->handle, _thread_entry_c11, thread->data) != thrd_success)
     {
         free(thread->data);
         free(thread);
@@ -135,7 +135,7 @@ WOORT_NODISCARD bool woort_thread_start(
     return true;
 }
 
-void woort_thread_join(woort_Thread* thread)
+void _woort_thread_join(woort_Thread* thread)
 {
     assert(NULL != thread);
 
@@ -150,7 +150,7 @@ void woort_thread_join(woort_Thread* thread)
     free(thread);
 }
 
-void woort_thread_sleep_ms(uint32_t ms)
+void _woort_thread_sleep_ms(uint32_t ms)
 {
     struct timespec ts;
     ts.tv_sec = ms / 1000;
@@ -158,7 +158,7 @@ void woort_thread_sleep_ms(uint32_t ms)
     thrd_sleep(&ts, NULL);
 }
 
-void woort_thread_yield(void)
+void _woort_thread_yield(void)
 {
     thrd_yield();
 }
@@ -170,7 +170,7 @@ struct woort_Mutex
     mtx_t handle;
 };
 
-WOORT_NODISCARD bool woort_mutex_create(woort_Mutex** out_mutex)
+WOORT_NODISCARD bool _woort_mutex_create(woort_Mutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -191,26 +191,26 @@ WOORT_NODISCARD bool woort_mutex_create(woort_Mutex** out_mutex)
     return true;
 }
 
-void woort_mutex_destroy(woort_Mutex* mutex)
+void _woort_mutex_destroy(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     mtx_destroy(&mutex->handle);
     free(mutex);
 }
 
-void woort_mutex_lock(woort_Mutex* mutex)
+void _woort_mutex_lock(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     mtx_lock(&mutex->handle);
 }
 
-WOORT_NODISCARD bool woort_mutex_trylock(woort_Mutex* mutex)
+WOORT_NODISCARD bool _woort_mutex_trylock(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     return mtx_trylock(&mutex->handle) == thrd_success;
 }
 
-void woort_mutex_unlock(woort_Mutex* mutex)
+void _woort_mutex_unlock(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     mtx_unlock(&mutex->handle);
@@ -223,7 +223,7 @@ struct woort_TimeMutex
     mtx_t handle;
 };
 
-WOORT_NODISCARD bool woort_time_mutex_create(woort_TimeMutex** out_mutex)
+WOORT_NODISCARD bool _woort_time_mutex_create(woort_TimeMutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -244,30 +244,30 @@ WOORT_NODISCARD bool woort_time_mutex_create(woort_TimeMutex** out_mutex)
     return true;
 }
 
-void woort_time_mutex_destroy(woort_TimeMutex* mutex)
+void _woort_time_mutex_destroy(woort_TimeMutex* mutex)
 {
     assert(NULL != mutex);
     mtx_destroy(&mutex->handle);
     free(mutex);
 }
 
-void woort_time_mutex_lock(woort_TimeMutex* mutex)
+void _woort_time_mutex_lock(woort_TimeMutex* mutex)
 {
     assert(NULL != mutex);
     mtx_lock(&mutex->handle);
 }
 
-WOORT_NODISCARD bool woort_time_mutex_trylock(woort_TimeMutex* mutex, uint32_t timeout_ms)
+WOORT_NODISCARD bool _woort_time_mutex_trylock(woort_TimeMutex* mutex, uint32_t timeout_ms)
 {
     assert(NULL != mutex);
 
     struct timespec ts;
-    _woort_get_abs_timeout(&ts, timeout_ms);
+    _get_abs_timeout(&ts, timeout_ms);
 
     return mtx_timedlock(&mutex->handle, &ts) == thrd_success;
 }
 
-void woort_time_mutex_unlock(woort_TimeMutex* mutex)
+void _woort_time_mutex_unlock(woort_TimeMutex* mutex)
 {
     assert(NULL != mutex);
     mtx_unlock(&mutex->handle);
@@ -280,7 +280,7 @@ struct woort_RecursiveMutex
     mtx_t handle;
 };
 
-WOORT_NODISCARD bool woort_recursive_mutex_create(woort_RecursiveMutex** out_mutex)
+WOORT_NODISCARD bool _woort_recursive_mutex_create(woort_RecursiveMutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -301,26 +301,26 @@ WOORT_NODISCARD bool woort_recursive_mutex_create(woort_RecursiveMutex** out_mut
     return true;
 }
 
-void woort_recursive_mutex_destroy(woort_RecursiveMutex* mutex)
+void _woort_recursive_mutex_destroy(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     mtx_destroy(&mutex->handle);
     free(mutex);
 }
 
-void woort_recursive_mutex_lock(woort_RecursiveMutex* mutex)
+void _woort_recursive_mutex_lock(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     mtx_lock(&mutex->handle);
 }
 
-WOORT_NODISCARD bool woort_recursive_mutex_trylock(woort_RecursiveMutex* mutex)
+WOORT_NODISCARD bool _woort_recursive_mutex_trylock(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     return mtx_trylock(&mutex->handle) == thrd_success;
 }
 
-void woort_recursive_mutex_unlock(woort_RecursiveMutex* mutex)
+void _woort_recursive_mutex_unlock(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     mtx_unlock(&mutex->handle);
@@ -333,7 +333,7 @@ struct woort_TimeRecursiveMutex
     mtx_t handle;
 };
 
-WOORT_NODISCARD bool woort_time_recursive_mutex_create(woort_TimeRecursiveMutex** out_mutex)
+WOORT_NODISCARD bool _woort_time_recursive_mutex_create(woort_TimeRecursiveMutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -354,30 +354,30 @@ WOORT_NODISCARD bool woort_time_recursive_mutex_create(woort_TimeRecursiveMutex*
     return true;
 }
 
-void woort_time_recursive_mutex_destroy(woort_TimeRecursiveMutex* mutex)
+void _woort_time_recursive_mutex_destroy(woort_TimeRecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     mtx_destroy(&mutex->handle);
     free(mutex);
 }
 
-WOORT_NODISCARD bool woort_time_recursive_mutex_lock(woort_TimeRecursiveMutex* mutex)
+WOORT_NODISCARD bool _woort_time_recursive_mutex_lock(woort_TimeRecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     return mtx_lock(&mutex->handle) == thrd_success;
 }
 
-WOORT_NODISCARD bool woort_time_recursive_mutex_trylock(woort_TimeRecursiveMutex* mutex, uint32_t timeout_ms)
+WOORT_NODISCARD bool _woort_time_recursive_mutex_trylock(woort_TimeRecursiveMutex* mutex, uint32_t timeout_ms)
 {
     assert(NULL != mutex);
 
     struct timespec ts;
-    _woort_get_abs_timeout(&ts, timeout_ms);
+    _get_abs_timeout(&ts, timeout_ms);
 
     return mtx_timedlock(&mutex->handle, &ts) == thrd_success;
 }
 
-void woort_time_recursive_mutex_unlock(woort_TimeRecursiveMutex* mutex)
+void _woort_time_recursive_mutex_unlock(woort_TimeRecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     mtx_unlock(&mutex->handle);
@@ -390,7 +390,7 @@ struct woort_ConditionVariable
     cnd_t handle;
 };
 
-WOORT_NODISCARD bool woort_condition_variable_create(woort_ConditionVariable** out_cv)
+WOORT_NODISCARD bool _woort_condition_variable_create(woort_ConditionVariable** out_cv)
 {
     assert(NULL != out_cv);
 
@@ -411,38 +411,38 @@ WOORT_NODISCARD bool woort_condition_variable_create(woort_ConditionVariable** o
     return true;
 }
 
-void woort_condition_variable_destroy(woort_ConditionVariable* cv)
+void _woort_condition_variable_destroy(woort_ConditionVariable* cv)
 {
     assert(NULL != cv);
     cnd_destroy(&cv->handle);
     free(cv);
 }
 
-void woort_condition_variable_wait(woort_ConditionVariable* cv, woort_Mutex* mutex)
+void _woort_condition_variable_wait(woort_ConditionVariable* cv, woort_Mutex* mutex)
 {
     assert(NULL != cv);
     assert(NULL != mutex);
     cnd_wait(&cv->handle, &mutex->handle);
 }
 
-WOORT_NODISCARD bool woort_condition_variable_timed_wait(woort_ConditionVariable* cv, woort_Mutex* mutex, uint32_t timeout_ms)
+WOORT_NODISCARD bool _woort_condition_variable_timed_wait(woort_ConditionVariable* cv, woort_Mutex* mutex, uint32_t timeout_ms)
 {
     assert(NULL != cv);
     assert(NULL != mutex);
 
     struct timespec ts;
-    _woort_get_abs_timeout(&ts, timeout_ms);
+    _get_abs_timeout(&ts, timeout_ms);
 
     return cnd_timedwait(&cv->handle, &mutex->handle, &ts) == thrd_success;
 }
 
-void woort_condition_variable_signal(woort_ConditionVariable* cv)
+void _woort_condition_variable_signal(woort_ConditionVariable* cv)
 {
     assert(NULL != cv);
     cnd_signal(&cv->handle);
 }
 
-void woort_condition_variable_broadcast(woort_ConditionVariable* cv)
+void _woort_condition_variable_broadcast(woort_ConditionVariable* cv)
 {
     assert(NULL != cv);
     cnd_broadcast(&cv->handle);
@@ -468,14 +468,14 @@ struct woort_Thread
     woort_ThreadData* data;
 };
 
-WOORT_NODISCARD static DWORD WINAPI _woort_thread_entry_win32(LPVOID arg)
+WOORT_NODISCARD static DWORD WINAPI _thread_entry_win32(LPVOID arg)
 {
     woort_ThreadData* data = (woort_ThreadData*)arg;
     data->job(data->user_data);
     return 0;
 }
 
-WOORT_NODISCARD bool woort_thread_start(
+WOORT_NODISCARD bool _woort_thread_start(
     woort_ThreadJobFunc job,
     void* user_data,
     woort_Thread** out_thread)
@@ -504,7 +504,7 @@ WOORT_NODISCARD bool woort_thread_start(
     thread->handle = CreateThread(
         NULL,                       /* default security attributes */
         0,                          /* default stack size */
-        _woort_thread_entry_win32,  /* thread function */
+        _thread_entry_win32,  /* thread function */
         thread->data,               /* argument to thread function */
         0,                          /* default creation flags */
         NULL);                      /* don't need thread ID */
@@ -520,7 +520,7 @@ WOORT_NODISCARD bool woort_thread_start(
     return true;
 }
 
-void woort_thread_join(woort_Thread* thread)
+void _woort_thread_join(woort_Thread* thread)
 {
     assert(NULL != thread);
 
@@ -536,12 +536,12 @@ void woort_thread_join(woort_Thread* thread)
     free(thread);
 }
 
-void woort_thread_sleep_ms(uint32_t ms)
+void _woort_thread_sleep_ms(uint32_t ms)
 {
     Sleep((DWORD)ms);
 }
 
-void woort_thread_yield(void)
+void _woort_thread_yield(void)
 {
     SwitchToThread();
 }
@@ -553,7 +553,7 @@ struct woort_Mutex
     SRWLOCK lock;
 };
 
-WOORT_NODISCARD bool woort_mutex_create(woort_Mutex** out_mutex)
+WOORT_NODISCARD bool _woort_mutex_create(woort_Mutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -570,26 +570,26 @@ WOORT_NODISCARD bool woort_mutex_create(woort_Mutex** out_mutex)
     return true;
 }
 
-void woort_mutex_destroy(woort_Mutex* mutex)
+void _woort_mutex_destroy(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     /* SRWLock does not need explicit destruction */
     free(mutex);
 }
 
-void woort_mutex_lock(woort_Mutex* mutex)
+void _woort_mutex_lock(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     AcquireSRWLockExclusive(&mutex->lock);
 }
 
-WOORT_NODISCARD bool woort_mutex_trylock(woort_Mutex* mutex)
+WOORT_NODISCARD bool _woort_mutex_trylock(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     return TryAcquireSRWLockExclusive(&mutex->lock) != 0;
 }
 
-void woort_mutex_unlock(woort_Mutex* mutex)
+void _woort_mutex_unlock(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     ReleaseSRWLockExclusive(&mutex->lock);
@@ -608,7 +608,7 @@ struct woort_TimeMutex
     HANDLE event;
 };
 
-WOORT_NODISCARD bool woort_time_mutex_create(woort_TimeMutex** out_mutex)
+WOORT_NODISCARD bool _woort_time_mutex_create(woort_TimeMutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -632,7 +632,7 @@ WOORT_NODISCARD bool woort_time_mutex_create(woort_TimeMutex** out_mutex)
     return true;
 }
 
-void woort_time_mutex_destroy(woort_TimeMutex* mutex)
+void _woort_time_mutex_destroy(woort_TimeMutex* mutex)
 {
     assert(NULL != mutex);
     DeleteCriticalSection(&mutex->cs);
@@ -640,14 +640,14 @@ void woort_time_mutex_destroy(woort_TimeMutex* mutex)
     free(mutex);
 }
 
-void woort_time_mutex_lock(woort_TimeMutex* mutex)
+void _woort_time_mutex_lock(woort_TimeMutex* mutex)
 {
     assert(NULL != mutex);
     WaitForSingleObject(mutex->event, INFINITE);
     EnterCriticalSection(&mutex->cs);
 }
 
-WOORT_NODISCARD bool woort_time_mutex_trylock(woort_TimeMutex* mutex, uint32_t timeout_ms)
+WOORT_NODISCARD bool _woort_time_mutex_trylock(woort_TimeMutex* mutex, uint32_t timeout_ms)
 {
     assert(NULL != mutex);
 
@@ -660,7 +660,7 @@ WOORT_NODISCARD bool woort_time_mutex_trylock(woort_TimeMutex* mutex, uint32_t t
     return false;
 }
 
-void woort_time_mutex_unlock(woort_TimeMutex* mutex)
+void _woort_time_mutex_unlock(woort_TimeMutex* mutex)
 {
     assert(NULL != mutex);
     LeaveCriticalSection(&mutex->cs);
@@ -674,7 +674,7 @@ struct woort_RecursiveMutex
     CRITICAL_SECTION cs;
 };
 
-WOORT_NODISCARD bool woort_recursive_mutex_create(woort_RecursiveMutex** out_mutex)
+WOORT_NODISCARD bool _woort_recursive_mutex_create(woort_RecursiveMutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -691,26 +691,26 @@ WOORT_NODISCARD bool woort_recursive_mutex_create(woort_RecursiveMutex** out_mut
     return true;
 }
 
-void woort_recursive_mutex_destroy(woort_RecursiveMutex* mutex)
+void _woort_recursive_mutex_destroy(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     DeleteCriticalSection(&mutex->cs);
     free(mutex);
 }
 
-void woort_recursive_mutex_lock(woort_RecursiveMutex* mutex)
+void _woort_recursive_mutex_lock(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     EnterCriticalSection(&mutex->cs);
 }
 
-WOORT_NODISCARD bool woort_recursive_mutex_trylock(woort_RecursiveMutex* mutex)
+WOORT_NODISCARD bool _woort_recursive_mutex_trylock(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     return TryEnterCriticalSection(&mutex->cs) != 0;
 }
 
-void woort_recursive_mutex_unlock(woort_RecursiveMutex* mutex)
+void _woort_recursive_mutex_unlock(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     LeaveCriticalSection(&mutex->cs);
@@ -726,7 +726,7 @@ struct woort_TimeRecursiveMutex
     int lock_count;
 };
 
-WOORT_NODISCARD bool woort_time_recursive_mutex_create(woort_TimeRecursiveMutex** out_mutex)
+WOORT_NODISCARD bool _woort_time_recursive_mutex_create(woort_TimeRecursiveMutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -752,7 +752,7 @@ WOORT_NODISCARD bool woort_time_recursive_mutex_create(woort_TimeRecursiveMutex*
     return true;
 }
 
-void woort_time_recursive_mutex_destroy(woort_TimeRecursiveMutex* mutex)
+void _woort_time_recursive_mutex_destroy(woort_TimeRecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     DeleteCriticalSection(&mutex->cs);
@@ -760,7 +760,7 @@ void woort_time_recursive_mutex_destroy(woort_TimeRecursiveMutex* mutex)
     free(mutex);
 }
 
-WOORT_NODISCARD bool woort_time_recursive_mutex_lock(woort_TimeRecursiveMutex* mutex)
+WOORT_NODISCARD bool _woort_time_recursive_mutex_lock(woort_TimeRecursiveMutex* mutex)
 {
     assert(NULL != mutex);
 
@@ -785,7 +785,7 @@ WOORT_NODISCARD bool woort_time_recursive_mutex_lock(woort_TimeRecursiveMutex* m
     return true;
 }
 
-WOORT_NODISCARD bool woort_time_recursive_mutex_trylock(woort_TimeRecursiveMutex* mutex, uint32_t timeout_ms)
+WOORT_NODISCARD bool _woort_time_recursive_mutex_trylock(woort_TimeRecursiveMutex* mutex, uint32_t timeout_ms)
 {
     assert(NULL != mutex);
 
@@ -814,7 +814,7 @@ WOORT_NODISCARD bool woort_time_recursive_mutex_trylock(woort_TimeRecursiveMutex
     return true;
 }
 
-void woort_time_recursive_mutex_unlock(woort_TimeRecursiveMutex* mutex)
+void _woort_time_recursive_mutex_unlock(woort_TimeRecursiveMutex* mutex)
 {
     assert(NULL != mutex);
 
@@ -838,7 +838,7 @@ struct woort_ConditionVariable
     CONDITION_VARIABLE cv;
 };
 
-WOORT_NODISCARD bool woort_condition_variable_create(woort_ConditionVariable** out_cv)
+WOORT_NODISCARD bool _woort_condition_variable_create(woort_ConditionVariable** out_cv)
 {
     assert(NULL != out_cv);
 
@@ -855,34 +855,34 @@ WOORT_NODISCARD bool woort_condition_variable_create(woort_ConditionVariable** o
     return true;
 }
 
-void woort_condition_variable_destroy(woort_ConditionVariable* cv)
+void _woort_condition_variable_destroy(woort_ConditionVariable* cv)
 {
     assert(NULL != cv);
     /* CONDITION_VARIABLE does not need explicit destruction */
     free(cv);
 }
 
-void woort_condition_variable_wait(woort_ConditionVariable* cv, woort_Mutex* mutex)
+void _woort_condition_variable_wait(woort_ConditionVariable* cv, woort_Mutex* mutex)
 {
     assert(NULL != cv);
     assert(NULL != mutex);
     SleepConditionVariableSRW(&cv->cv, &mutex->lock, INFINITE, 0);
 }
 
-WOORT_NODISCARD bool woort_condition_variable_timed_wait(woort_ConditionVariable* cv, woort_Mutex* mutex, uint32_t timeout_ms)
+WOORT_NODISCARD bool _woort_condition_variable_timed_wait(woort_ConditionVariable* cv, woort_Mutex* mutex, uint32_t timeout_ms)
 {
     assert(NULL != cv);
     assert(NULL != mutex);
     return SleepConditionVariableSRW(&cv->cv, &mutex->lock, (DWORD)timeout_ms, 0) != 0;
 }
 
-void woort_condition_variable_signal(woort_ConditionVariable* cv)
+void _woort_condition_variable_signal(woort_ConditionVariable* cv)
 {
     assert(NULL != cv);
     WakeConditionVariable(&cv->cv);
 }
 
-void woort_condition_variable_broadcast(woort_ConditionVariable* cv)
+void _woort_condition_variable_broadcast(woort_ConditionVariable* cv)
 {
     assert(NULL != cv);
     WakeAllConditionVariable(&cv->cv);
@@ -908,14 +908,14 @@ struct woort_Thread
     woort_ThreadData* data;
 };
 
-WOORT_NODISCARD static void* _woort_thread_entry_pthread(void* arg)
+WOORT_NODISCARD static void* _thread_entry_pthread(void* arg)
 {
     woort_ThreadData* data = (woort_ThreadData*)arg;
     data->job(data->user_data);
     return NULL;
 }
 
-WOORT_NODISCARD bool woort_thread_start(
+WOORT_NODISCARD bool _woort_thread_start(
     woort_ThreadJobFunc job,
     void* user_data,
     woort_Thread** out_thread)
@@ -941,7 +941,7 @@ WOORT_NODISCARD bool woort_thread_start(
     thread->data->job = job;
     thread->data->user_data = user_data;
 
-    if (pthread_create(&thread->handle, NULL, _woort_thread_entry_pthread, thread->data) != 0)
+    if (pthread_create(&thread->handle, NULL, _thread_entry_pthread, thread->data) != 0)
     {
         free(thread->data);
         free(thread);
@@ -952,7 +952,7 @@ WOORT_NODISCARD bool woort_thread_start(
     return true;
 }
 
-void woort_thread_join(woort_Thread* thread)
+void _woort_thread_join(woort_Thread* thread)
 {
     assert(NULL != thread);
 
@@ -967,7 +967,7 @@ void woort_thread_join(woort_Thread* thread)
     free(thread);
 }
 
-void woort_thread_sleep_ms(uint32_t ms)
+void _woort_thread_sleep_ms(uint32_t ms)
 {
     struct timespec ts;
     ts.tv_sec = ms / 1000;
@@ -975,7 +975,7 @@ void woort_thread_sleep_ms(uint32_t ms)
     nanosleep(&ts, NULL);
 }
 
-void woort_thread_yield(void)
+void _woort_thread_yield(void)
 {
     sched_yield();
 }
@@ -987,7 +987,7 @@ struct woort_Mutex
     pthread_mutex_t handle;
 };
 
-WOORT_NODISCARD bool woort_mutex_create(woort_Mutex** out_mutex)
+WOORT_NODISCARD bool _woort_mutex_create(woort_Mutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -1008,26 +1008,26 @@ WOORT_NODISCARD bool woort_mutex_create(woort_Mutex** out_mutex)
     return true;
 }
 
-void woort_mutex_destroy(woort_Mutex* mutex)
+void _woort_mutex_destroy(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_destroy(&mutex->handle);
     free(mutex);
 }
 
-void woort_mutex_lock(woort_Mutex* mutex)
+void _woort_mutex_lock(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_lock(&mutex->handle);
 }
 
-WOORT_NODISCARD bool woort_mutex_trylock(woort_Mutex* mutex)
+WOORT_NODISCARD bool _woort_mutex_trylock(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     return pthread_mutex_trylock(&mutex->handle) == 0;
 }
 
-void woort_mutex_unlock(woort_Mutex* mutex)
+void _woort_mutex_unlock(woort_Mutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_unlock(&mutex->handle);
@@ -1040,7 +1040,7 @@ struct woort_TimeMutex
     pthread_mutex_t handle;
 };
 
-static void _woort_get_abs_timeout(struct timespec* ts, uint32_t timeout_ms)
+static void _get_abs_timeout(struct timespec* ts, uint32_t timeout_ms)
 {
 #if defined(WOORT_PLATFORM_OS_APPLE)
     struct timeval tv;
@@ -1059,7 +1059,7 @@ static void _woort_get_abs_timeout(struct timespec* ts, uint32_t timeout_ms)
     }
 }
 
-WOORT_NODISCARD bool woort_time_mutex_create(woort_TimeMutex** out_mutex)
+WOORT_NODISCARD bool _woort_time_mutex_create(woort_TimeMutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -1080,20 +1080,20 @@ WOORT_NODISCARD bool woort_time_mutex_create(woort_TimeMutex** out_mutex)
     return true;
 }
 
-void woort_time_mutex_destroy(woort_TimeMutex* mutex)
+void _woort_time_mutex_destroy(woort_TimeMutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_destroy(&mutex->handle);
     free(mutex);
 }
 
-void woort_time_mutex_lock(woort_TimeMutex* mutex)
+void _woort_time_mutex_lock(woort_TimeMutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_lock(&mutex->handle);
 }
 
-WOORT_NODISCARD bool woort_time_mutex_trylock(woort_TimeMutex* mutex, uint32_t timeout_ms)
+WOORT_NODISCARD bool _woort_time_mutex_trylock(woort_TimeMutex* mutex, uint32_t timeout_ms)
 {
     assert(NULL != mutex);
 
@@ -1113,12 +1113,12 @@ WOORT_NODISCARD bool woort_time_mutex_trylock(woort_TimeMutex* mutex, uint32_t t
     return pthread_mutex_trylock(&mutex->handle) == 0;
 #else
     struct timespec ts;
-    _woort_get_abs_timeout(&ts, timeout_ms);
+    _get_abs_timeout(&ts, timeout_ms);
     return pthread_mutex_timedlock(&mutex->handle, &ts) == 0;
 #endif
 }
 
-void woort_time_mutex_unlock(woort_TimeMutex* mutex)
+void _woort_time_mutex_unlock(woort_TimeMutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_unlock(&mutex->handle);
@@ -1131,7 +1131,7 @@ struct woort_RecursiveMutex
     pthread_mutex_t handle;
 };
 
-WOORT_NODISCARD bool woort_recursive_mutex_create(woort_RecursiveMutex** out_mutex)
+WOORT_NODISCARD bool _woort_recursive_mutex_create(woort_RecursiveMutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -1158,26 +1158,26 @@ WOORT_NODISCARD bool woort_recursive_mutex_create(woort_RecursiveMutex** out_mut
     return true;
 }
 
-void woort_recursive_mutex_destroy(woort_RecursiveMutex* mutex)
+void _woort_recursive_mutex_destroy(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_destroy(&mutex->handle);
     free(mutex);
 }
 
-void woort_recursive_mutex_lock(woort_RecursiveMutex* mutex)
+void _woort_recursive_mutex_lock(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_lock(&mutex->handle);
 }
 
-WOORT_NODISCARD bool woort_recursive_mutex_trylock(woort_RecursiveMutex* mutex)
+WOORT_NODISCARD bool _woort_recursive_mutex_trylock(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     return pthread_mutex_trylock(&mutex->handle) == 0;
 }
 
-void woort_recursive_mutex_unlock(woort_RecursiveMutex* mutex)
+void _woort_recursive_mutex_unlock(woort_RecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_unlock(&mutex->handle);
@@ -1190,7 +1190,7 @@ struct woort_TimeRecursiveMutex
     pthread_mutex_t handle;
 };
 
-WOORT_NODISCARD bool woort_time_recursive_mutex_create(woort_TimeRecursiveMutex** out_mutex)
+WOORT_NODISCARD bool _woort_time_recursive_mutex_create(woort_TimeRecursiveMutex** out_mutex)
 {
     assert(NULL != out_mutex);
 
@@ -1217,20 +1217,20 @@ WOORT_NODISCARD bool woort_time_recursive_mutex_create(woort_TimeRecursiveMutex*
     return true;
 }
 
-void woort_time_recursive_mutex_destroy(woort_TimeRecursiveMutex* mutex)
+void _woort_time_recursive_mutex_destroy(woort_TimeRecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_destroy(&mutex->handle);
     free(mutex);
 }
 
-WOORT_NODISCARD bool woort_time_recursive_mutex_lock(woort_TimeRecursiveMutex* mutex)
+WOORT_NODISCARD bool _woort_time_recursive_mutex_lock(woort_TimeRecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     return pthread_mutex_lock(&mutex->handle) == 0;
 }
 
-WOORT_NODISCARD bool woort_time_recursive_mutex_trylock(woort_TimeRecursiveMutex* mutex, uint32_t timeout_ms)
+WOORT_NODISCARD bool _woort_time_recursive_mutex_trylock(woort_TimeRecursiveMutex* mutex, uint32_t timeout_ms)
 {
     assert(NULL != mutex);
 
@@ -1250,12 +1250,12 @@ WOORT_NODISCARD bool woort_time_recursive_mutex_trylock(woort_TimeRecursiveMutex
     return pthread_mutex_trylock(&mutex->handle) == 0;
 #else
     struct timespec ts;
-    _woort_get_abs_timeout(&ts, timeout_ms);
+    _get_abs_timeout(&ts, timeout_ms);
     return pthread_mutex_timedlock(&mutex->handle, &ts) == 0;
 #endif
 }
 
-void woort_time_recursive_mutex_unlock(woort_TimeRecursiveMutex* mutex)
+void _woort_time_recursive_mutex_unlock(woort_TimeRecursiveMutex* mutex)
 {
     assert(NULL != mutex);
     pthread_mutex_unlock(&mutex->handle);
@@ -1268,7 +1268,7 @@ struct woort_ConditionVariable
     pthread_cond_t handle;
 };
 
-WOORT_NODISCARD bool woort_condition_variable_create(woort_ConditionVariable** out_cv)
+WOORT_NODISCARD bool _woort_condition_variable_create(woort_ConditionVariable** out_cv)
 {
     assert(NULL != out_cv);
 
@@ -1289,38 +1289,38 @@ WOORT_NODISCARD bool woort_condition_variable_create(woort_ConditionVariable** o
     return true;
 }
 
-void woort_condition_variable_destroy(woort_ConditionVariable* cv)
+void _woort_condition_variable_destroy(woort_ConditionVariable* cv)
 {
     assert(NULL != cv);
     pthread_cond_destroy(&cv->handle);
     free(cv);
 }
 
-void woort_condition_variable_wait(woort_ConditionVariable* cv, woort_Mutex* mutex)
+void _woort_condition_variable_wait(woort_ConditionVariable* cv, woort_Mutex* mutex)
 {
     assert(NULL != cv);
     assert(NULL != mutex);
     pthread_cond_wait(&cv->handle, &mutex->handle);
 }
 
-WOORT_NODISCARD bool woort_condition_variable_timed_wait(woort_ConditionVariable* cv, woort_Mutex* mutex, uint32_t timeout_ms)
+WOORT_NODISCARD bool _woort_condition_variable_timed_wait(woort_ConditionVariable* cv, woort_Mutex* mutex, uint32_t timeout_ms)
 {
     assert(NULL != cv);
     assert(NULL != mutex);
 
     struct timespec ts;
-    _woort_get_abs_timeout(&ts, timeout_ms);
+    _get_abs_timeout(&ts, timeout_ms);
 
     return pthread_cond_timedwait(&cv->handle, &mutex->handle, &ts) == 0;
 }
 
-void woort_condition_variable_signal(woort_ConditionVariable* cv)
+void _woort_condition_variable_signal(woort_ConditionVariable* cv)
 {
     assert(NULL != cv);
     pthread_cond_signal(&cv->handle);
 }
 
-void woort_condition_variable_broadcast(woort_ConditionVariable* cv)
+void _woort_condition_variable_broadcast(woort_ConditionVariable* cv)
 {
     assert(NULL != cv);
     pthread_cond_broadcast(&cv->handle);

@@ -92,7 +92,7 @@ WOORT_NODISCARD bool _woort_WAIPO_trace_to_depth(
     woort_WAIPO_Debugger_FrameId target_depth,
     /* OPTIONAL */ woort_VMRuntime_TraceCallstack* out_trace);
 
-WOORT_NODISCARD woort_WAIPO_TrapEndBehavior woort_WAIPO_Debugger_process_cmdline(
+WOORT_NODISCARD woort_WAIPO_TrapEndBehavior _woort_WAIPO_Debugger_process_cmdline(
     woort_WAIPO_Debugger* debugger_instance, woort_VMRuntime* vm);
 
 void _woort_WAIPO_print_value(woort_DynBox boxed, bool is_fuzzy);

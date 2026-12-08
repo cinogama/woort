@@ -14,7 +14,7 @@ Public API implementations (formerly woomem.cpp).
 #include <string.h>
 #include <stdlib.h>
 
-WOORT_NODISCARD bool woort_mem_init(
+WOORT_NODISCARD bool _woort_mem_init(
     size_t reserved_chunk_size,
     woort_mem_GCCallback gc_callback_at_begin,
     woort_mem_GCCallback gc_callback_at_stop_marking,
@@ -26,9 +26,9 @@ WOORT_NODISCARD bool woort_mem_init(
 {
     assert(g_woort_mem_gc == NULL);
 
-    if (woort_mem_global_context_init(reserved_chunk_size))
+    if (_woort_mem_global_context_init(reserved_chunk_size))
     {
-        g_woort_mem_gc = woort_mem_gc_create(
+        g_woort_mem_gc = _woort_mem_gc_create(
             0,
             gc_callback_at_begin,
             gc_callback_at_stop_marking,
@@ -40,30 +40,30 @@ WOORT_NODISCARD bool woort_mem_init(
         if (g_woort_mem_gc != NULL)
             return true;
 
-        woort_mem_global_context_deinit();
+        _woort_mem_global_context_deinit();
     }
     return false;
 }
 
-void woort_mem_shutdown(void)
+void _woort_mem_shutdown(void)
 {
     assert(g_woort_mem_gc != NULL);
 
-    woort_mem_gc_destroy(g_woort_mem_gc);
+    _woort_mem_gc_destroy(g_woort_mem_gc);
     g_woort_mem_gc = NULL;
 
-    woort_mem_global_context_deinit();
+    _woort_mem_global_context_deinit();
 }
 
 /* ====================================================================== */
 
-void woort_mem_trigger_gc(bool async)
+void _woort_mem_trigger_gc(bool async)
 {
     assert(g_woort_mem_gc != NULL);
-    woort_mem_gc_trigger_gc(g_woort_mem_gc, async);
+    _woort_mem_gc_trigger_gc(g_woort_mem_gc, async);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_allocate_begin(size_t size)
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_allocate_begin(size_t size)
 {
     assert(g_woort_mem_gc != NULL);
 
@@ -74,13 +74,13 @@ WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_allocate_begin(size_t size)
 
     if (size <= WOORT_MEM_MAX_IN_PAGE_UNIT_SIZE)
     {
-        return woort_mem_tpc_pick_unit_in_page(
-            &woort_mem_get_thread_context()->m_thread_page_collection,
+        return _woort_mem_tpc_pick_unit_in_page(
+            &_woort_mem_get_thread_context()->m_thread_page_collection,
             size);
     }
 
     woort_mem_PageHead* const huge_unit_page =
-        woort_mem_global_context_allocate_huge_page(
+        _woort_mem_global_context_allocate_huge_page(
             sizeof(woort_mem_PageHead)
             + sizeof(woort_mem_UnitHead)
             + size);
@@ -97,12 +97,12 @@ WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_allocate_begin(size_t size)
         WOORT_MEM_UNIT_LIFE_PENDING,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-    woort_mem_global_context_add_new_page_into_chain(huge_unit_page);
+    _woort_mem_global_context_add_new_page_into_chain(huge_unit_page);
 
     return huge_unit_head + 1;
 }
 
-void woort_mem_allocate_end(void* p, int attrib)
+void _woort_mem_allocate_end(void* p, int attrib)
 {
     woort_mem_UnitHead* const unit_head =
         (woort_mem_UnitHead*)p - 1;
@@ -116,24 +116,24 @@ void woort_mem_allocate_end(void* p, int attrib)
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 }
 
-void woort_mem_allocate_end_as_root(void* p, int attrib)
+void _woort_mem_allocate_end_as_root(void* p, int attrib)
 {
     woort_mem_UnitHead* const unit_head =
         (woort_mem_UnitHead*)p - 1;
 
-    woort_mem_gc_register_root_unit_head(g_woort_mem_gc, unit_head);
-    woort_mem_allocate_end(p, attrib);
+    _woort_mem_gc_register_root_unit_head(g_woort_mem_gc, unit_head);
+    _woort_mem_allocate_end(p, attrib);
 }
 
-void woort_mem_remove_from_root_set(void* p)
+void _woort_mem_remove_from_root_set(void* p)
 {
     woort_mem_UnitHead* const unit_head =
         (woort_mem_UnitHead*)p - 1;
 
-    woort_mem_gc_unregister_root_unit_head(g_woort_mem_gc, unit_head);
+    _woort_mem_gc_unregister_root_unit_head(g_woort_mem_gc, unit_head);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_reallocate(void* ptr, size_t size)
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_reallocate(void* ptr, size_t size)
 {
     assert(ptr != NULL);
 
@@ -141,29 +141,29 @@ WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_reallocate(void* ptr, size_t size
         (woort_mem_UnitHead*)ptr - 1;
 
     const size_t existed_unit_available_space =
-        woort_mem_unit_get_available_size(unit_head);
+        _woort_mem_unit_get_available_size(unit_head);
 
     if (size <= existed_unit_available_space)
         return ptr;
 
-    void* new_ptr = woort_mem_allocate_begin(size);
+    void* new_ptr = _woort_mem_allocate_begin(size);
     if (new_ptr == NULL)
         return NULL;
 
     memcpy(new_ptr, ptr, existed_unit_available_space);
 
-    woort_mem_allocate_end(new_ptr, unit_head->m_attribute);
+    _woort_mem_allocate_end(new_ptr, unit_head->m_attribute);
 
     return new_ptr;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid)
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid)
 {
     if (ptr_may_invalid == NULL)
         return NULL;
 
     woort_mem_PageHead* const page_head =
-        woort_mem_chunk_validate(
+        _woort_mem_chunk_validate(
             &g_woort_mem_global_context.m_chunk, ptr_may_invalid);
 
     if (page_head != NULL
@@ -211,65 +211,65 @@ WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_validate_addr(/* OPTIONAL */ void
     return NULL;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ void* woort_mem_validate_addr_head(
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr_head(
     /* OPTIONAL */ void* ptr_may_invalid)
 {
     if (((intptr_t)ptr_may_invalid & 0b0111) == 0)
     {
-        return woort_mem_validate_addr(ptr_may_invalid);
+        return _woort_mem_validate_addr(ptr_may_invalid);
     }
     return NULL;
 }
 
-WOORT_NODISCARD size_t woort_mem_get_capacity_of_addr_head(const void* ptr)
+WOORT_NODISCARD size_t _woort_mem_get_capacity_of_addr_head(const void* ptr)
 {
-    return woort_mem_unit_get_available_size((woort_mem_UnitHead*)ptr - 1);
+    return _woort_mem_unit_get_available_size((woort_mem_UnitHead*)ptr - 1);
 }
 
-void woort_mem_mark_unit_head(/* OPTIONAL */ void* ptr_head_may_null)
+void _woort_mem_mark_unit_head(/* OPTIONAL */ void* ptr_head_may_null)
 {
     if (ptr_head_may_null != NULL)
     {
         woort_mem_GCWorker* const worker =
-            woort_mem_get_thread_context()->m_gc_marking_context;
+            _woort_mem_get_thread_context()->m_gc_marking_context;
         if (worker != NULL)
-            woort_mem_gcworker_mark_unit_to_gray(
+            _woort_mem_gcworker_mark_unit_to_gray(
                 worker,
                 (woort_mem_UnitHead*)ptr_head_may_null - 1);
     }
 }
 
-void woort_mem_mark_fuzzy_unit(/* OPTIONAL */ void* ptr_may_invalid_or_null)
+void _woort_mem_mark_fuzzy_unit(/* OPTIONAL */ void* ptr_may_invalid_or_null)
 {
-    woort_mem_mark_unit_head(
-        woort_mem_validate_addr(ptr_may_invalid_or_null));
+    _woort_mem_mark_unit_head(
+        _woort_mem_validate_addr(ptr_may_invalid_or_null));
 }
 
-void woort_mem_mark_fuzzy_unit_head(/* OPTIONAL */ void* ptr_head_may_invalid_null)
+void _woort_mem_mark_fuzzy_unit_head(/* OPTIONAL */ void* ptr_head_may_invalid_null)
 {
-    woort_mem_mark_unit_head(
-        woort_mem_validate_addr_head(ptr_head_may_invalid_null));
+    _woort_mem_mark_unit_head(
+        _woort_mem_validate_addr_head(ptr_head_may_invalid_null));
 }
 
-void woort_mem_mark_root_unit_head(/* OPTIONAL */ void* ptr_head_may_null)
+void _woort_mem_mark_root_unit_head(/* OPTIONAL */ void* ptr_head_may_null)
 {
     if (ptr_head_may_null != NULL)
     {
-        woort_mem_gc_mark_root_unit_to_gray(
+        _woort_mem_gc_mark_root_unit_to_gray(
             g_woort_mem_gc,
             (woort_mem_UnitHead*)ptr_head_may_null - 1);
     }
 }
 
-void woort_mem_mark_root_fuzzy_unit(/* OPTIONAL */ void* ptr_may_invalid_or_null)
+void _woort_mem_mark_root_fuzzy_unit(/* OPTIONAL */ void* ptr_may_invalid_or_null)
 {
-    woort_mem_mark_root_unit_head(
-        woort_mem_validate_addr(ptr_may_invalid_or_null));
+    _woort_mem_mark_root_unit_head(
+        _woort_mem_validate_addr(ptr_may_invalid_or_null));
 }
 
-void woort_mem_mark_root_fuzzy_unit_head(
+void _woort_mem_mark_root_fuzzy_unit_head(
     /* OPTIONAL */ void* ptr_head_may_invalid_null)
 {
-    woort_mem_mark_root_unit_head(
-        woort_mem_validate_addr_head(ptr_head_may_invalid_null));
+    _woort_mem_mark_root_unit_head(
+        _woort_mem_validate_addr_head(ptr_head_may_invalid_null));
 }

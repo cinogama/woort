@@ -576,7 +576,7 @@ static const woort_ExternLibFunc _s_libwoort_woodyn_funcs[] = {
 #pragma GCC diagnostic pop
 #endif
 
-WOORT_NODISCARD bool woort_woodyn_init(void)
+WOORT_NODISCARD bool _woort_woodyn_init(void)
 {
     if (_s_libwoort_woodyn == NULL)
     {
@@ -591,7 +591,7 @@ WOORT_NODISCARD bool woort_woodyn_init(void)
     return true;
 }
 
-void woort_woodyn_shutdown(void)
+void _woort_woodyn_shutdown(void)
 {
     if (_s_libwoort_woodyn != NULL)
     {

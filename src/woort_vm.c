@@ -43,7 +43,7 @@ static const uint8_t WOORT_VM_SHRINK_EDGE_CEIL = 8;
 static const uint8_t WOORT_VM_SHRINK_EDGE_AFTER_GROW = 16;
 static const uint8_t WOORT_VM_SHRINK_GROWTH_FACTOR = 4;
 
-WOORT_NODISCARD static uint8_t _woort_shrink_edge_for_capacity(size_t capacity)
+WOORT_NODISCARD static uint8_t _shrink_edge_for_capacity(size_t capacity)
 {
     size_t ratio = capacity / WOORT_VM_DEFAULT_STACK_BEGIN_SIZE;
     uint8_t edge = 0;
@@ -59,7 +59,7 @@ WOORT_NODISCARD static uint8_t _woort_shrink_edge_for_capacity(size_t capacity)
     return edge;
 }
 
-WOORT_NODISCARD static size_t _woort_shrink_target_size(
+WOORT_NODISCARD static size_t _shrink_target_size(
     size_t used_stack_size, size_t current_stack_size)
 {
     size_t need = used_stack_size * WOORT_VM_SHRINK_GROWTH_FACTOR;
@@ -76,17 +76,17 @@ WOORT_NODISCARD static size_t _woort_shrink_target_size(
     return target;
 }
 
-static void _woort_VMRuntime_destroy(woort_VMRuntime* vm)
+static void _VMRuntime_destroy(woort_VMRuntime* vm)
 {
     /* Failed to create? check them if not exist. */
     if (vm->m_stack != NULL)
         free(vm->m_stack);
 
     if (vm->m_hangup_mx != NULL)
-        woort_mutex_destroy(vm->m_hangup_mx);
+        _woort_mutex_destroy(vm->m_hangup_mx);
 
     if (vm->m_hangup_cv != NULL)
-        woort_condition_variable_destroy(vm->m_hangup_cv);
+        _woort_condition_variable_destroy(vm->m_hangup_cv);
 
     free(vm);
 }
@@ -104,15 +104,15 @@ WOORT_NODISCARD bool woort_VMRuntime_create(woort_VMRuntime** out_vm)
     vm->m_is_weak = false;
     vm->m_jit_call_depth = 0;
 
-    if (!woort_mutex_create(&vm->m_hangup_mx))
+    if (!_woort_mutex_create(&vm->m_hangup_mx))
         vm->m_hangup_mx = NULL;
 
-    if (!woort_condition_variable_create(&vm->m_hangup_cv))
+    if (!_woort_condition_variable_create(&vm->m_hangup_cv))
         vm->m_hangup_cv = NULL;
 
     vm->m_shrink_stack_count = 0;
     vm->m_shrink_stack_edge =
-        _woort_shrink_edge_for_capacity(WOORT_VM_DEFAULT_STACK_BEGIN_SIZE);
+        _shrink_edge_for_capacity(WOORT_VM_DEFAULT_STACK_BEGIN_SIZE);
 
     /* Init stack state. */
     vm->m_stack =
@@ -139,7 +139,7 @@ WOORT_NODISCARD bool woort_VMRuntime_create(woort_VMRuntime** out_vm)
 
     woort_VMRuntime* const last = woort_VMRuntime_swap(NULL);
 
-    const bool r = woort_GC_register_root_vm(vm);
+    const bool r = _woort_GC_register_root_vm(vm);
 
     (void)woort_VMRuntime_swap(last);
     if (!r)
@@ -150,7 +150,7 @@ WOORT_NODISCARD bool woort_VMRuntime_create(woort_VMRuntime** out_vm)
     return true;
 
 _label_failed_to_init:
-    _woort_VMRuntime_destroy(vm);
+    _VMRuntime_destroy(vm);
     return false;
 }
 void woort_VMRuntime_destroy(woort_VMRuntime* vm)
@@ -158,8 +158,8 @@ void woort_VMRuntime_destroy(woort_VMRuntime* vm)
     /* 离开当前作用域避免 GC 死锁 */
     woort_VMRuntime* const last = woort_VMRuntime_swap(NULL);
 
-    woort_GC_unregister_root_vm(vm);
-    _woort_VMRuntime_destroy(vm);
+    _woort_GC_unregister_root_vm(vm);
+    _VMRuntime_destroy(vm);
 
     if (last != vm)
         (void)woort_VMRuntime_swap(last);
@@ -179,7 +179,7 @@ void woort_VMRuntime_weaken(woort_VMRuntime* vm)
 
 WOORT_NODISCARD bool _woort_VMRuntime_extern_stack(woort_VMRuntime* vm)
 {
-    while (woort_VMRuntime_request_set(
+    while (_woort_VMRuntime_request_set(
         vm,
         WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING))
         ; /* Wait until occupying finished. */
@@ -226,25 +226,25 @@ WOORT_NODISCARD bool _woort_VMRuntime_extern_stack(woort_VMRuntime* vm)
 
     } while (0);
 
-    (void)woort_VMRuntime_request_accept(
+    (void)_woort_VMRuntime_request_accept(
         vm,
         WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING);
 
     return extern_ok;
 }
 
-WOORT_NODISCARD static bool _woort_VMRuntime_shrink_stack(
+WOORT_NODISCARD static bool _VMRuntime_shrink_stack(
     woort_VMRuntime* vm)
 {
     const size_t current_stack_size = vm->m_stack_end - vm->m_stack;
     const size_t used_stack_size = vm->m_stack_end - vm->m_sp;
 
-    const size_t new_stack_size = _woort_shrink_target_size(
+    const size_t new_stack_size = _shrink_target_size(
         used_stack_size, current_stack_size);
     if (new_stack_size == 0)
         return false;
 
-    while (woort_VMRuntime_request_set(
+    while (_woort_VMRuntime_request_set(
         vm,
         WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING))
         ; /* Wait until occupying finished. */
@@ -254,7 +254,7 @@ WOORT_NODISCARD static bool _woort_VMRuntime_shrink_stack(
 
     if (new_stack == NULL)
     {
-        (void)woort_VMRuntime_request_accept(
+        (void)_woort_VMRuntime_request_accept(
             vm,
             WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING);
         return false;
@@ -275,50 +275,50 @@ WOORT_NODISCARD static bool _woort_VMRuntime_shrink_stack(
     vm->m_stack = new_stack;
     vm->m_stack_end = new_stack_end;
 
-    (void)woort_VMRuntime_request_accept(
+    (void)_woort_VMRuntime_request_accept(
         vm,
         WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING);
 
     return true;
 }
 
-WOORT_NODISCARD bool woort_VMRuntime_advise_shrink_stack(
+WOORT_NODISCARD bool _woort_VMRuntime_advise_shrink_stack(
     woort_VMRuntime* vm)
 {
     return ++vm->m_shrink_stack_count >= vm->m_shrink_stack_edge;
 }
 
-void woort_VMRuntime_decay_shrink_stack_count(
+void _woort_VMRuntime_decay_shrink_stack_count(
     woort_VMRuntime* vm)
 {
     if (vm->m_shrink_stack_count > 0)
         --vm->m_shrink_stack_count;
 }
 
-void woort_VMRuntime_hangup(woort_VMRuntime* vm)
+void _woort_VMRuntime_hangup(woort_VMRuntime* vm)
 {
-    woort_mutex_lock(vm->m_hangup_mx);
+    _woort_mutex_lock(vm->m_hangup_mx);
     ++vm->m_hangup_c;
     do
     {
         if (0 == vm->m_hangup_c)
             break;
 
-        woort_condition_variable_wait(vm->m_hangup_cv, vm->m_hangup_mx);
+        _woort_condition_variable_wait(vm->m_hangup_cv, vm->m_hangup_mx);
     } while (true);
-    woort_mutex_unlock(vm->m_hangup_mx);
+    _woort_mutex_unlock(vm->m_hangup_mx);
 }
 
-void woort_VMRuntime_wakeup(woort_VMRuntime* vm)
+void _woort_VMRuntime_wakeup(woort_VMRuntime* vm)
 {
-    woort_mutex_lock(vm->m_hangup_mx);
+    _woort_mutex_lock(vm->m_hangup_mx);
     do
     {
         --vm->m_hangup_c;
-        woort_condition_variable_signal(vm->m_hangup_cv);
+        _woort_condition_variable_signal(vm->m_hangup_cv);
 
     } while (0);
-    woort_mutex_unlock(vm->m_hangup_mx);
+    _woort_mutex_unlock(vm->m_hangup_mx);
 }
 
 WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_dispatch(
@@ -477,7 +477,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6(WOORT_OPCODE_STORE):
         {
             woort_Value src = rt_sb[(int8_t)WOORT_BYTECODE(C8, c)];
-            woort_GC_mixed_write_barrier_value(
+            _woort_GC_mixed_write_barrier_value(
                 &rt_env_data[WOORT_BYTECODE(MAB18, c)], src);
             break;
         }
@@ -494,7 +494,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDSTEX, 1):
         {
             woort_Value src = rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)];
-            woort_GC_mixed_write_barrier_value(
+            _woort_GC_mixed_write_barrier_value(
                 &rt_env_data[rt_ip[1]], src);
 
             rt_ip += 2;
@@ -510,7 +510,7 @@ _label_continue_execution:
         /* STOREPVALUE */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDSTEX, 3):
         {
-            woort_GC_mixed_write_barrier_value(
+            _woort_GC_mixed_write_barrier_value(
                 rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_pvalue,
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)]);
             break;
@@ -611,7 +611,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_POP, 2):
         {
             woort_Value src = *(++rt_sp);
-            woort_GC_mixed_write_barrier_value(
+            _woort_GC_mixed_write_barrier_value(
                 &rt_env_data[WOORT_BYTECODE(ABC24, c)], src);
 
             assert(rt_sp <= rt_sb);
@@ -621,7 +621,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_POP, 3):
         {
             woort_Value src = *(++rt_sp);
-            woort_GC_mixed_write_barrier_value(
+            _woort_GC_mixed_write_barrier_value(
                 &rt_env_data[rt_ip[1]], src);
 
             assert(rt_sp <= rt_sb);
@@ -648,7 +648,7 @@ _label_continue_execution:
         {
             const woort_Int int_val = rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_integer;
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_string =
-                woort_GCString_from_integer(int_val);
+                _woort_GCString_from_integer(int_val);
             break;
         }
         /* ITOSLD */
@@ -656,7 +656,7 @@ _label_continue_execution:
         {
             const woort_Int int_val = rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_integer;
             rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string =
-                woort_GCString_from_integer(int_val);
+                _woort_GCString_from_integer(int_val);
             break;
         }
         /* RTOIST */
@@ -678,7 +678,7 @@ _label_continue_execution:
         {
             const woort_Real real_val = rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_real;
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_string =
-                woort_GCString_from_real(real_val);
+                _woort_GCString_from_real(real_val);
             break;
         }
         /* RTOSLD */
@@ -686,7 +686,7 @@ _label_continue_execution:
         {
             const woort_Real real_val = rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_real;
             rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string =
-                woort_GCString_from_real(real_val);
+                _woort_GCString_from_real(real_val);
             break;
         }
         /* CASTSTO */
@@ -699,12 +699,12 @@ _label_continue_execution:
             case WOORT_BOX_VALUE_TYPE_REAL:
                 /* Cast string to real. */
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real =
-                    woort_GCString_to_real(str_val);
+                    _woort_GCString_to_real(str_val);
                 break;
             case WOORT_BOX_VALUE_TYPE_INT:
                 /* Cast string to int. */
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
-                    woort_GCString_to_integer(str_val);
+                    _woort_GCString_to_integer(str_val);
                 break;
             case WOORT_BOX_VALUE_TYPE_BOOL:
                 /* Cast string to bool. */
@@ -729,27 +729,27 @@ _label_continue_execution:
             {
             case WOORT_BOX_VALUE_TYPE_REAL:
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                    woort_GCString_from_real(rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real);
+                    _woort_GCString_from_real(rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real);
                 break;
             case WOORT_BOX_VALUE_TYPE_INT:
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                    woort_GCString_from_integer(rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer);
+                    _woort_GCString_from_integer(rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer);
                 break;
             case WOORT_BOX_VALUE_TYPE_BOOL:
                 if (0 == rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer)
                 {
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                        woort_GCString_make_string("false", 5);
+                        _woort_GCString_make_string("false", 5);
                 }
                 else
                 {
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                        woort_GCString_make_string("true", 4);
+                        _woort_GCString_make_string("true", 4);
                 }
                 break;
             case WOORT_BOX_VALUE_TYPE_NIL:
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                    woort_GCString_make_string("nil", 3);
+                    _woort_GCString_make_string("nil", 3);
                 break;
             case WOORT_BOX_VALUE_TYPE_STRING:
                 /* ... */
@@ -776,15 +776,15 @@ _label_continue_execution:
                 break;
             case WOORT_BOX_VALUE_TYPE_STRUCT:
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                    woort_GCString_make_string("<struct>", 8);
+                    _woort_GCString_make_string("<struct>", 8);
                 break;
             case WOORT_BOX_VALUE_TYPE_GCHANDLE:
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                    woort_GCString_make_string("<gchandle>", 10);
+                    _woort_GCString_make_string("<gchandle>", 10);
                 break;
             case WOORT_BOX_VALUE_TYPE_CLOSURE:
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                    woort_GCString_make_string("<function>", 10);
+                    _woort_GCString_make_string("<function>", 10);
                 break;
             default:
                 abort();
@@ -801,7 +801,7 @@ _label_continue_execution:
 
             woort_Value unboxed;
             const woort_BoxValueType src_type =
-                woort_DynBox_unbox_no_check_and_get_type(src, &unboxed);
+                _woort_DynBox_unbox_no_check_and_get_type(src, &unboxed);
 
             /* Same type: direct unbox */
             if (/* UNLIKELY */ src_type == target_type)
@@ -826,7 +826,7 @@ _label_continue_execution:
                     break;
                 case WOORT_BOX_VALUE_TYPE_STRING:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real =
-                        woort_GCString_to_real(
+                        _woort_GCString_to_real(
                             (const woort_GCString*)unboxed.m_gcinstance);
                     break;
                 default:
@@ -848,7 +848,7 @@ _label_continue_execution:
                     break;
                 case WOORT_BOX_VALUE_TYPE_STRING:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
-                        woort_GCString_to_integer(
+                        _woort_GCString_to_integer(
                             (const woort_GCString*)unboxed.m_gcinstance);
                     break;
                 default:
@@ -884,27 +884,27 @@ _label_continue_execution:
                 {
                 case WOORT_BOX_VALUE_TYPE_INT:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                        woort_GCString_from_integer(unboxed.m_integer);
+                        _woort_GCString_from_integer(unboxed.m_integer);
                     break;
                 case WOORT_BOX_VALUE_TYPE_REAL:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                        woort_GCString_from_real(unboxed.m_real);
+                        _woort_GCString_from_real(unboxed.m_real);
                     break;
                 case WOORT_BOX_VALUE_TYPE_BOOL:
                     if (unboxed.m_integer)
                     {
                         rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                            woort_GCString_make_string("true", 4);
+                            _woort_GCString_make_string("true", 4);
                     }
                     else
                     {
                         rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                            woort_GCString_make_string("false", 5);
+                            _woort_GCString_make_string("false", 5);
                     }
                     break;
                 case WOORT_BOX_VALUE_TYPE_NIL:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                        woort_GCString_make_string("nil", 3);
+                        _woort_GCString_make_string("nil", 3);
                     break;
                 case WOORT_BOX_VALUE_TYPE_VEC:
                     if (!_woort_serialize_vec_impl(
@@ -926,15 +926,15 @@ _label_continue_execution:
                     break;
                 case WOORT_BOX_VALUE_TYPE_STRUCT:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                        woort_GCString_make_string("<struct>", 8);
+                        _woort_GCString_make_string("<struct>", 8);
                     break;
                 case WOORT_BOX_VALUE_TYPE_GCHANDLE:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                        woort_GCString_make_string("<gchandle>", 10);
+                        _woort_GCString_make_string("<gchandle>", 10);
                     break;
                 case WOORT_BOX_VALUE_TYPE_CLOSURE:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                        woort_GCString_make_string("<function>", 10);
+                        _woort_GCString_make_string("<function>", 10);
                     break;
                 default:
                     WOORT_VM_THROW(bad_cast);
@@ -949,7 +949,7 @@ _label_continue_execution:
         /* ASSERTDYN */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CASTX, 3):
         {
-            if (!woort_DynBox_check(
+            if (!_woort_DynBox_check(
                 rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_dynamic,
                 (woort_BoxValueType)WOORT_BYTECODE(A8, c)))
             {
@@ -1473,17 +1473,17 @@ _label_continue_execution:
             MKVEC / MKMAP / MKSTRUCT / MKCLOSURE 一族：先读完栈上的元素，最后才写目的槽
             （目的槽可以与元素槽重叠）。容器需要的分配都在构造函数里完成，之后直到
             指令结束都不再分配，所以正在构造的实例不必先写进栈里保活，见
-            woort_GCVec_new_sized_for_vm 与 woort_GCMap_new_reserved_for_vm。
+            _woort_GCVec_new_sized_for_vm 与 _woort_GCMap_new_reserved_for_vm。
         */
         /* MKVEC */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CONS, 0):
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCVec* const gcvec = woort_GCVec_new_sized_for_vm(size);
+            woort_GCVec* const gcvec = _woort_GCVec_new_sized_for_vm(size);
 
             for (size_t i = 1; i <= size; ++i)
-                woort_GC_init_write_barrier_dynbox(
+                _woort_GC_init_write_barrier_dynbox(
                     &gcvec->m_datas[size - i], rt_sp[i].m_dynamic);
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_vec = gcvec;
@@ -1496,13 +1496,13 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCMap* const gcmap = woort_GCMap_new_reserved_for_vm(size);
+            woort_GCMap* const gcmap = _woort_GCMap_new_reserved_for_vm(size);
 
             for (size_t i = 0; i < size; ++i)
             {
                 woort_DynBox val = rt_sp[1 + i * 2].m_dynamic;
                 woort_DynBox key = rt_sp[2 + i * 2].m_dynamic;
-                woort_GCMap_set_or_insert(gcmap, key, val);
+                _woort_GCMap_set_or_insert(gcmap, key, val);
             }
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_map = gcmap;
@@ -1516,10 +1516,10 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCStruct* const gcstruct = woort_GCStruct_new(size);
+            woort_GCStruct* const gcstruct = _woort_GCStruct_new(size);
 
             for (size_t i = 1; i <= size; ++i)
-                woort_GC_init_write_barrier_value(
+                _woort_GC_init_write_barrier_value(
                     &gcstruct->m_datas[size - i], rt_sp[i]);
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_struct = gcstruct;
@@ -1533,11 +1533,11 @@ _label_continue_execution:
             const woort_Int idx = (woort_Int)WOORT_BYTECODE(A8, c);
             const woort_Value src = rt_sb[(int8_t)WOORT_BYTECODE(B8, c)];
 
-            woort_GCStruct* const gcstruct = woort_GCStruct_new(2);
+            woort_GCStruct* const gcstruct = _woort_GCStruct_new(2);
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_struct = gcstruct;
 
             gcstruct->m_datas[0].m_integer = idx;
-            woort_GC_init_write_barrier_value(
+            _woort_GC_init_write_barrier_value(
                 &gcstruct->m_datas[1], src);
 
             break;
@@ -1547,10 +1547,10 @@ _label_continue_execution:
         {
             const size_t size = rt_ip[1];
 
-            woort_GCVec* const gcvec = woort_GCVec_new_sized_for_vm(size);
+            woort_GCVec* const gcvec = _woort_GCVec_new_sized_for_vm(size);
 
             for (size_t i = 1; i <= size; ++i)
-                woort_GC_init_write_barrier_dynbox(
+                _woort_GC_init_write_barrier_dynbox(
                     &gcvec->m_datas[size - i], rt_sp[i].m_dynamic);
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_vec = gcvec;
@@ -1564,13 +1564,13 @@ _label_continue_execution:
         {
             const size_t size = rt_ip[1];
 
-            woort_GCMap* const gcmap = woort_GCMap_new_reserved_for_vm(size);
+            woort_GCMap* const gcmap = _woort_GCMap_new_reserved_for_vm(size);
 
             for (size_t i = 0; i < size; ++i)
             {
                 woort_DynBox val = rt_sp[1 + i * 2].m_dynamic;
                 woort_DynBox key = rt_sp[2 + i * 2].m_dynamic;
-                woort_GCMap_set_or_insert(gcmap, key, val);
+                _woort_GCMap_set_or_insert(gcmap, key, val);
             }
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_map = gcmap;
@@ -1584,10 +1584,10 @@ _label_continue_execution:
         {
             const size_t size = rt_ip[1];
 
-            woort_GCStruct* const gcstruct = woort_GCStruct_new(size);
+            woort_GCStruct* const gcstruct = _woort_GCStruct_new(size);
 
             for (size_t i = 1; i <= size; ++i)
-                woort_GC_init_write_barrier_value(
+                _woort_GC_init_write_barrier_value(
                     &gcstruct->m_datas[size - i], rt_sp[i]);
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_struct = gcstruct;
@@ -1602,11 +1602,11 @@ _label_continue_execution:
             const woort_Int idx = (woort_Int)rt_ip[1];
             const woort_Value src = rt_sb[(int8_t)WOORT_BYTECODE(A8, c)];
 
-            woort_GCStruct* const gcstruct = woort_GCStruct_new(2);
+            woort_GCStruct* const gcstruct = _woort_GCStruct_new(2);
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_struct = gcstruct;
 
             gcstruct->m_datas[0].m_integer = idx;
-            woort_GC_init_write_barrier_value(
+            _woort_GC_init_write_barrier_value(
                 &gcstruct->m_datas[1], src);
 
             rt_ip += 2;
@@ -1619,7 +1619,7 @@ _label_continue_execution:
             const uint32_t const_idx = rt_ip[1];
 
             woort_GCClosure* const gcclosure =
-                woort_GCClosure_new(rt_env_data[const_idx].m_closure, size);
+                _woort_GCClosure_new(rt_env_data[const_idx].m_closure, size);
 
             memcpy(gcclosure->m_datas, rt_sp + 1, sizeof(woort_Value) * size);
 
@@ -1639,10 +1639,10 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCVec* const gcvec = woort_GCVec_new_sized_for_vm(size);
+            woort_GCVec* const gcvec = _woort_GCVec_new_sized_for_vm(size);
 
             for (size_t i = 1; i <= size; ++i)
-                woort_GC_init_write_barrier_dynbox(
+                _woort_GC_init_write_barrier_dynbox(
                     &gcvec->m_datas[size - i], rt_sp[i].m_dynamic);
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_vec = gcvec;
@@ -1654,13 +1654,13 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCMap* const gcmap = woort_GCMap_new_reserved_for_vm(size);
+            woort_GCMap* const gcmap = _woort_GCMap_new_reserved_for_vm(size);
 
             for (size_t i = 0; i < size; ++i)
             {
                 woort_DynBox val = rt_sp[1 + i * 2].m_dynamic;
                 woort_DynBox key = rt_sp[2 + i * 2].m_dynamic;
-                woort_GCMap_set_or_insert(gcmap, key, val);
+                _woort_GCMap_set_or_insert(gcmap, key, val);
             }
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_map = gcmap;
@@ -1672,10 +1672,10 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCStruct* const gcstruct = woort_GCStruct_new(size);
+            woort_GCStruct* const gcstruct = _woort_GCStruct_new(size);
 
             for (size_t i = 1; i <= size; ++i)
-                woort_GC_init_write_barrier_value(
+                _woort_GC_init_write_barrier_value(
                     &gcstruct->m_datas[size - i], rt_sp[i]);
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_struct = gcstruct;
@@ -1689,7 +1689,7 @@ _label_continue_execution:
             const uint32_t const_idx = rt_ip[1];
 
             woort_GCClosure* const gcclosure =
-                woort_GCClosure_new(rt_env_data[const_idx].m_closure, size);
+                _woort_GCClosure_new(rt_env_data[const_idx].m_closure, size);
 
             memcpy(gcclosure->m_datas, rt_sp + 1, sizeof(woort_Value) * size);
 
@@ -1702,7 +1702,7 @@ _label_continue_execution:
         /* BOXDYN */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_DYN, 0):
         {
-            rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = woort_DynBox_box(
+            rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = _woort_DynBox_box(
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)],
                 (woort_BoxValueType)WOORT_BYTECODE(A8, c));
             break;
@@ -1710,7 +1710,7 @@ _label_continue_execution:
         /* UNBOXDYN */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_DYN, 1):
         {
-            if (!woort_DynBox_unbox(
+            if (!_woort_DynBox_unbox(
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic,
                 (woort_BoxValueType)WOORT_BYTECODE(A8, c),
                 &rt_sb[(int8_t)WOORT_BYTECODE(C8, c)]))
@@ -1723,7 +1723,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_DYN, 2):
         {
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
-                woort_DynBox_check(
+                _woort_DynBox_check(
                     rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic,
                     (woort_BoxValueType)WOORT_BYTECODE(A8, c)) ? 1 : 0;
             break;
@@ -1733,7 +1733,7 @@ _label_continue_execution:
         {
             if (rt_sp > rt_stack)
             {
-                rt_sp->m_dynamic = woort_DynBox_box(
+                rt_sp->m_dynamic = _woort_DynBox_box(
                     rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)],
                     (woort_BoxValueType)WOORT_BYTECODE(A8, c));
                 --rt_sp;
@@ -1935,7 +1935,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPSALGS, 0):
         {
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_string =
-                woort_GCString_add_string(
+                _woort_GCString_add_string(
                     rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string,
                     rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string);
             break;
@@ -1944,7 +1944,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPSALGS, 1):
         {
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
-                woort_GCString_compare(
+                _woort_GCString_compare(
                     rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string,
                     rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string) < 0;
             break;
@@ -1953,7 +1953,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPSALGS, 2):
         {
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
-                woort_GCString_compare(
+                _woort_GCString_compare(
                     rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string,
                     rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string) > 0;
             break;
@@ -1962,7 +1962,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPSALGS, 3):
         {
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
-                woort_GCString_compare(
+                _woort_GCString_compare(
                     rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string,
                     rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string) <= 0;
             break;
@@ -1971,7 +1971,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPSREN, 0):
         {
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
-                woort_GCString_compare(
+                _woort_GCString_compare(
                     rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string,
                     rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string) >= 0;
             break;
@@ -1985,7 +1985,7 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string;
 
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
-                a == b || woort_GCString_compare(a, b) == 0;
+                a == b || _woort_GCString_compare(a, b) == 0;
 
             break;
         }
@@ -1998,7 +1998,7 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string;
 
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
-                a != b && woort_GCString_compare(a, b) != 0;
+                a != b && _woort_GCString_compare(a, b) != 0;
 
             break;
         }
@@ -2086,7 +2086,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPCSAIOO, 0):
         {
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_string =
-                woort_GCString_add_string(
+                _woort_GCString_add_string(
                     rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_string,
                     rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string);
             break;
@@ -2095,7 +2095,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPCSAIOO, 1):
         {
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_string =
-                woort_GCString_add_string(
+                _woort_GCString_add_string(
                     rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string,
                     rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_string);
             break;
@@ -2141,9 +2141,9 @@ _label_continue_execution:
         /* MKPVALUE */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPCLAON, 3):
         {
-            woort_Value* const vp = woort_GCUnit_alloc_delay_init(sizeof(woort_Value));
+            woort_Value* const vp = _woort_GCUnit_alloc_delay_init(sizeof(woort_Value));
 
-            woort_GC_init_write_barrier_value(vp, rt_sb[(int8_t)WOORT_BYTECODE(A8, c)]);
+            _woort_GC_init_write_barrier_value(vp, rt_sb[(int8_t)WOORT_BYTECODE(A8, c)]);
             woort_GCUnit_init_delay_alloc(A, vp);
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_pvalue = vp;
@@ -2161,7 +2161,7 @@ _label_continue_execution:
             if (index >= gcvec->m_length)
                 WOORT_VM_THROW(index_out_of_range);
 
-            woort_DynBox_unbox_no_check(
+            _woort_DynBox_unbox_no_check(
                 gcvec->m_datas[index],
                 &rt_sb[(int8_t)WOORT_BYTECODE(C8, c)]);
 
@@ -2228,10 +2228,10 @@ _label_continue_execution:
             const woort_Int index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_int(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
             if (val != NULL)
             {
-                woort_DynBox_unbox_no_check(
+                _woort_DynBox_unbox_no_check(
                     *val, &rt_sb[(int8_t)WOORT_BYTECODE(C8, c)]);
                 break;
             }
@@ -2246,10 +2246,10 @@ _label_continue_execution:
             const woort_Real index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_real(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
             if (val != NULL)
             {
-                woort_DynBox_unbox_no_check(
+                _woort_DynBox_unbox_no_check(
                     *val, &rt_sb[(int8_t)WOORT_BYTECODE(C8, c)]);
                 break;
             }
@@ -2264,10 +2264,10 @@ _label_continue_execution:
             const bool index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_bool(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
             if (val != NULL)
             {
-                woort_DynBox_unbox_no_check(
+                _woort_DynBox_unbox_no_check(
                     *val, &rt_sb[(int8_t)WOORT_BYTECODE(C8, c)]);
                 break;
             }
@@ -2286,9 +2286,9 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic;
 
             woort_DynBox val;
-            if (woort_GCMap_get(gcmap, index, &val))
+            if (_woort_GCMap_get(gcmap, index, &val))
             {
-                woort_DynBox_unbox_no_check(
+                _woort_DynBox_unbox_no_check(
                     val, &rt_sb[(int8_t)WOORT_BYTECODE(C8, c)]);
                 break;
             }
@@ -2304,7 +2304,7 @@ _label_continue_execution:
             const woort_Int index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_int(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = *val;
@@ -2322,7 +2322,7 @@ _label_continue_execution:
             const woort_Real index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_real(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = *val;
@@ -2339,7 +2339,7 @@ _label_continue_execution:
             const bool index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_bool(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = *val;
@@ -2358,7 +2358,7 @@ _label_continue_execution:
             const woort_DynBox index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic;
 
-            if (woort_GCMap_get(
+            if (_woort_GCMap_get(
                 gcmap,
                 index,
                 &rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic))
@@ -2380,7 +2380,7 @@ _label_continue_execution:
 
             if (index < gcvec->m_length)
             {
-                woort_DynBox_unbox_no_check(
+                _woort_DynBox_unbox_no_check(
                     gcvec->m_datas[index],
                     &rt_sb[result_reg]);
 
@@ -2459,10 +2459,10 @@ _label_continue_execution:
 
             woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_int(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
             if (val != NULL)
             {
-                woort_DynBox_unbox_no_check(*val, &rt_sb[result_reg]);
+                _woort_DynBox_unbox_no_check(*val, &rt_sb[result_reg]);
 
                 rt_ip += 2;
                 continue;
@@ -2481,10 +2481,10 @@ _label_continue_execution:
 
             woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_real(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
             if (val != NULL)
             {
-                woort_DynBox_unbox_no_check(*val, &rt_sb[result_reg]);
+                _woort_DynBox_unbox_no_check(*val, &rt_sb[result_reg]);
 
                 rt_ip += 2;
                 continue;
@@ -2503,10 +2503,10 @@ _label_continue_execution:
 
             woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_bool(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
             if (val != NULL)
             {
-                woort_DynBox_unbox_no_check(*val, &rt_sb[result_reg]);
+                _woort_DynBox_unbox_no_check(*val, &rt_sb[result_reg]);
 
                 rt_ip += 2;
                 continue;
@@ -2525,9 +2525,9 @@ _label_continue_execution:
             woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
 
             woort_DynBox val;
-            if (woort_GCMap_get(gcmap, index, &val))
+            if (_woort_GCMap_get(gcmap, index, &val))
             {
-                woort_DynBox_unbox_no_check(val, &rt_sb[result_reg]);
+                _woort_DynBox_unbox_no_check(val, &rt_sb[result_reg]);
 
                 rt_ip += 2;
                 continue;
@@ -2545,7 +2545,7 @@ _label_continue_execution:
 
             woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_int(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[result_reg].m_dynamic = *val;
@@ -2566,7 +2566,7 @@ _label_continue_execution:
 
             woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_real(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[result_reg].m_dynamic = *val;
@@ -2587,7 +2587,7 @@ _label_continue_execution:
 
             woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = woort_GCMap_get_bucket_val_by_bool(gcmap, index);
+            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[result_reg].m_dynamic = *val;
@@ -2609,7 +2609,7 @@ _label_continue_execution:
 
             woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
 
-            if (woort_GCMap_get(gcmap, index, &rt_sb[result_reg].m_dynamic))
+            if (_woort_GCMap_get(gcmap, index, &rt_sb[result_reg].m_dynamic))
             {
                 rt_ip += 2;
                 continue;
@@ -2628,9 +2628,9 @@ _label_continue_execution:
 
             if (index < gcvec->m_length)
             {
-                woort_GC_mixed_write_barrier_dynbox(
+                _woort_GC_mixed_write_barrier_dynbox(
                     &gcvec->m_datas[index],
-                    woort_DynBox_box_int(rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer));
+                    _woort_DynBox_box_int(rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer));
 
                 break;
             }
@@ -2647,9 +2647,9 @@ _label_continue_execution:
 
             if (index < gcvec->m_length)
             {
-                woort_GC_mixed_write_barrier_dynbox(
+                _woort_GC_mixed_write_barrier_dynbox(
                     &gcvec->m_datas[index],
-                    woort_DynBox_box_real(rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real));
+                    _woort_DynBox_box_real(rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real));
 
                 break;
             }
@@ -2666,9 +2666,9 @@ _label_continue_execution:
 
             if (index < gcvec->m_length)
             {
-                woort_GC_mixed_write_barrier_dynbox(
+                _woort_GC_mixed_write_barrier_dynbox(
                     &gcvec->m_datas[index],
-                    woort_DynBox_box_bool(rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer));
+                    _woort_DynBox_box_bool(rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer));
 
                 break;
             }
@@ -2688,7 +2688,7 @@ _label_continue_execution:
 
             /* NOTE: STIDVECX 用于索引类型为 dynamic 或者 gcunit 的情况 */
 
-            woort_GC_mixed_write_barrier_dynbox(
+            _woort_GC_mixed_write_barrier_dynbox(
                 &gcvec->m_datas[index],
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic);
 
@@ -2704,11 +2704,11 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_int(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_int(gcmap, key);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_int_with_barrier(
+                _woort_DynBox_box_int_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
                 break;
@@ -2726,11 +2726,11 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_int(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_int(gcmap, key);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_real_with_barrier(
+                _woort_DynBox_box_real_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real);
 
                 break;
@@ -2748,11 +2748,11 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_int(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_int(gcmap, key);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_bool_with_barrier(
+                _woort_DynBox_box_bool_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
                 break;
@@ -2770,12 +2770,12 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_int(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_int(gcmap, key);
 
             if (val_ptr != NULL)
             {
                 /* NOTE: STIDDICTIX 用于值类型为 dynamic 或者 gcunit 的情况 */
-                woort_GC_mixed_write_barrier_dynbox(
+                _woort_GC_mixed_write_barrier_dynbox(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic);
 
                 break;
@@ -2793,11 +2793,11 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_real(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_real(gcmap, key);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_int_with_barrier(
+                _woort_DynBox_box_int_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
                 break;
@@ -2815,11 +2815,11 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_real(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_real(gcmap, key);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_real_with_barrier(
+                _woort_DynBox_box_real_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real);
 
                 break;
@@ -2837,11 +2837,11 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_real(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_real(gcmap, key);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_bool_with_barrier(
+                _woort_DynBox_box_bool_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
                 break;
@@ -2859,12 +2859,12 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_real(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_real(gcmap, key);
 
             if (val_ptr != NULL)
             {
                 /* NOTE: STIDDICTRX 用于值类型为 dynamic 或者 gcunit 的情况 */
-                woort_GC_mixed_write_barrier_dynbox(
+                _woort_GC_mixed_write_barrier_dynbox(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic);
 
                 break;
@@ -2881,11 +2881,11 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_bool(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_bool(gcmap, key);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_int_with_barrier(
+                _woort_DynBox_box_int_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
                 break;
@@ -2902,11 +2902,11 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_bool(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_bool(gcmap, key);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_real_with_barrier(
+                _woort_DynBox_box_real_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real);
 
                 break;
@@ -2923,11 +2923,11 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_bool(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_bool(gcmap, key);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_bool_with_barrier(
+                _woort_DynBox_box_bool_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
                 break;
@@ -2944,12 +2944,12 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_bool(gcmap, key);
+                _woort_GCMap_get_bucket_val_by_bool(gcmap, key);
 
             if (val_ptr != NULL)
             {
                 /* NOTE: STIDDICTBX 用于值类型为 dynamic 或者 gcunit 的情况 */
-                woort_GC_mixed_write_barrier_dynbox(
+                _woort_GC_mixed_write_barrier_dynbox(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic);
 
                 break;
@@ -2964,12 +2964,12 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_dynbox(
+                _woort_GCMap_get_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_int_with_barrier(
+                _woort_DynBox_box_int_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
                 break;
@@ -2983,12 +2983,12 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_dynbox(
+                _woort_GCMap_get_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_real_with_barrier(
+                _woort_DynBox_box_real_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real);
 
                 break;
@@ -3003,12 +3003,12 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_dynbox(
+                _woort_GCMap_get_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
             if (val_ptr != NULL)
             {
-                woort_DynBox_box_bool_with_barrier(
+                _woort_DynBox_box_bool_with_barrier(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
                 break;
@@ -3023,13 +3023,13 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_bucket_val_by_dynbox(
+                _woort_GCMap_get_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
             if (val_ptr != NULL)
             {
                 /* NOTE: STIDDICTXX 用于键和值类型均为 dynamic 或者 gcunit 的情况 */
-                woort_GC_mixed_write_barrier_dynbox(
+                _woort_GC_mixed_write_barrier_dynbox(
                     val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic);
 
                 break;
@@ -3047,9 +3047,9 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
 
-            woort_DynBox_box_int_with_barrier(
+            _woort_DynBox_box_int_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
             break;
@@ -3064,9 +3064,9 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
 
-            woort_DynBox_box_real_with_barrier(
+            _woort_DynBox_box_real_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real);
 
             break;
@@ -3081,9 +3081,9 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
 
-            woort_DynBox_box_bool_with_barrier(
+            _woort_DynBox_box_bool_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
             break;
@@ -3098,10 +3098,10 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
 
             /* NOTE: STIDMAPIX 用于值类型为 dynamic 或者 gcunit 的情况 */
-            woort_GC_mixed_write_barrier_dynbox(
+            _woort_GC_mixed_write_barrier_dynbox(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic);
 
             break;
@@ -3116,9 +3116,9 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
 
-            woort_DynBox_box_int_with_barrier(
+            _woort_DynBox_box_int_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
             break;
@@ -3133,9 +3133,9 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
 
-            woort_DynBox_box_real_with_barrier(
+            _woort_DynBox_box_real_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real);
 
             break;
@@ -3150,9 +3150,9 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
 
-            woort_DynBox_box_bool_with_barrier(
+            _woort_DynBox_box_bool_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
             break;
@@ -3167,10 +3167,10 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
 
             /* NOTE: STIDMAPRX 用于值类型为 dynamic 或者 gcunit 的情况 */
-            woort_GC_mixed_write_barrier_dynbox(
+            _woort_GC_mixed_write_barrier_dynbox(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic);
 
             break;
@@ -3185,9 +3185,9 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
 
-            woort_DynBox_box_int_with_barrier(
+            _woort_DynBox_box_int_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
             break;
@@ -3202,9 +3202,9 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
 
-            woort_DynBox_box_real_with_barrier(
+            _woort_DynBox_box_real_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real);
 
             break;
@@ -3219,9 +3219,9 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
 
-            woort_DynBox_box_bool_with_barrier(
+            _woort_DynBox_box_bool_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
             break;
@@ -3236,10 +3236,10 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
+                _woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
 
             /* NOTE: STIDMAPBX 用于值类型为 dynamic 或者 gcunit 的情况 */
-            woort_GC_mixed_write_barrier_dynbox(
+            _woort_GC_mixed_write_barrier_dynbox(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic);
 
             break;
@@ -3251,10 +3251,10 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_dynbox(
+                _woort_GCMap_get_or_create_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
-            woort_DynBox_box_int_with_barrier(
+            _woort_DynBox_box_int_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
             break;
@@ -3266,10 +3266,10 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_dynbox(
+                _woort_GCMap_get_or_create_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
-            woort_DynBox_box_real_with_barrier(
+            _woort_DynBox_box_real_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real);
 
             break;
@@ -3281,10 +3281,10 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_dynbox(
+                _woort_GCMap_get_or_create_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
-            woort_DynBox_box_bool_with_barrier(
+            _woort_DynBox_box_bool_with_barrier(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer);
 
             break;
@@ -3296,11 +3296,11 @@ _label_continue_execution:
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             woort_DynBox* const val_ptr =
-                woort_GCMap_get_or_create_bucket_val_by_dynbox(
+                _woort_GCMap_get_or_create_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
             /* NOTE: STIDMAPXX 用于键和值类型均为 dynamic 或者 gcunit 的情况 */
-            woort_GC_mixed_write_barrier_dynbox(
+            _woort_GC_mixed_write_barrier_dynbox(
                 val_ptr, rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic);
 
             break;
@@ -3315,7 +3315,7 @@ _label_continue_execution:
 
             assert(index < gcstruct->m_size);
 
-            woort_GC_mixed_write_barrier_value(
+            _woort_GC_mixed_write_barrier_value(
                 &gcstruct->m_datas[index],
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)]);
 
@@ -3339,23 +3339,23 @@ _label_continue_execution:
                 switch (value_type)
                 {
                 case 0: /* I */
-                    woort_GC_mixed_write_barrier_dynbox(
+                    _woort_GC_mixed_write_barrier_dynbox(
                         &gcvec->m_datas[index],
-                        woort_DynBox_box_int(rt_sb[value_reg].m_integer));
+                        _woort_DynBox_box_int(rt_sb[value_reg].m_integer));
                     break;
                 case 1: /* R */
-                    woort_GC_mixed_write_barrier_dynbox(
+                    _woort_GC_mixed_write_barrier_dynbox(
                         &gcvec->m_datas[index],
-                        woort_DynBox_box_real(rt_sb[value_reg].m_real));
+                        _woort_DynBox_box_real(rt_sb[value_reg].m_real));
                     break;
                 case 2: /* B */
-                    woort_GC_mixed_write_barrier_dynbox(
+                    _woort_GC_mixed_write_barrier_dynbox(
                         &gcvec->m_datas[index],
-                        woort_DynBox_box_bool(rt_sb[value_reg].m_integer));
+                        _woort_DynBox_box_bool(rt_sb[value_reg].m_integer));
                     break;
                 case 3: /* X */
                     /* NOTE: STIDVECX 用于值类型为 dynamic 或者 gcunit 的情况 */
-                    woort_GC_mixed_write_barrier_dynbox(
+                    _woort_GC_mixed_write_barrier_dynbox(
                         &gcvec->m_datas[index],
                         rt_sb[value_reg].m_dynamic);
                     break;
@@ -3386,19 +3386,19 @@ _label_continue_execution:
             switch (key_type)
             {
             case 0: /* I */
-                val_ptr = woort_GCMap_get_bucket_val_by_int(
+                val_ptr = _woort_GCMap_get_bucket_val_by_int(
                     gcmap, rt_sb[key_reg].m_integer);
                 break;
             case 1: /* R */
-                val_ptr = woort_GCMap_get_bucket_val_by_real(
+                val_ptr = _woort_GCMap_get_bucket_val_by_real(
                     gcmap, rt_sb[key_reg].m_real);
                 break;
             case 2: /* B */
-                val_ptr = woort_GCMap_get_bucket_val_by_bool(
+                val_ptr = _woort_GCMap_get_bucket_val_by_bool(
                     gcmap, rt_sb[key_reg].m_integer != 0);
                 break;
             case 3: /* X */
-                val_ptr = woort_GCMap_get_bucket_val_by_dynbox(
+                val_ptr = _woort_GCMap_get_bucket_val_by_dynbox(
                     gcmap, rt_sb[key_reg].m_dynamic);
                 break;
             default:
@@ -3410,20 +3410,20 @@ _label_continue_execution:
                 switch (value_type)
                 {
                 case 0: /* I */
-                    woort_DynBox_box_int_with_barrier(
+                    _woort_DynBox_box_int_with_barrier(
                         val_ptr, rt_sb[value_reg].m_integer);
                     break;
                 case 1: /* R */
-                    woort_DynBox_box_real_with_barrier(
+                    _woort_DynBox_box_real_with_barrier(
                         val_ptr, rt_sb[value_reg].m_real);
                     break;
                 case 2: /* B */
-                    woort_DynBox_box_bool_with_barrier(
+                    _woort_DynBox_box_bool_with_barrier(
                         val_ptr, rt_sb[value_reg].m_integer);
                     break;
                 case 3: /* X */
                     /* NOTE: STIDDICT*X 用于值类型为 dynamic 或者 gcunit 的情况 */
-                    woort_GC_mixed_write_barrier_dynbox(
+                    _woort_GC_mixed_write_barrier_dynbox(
                         val_ptr, rt_sb[value_reg].m_dynamic);
                     break;
                 default:
@@ -3453,19 +3453,19 @@ _label_continue_execution:
             switch (key_type)
             {
             case 0: /* I */
-                val_ptr = woort_GCMap_get_or_create_bucket_val_by_int(
+                val_ptr = _woort_GCMap_get_or_create_bucket_val_by_int(
                     gcmap, rt_sb[key_reg].m_integer);
                 break;
             case 1: /* R */
-                val_ptr = woort_GCMap_get_or_create_bucket_val_by_real(
+                val_ptr = _woort_GCMap_get_or_create_bucket_val_by_real(
                     gcmap, rt_sb[key_reg].m_real);
                 break;
             case 2: /* B */
-                val_ptr = woort_GCMap_get_or_create_bucket_val_by_bool(
+                val_ptr = _woort_GCMap_get_or_create_bucket_val_by_bool(
                     gcmap, rt_sb[key_reg].m_integer != 0);
                 break;
             case 3: /* X */
-                val_ptr = woort_GCMap_get_or_create_bucket_val_by_dynbox(
+                val_ptr = _woort_GCMap_get_or_create_bucket_val_by_dynbox(
                     gcmap, rt_sb[key_reg].m_dynamic);
                 break;
             default:
@@ -3475,20 +3475,20 @@ _label_continue_execution:
             switch (value_type)
             {
             case 0: /* I */
-                woort_DynBox_box_int_with_barrier(
+                _woort_DynBox_box_int_with_barrier(
                     val_ptr, rt_sb[value_reg].m_integer);
                 break;
             case 1: /* R */
-                woort_DynBox_box_real_with_barrier(
+                _woort_DynBox_box_real_with_barrier(
                     val_ptr, rt_sb[value_reg].m_real);
                 break;
             case 2: /* B */
-                woort_DynBox_box_bool_with_barrier(
+                _woort_DynBox_box_bool_with_barrier(
                     val_ptr, rt_sb[value_reg].m_integer);
                 break;
             case 3: /* X */
                 /* NOTE: STIDMAP*X 用于值类型为 dynamic 或者 gcunit 的情况 */
-                woort_GC_mixed_write_barrier_dynbox(
+                _woort_GC_mixed_write_barrier_dynbox(
                     val_ptr, rt_sb[value_reg].m_dynamic);
                 break;
             default:
@@ -3510,7 +3510,7 @@ _label_continue_execution:
 
             assert(index < gcstruct->m_size);
 
-            woort_GC_mixed_write_barrier_value(
+            _woort_GC_mixed_write_barrier_value(
                 &gcstruct->m_datas[index],
                 rt_sb[value_reg]);
 
@@ -3534,7 +3534,7 @@ _label_continue_execution:
             rt_sp -= n8;
 
             for (size_t i = 0; i < n8; ++i)
-                woort_DynBox_unbox_no_check(
+                _woort_DynBox_unbox_no_check(
                     gcvec->m_datas[i],
                     &rt_sp[i + 1]);
 
@@ -3579,7 +3579,7 @@ _label_continue_execution:
             rt_sp -= vec_len;
 
             for (size_t i = 0; i < n8; ++i)
-                woort_DynBox_unbox_no_check(
+                _woort_DynBox_unbox_no_check(
                     gcvec->m_datas[i],
                     &rt_sp[i + 1]);
 
@@ -3640,7 +3640,7 @@ _label_continue_execution:
 
                 assert(index < gcstruct->m_size);
 
-                (rt_sp--)->m_dynamic = woort_DynBox_box_int(
+                (rt_sp--)->m_dynamic = _woort_DynBox_box_int(
                     gcstruct->m_datas[index].m_integer);
                 break;
             }
@@ -3657,7 +3657,7 @@ _label_continue_execution:
 
                 assert(index < gcstruct->m_size);
 
-                (rt_sp--)->m_dynamic = woort_DynBox_box_real(
+                (rt_sp--)->m_dynamic = _woort_DynBox_box_real(
                     gcstruct->m_datas[index].m_real);
                 break;
             }
@@ -3674,7 +3674,7 @@ _label_continue_execution:
 
                 assert(index < gcstruct->m_size);
 
-                (rt_sp--)->m_dynamic = woort_DynBox_box_bool(
+                (rt_sp--)->m_dynamic = _woort_DynBox_box_bool(
                     gcstruct->m_datas[index].m_integer);
                 break;
             }
@@ -3694,7 +3694,7 @@ _label_continue_execution:
 
             assert(index < gcstruct->m_size);
 
-            rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = woort_DynBox_box_int(
+            rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = _woort_DynBox_box_int(
                 gcstruct->m_datas[index].m_integer);
             break;
         }
@@ -3707,7 +3707,7 @@ _label_continue_execution:
 
             assert(index < gcstruct->m_size);
 
-            rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = woort_DynBox_box_real(
+            rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = _woort_DynBox_box_real(
                 gcstruct->m_datas[index].m_real);
             break;
         }
@@ -3720,7 +3720,7 @@ _label_continue_execution:
 
             assert(index < gcstruct->m_size);
 
-            rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = woort_DynBox_box_bool(
+            rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = _woort_DynBox_box_bool(
                 gcstruct->m_datas[index].m_integer);
             break;
         }
@@ -3736,7 +3736,7 @@ _label_continue_execution:
 
             const size_t pack_argc = (size_t)rt_sb[3].m_integer - skip_count;
 
-            woort_GCVec* const gcvec = woort_GCVec_new_sized_for_vm(pack_argc);
+            woort_GCVec* const gcvec = _woort_GCVec_new_sized_for_vm(pack_argc);
 
             /* NOTE: PACKARG 指令被用于收集变长的参数，因此栈中的值预期均为
                DynBox, 直接使用 memcpy 复制到新的数组实例中完成装箱 */
@@ -3829,7 +3829,7 @@ _label_continue_execution:
                 } while (2 != woort_atomic_load_explicit(
                     (woort_AtomicInt64*)flag, WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
 
-                woort_atomic_thread_fence(WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+                _woort_atomic_thread_fence(WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
             }
             rt_ip = rt_env_code + WOORT_BYTECODE(MABC26, c);
             continue;
@@ -3838,10 +3838,10 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_TRAP, 0):
         {
             WOORT_VM_SYNC_STATE_WITH_ENV();
-            if (woort_VMRuntime_Debugger_try_trap(WOORT_DEBUGGER_TRAP_REASON_TRAP))
+            if (_woort_VMRuntime_Debugger_try_trap(WOORT_DEBUGGER_TRAP_REASON_TRAP))
             {
                 /* Check for TERMINATE request raised by debugger. */
-                if (woort_VMRuntime_request_check(vm, WOORT_VMRUNTIME_CHECK_REQUEST_TERMINATE))
+                if (_woort_VMRuntime_request_check(vm, WOORT_VMRUNTIME_CHECK_REQUEST_TERMINATE))
                     WOORT_VM_CHECKPOINT();
 
                 c = woort_CodeEnv_raw_trap(rt_env, rt_ip);
@@ -3947,11 +3947,11 @@ _label_continue_execution:
             }
             if (request_mask & WOORT_VMRUNTIME_CHECK_REQUEST_TERMINATE)
             {
-                if (woort_VMRuntime_request_set(vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT))
+                if (_woort_VMRuntime_request_set(vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT))
                 {
                     const char* abort_reason = "Terminated.";
 
-                    vm->m_sp->m_string = woort_GCString_make_string(
+                    vm->m_sp->m_string = _woort_GCString_make_string(
                         abort_reason, strlen(abort_reason));
                 }
             }
@@ -3959,7 +3959,7 @@ _label_continue_execution:
                 & (WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK
                     | WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
             {
-                woort_VMRuntime_handle_gc_check_request_and_mark(vm);
+                _woort_VMRuntime_handle_gc_check_request_and_mark(vm);
             }
             else if (request_mask
                 & WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING)
@@ -3969,26 +3969,26 @@ _label_continue_execution:
             else if (request_mask
                 & WOORT_VMRUNTIME_CHECK_REQUEST_SHRINK_STACK)
             {
-                if (woort_VMRuntime_request_accept(
+                if (_woort_VMRuntime_request_accept(
                     vm,
                     WOORT_VMRUNTIME_CHECK_REQUEST_SHRINK_STACK))
                 {
-                    if (_woort_VMRuntime_shrink_stack(vm))
+                    if (_VMRuntime_shrink_stack(vm))
                         vm->m_shrink_stack_edge =
-                        _woort_shrink_edge_for_capacity(
+                        _shrink_edge_for_capacity(
                             vm->m_stack_end - vm->m_stack);
                 }
             }
             else if (request_mask
                 & WOORT_VMRUNTIME_CHECK_REQUEST_GC_MARK_FINISHED)
             {
-                (void)woort_VMRuntime_request_accept(
+                (void)_woort_VMRuntime_request_accept(
                     vm, WOORT_VMRUNTIME_CHECK_REQUEST_GC_MARK_FINISHED);
             }
             else if (request_mask
                 & WOORT_VMRUNTIME_CHECK_REQUEST_YIELD)
             {
-                (void)woort_VMRuntime_request_accept(
+                (void)_woort_VMRuntime_request_accept(
                     vm,
                     WOORT_VMRUNTIME_CHECK_REQUEST_YIELD);
 
@@ -3997,19 +3997,19 @@ _label_continue_execution:
             else if (request_mask
                 & WOORT_VMRUNTIME_CHECK_REQUEST_SUSPEND)
             {
-                if (woort_VMRuntime_request_accept(
+                if (_woort_VMRuntime_request_accept(
                     vm,
                     WOORT_VMRUNTIME_CHECK_REQUEST_SUSPEND))
                 {
                     woort_VMRuntime* const last = woort_VMRuntime_swap(NULL);
                     assert(last == vm);
 
-                    while (!woort_VMRuntime_request_accept(
+                    while (!_woort_VMRuntime_request_accept(
                         vm,
                         WOORT_VMRUNTIME_CHECK_REQUEST_RESUME))
                     {
                         /* Do nothing until RESUME. */
-                        woort_thread_yield();
+                        _woort_thread_yield();
                     }
                     (void)woort_VMRuntime_swap(last);
                 }
@@ -4017,25 +4017,25 @@ _label_continue_execution:
             else if (request_mask
                 & WOORT_VMRUNTIME_CHECK_REQUEST_EXTERNAL_DEBUG_BREAK)
             {
-                if (woort_VMRuntime_Debugger_handle_external_debug_break_race(vm))
+                if (_woort_VMRuntime_Debugger_handle_external_debug_break_race(vm))
                 {
-                    (void)woort_VMRuntime_request_set(
+                    (void)_woort_VMRuntime_request_set(
                         vm, WOORT_VMRUNTIME_CHECK_REQUEST_DEBUG_BREAK);
                 }
             }
             else if (request_mask
                 & WOORT_VMRUNTIME_CHECK_REQUEST_DEBUG_TRAP)
             {
-                (void)woort_VMRuntime_Debugger_try_trap(WOORT_DEBUGGER_TRAP_REASON_TRAP);
-                (void)woort_VMRuntime_request_accept(
+                (void)_woort_VMRuntime_Debugger_try_trap(WOORT_DEBUGGER_TRAP_REASON_TRAP);
+                (void)_woort_VMRuntime_request_accept(
                     vm,
                     WOORT_VMRUNTIME_CHECK_REQUEST_DEBUG_TRAP);
             }
             else if (request_mask
                 & WOORT_VMRUNTIME_CHECK_REQUEST_DEBUG_BREAK)
             {
-                (void)woort_VMRuntime_Debugger_try_trap(WOORT_DEBUGGER_TRAP_REASON_BREAKDOWN);
-                (void)woort_VMRuntime_request_accept(
+                (void)_woort_VMRuntime_Debugger_try_trap(WOORT_DEBUGGER_TRAP_REASON_BREAKDOWN);
+                (void)_woort_VMRuntime_request_accept(
                     vm,
                     WOORT_VMRUNTIME_CHECK_REQUEST_DEBUG_BREAK);
             }
@@ -4072,7 +4072,7 @@ _label_continue_execution:
     }
     WOORT_VM_EXCEPTION_LABEL(env_updated) :
     {
-        if (/* UNLIKELY */ !woort_CodeEnv_find(vm->m_ip, &vm->m_env))
+        if (/* UNLIKELY */ !_woort_CodeEnv_find(vm->m_ip, &vm->m_env))
         {
             WOORT_VM_SYNC_STATE_AND_PANIC(
                 WOORT_PANIC_CODE_NOT_FOUND,
@@ -4108,7 +4108,7 @@ _label_continue_execution:
 #undef WOORT_VM_EXCEPTION_LABEL
 }
 
-WOORT_NODISCARD woort_VmCallStatus woort_VMRuntime_JIT_request_handler(woort_VMRuntime* vm)
+WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_JIT_request_handler(woort_VMRuntime* vm)
 {
     for (;;)
     {
@@ -4134,7 +4134,7 @@ WOORT_NODISCARD woort_VmCallStatus woort_VMRuntime_JIT_request_handler(woort_VMR
             & (WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK
                 | WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
         {
-            woort_VMRuntime_handle_gc_check_request_and_mark(vm);
+            _woort_VMRuntime_handle_gc_check_request_and_mark(vm);
         }
         else if (request_mask
             & WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING)
@@ -4144,20 +4144,20 @@ WOORT_NODISCARD woort_VmCallStatus woort_VMRuntime_JIT_request_handler(woort_VMR
         else if (request_mask
             & WOORT_VMRUNTIME_CHECK_REQUEST_SHRINK_STACK)
         {
-            if (woort_VMRuntime_request_accept(
+            if (_woort_VMRuntime_request_accept(
                 vm,
                 WOORT_VMRUNTIME_CHECK_REQUEST_SHRINK_STACK))
             {
-                if (_woort_VMRuntime_shrink_stack(vm))
+                if (_VMRuntime_shrink_stack(vm))
                     vm->m_shrink_stack_edge =
-                    _woort_shrink_edge_for_capacity(
+                    _shrink_edge_for_capacity(
                         vm->m_stack_end - vm->m_stack);
             }
         }
         else if (request_mask
             & WOORT_VMRUNTIME_CHECK_REQUEST_GC_MARK_FINISHED)
         {
-            (void)woort_VMRuntime_request_accept(
+            (void)_woort_VMRuntime_request_accept(
                 vm, WOORT_VMRUNTIME_CHECK_REQUEST_GC_MARK_FINISHED);
         }
         else
@@ -4173,7 +4173,7 @@ WOORT_NODISCARD woort_VmCallStatus woort_VMRuntime_JIT_request_handler(woort_VMR
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-WOORT_NODISCARD woort_VmCallStatus woort_VMRuntime_JIT_stack_overflow_handler(
+WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_JIT_stack_overflow_handler(
     woort_VMRuntime* vm)
 {
     if (/* UNLIKELY */ !_woort_VMRuntime_extern_stack(vm))
@@ -4186,28 +4186,28 @@ WOORT_NODISCARD woort_VmCallStatus woort_VMRuntime_JIT_stack_overflow_handler(
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-WOORT_NODISCARD bool woort_VMRuntime_request_set(
+WOORT_NODISCARD bool _woort_VMRuntime_request_set(
     woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
 {
     return 0 == (check_mask & woort_atomic_fetch_or_explicit(
         &vm->m_check_request_mask, check_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL));
 }
 
-WOORT_NODISCARD bool woort_VMRuntime_request_check(
+WOORT_NODISCARD bool _woort_VMRuntime_request_check(
     const woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
 {
     return 0 != (check_mask & woort_atomic_load_explicit(
         &vm->m_check_request_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE));
 }
 
-WOORT_NODISCARD bool woort_VMRuntime_request_accept(
+WOORT_NODISCARD bool _woort_VMRuntime_request_accept(
     woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
 {
     return 0 != (check_mask & woort_atomic_fetch_and_explicit(
         &vm->m_check_request_mask, ~check_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL));
 }
 
-static void _woort_VMRuntime_advise_to_shrink_vm_stack_after_sync(woort_VMRuntime* vm)
+static void _VMRuntime_advise_to_shrink_vm_stack_after_sync(woort_VMRuntime* vm)
 {
     /* Check stack utilization and advise shrink if appropriate. */
     const size_t current_vm_stack_usage =
@@ -4218,58 +4218,58 @@ static void _woort_VMRuntime_advise_to_shrink_vm_stack_after_sync(woort_VMRuntim
     if (current_vm_stack_usage * 4 < current_stack_size
         && current_stack_size >= 2 * WOORT_VM_DEFAULT_STACK_BEGIN_SIZE)
     {
-        if (woort_VMRuntime_advise_shrink_stack(vm))
-            (void)woort_VMRuntime_request_set(
+        if (_woort_VMRuntime_advise_shrink_stack(vm))
+            (void)_woort_VMRuntime_request_set(
                 vm,
                 WOORT_VMRUNTIME_CHECK_REQUEST_SHRINK_STACK);
     }
     else
     {
-        woort_VMRuntime_decay_shrink_stack_count(vm);
+        _woort_VMRuntime_decay_shrink_stack_count(vm);
     }
 }
 
-void woort_VMRuntime_mark_vm_after_sync(woort_VMRuntime* vm)
+void _woort_VMRuntime_mark_vm_after_sync(woort_VMRuntime* vm)
 {
-    woort_mem_mark_root_unit_head(vm->m_env);
+    _woort_mem_mark_root_unit_head(vm->m_env);
 
     /* TODO: Optimize for fast marking. */
     for (void** p = (void**)vm->m_sp; p != (void**)vm->m_stack_end; ++p)
-        woort_mem_mark_root_fuzzy_unit(*p);
+        _woort_mem_mark_root_fuzzy_unit(*p);
 
-    _woort_VMRuntime_advise_to_shrink_vm_stack_after_sync(vm);
+    _VMRuntime_advise_to_shrink_vm_stack_after_sync(vm);
 }
 
-void woort_VMRuntime_mark_weak_vm_after_sync(woort_VMRuntime* vm)
+void _woort_VMRuntime_mark_weak_vm_after_sync(woort_VMRuntime* vm)
 {
-    woort_mem_mark_unit_head(vm->m_env);
+    _woort_mem_mark_unit_head(vm->m_env);
 
     /* TODO: Optimize for fast marking. */
     for (void** p = (void**)vm->m_sp; p != (void**)vm->m_stack_end; ++p)
-        woort_mem_mark_fuzzy_unit(*p);
+        _woort_mem_mark_fuzzy_unit(*p);
 
-    _woort_VMRuntime_advise_to_shrink_vm_stack_after_sync(vm);
+    _VMRuntime_advise_to_shrink_vm_stack_after_sync(vm);
 }
 
-void woort_VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm)
+void _woort_VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm)
 {
-    if (woort_VMRuntime_request_set(
+    if (_woort_VMRuntime_request_set(
         vm, WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
     {
-        const bool self_marking = woort_VMRuntime_request_accept(
+        const bool self_marking = _woort_VMRuntime_request_accept(
             vm, WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK);
 
         if (self_marking)
         {
             /* Mark vm by it self. */
             if (vm->m_is_weak)
-                woort_VMRuntime_mark_weak_vm_after_sync(vm);
+                _woort_VMRuntime_mark_weak_vm_after_sync(vm);
             else
-                woort_VMRuntime_mark_vm_after_sync(vm);
+                _woort_VMRuntime_mark_vm_after_sync(vm);
         }
         /* else: VM has been marked, do nothing. */
 
-        if (!woort_VMRuntime_request_accept(
+        if (!_woort_VMRuntime_request_accept(
             vm, WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
         {
             if (!self_marking)
@@ -4279,34 +4279,34 @@ void woort_VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm)
                    此处需要执行重标记，然后唤起 GC 工作线程 */
 
                    /* Mark vm by it self. */
-                woort_VMRuntime_mark_vm_after_sync(vm);
+                _woort_VMRuntime_mark_vm_after_sync(vm);
             }
-            woort_VMRuntime_wakeup(vm);
+            _woort_VMRuntime_wakeup(vm);
         }
     }
     else
     {
         /* GC Work thread is processing this vm mark. */
-        if (woort_VMRuntime_request_accept(
+        if (_woort_VMRuntime_request_accept(
             vm, WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING))
         {
             /* Wait until processing end. */
-            woort_VMRuntime_hangup(vm);
+            _woort_VMRuntime_hangup(vm);
         }
     }
-    (void)woort_VMRuntime_request_accept(
+    (void)_woort_VMRuntime_request_accept(
         vm, WOORT_VMRUNTIME_CHECK_REQUEST_GC_MARK_FINISHED);
 }
 
-void woort_VMRuntime_gc_checkpoint(woort_VMRuntime* vm)
+void _woort_VMRuntime_gc_checkpoint(woort_VMRuntime* vm)
 {
-    if (woort_VMRuntime_request_check(
+    if (_woort_VMRuntime_request_check(
         vm,
         WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING
         | WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK
         | WOORT_VMRUNTIME_CHECK_REQUEST_GC_MARK_FINISHED))
     {
-        woort_VMRuntime_handle_gc_check_request_and_mark(vm);
+        _woort_VMRuntime_handle_gc_check_request_and_mark(vm);
     }
 }
 
@@ -4320,7 +4320,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_VMRuntime* woort_VMRuntime_swap(
 
     if (last_vm != NULL)
     {
-        const bool r = woort_VMRuntime_request_set(
+        const bool r = _woort_VMRuntime_request_set(
             last_vm,
             WOORT_VMRUNTIME_CHECK_REQUEST_GC_LEAVE);
 
@@ -4330,18 +4330,18 @@ WOORT_NODISCARD /* OPTIONAL */ woort_VMRuntime* woort_VMRuntime_swap(
     WOORT_t_this_thread_vm = vm;
     if (vm != NULL)
     {
-        const bool r = woort_VMRuntime_request_accept(
+        const bool r = _woort_VMRuntime_request_accept(
             vm,
             WOORT_VMRUNTIME_CHECK_REQUEST_GC_LEAVE);
 
         if (!r)
         {
-            woort_log("VM %p already in running, cannot entry it again.", vm);
+            _woort_log("VM %p already in running, cannot entry it again.", vm);
 
             /* Should not been here. */
             abort();
         }
-        woort_VMRuntime_gc_checkpoint(vm);
+        _woort_VMRuntime_gc_checkpoint(vm);
     }
     return last_vm;
 }
@@ -4354,7 +4354,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_VMRuntime* woort_VMRuntime_current(void)
 WOORT_NODISCARD /* OPTIONAL */ const char* woort_VMRuntime_get_runtime_error_msg(
     const woort_VMRuntime* vm)
 {
-    if (woort_VMRuntime_request_check(vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT))
+    if (_woort_VMRuntime_request_check(vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT))
     {
         return vm->m_sp->m_string->m_content;
     }
@@ -4371,12 +4371,12 @@ void woort_VMRuntime_trace_begin(
         (size_t)(vm->m_stack_end - vm->m_sb);
 }
 
-WOORT_NODISCARD static bool _woort_VMRuntime_trace_addr(
+WOORT_NODISCARD static bool _VMRuntime_trace_addr(
     /* OPTIONAL */ const woort_Bytecode* code, ptrdiff_t code_shift, woort_VMRuntime_TraceCallstack* out_result)
 {
     /* Try find the code_env from code. */
     woort_CodeEnv* cenv;
-    if (woort_CodeEnv_find(code, &cenv))
+    if (_woort_CodeEnv_find(code, &cenv))
     {
         woort_SourceLocation src_loc;
 
@@ -4413,11 +4413,11 @@ WOORT_NODISCARD static bool _woort_VMRuntime_trace_addr(
 
     /* May be extern function? */
     woort_Dylib* out_dylib;
-    if (woort_Dylib_find_by_resolved_func((void*)code, &out_dylib))
+    if (_woort_Dylib_find_by_resolved_func((void*)code, &out_dylib))
     {
         out_result->m_has_location = false;
 
-        (void)woort_Dylib_get_function_name(out_dylib, (void*)code, &out_result->m_function_name);
+        (void)_woort_Dylib_get_function_name(out_dylib, (void*)code, &out_result->m_function_name);
         out_result->m_file_or_lib_name = out_dylib->m_name;
         out_result->m_location_begin[0] = 0;
         out_result->m_location_begin[1] = 0;
@@ -4445,7 +4445,7 @@ WOORT_NODISCARD static bool _woort_VMRuntime_trace_addr(
  * 离栈顶不足 3 个槽的位置放不下一个完整的帧——VM 空闲时 m_sb 就停在那里，宿主调起
  * 的顶层帧之外也是那里——一律按 native 侧的边界处理。
  */
-WOORT_NODISCARD static woort_CallWay _woort_VMRuntime_frame_call_way(
+WOORT_NODISCARD static woort_CallWay _VMRuntime_frame_call_way(
     const woort_VMRuntime* vm, size_t offset_of_base)
 {
     if (offset_of_base < 3)
@@ -4473,10 +4473,10 @@ WOORT_NODISCARD bool woort_VMRuntime_trace_next(
         if (out_result != NULL)
         {
             out_result->m_code_addr = modify_trace_iter->m_vm->m_ip;
-            out_result->m_call_way = _woort_VMRuntime_frame_call_way(
+            out_result->m_call_way = _VMRuntime_frame_call_way(
                 modify_trace_iter->m_vm,
                 modify_trace_iter->m_next_tracing_offset_of_base);
-            (void)_woort_VMRuntime_trace_addr(
+            (void)_VMRuntime_trace_addr(
                 modify_trace_iter->m_vm->m_ip, 0, out_result);
         }
         traced = true;
@@ -4485,7 +4485,7 @@ WOORT_NODISCARD bool woort_VMRuntime_trace_next(
     {
         if (modify_trace_iter->m_next_tracing_offset_of_base >= 3)
         {
-            while (woort_VMRuntime_request_set(
+            while (_woort_VMRuntime_request_set(
                 modify_trace_iter->m_vm,
                 WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING))
                 ; /* Wait until occupying finished. */
@@ -4515,11 +4515,11 @@ WOORT_NODISCARD bool woort_VMRuntime_trace_next(
                         (const woort_Bytecode*)sb_addr[2].m_ret_addr;
 
                     /* 调用方式记在刚走到的那一帧自己的 sb[1] */
-                    out_result->m_call_way = _woort_VMRuntime_frame_call_way(
+                    out_result->m_call_way = _VMRuntime_frame_call_way(
                         modify_trace_iter->m_vm,
                         modify_trace_iter->m_next_tracing_offset_of_base);
 
-                    (void)_woort_VMRuntime_trace_addr(
+                    (void)_VMRuntime_trace_addr(
                         sb_addr[2].m_ret_addr, -1, out_result);
                 }
 
@@ -4527,7 +4527,7 @@ WOORT_NODISCARD bool woort_VMRuntime_trace_next(
 
             } while (0);
 
-            (void)woort_VMRuntime_request_accept(
+            (void)_woort_VMRuntime_request_accept(
                 modify_trace_iter->m_vm,
                 WOORT_VMRUNTIME_CHECK_REQUEST_STACK_OCCUPYING);
         }
@@ -4553,34 +4553,34 @@ void woort_VMRuntime_log_trace(const woort_VMRuntime_TraceCallstack* trace)
     if (func != NULL && file != NULL)
     {
         if (trace->m_has_location)
-            woort_log(
+            _woort_log(
                 "%s (%s:%zu:%zu)",
                 func,
                 file,
                 line + 1,
                 col + 1);
         else
-            woort_log(
+            _woort_log(
                 "%s (%s)",
                 func,
                 file);
     }
     else if (func != NULL)
-        woort_log("%s", func);
+        _woort_log("%s", func);
     else if (file != NULL)
     {
         if (line != 0)
-            woort_log(
+            _woort_log(
                 "<unknown> (%s:%zu:%zu)",
                 file,
                 line + 1,
                 col + 1);
         else
-            woort_log("<unknown> (%s)", file);
+            _woort_log("<unknown> (%s)", file);
     }
     else
     {
-        woort_log("<unknown>");
+        _woort_log("<unknown>");
     }
 }
 
@@ -4592,20 +4592,20 @@ void woort_VMRuntime_print_backtrace(
     woort_VMRuntime_TraceCallstack trace;
 
     woort_VMRuntime_trace_begin(vm, &trace_iter);
-    woort_log("Backtrace:\n");
+    _woort_log("Backtrace:\n");
 
     size_t depth = 0;
     while (woort_VMRuntime_trace_next(&trace_iter, &trace))
     {
         if (max_depth != 0 && depth >= max_depth)
         {
-            woort_log("    ...\n");
+            _woort_log("    ...\n");
             break;
         }
 
-        woort_log("    at ");
+        _woort_log("    at ");
         woort_VMRuntime_log_trace(&trace);
-        woort_log("\n");
+        _woort_log("\n");
         ++depth;
     }
 }

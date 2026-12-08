@@ -27,51 +27,51 @@ typedef struct woort_JITContext {
 
 static woort_JITContext g_jit_context;
 
-WOORT_NODISCARD bool woort_JIT_bootup(bool enable)
+WOORT_NODISCARD bool _woort_JIT_bootup(bool enable)
 {
 #ifdef WOORT_BUILD_WITH_ASMJIT
-    if (!woort_JIT_Asmjit_bootup())
+    if (!_woort_JIT_Asmjit_bootup())
         return false;
 #endif
 
-    woort_rwspinlock_init(&g_jit_context.m_jit_backend_mx);
+    _woort_rwspinlock_init(&g_jit_context.m_jit_backend_mx);
     g_jit_context.m_jit_backend = NULL;
 
     if (enable)
     {
 #if defined(WOORT_PLATFORM_X64) && defined(WOORT_JIT_SUPPORT_X64)
-        woort_JIT_set_backend(&WOORT_JIT_BACKEND_IMPL_X64);
+        _woort_JIT_set_backend(&WOORT_JIT_BACKEND_IMPL_X64);
 #elif defined(WOORT_PLATFORM_ARM64)  && defined(WOORT_JIT_SUPPORT_ARM64)
-        woort_JIT_set_backend(&WOORT_JIT_BACKEND_IMPL_ARM64);
+        _woort_JIT_set_backend(&WOORT_JIT_BACKEND_IMPL_ARM64);
 #else
-        /* woort_JIT_set_backend(NULL); */
+        /* _woort_JIT_set_backend(NULL); */
 #endif
     }
 
     return true;
 }
-void woort_JIT_shutdown(void)
+void _woort_JIT_shutdown(void)
 {
-    woort_rwspinlock_deinit(&g_jit_context.m_jit_backend_mx);
+    _woort_rwspinlock_deinit(&g_jit_context.m_jit_backend_mx);
     g_jit_context.m_jit_backend = NULL;
 
 #ifdef WOORT_BUILD_WITH_ASMJIT
-    woort_JIT_Asmjit_shutdown();
+    _woort_JIT_Asmjit_shutdown();
 #endif
 }
 
-void woort_JIT_set_backend(/* OPTIONAL */ const woort_JIT_Backend* backend)
+void _woort_JIT_set_backend(/* OPTIONAL */ const woort_JIT_Backend* backend)
 {
-    woort_rwspinlock_write_lock(&g_jit_context.m_jit_backend_mx);
+    _woort_rwspinlock_write_lock(&g_jit_context.m_jit_backend_mx);
     g_jit_context.m_jit_backend = backend;
-    woort_rwspinlock_write_unlock(&g_jit_context.m_jit_backend_mx);
+    _woort_rwspinlock_write_unlock(&g_jit_context.m_jit_backend_mx);
 }
 
-WOORT_NODISCARD static /* OPTIONAL */ const woort_JIT_Backend* _woort_JIT_get_backend(void)
+WOORT_NODISCARD static /* OPTIONAL */ const woort_JIT_Backend* _JIT_get_backend(void)
 {
-    woort_rwspinlock_read_lock(&g_jit_context.m_jit_backend_mx);
+    _woort_rwspinlock_read_lock(&g_jit_context.m_jit_backend_mx);
     const woort_JIT_Backend* backend = g_jit_context.m_jit_backend;
-    woort_rwspinlock_read_unlock(&g_jit_context.m_jit_backend_mx);
+    _woort_rwspinlock_read_unlock(&g_jit_context.m_jit_backend_mx);
     return backend;
 }
 
@@ -90,7 +90,7 @@ typedef struct woort_JIT_CompileWalkContext
     const woort_HashMap* m_func_map; /* script_function -> CompileFunctionContext */
 } woort_JIT_CompileWalkContext;
 
-WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_walk_through_function_to_compile(
+WOORT_NODISCARD static bool /* false if break loop. */ _JIT_walk_through_function_to_compile(
     const void* key,
     void* value,
     void* user_data)
@@ -121,7 +121,7 @@ WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_walk_through_f
              * Translate CALLNWO -> CALLNJIT, rewriting the operand from the
              * constant slot index (cidx) to the target's subscript in
              * m_jit_functions.  The script_function -> JIT-slot mapping is
-             * pre-established (in woort_JIT_compile_env) before this walk,
+             * pre-established (in _woort_JIT_compile_env) before this walk,
              * so a miss here is an inconsistency -> fail the whole compile.
              */
             const woort_Opcode_Global cidx =
@@ -130,7 +130,7 @@ WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_walk_through_f
                 walk_ctx->m_cenv->m_data_begin[cidx].m_script_function;
 
             void* found;
-            if (!woort_hashmap_find(
+            if (!_woort_hashmap_find(
                 (woort_HashMap*)walk_ctx->m_func_map,
                 &target_script_function, &found))
             {
@@ -148,7 +148,7 @@ WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_walk_through_f
         if (!backend->m_pre_dispatch(func_jit_ctx))
             return false;
 
-        const woort_Bytecode* const next_opcode = woort_OpcodeDispatcher_decode(
+        const woort_Bytecode* const next_opcode = _woort_OpcodeDispatcher_decode(
             current_opcode, backend->m_dispatchers, func_jit_ctx);
 
         if (!backend->m_post_dispatch(func_jit_ctx))
@@ -167,7 +167,7 @@ WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_walk_through_f
     return true;
 }
 
-WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_drop_compiled_function(
+WOORT_NODISCARD static bool /* false if break loop. */ _JIT_drop_compiled_function(
     const void* key,
     void* value,
     void* user_data)
@@ -186,7 +186,7 @@ WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_drop_compiled_
     return true;
 }
 
-WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_collect_jit_function(
+WOORT_NODISCARD static bool /* false if break loop. */ _JIT_collect_jit_function(
     const void* key,
     void* value,
     void* user_data)
@@ -209,10 +209,10 @@ WOORT_NODISCARD static bool /* false if break loop. */ _woort_JIT_collect_jit_fu
 }
 
 /* Main body. */
-void woort_JIT_compile_env(woort_CodeEnv* cenv)
+void _woort_JIT_compile_env(woort_CodeEnv* cenv)
 {
     /* OPTIONAL */const woort_JIT_Backend* const backend =
-        _woort_JIT_get_backend();
+        _JIT_get_backend();
 
     if (backend == NULL || cenv->m_jit_drop_code != NULL)
         return;
@@ -222,12 +222,12 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
     woort_HashMap /* const woort_Bytecode*, woort_JIT_CompileFunctionContext */
         jit_compiled_functions_record;
 
-    woort_hashmap_init(
+    _woort_hashmap_init(
         &jit_compiled_functions_record,
         sizeof(const woort_Bytecode*),
         sizeof(woort_JIT_CompileFunctionContext),
-        woort_util_ptr_hash,
-        woort_util_ptr_equal);
+        _woort_util_ptr_hash,
+        _woort_util_ptr_equal);
 
     /* Walk through all bounded function. */
     const woort_FunctionBoundary* const env_function_boundaries =
@@ -236,7 +236,7 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
     woort_JIT_CompileFunctionContext value;
     value.m_jit_function = NULL;
 
-    for (size_t fidx = 0; fidx < woort_vector_size(&cenv->m_function_boundaries); ++fidx)
+    for (size_t fidx = 0; fidx < _woort_vector_size(&cenv->m_function_boundaries); ++fidx)
     {
         value.m_boundary = &env_function_boundaries[fidx];
         value.m_index = fidx;
@@ -244,7 +244,7 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
         const woort_Bytecode* const script_function =
             cenv->m_code_begin + value.m_boundary->m_offset_begin;
 
-        const woort_hashmap_Result result = woort_hashmap_insert(
+        const woort_hashmap_Result result = _woort_hashmap_insert(
             &jit_compiled_functions_record,
             &script_function,
             &value);
@@ -263,7 +263,7 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
      * m_jit_function slot at compile time, so the array must already exist
      * and be stable (never moved) for the CodeEnv's lifetime.
      */
-    const size_t jit_func_count = woort_hashmap_size(&jit_compiled_functions_record);
+    const size_t jit_func_count = _woort_hashmap_size(&jit_compiled_functions_record);
     assert(jit_func_count < (size_t)(1u << 26)); /* must fit MABC26 operand */
 
     cenv->m_jit_functions = (woort_CodeEnv_JITCompiledRecord*)calloc(
@@ -295,9 +295,9 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
     walk_ctx.m_cenv = cenv;
     walk_ctx.m_func_map = &jit_compiled_functions_record;
 
-    if (!woort_hashmap_foreach(
+    if (!_woort_hashmap_foreach(
         &jit_compiled_functions_record,
-        _woort_JIT_walk_through_function_to_compile,
+        _JIT_walk_through_function_to_compile,
         &walk_ctx))
     {
         jit_compile_result = false;
@@ -305,9 +305,9 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
     }
 
     /* Fill each record's m_jit_function (stored by pre-assigned index). */
-    if (!woort_hashmap_foreach(
+    if (!_woort_hashmap_foreach(
         &jit_compiled_functions_record,
-        _woort_JIT_collect_jit_function,
+        _JIT_collect_jit_function,
         cenv->m_jit_functions))
     {
         /* Unreachable: callback always returns true after pre-allocation. */
@@ -324,7 +324,7 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
     const woort_ConstRecord* const env_constants =
         (const woort_ConstRecord*)cenv->m_const_records.m_data;
 
-    for (size_t cidx = 0; cidx < woort_vector_size(&cenv->m_const_records); ++cidx)
+    for (size_t cidx = 0; cidx < _woort_vector_size(&cenv->m_const_records); ++cidx)
     {
         switch (env_constants[cidx].m_type)
         {
@@ -334,7 +334,7 @@ void woort_JIT_compile_env(woort_CodeEnv* cenv)
             if (target_closure->m_script_function >= cenv->m_code_begin
                 && target_closure->m_script_function < cenv->m_code_end)
             {
-                woort_JIT_CompileFunctionContext* const ctx = woort_hashmap_at(
+                woort_JIT_CompileFunctionContext* const ctx = _woort_hashmap_at(
                     &jit_compiled_functions_record,
                     &cenv->m_data_begin[cidx].m_closure->m_script_function);
 
@@ -361,9 +361,9 @@ _label_jit_failed:
     if (!jit_compile_result)
     {
         /* Drop generated codes here. */
-        (void)woort_hashmap_foreach(
+        (void)_woort_hashmap_foreach(
             &jit_compiled_functions_record,
-            _woort_JIT_drop_compiled_function,
+            _JIT_drop_compiled_function,
             (void*)backend);
 
         /*
@@ -386,14 +386,14 @@ _label_jit_failed:
                 const woort_Bytecode* const target_script_function =
                     cenv->m_jit_functions[jit_index].m_script_function;
                 const woort_Opcode_Global cidx =
-                    woort_CodeEnv_cidx_for_script_function(cenv, target_script_function);
+                    _woort_CodeEnv_cidx_for_script_function(cenv, target_script_function);
 
                 *(woort_Bytecode*)current_opcode = woort_OpcodeFormal_OP6_MABC26_cons(
                     WOORT_OPCODE_CALLNWO, cidx);
             }
 
             current_opcode =
-                (woort_Bytecode*)woort_OpcodeDispatcher_decode(
+                (woort_Bytecode*)_woort_OpcodeDispatcher_decode(
                     current_opcode, NULL, NULL);
         }
 
@@ -406,30 +406,30 @@ _label_jit_failed:
         }
     }
 
-    woort_hashmap_deinit(&jit_compiled_functions_record);
+    _woort_hashmap_deinit(&jit_compiled_functions_record);
 }
 
-static void _woort_JIT_unjit_all_codeenv_when_vm_suspended(void* useless)
+static void _JIT_unjit_all_codeenv_when_vm_suspended(void* useless)
 {
     (void)useless;
-    woort_CodeEnv_JIT_unjit_all_envs();
+    _woort_CodeEnv_JIT_unjit_all_envs();
 }
 
-void woort_JIT_unjit_all_codeenv(void)
+void _woort_JIT_unjit_all_codeenv(void)
 {
     bool just_unjit = false;
 
-    woort_rwspinlock_write_lock(&g_jit_context.m_jit_backend_mx);
+    _woort_rwspinlock_write_lock(&g_jit_context.m_jit_backend_mx);
     if (g_jit_context.m_jit_backend != NULL)
     {
         just_unjit = true;
         g_jit_context.m_jit_backend = NULL;
     }
-    woort_rwspinlock_write_unlock(&g_jit_context.m_jit_backend_mx);
+    _woort_rwspinlock_write_unlock(&g_jit_context.m_jit_backend_mx);
 
     if (just_unjit)
     {
-        woort_GC_suspend_all_vm_to_do_sth(
-            &_woort_JIT_unjit_all_codeenv_when_vm_suspended, NULL);
+        _woort_GC_suspend_all_vm_to_do_sth(
+            &_JIT_unjit_all_codeenv_when_vm_suspended, NULL);
     }
 }

@@ -78,10 +78,10 @@ WOORT_NODISCARD static bool _coalesce_params(_woort_IRv2LowerFunc* L)
             continue;
 
         const woort_IRv2Block* const b = _woort_IRv2_block_at(L->m_f, i);
-        for (size_t k = 0; k < woort_vector_size(&b->m_params); ++k)
+        for (size_t k = 0; k < _woort_vector_size(&b->m_params); ++k)
         {
             const woort_IRv2Value* const param =
-                *(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, k);
+                *(const woort_IRv2Value* const*)_woort_vector_at(&b->m_params, k);
             params[param->m_live] = param;
         }
 
@@ -101,10 +101,10 @@ WOORT_NODISCARD static bool _coalesce_params(_woort_IRv2LowerFunc* L)
         const woort_IRv2Block* const b = _woort_IRv2_block_at(L->m_f, i);
         const uint32_t declared = _woort_IRv2_declared_count(L, b);
 
-        for (size_t k = declared; k < woort_vector_size(&b->m_params); ++k)
+        for (size_t k = declared; k < _woort_vector_size(&b->m_params); ++k)
         {
             const woort_IRv2Value* const later =
-                *(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, k);
+                *(const woort_IRv2Value* const*)_woort_vector_at(&b->m_params, k);
             const uint32_t later_class = _class_of(parent, later->m_live);
 
             for (uint32_t j = 0; j < i; ++j)
@@ -115,10 +115,10 @@ WOORT_NODISCARD static bool _coalesce_params(_woort_IRv2LowerFunc* L)
                 const woort_IRv2Block* const e = _woort_IRv2_block_at(L->m_f, j);
                 const uint32_t e_declared = _woort_IRv2_declared_count(L, e);
 
-                for (size_t m = e_declared; m < woort_vector_size(&e->m_params); ++m)
+                for (size_t m = e_declared; m < _woort_vector_size(&e->m_params); ++m)
                 {
                     const woort_IRv2Value* const earlier =
-                        *(const woort_IRv2Value* const*)woort_vector_at(&e->m_params, m);
+                        *(const woort_IRv2Value* const*)_woort_vector_at(&e->m_params, m);
                     const uint32_t earlier_class = _class_of(parent, earlier->m_live);
 
                     if (earlier->m_extra != later->m_extra || earlier_class == later_class ||

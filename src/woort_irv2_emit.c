@@ -142,7 +142,7 @@ WOORT_NODISCARD static bool _set_srcloc(
         return true;
 
     const woort_SourceLocation* const location =
-        (const woort_SourceLocation*)woort_vector_at(&L->m_f->m_source_locations, index);
+        (const woort_SourceLocation*)_woort_vector_at(&L->m_f->m_source_locations, index);
 
     if (!woort_IRFunction_push_srcloc(L->m_lir, location->m_filepath,
             location->m_begin_line, location->m_begin_column,
@@ -160,7 +160,7 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_IRValue* _slot(
     _woort_IRv2LowerFunc* L,
     uint32_t index)
 {
-    return woort_IRFunction_new_slot(L->m_lir, index);
+    return _woort_IRFunction_new_slot(L->m_lir, index);
 }
 
 /* IRv2 类型在 VM 指令的 T8 里的编码（装箱、拆箱、字符串转换） */
@@ -220,7 +220,7 @@ WOORT_NODISCARD static bool _reserve_items(
     _woort_IRv2LowerFunc* L,
     size_t count)
 {
-    return woort_vector_reserve(&L->m_items, count);
+    return _woort_vector_reserve(&L->m_items, count);
 }
 
 /*
@@ -697,7 +697,7 @@ WOORT_NODISCARD static bool _emit_cast(
         if (field->m_kind == WOORT_IRv2_VALUE_RESULT && field->m_def_block == L->m_block &&
             (L->m_op_flags[field->m_def_op] & _WOORT_IRV2_OP_BOXED_GET) != 0)
         {
-            get = (const woort_IRv2Op*)woort_vector_at(&L->m_block->m_ops, field->m_def_op);
+            get = (const woort_IRv2Op*)_woort_vector_at(&L->m_block->m_ops, field->m_def_op);
         }
     }
 
@@ -1223,10 +1223,10 @@ WOORT_NODISCARD static bool _collect_edge(
 {
     const woort_IRv2Block* const target = edge->m_target;
 
-    for (size_t k = 0; k < woort_vector_size(&target->m_params); ++k)
+    for (size_t k = 0; k < _woort_vector_size(&target->m_params); ++k)
     {
         const woort_IRv2Value* const param =
-            *(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, k);
+            *(const woort_IRv2Value* const*)_woort_vector_at(&target->m_params, k);
 
         if (param->m_use_count == 0)
             continue;
@@ -1254,7 +1254,7 @@ WOORT_NODISCARD static bool _collect_edge(
             continue;
 
         const _woort_IRv2Copy copy = { param, src, NULL, false };
-        if (!woort_vector_push_back(&L->m_copies, 1, &copy))
+        if (!_woort_vector_push_back(&L->m_copies, 1, &copy))
             return false;
     }
 
@@ -1393,10 +1393,10 @@ WOORT_NODISCARD static bool _emit_once(
     _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, L->m_block);
     woort_IRLabel* const label = _woort_IRv2_label(L, op->m_target);
 
-    for (size_t k = 0; k < woort_vector_size(&info->m_edges); ++k)
+    for (size_t k = 0; k < _woort_vector_size(&info->m_edges); ++k)
     {
         const _woort_IRv2Edge* const edge =
-            (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k);
+            (const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, k);
 
         if (edge->m_position != index)
             continue;
@@ -1404,7 +1404,7 @@ WOORT_NODISCARD static bool _emit_once(
         woort_IRFunction* const lf = L->m_lir;
         const woort_IRStaticIndex flag = ((const woort_IRv2Global*)op->m_aux)->m_index;
 
-        woort_vector_clear(&L->m_copies);
+        _woort_vector_clear(&L->m_copies);
         if (label == NULL || !_collect_edge(L, edge))
             return false;
 
@@ -1412,16 +1412,16 @@ WOORT_NODISCARD static bool _emit_once(
          * 目标不支配本块时搬运直接放在 JIFINITED 之前，落下来的那条路接着读本块：
          * 本块里还要读、或者块末还活着的寄存器不能在这里改写。
          */
-        bool before = woort_vector_size(&L->m_copies) != 0 && !_woort_IRv2_dominates(L, op->m_target, L->m_block);
-        for (size_t i = 0; before && i < woort_vector_size(&L->m_copies); ++i)
+        bool before = _woort_vector_size(&L->m_copies) != 0 && !_woort_IRv2_dominates(L, op->m_target, L->m_block);
+        for (size_t i = 0; before && i < _woort_vector_size(&L->m_copies); ++i)
         {
             before = !_woort_IRv2_live_in(L, L->m_block,
                 ((_woort_IRv2Copy*)L->m_copies.m_data)[i].m_param);
         }
 
-        if (woort_vector_size(&L->m_copies) == 0 || before)
+        if (_woort_vector_size(&L->m_copies) == 0 || before)
         {
-            return _emit_copies(L, 0, woort_vector_size(&L->m_copies)) &&
+            return _emit_copies(L, 0, _woort_vector_size(&L->m_copies)) &&
                 woort_IR_jifinited(lf, flag, label);
         }
 
@@ -1432,7 +1432,7 @@ WOORT_NODISCARD static bool _emit_once(
             woort_IR_jifinited(lf, flag, split) &&
             woort_IR_jmp(lf, resume) &&
             woort_IR_bind(lf, split) &&
-            _emit_copies(L, 0, woort_vector_size(&L->m_copies)) &&
+            _emit_copies(L, 0, _woort_vector_size(&L->m_copies)) &&
             woort_IR_jmp(lf, label) &&
             woort_IR_bind(lf, resume);
     }
@@ -1739,9 +1739,9 @@ static void _scan_first_stores(
 {
     (void)memset(L->m_first_store, 0xFF, L->m_f->m_variable_count * sizeof(uint32_t));
 
-    for (size_t k = 0; k < woort_vector_size(&b->m_ops); ++k)
+    for (size_t k = 0; k < _woort_vector_size(&b->m_ops); ++k)
     {
-        const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&b->m_ops, k);
+        const woort_IRv2Op* const op = (const woort_IRv2Op*)_woort_vector_at(&b->m_ops, k);
         if (op->m_kind == WOORT_IRV2_OP_STORE_VAR)
         {
             uint32_t* const first =
@@ -1778,14 +1778,14 @@ WOORT_NODISCARD bool _woort_IRv2_read_window(
     uint32_t* until,
     woort_Vector* operands)
 {
-    woort_vector_clear(operands);
+    _woort_vector_clear(operands);
     if (!_woort_IRv2_operands(op, WOORT_IRv2_TERM_NONE, operands))
         return false;
 
-    for (size_t k = 0; k < woort_vector_size(operands); ++k)
+    for (size_t k = 0; k < _woort_vector_size(operands); ++k)
     {
         const woort_IRv2Value* const root =
-            *(const woort_IRv2Value* const*)woort_vector_at(operands, k);
+            *(const woort_IRv2Value* const*)_woort_vector_at(operands, k);
 
         /* 在读取点读出来的读取（设有 SNAPSHOT）读的是自己的寄存器，不受限 */
         if (root->m_kind == WOORT_IRv2_VALUE_VAR_REF &&
@@ -1807,10 +1807,10 @@ WOORT_NODISCARD const _woort_IRv2Edge* _woort_IRv2_terminator_edge(
 {
     const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, L->m_block);
 
-    for (size_t k = 0; k < woort_vector_size(&info->m_edges); ++k)
+    for (size_t k = 0; k < _woort_vector_size(&info->m_edges); ++k)
     {
         const _woort_IRv2Edge* const edge =
-            (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k);
+            (const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, k);
 
         if (!edge->m_terminator)
             continue;
@@ -1939,15 +1939,15 @@ WOORT_NODISCARD static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_I
     woort_IRv2Block* const if_false = false_edge->m_target;
 
     /* 两条边各要的搬运：先是真边上的，再是假边上的 */
-    woort_vector_clear(&L->m_copies);
+    _woort_vector_clear(&L->m_copies);
     if (!_collect_edge(L, true_edge))
         return false;
 
-    const size_t true_count = woort_vector_size(&L->m_copies);
+    const size_t true_count = _woort_vector_size(&L->m_copies);
     if (!_collect_edge(L, false_edge))
         return false;
 
-    const size_t false_count = woort_vector_size(&L->m_copies) - true_count;
+    const size_t false_count = _woort_vector_size(&L->m_copies) - true_count;
 
     const _woort_IRv2Copy* const copies = (_woort_IRv2Copy*)L->m_copies.m_data;
 
@@ -2036,15 +2036,15 @@ WOORT_NODISCARD static bool _emit_cond_br(_woort_IRv2LowerFunc* L, const woort_I
     L->m_hoisted_block = hoisted_true + hoisted_false == 0 ? NULL : b;
     if (L->m_hoisted_block != NULL)
     {
-        woort_vector_clear(&L->m_hoisted_pairs);
+        _woort_vector_clear(&L->m_hoisted_pairs);
         bool recorded = true;
 
         for (size_t i = 0; i < hoisted_true + hoisted_false && recorded; ++i)
         {
             /* 真边的搬运在前半段，假边的从 true_count 起 */
             const _woort_IRv2Copy* const copy = &copies[i < hoisted_true ? i : true_count + i - hoisted_true];
-            recorded = woort_vector_push_back(&L->m_hoisted_pairs, 1, &copy->m_param) &&
-                woort_vector_push_back(&L->m_hoisted_pairs, 1, &copy->m_src);
+            recorded = _woort_vector_push_back(&L->m_hoisted_pairs, 1, &copy->m_param) &&
+                _woort_vector_push_back(&L->m_hoisted_pairs, 1, &copy->m_src);
         }
 
         if (!recorded)
@@ -2123,8 +2123,8 @@ WOORT_NODISCARD static bool _emit_terminator(_woort_IRv2LowerFunc* L, const woor
     {
         const _woort_IRv2Edge* const edge = _woort_IRv2_terminator_edge(L, 0);
 
-        woort_vector_clear(&L->m_copies);
-        return _collect_edge(L, edge) && _emit_copies(L, 0, woort_vector_size(&L->m_copies)) && _jump(L, edge->m_target);
+        _woort_vector_clear(&L->m_copies);
+        return _collect_edge(L, edge) && _emit_copies(L, 0, _woort_vector_size(&L->m_copies)) && _jump(L, edge->m_target);
     }
 
     default:
@@ -2147,10 +2147,10 @@ WOORT_NODISCARD static bool _emit_snapshots(
 {
     const woort_Vector* const snapshots = &_woort_IRv2_info(L, L->m_block)->m_snapshots;
 
-    for (; L->m_snapshot_next < woort_vector_size(snapshots); ++L->m_snapshot_next)
+    for (; L->m_snapshot_next < _woort_vector_size(snapshots); ++L->m_snapshot_next)
     {
         const woort_IRv2Value* const read =
-            *(const woort_IRv2Value* const*)woort_vector_at(snapshots, L->m_snapshot_next);
+            *(const woort_IRv2Value* const*)_woort_vector_at(snapshots, L->m_snapshot_next);
 
         /* 读取位置在后面的，轮到它再读 */
         if (read->m_def_op > position)
@@ -2175,7 +2175,7 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
     _woort_IRv2LowerFunc* L,
     woort_IRv2Block* b)
 {
-    const size_t count = woort_vector_size(&b->m_ops);
+    const size_t count = _woort_vector_size(&b->m_ops);
     const bool debug_variables = L->m_compiler->m_debug_variables;
 
     L->m_block = b;
@@ -2253,7 +2253,7 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
             if (!emitted || L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL)
                 continue;
 
-            const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
+            const woort_IRv2Op* const op = (const woort_IRv2Op*)_woort_vector_at(&b->m_ops, i);
 
             /* 规划成直接写进目标块参数寄存器的定义（直接写入的插槽）：目的地是那个参数的寄存器 */
             woort_IRValue* into = NULL;

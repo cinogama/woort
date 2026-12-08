@@ -22,15 +22,15 @@ WOORT_NODISCARD static int _count_register_reads(
     const woort_IRv2Value* param,
     woort_Vector* operands)
 {
-    woort_vector_clear(operands);
+    _woort_vector_clear(operands);
     if (!_woort_IRv2_operands(op, terminator, operands))
         return -1;
 
     int count = 0;
-    for (size_t k = 0; k < woort_vector_size(operands); ++k)
+    for (size_t k = 0; k < _woort_vector_size(operands); ++k)
     {
         const woort_IRv2Value* const value =
-            *(const woort_IRv2Value* const*)woort_vector_at(operands, k);
+            *(const woort_IRv2Value* const*)_woort_vector_at(operands, k);
         count += value->m_kind == WOORT_IRv2_VALUE_BLOCK_PARAM && value->m_live == param->m_live;
     }
 
@@ -49,13 +49,13 @@ WOORT_NODISCARD static int _count_register_exit_reads(
         return -1;
 
     const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
-    for (size_t e = 0; e < woort_vector_size(&info->m_edges); ++e)
+    for (size_t e = 0; e < _woort_vector_size(&info->m_edges); ++e)
     {
-        const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, e);
-        for (size_t j = 0; j < woort_vector_size(&edge->m_promoted); ++j)
+        const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, e);
+        for (size_t j = 0; j < _woort_vector_size(&edge->m_promoted); ++j)
         {
             const woort_IRv2Value* const arg =
-                *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_promoted, j);
+                *(const woort_IRv2Value* const*)_woort_vector_at(&edge->m_promoted, j);
             count += arg->m_kind == WOORT_IRv2_VALUE_BLOCK_PARAM && arg->m_live == param->m_live;
         }
     }
@@ -87,7 +87,7 @@ WOORT_NODISCARD static uint32_t _chain(
             break;
 
         const _woort_IRv2PredRef* const ref =
-            (const _woort_IRv2PredRef*)woort_vector_at(&info->m_preds, 0);
+            (const _woort_IRv2PredRef*)_woort_vector_at(&info->m_preds, 0);
         const woort_IRv2Block* const pred = _woort_IRv2_block_at(L->m_f, ref->m_block);
         if (pred->m_index >= last->m_index)
             break;
@@ -95,7 +95,7 @@ WOORT_NODISCARD static uint32_t _chain(
         chain[count++] = pred;
 
         /* 多条出边的是链首 */
-        if (woort_vector_size(&_woort_IRv2_info(L, pred)->m_edges) != 1)
+        if (_woort_vector_size(&_woort_IRv2_info(L, pred)->m_edges) != 1)
             break;
     }
 
@@ -126,7 +126,7 @@ WOORT_NODISCARD static /* OPTIONAL */ uint32_t* _latest_emission(
     const bool load_box = (slots & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_LOAD_BOX_FUSION)) != 0;
     const bool branch = (slots & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_BRANCH_FUSION)) != 0;
     const bool dead = (slots & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DEAD_CODE)) != 0;
-    const size_t count = woort_vector_size(&b->m_ops);
+    const size_t count = _woort_vector_size(&b->m_ops);
     const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
     uint32_t* const latest = (uint32_t*)calloc(count, sizeof(uint32_t));
     if (latest == NULL)
@@ -163,7 +163,7 @@ WOORT_NODISCARD static /* OPTIONAL */ uint32_t* _latest_emission(
         if (!window && !box && !passthrough)
             continue;
 
-        woort_vector_clear(operands);
+        _woort_vector_clear(operands);
         if (!_woort_IRv2_operands(op, WOORT_IRv2_TERM_NONE, operands))
         {
             free(latest);
@@ -172,10 +172,10 @@ WOORT_NODISCARD static /* OPTIONAL */ uint32_t* _latest_emission(
 
         const uint32_t consumer_prev_effect = passthrough ? ops[latest[i]].m_prev_effect : op->m_prev_effect;
 
-        for (size_t k = 0; k < woort_vector_size(operands); ++k)
+        for (size_t k = 0; k < _woort_vector_size(operands); ++k)
         {
             const woort_IRv2Value* const value =
-                *(const woort_IRv2Value* const*)woort_vector_at(operands, k);
+                *(const woort_IRv2Value* const*)_woort_vector_at(operands, k);
             if (value->m_kind != WOORT_IRv2_VALUE_RESULT || value->m_def_block != b ||
                 value->m_cond_use_count != 0 || (!dead && value->m_use_count != 1))
             {
@@ -234,7 +234,7 @@ WOORT_NODISCARD static int _param_read_after(
         return 1;
 
     const woort_IRv2Op* const ops = (const woort_IRv2Op*)c->m_ops.m_data;
-    for (size_t q = 0; q < woort_vector_size(&c->m_ops); ++q)
+    for (size_t q = 0; q < _woort_vector_size(&c->m_ops); ++q)
     {
         const woort_IRv2Op* const op = &ops[q];
         if (op->m_kind == WOORT_IRV2_OP_STORE_VAR)
@@ -302,9 +302,9 @@ WOORT_NODISCARD static int _chain_reads(
     for (uint32_t t = j; t < count; ++t)
     {
         const woort_IRv2Block* const c = chain[t];
-        for (size_t q = t == j ? def_op : 0; q < woort_vector_size(&c->m_ops); ++q)
+        for (size_t q = t == j ? def_op : 0; q < _woort_vector_size(&c->m_ops); ++q)
         {
-            const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&c->m_ops, q);
+            const woort_IRv2Op* const op = (const woort_IRv2Op*)_woort_vector_at(&c->m_ops, q);
             if (op->m_kind == WOORT_IRV2_OP_STORE_VAR)
                 continue;
 
@@ -335,17 +335,17 @@ WOORT_NODISCARD static bool _other_edge_writes(
 {
     const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, x);
 
-    for (size_t e = 0; e < woort_vector_size(&info->m_edges); ++e)
+    for (size_t e = 0; e < _woort_vector_size(&info->m_edges); ++e)
     {
         const _woort_IRv2Edge* const edge =
-            (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, e);
+            (const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, e);
         if (edge->m_target == next)
             continue;
 
-        for (size_t k = 0; k < woort_vector_size(&edge->m_target->m_params); ++k)
+        for (size_t k = 0; k < _woort_vector_size(&edge->m_target->m_params); ++k)
         {
             const woort_IRv2Value* const q =
-                *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_target->m_params, k);
+                *(const woort_IRv2Value* const*)_woort_vector_at(&edge->m_target->m_params, k);
 
             if (q->m_use_count != 0 && q->m_live == param->m_live &&
                 _woort_IRv2_edge_arg(edge, (uint32_t)k) != src)
@@ -387,7 +387,7 @@ WOORT_NODISCARD static bool _plan_direct(_woort_IRv2LowerFunc* L)
     /* 每个块的发射位置上界，不随直写候选而变 */
     uint32_t** const latest = delays ? (uint32_t**)calloc(blocks, sizeof(uint32_t*)) : NULL;
     woort_Vector operands;
-    woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
+    _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     bool ok = chain != NULL && taken != NULL && taken_in != NULL && (!delays || latest != NULL);
 
@@ -401,16 +401,16 @@ WOORT_NODISCARD static bool _plan_direct(_woort_IRv2LowerFunc* L)
         const uint32_t count = _chain(L, b, chain);
         size_t taken_count = 0;
 
-        for (size_t e = 0; ok && e < woort_vector_size(&info->m_edges); ++e)
+        for (size_t e = 0; ok && e < _woort_vector_size(&info->m_edges); ++e)
         {
-            const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, e);
+            const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, e);
             if (!edge->m_terminator)
                 continue;
 
-            for (size_t k = 0; ok && k < woort_vector_size(&edge->m_target->m_params); ++k)
+            for (size_t k = 0; ok && k < _woort_vector_size(&edge->m_target->m_params); ++k)
             {
                 const woort_IRv2Value* const param =
-                    *(const woort_IRv2Value* const*)woort_vector_at(&edge->m_target->m_params, k);
+                    *(const woort_IRv2Value* const*)_woort_vector_at(&edge->m_target->m_params, k);
                 if (param->m_use_count == 0)
                     continue;
 
@@ -471,7 +471,7 @@ WOORT_NODISCARD static bool _plan_direct(_woort_IRv2LowerFunc* L)
         }
     }
 
-    woort_vector_deinit(&operands);
+    _woort_vector_deinit(&operands);
     if (latest != NULL)
     {
         for (size_t i = 0; i < blocks; ++i)

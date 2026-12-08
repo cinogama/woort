@@ -134,7 +134,7 @@ typedef enum woort_VMRuntime_CheckRequestMask
             Shares the same handler as the interpreter.
         * Interpreter runtime:
             After accepting the request, calls
-            _woort_VMRuntime_shrink_stack, which locks the stack via
+            _VMRuntime_shrink_stack, which locks the stack via
             STACK_OCCUPYING, mallocs a new buffer, copies the used
             portion tail-aligned, and frees the old stack; on success
             m_shrink_stack_edge is recomputed from the new capacity.
@@ -158,7 +158,7 @@ typedef enum woort_VMRuntime_CheckRequestMask
     /*
     SUSPEND
     Issued by the GC worker thread via
-    woort_GC_suspend_all_vm_to_do_sth to stop-the-world for a global
+    _woort_GC_suspend_all_vm_to_do_sth to stop-the-world for a global
     operation (e.g. JIT un-jit of every codeenv). After setting it the
     GC thread spin-waits for the bit to be consumed, confirming the VM
     has truly parked.
@@ -168,7 +168,7 @@ typedef enum woort_VMRuntime_CheckRequestMask
         * Interpreter runtime:
             After accepting the request, detaches from the current
             thread via woort_VMRuntime_swap(NULL), then spin-yields
-            (woort_thread_yield) until RESUME can be successfully
+            (_woort_thread_yield) until RESUME can be successfully
             accepted, after which it swaps the VM back in.
     */
     WOORT_VMRUNTIME_CHECK_REQUEST_SUSPEND = 1 << 9,
@@ -176,7 +176,7 @@ typedef enum woort_VMRuntime_CheckRequestMask
     /*
     RESUME
     Issued by the GC worker thread after the callback in
-    woort_GC_suspend_all_vm_to_do_sth finishes, releasing VMs parked
+    _woort_GC_suspend_all_vm_to_do_sth finishes, releasing VMs parked
     by SUSPEND.
         * Not handled by the request dispatch chain:
             Consumed only by the wait loop inside the SUSPEND handler
@@ -297,33 +297,33 @@ struct woort_VMRuntime
 
 /* ====================================================== */
 
-void woort_VMRuntime_mark_vm_after_sync(woort_VMRuntime* vm);
-void woort_VMRuntime_mark_weak_vm_after_sync(woort_VMRuntime* vm);
+void _woort_VMRuntime_mark_vm_after_sync(woort_VMRuntime* vm);
+void _woort_VMRuntime_mark_weak_vm_after_sync(woort_VMRuntime* vm);
 
-void woort_VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm);
+void _woort_VMRuntime_handle_gc_check_request_and_mark(woort_VMRuntime* vm);
 
-void woort_VMRuntime_gc_checkpoint(woort_VMRuntime* vm);
+void _woort_VMRuntime_gc_checkpoint(woort_VMRuntime* vm);
 
 /* ====================================================== */
 
-WOORT_NODISCARD bool woort_VMRuntime_request_set(
+WOORT_NODISCARD bool _woort_VMRuntime_request_set(
     woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask);
 
-WOORT_NODISCARD bool woort_VMRuntime_request_check(
+WOORT_NODISCARD bool _woort_VMRuntime_request_check(
     const woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask);
 
-WOORT_NODISCARD bool woort_VMRuntime_request_accept(
+WOORT_NODISCARD bool _woort_VMRuntime_request_accept(
     woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask);
 
-void woort_VMRuntime_hangup(woort_VMRuntime* vm);
+void _woort_VMRuntime_hangup(woort_VMRuntime* vm);
 
-void woort_VMRuntime_wakeup(woort_VMRuntime* vm);
+void _woort_VMRuntime_wakeup(woort_VMRuntime* vm);
 
 WOORT_NODISCARD bool _woort_VMRuntime_extern_stack(woort_VMRuntime* vm);
 
-WOORT_NODISCARD bool woort_VMRuntime_advise_shrink_stack(woort_VMRuntime* vm);
+WOORT_NODISCARD bool _woort_VMRuntime_advise_shrink_stack(woort_VMRuntime* vm);
 
-void woort_VMRuntime_decay_shrink_stack_count(woort_VMRuntime* vm);
+void _woort_VMRuntime_decay_shrink_stack_count(woort_VMRuntime* vm);
 
 WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_dispatch(
     woort_VMRuntime* vm);

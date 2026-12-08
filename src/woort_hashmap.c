@@ -29,7 +29,7 @@ typedef struct woort_HashMapEntry
 
 } woort_HashMapEntry;
 
-void woort_hashmap_init(
+void _woort_hashmap_init(
     woort_HashMap* map,
     size_t key_size,
     size_t value_size,
@@ -49,7 +49,7 @@ void woort_hashmap_init(
     map->m_value_size = value_size;
 }
 
-void woort_hashmap_deinit(woort_HashMap* map)
+void _woort_hashmap_deinit(woort_HashMap* map)
 {
     for (woort_HashMapEntry* free_entry = map->m_free_entries;
         free_entry != NULL;)
@@ -77,7 +77,7 @@ void woort_hashmap_deinit(woort_HashMap* map)
 }
 
 WOORT_NODISCARD static /* OPTIONAL */
-woort_HashMapEntry* _woort_hashmap_get_free_entry_and_reset_prev(woort_HashMap* map)
+woort_HashMapEntry* _hashmap_get_free_entry_and_reset_prev(woort_HashMap* map)
 {
     woort_HashMapEntry* free_entry = map->m_free_entries;
     if (free_entry != NULL)
@@ -110,7 +110,7 @@ woort_HashMapEntry* _woort_hashmap_get_free_entry_and_reset_prev(woort_HashMap* 
     return free_entry;
 }
 
-static void _woort_hashmap_drop_entry(
+static void _hashmap_drop_entry(
     woort_HashMap* map, woort_HashMapEntry* entry_to_drop)
 {
     /* Only use next ptr for entries. */
@@ -118,7 +118,7 @@ static void _woort_hashmap_drop_entry(
     map->m_free_entries = entry_to_drop;
 }
 
-WOORT_NODISCARD static bool _woort_hashmap_rehash_to_externed(woort_HashMap* map)
+WOORT_NODISCARD static bool _hashmap_rehash_to_externed(woort_HashMap* map)
 {
     const size_t new_bucket_count = map->m_bucket_count != 0
         ? map->m_bucket_count * 2
@@ -165,24 +165,24 @@ WOORT_NODISCARD static bool _woort_hashmap_rehash_to_externed(woort_HashMap* map
     return true;
 }
 
-WOORT_NODISCARD bool woort_hashmap_is_empty(const woort_HashMap* map)
+WOORT_NODISCARD bool _woort_hashmap_is_empty(const woort_HashMap* map)
 {
     return map->m_size == 0;
 }
 
-WOORT_NODISCARD size_t woort_hashmap_size(const woort_HashMap* map)
+WOORT_NODISCARD size_t _woort_hashmap_size(const woort_HashMap* map)
 {
     return map->m_size;
 }
 
-WOORT_NODISCARD woort_hashmap_Result woort_hashmap_insert(
+WOORT_NODISCARD woort_hashmap_Result _woort_hashmap_insert(
     woort_HashMap* map,
     const void* key,
     /* OPTIONAL if value size is 0 */ const void* value)
 {
     void* storage;
     const woort_hashmap_Result r = 
-        woort_hashmap_get_or_emplace(map, key, &storage);
+        _woort_hashmap_get_or_emplace(map, key, &storage);
 
     if (r == WOORT_HASHMAP_RESULT_OK && map->m_value_size != 0)
         /* New kvpair inserted, copy value into storage. */
@@ -191,7 +191,7 @@ WOORT_NODISCARD woort_hashmap_Result woort_hashmap_insert(
     return r;
 }
 
-WOORT_NODISCARD bool woort_hashmap_find(
+WOORT_NODISCARD bool _woort_hashmap_find(
     const woort_HashMap* map,
     const void* key,
     void** out_value_addr)
@@ -218,25 +218,25 @@ WOORT_NODISCARD bool woort_hashmap_find(
     return false;
 }
 
-WOORT_NODISCARD void* woort_hashmap_at(
+WOORT_NODISCARD void* _woort_hashmap_at(
     const woort_HashMap* map,
     const void* key)
 {
     void* val_storage;
-    if (!woort_hashmap_find(map, key, &val_storage))
+    if (!_woort_hashmap_find(map, key, &val_storage))
         abort();
 
     return val_storage;
 }
 
-WOORT_NODISCARD woort_hashmap_Result woort_hashmap_get_or_emplace(
+WOORT_NODISCARD woort_hashmap_Result _woort_hashmap_get_or_emplace(
     woort_HashMap* map,
     const void* key,
     void** out_value_addr)
 {
     if (map->m_size * 4 >= map->m_bucket_count * 3)
     {
-        if (!_woort_hashmap_rehash_to_externed(map))
+        if (!_hashmap_rehash_to_externed(map))
             return WOORT_HASHMAP_RESULT_OUT_OF_MEMORY;
     }
 
@@ -256,7 +256,7 @@ WOORT_NODISCARD woort_hashmap_Result woort_hashmap_get_or_emplace(
     }
 
     woort_HashMapEntry* const new_entry =
-        _woort_hashmap_get_free_entry_and_reset_prev(map);
+        _hashmap_get_free_entry_and_reset_prev(map);
 
     if (new_entry == NULL)
         return WOORT_HASHMAP_RESULT_OUT_OF_MEMORY;
@@ -274,17 +274,17 @@ WOORT_NODISCARD woort_hashmap_Result woort_hashmap_get_or_emplace(
     return WOORT_HASHMAP_RESULT_OK;
 }
 
-WOORT_NODISCARD bool woort_hashmap_contains(
+WOORT_NODISCARD bool _woort_hashmap_contains(
     const woort_HashMap* map,
     const void* key)
 {
     void* _value;
 
     (void)_value;
-    return woort_hashmap_find(map, key, &_value);
+    return _woort_hashmap_find(map, key, &_value);
 }
 
-WOORT_NODISCARD bool woort_hashmap_remove(
+WOORT_NODISCARD bool _woort_hashmap_remove(
     woort_HashMap* map,
     const void* key)
 {
@@ -312,7 +312,7 @@ WOORT_NODISCARD bool woort_hashmap_remove(
             if (entry->m_next != NULL)
                 entry->m_next->m_prev = entry->m_prev;
 
-            _woort_hashmap_drop_entry(map, entry);
+            _hashmap_drop_entry(map, entry);
 
             --map->m_size;
 
@@ -322,7 +322,7 @@ WOORT_NODISCARD bool woort_hashmap_remove(
     return false;
 }
 
-void woort_hashmap_clear(woort_HashMap* map)
+void _woort_hashmap_clear(woort_HashMap* map)
 {
     for (size_t bucket_id = 0; bucket_id < map->m_bucket_count; ++bucket_id)
     {
@@ -332,14 +332,14 @@ void woort_hashmap_clear(woort_HashMap* map)
             woort_HashMapEntry* const current_entry = entry;
             entry = entry->m_next;
 
-            _woort_hashmap_drop_entry(map, current_entry);
+            _hashmap_drop_entry(map, current_entry);
         }
         map->m_buckets[bucket_id] = NULL;
     }
     map->m_size = 0;
 }
 
-WOORT_NODISCARD bool woort_hashmap_foreach(
+WOORT_NODISCARD bool _woort_hashmap_foreach(
     const woort_HashMap* map,
     woort_HashMapForEachCallback callback,
     void* user_data)

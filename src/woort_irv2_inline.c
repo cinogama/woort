@@ -87,26 +87,26 @@ WOORT_NODISCARD static bool _is_spread(const woort_IRv2Value* v)
 WOORT_NODISCARD static uint32_t _block_index(const woort_IRv2Function* f, const woort_IRv2Block* b)
 {
     const uint32_t index = b->m_index;
-    assert(index < woort_vector_size(&f->m_blocks) && _woort_IRv2_block_at(f, index) == b);
+    assert(index < _woort_vector_size(&f->m_blocks) && _woort_IRv2_block_at(f, index) == b);
     return index;
 }
 
 /* 指针哈希表：键是值、块或变量的指针，值是一个指针 */
 static void _map_init(woort_HashMap* map)
 {
-    woort_hashmap_init(
+    _woort_hashmap_init(
         map,
         sizeof(const void*),
         sizeof(const void*),
-        &woort_util_ptr_hash,
-        &woort_util_ptr_equal);
+        &_woort_util_ptr_hash,
+        &_woort_util_ptr_equal);
 }
 
 /* 记下 key → value；key 已经在表里时覆盖。OOM 返回 false */
 WOORT_NODISCARD static bool _map_put(woort_HashMap* map, const void* key, const void* value)
 {
     void* slot;
-    if (woort_hashmap_get_or_emplace(map, &key, &slot) == WOORT_HASHMAP_RESULT_OUT_OF_MEMORY)
+    if (_woort_hashmap_get_or_emplace(map, &key, &slot) == WOORT_HASHMAP_RESULT_OUT_OF_MEMORY)
         return false;
 
     *(const void**)slot = value;
@@ -118,7 +118,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const void* _map_get(
     const woort_HashMap* map, const void* key)
 {
     void* slot;
-    return woort_hashmap_find(map, &key, &slot) ? *(const void* const*)slot : NULL;
+    return _woort_hashmap_find(map, &key, &slot) ? *(const void* const*)slot : NULL;
 }
 
 /* ========================================================================
@@ -153,7 +153,7 @@ static void _measure(const woort_IRv2Function* f, const bool* reach, _Size* out)
 {
     memset(out, 0, sizeof(*out));
 
-    const uint32_t count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t count = (uint32_t)_woort_vector_size(&f->m_blocks);
     for (uint32_t i = 0; i < count; ++i)
     {
         if (!reach[i])
@@ -162,12 +162,12 @@ static void _measure(const woort_IRv2Function* f, const bool* reach, _Size* out)
         const woort_IRv2Block* const b = _woort_IRv2_block_at(f, i);
 
         ++out->m_blocks;
-        out->m_ops += (uint32_t)woort_vector_size(&b->m_ops);
+        out->m_ops += (uint32_t)_woort_vector_size(&b->m_ops);
 
         if (b->m_terminator == WOORT_IRv2_TERM_COND_BR)
             out->m_has_cond_br = true;
 
-        for (size_t k = 0; k < woort_vector_size(&b->m_ops); ++k)
+        for (size_t k = 0; k < _woort_vector_size(&b->m_ops); ++k)
         {
             const woort_IRv2Op* const op = _woort_IRv2_op_at(b, k);
 
@@ -247,7 +247,7 @@ WOORT_NODISCARD static bool _estimate(
     const bool* const reach = cfg->m_reach;
     const uint32_t reachable = cfg->m_reachable_count;
 
-    const uint32_t count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t count = (uint32_t)_woort_vector_size(&f->m_blocks);
     uint32_t* const begin = (uint32_t*)malloc((size_t)count * sizeof(uint32_t));
     woort_HashMap first;    /* 值 → 它的定义位置 + 1（0 表示没有） */
     woort_HashMap last;     /* 值 → 它的最后一次使用位置 + 1 */
@@ -274,15 +274,15 @@ WOORT_NODISCARD static bool _estimate(
 
     if (ok)
     {
-        woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
-        woort_vector_init(&writes, sizeof(_Write));
+        _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
+        _woort_vector_init(&writes, sizeof(_Write));
 
         /* 各块的起始位置 */
         for (uint32_t rank = 0; rank < reachable; ++rank)
         {
             const woort_IRv2Block* const b = _woort_IRv2_block_at(f, cfg->m_order[rank]);
             begin[b->m_index] = positions;
-            positions += (uint32_t)woort_vector_size(&b->m_ops) + 1;
+            positions += (uint32_t)_woort_vector_size(&b->m_ops) + 1;
         }
 
         diff = (int32_t*)calloc((size_t)positions + 2, sizeof(int32_t));
@@ -293,12 +293,12 @@ WOORT_NODISCARD static bool _estimate(
     {
         const woort_IRv2Block* const b = _woort_IRv2_block_at(f, cfg->m_order[rank]);
         const uint32_t base = begin[b->m_index];
-        const uint32_t ops = (uint32_t)woort_vector_size(&b->m_ops);
+        const uint32_t ops = (uint32_t)_woort_vector_size(&b->m_ops);
 
         /* 块参数在块首定义 */
-        for (size_t k = 0; ok && k < woort_vector_size(&b->m_params); ++k)
+        for (size_t k = 0; ok && k < _woort_vector_size(&b->m_params); ++k)
         {
-            ok = _map_put(&first, *(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, k),
+            ok = _map_put(&first, *(const woort_IRv2Value* const*)_woort_vector_at(&b->m_params, k),
                 (const void*)(uintptr_t)(base + 1));
         }
 
@@ -326,17 +326,17 @@ WOORT_NODISCARD static bool _estimate(
                 write.m_block = b->m_index;
                 write.m_position = k;
                 write.m_value = op->m_a;
-                ok = woort_vector_push_back(&writes, 1, &write);
+                ok = _woort_vector_push_back(&writes, 1, &write);
             }
 
-            woort_vector_clear(&operands);
+            _woort_vector_clear(&operands);
             if (ok)
                 ok = _woort_IRv2_operands(op, terminator ? b->m_terminator : WOORT_IRv2_TERM_NONE, &operands);
 
-            for (size_t n = 0; ok && n < woort_vector_size(&operands); ++n)
+            for (size_t n = 0; ok && n < _woort_vector_size(&operands); ++n)
             {
                 const woort_IRv2Value* const value =
-                    *(const woort_IRv2Value* const*)woort_vector_at(&operands, n);
+                    *(const woort_IRv2Value* const*)_woort_vector_at(&operands, n);
 
                 if (value->m_kind == WOORT_IRv2_VALUE_CONST)
                     ok = _map_put(&consts, value, value);
@@ -355,8 +355,8 @@ WOORT_NODISCARD static bool _estimate(
      * 变量读取：块里读取之前有写，读的就是那个写；否则可能是任何一次写，保守地让它们都活到这里。
      * 写进去的值本身若是常量、参数、捕获值或不会被读到的值，不占寄存器槽。
      */
-    for (woort_IRv2Value* w = (woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
-         ok && w != NULL; w = (woort_IRv2Value*)woort_linklist_next(w))
+    for (woort_IRv2Value* w = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList*)&f->m_values);
+         ok && w != NULL; w = (woort_IRv2Value*)_woort_linklist_next(w))
     {
         if (w->m_kind != WOORT_IRv2_VALUE_VAR_REF || w->m_def_block == NULL ||
             !reach[w->m_def_block->m_index])
@@ -370,9 +370,9 @@ WOORT_NODISCARD static bool _estimate(
         /* 同块里读取之前最近的写 */
         const _Write* nearest = NULL;
         bool any = false;
-        for (size_t n = 0; n < woort_vector_size(&writes); ++n)
+        for (size_t n = 0; n < _woort_vector_size(&writes); ++n)
         {
-            const _Write* const write = (const _Write*)woort_vector_at(&writes, n);
+            const _Write* const write = (const _Write*)_woort_vector_at(&writes, n);
             if (write->m_variable != variable)
                 continue;
 
@@ -387,9 +387,9 @@ WOORT_NODISCARD static bool _estimate(
         if (!any)
             continue;
 
-        for (size_t n = 0; ok && n < woort_vector_size(&writes); ++n)
+        for (size_t n = 0; ok && n < _woort_vector_size(&writes); ++n)
         {
-            const _Write* const write = (const _Write*)woort_vector_at(&writes, n);
+            const _Write* const write = (const _Write*)_woort_vector_at(&writes, n);
             if (write->m_variable != variable || (nearest != NULL && write != nearest))
                 continue;
 
@@ -409,7 +409,7 @@ WOORT_NODISCARD static bool _estimate(
         _EstimatePeak peak_state;
         peak_state.m_last = &last;
         peak_state.m_diff = diff;
-        (void)woort_hashmap_foreach(&first, &_estimate_peak, &peak_state);
+        (void)_woort_hashmap_foreach(&first, &_estimate_peak, &peak_state);
 
         int32_t live = 0;
         int32_t peak = 0;
@@ -421,17 +421,17 @@ WOORT_NODISCARD static bool _estimate(
         }
 
         *out_peak = (uint32_t)peak;
-        *out_consts = (uint32_t)woort_hashmap_size(&consts);
+        *out_consts = (uint32_t)_woort_hashmap_size(&consts);
         *out_window = window > WOORT_IRV2_WINDOW_MAX ? WOORT_IRV2_WINDOW_MAX : window;
     }
 
     free(diff);
-    woort_vector_deinit(&writes);
-    woort_vector_deinit(&operands);
+    _woort_vector_deinit(&writes);
+    _woort_vector_deinit(&operands);
 
-    woort_hashmap_deinit(&first);
-    woort_hashmap_deinit(&last);
-    woort_hashmap_deinit(&consts);
+    _woort_hashmap_deinit(&first);
+    _woort_hashmap_deinit(&last);
+    _woort_hashmap_deinit(&consts);
     free(begin);
     return ok;
 }
@@ -727,8 +727,8 @@ typedef struct _Clone
 static void _param_types(
     const woort_IRv2Block* b, /* OPTIONAL: 块没有参数时 */ woort_IRv2Type* types)
 {
-    for (size_t i = 0; i < woort_vector_size(&b->m_params); ++i)
-        types[i] = (*(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, i))->m_type;
+    for (size_t i = 0; i < _woort_vector_size(&b->m_params); ++i)
+        types[i] = (*(const woort_IRv2Value* const*)_woort_vector_at(&b->m_params, i))->m_type;
 }
 
 /* 被调方的源码位置在调用方里的下标（去重；没有源码信息时原样） */
@@ -737,19 +737,19 @@ WOORT_NODISCARD static uint32_t _map_srcloc(_Clone* k, uint32_t index)
     if (index == WOORT_SRCLOC_INVALID_INDEX)
         return index;
 
-    assert(index < woort_vector_size(&k->m_callee->m_source_locations));
+    assert(index < _woort_vector_size(&k->m_callee->m_source_locations));
 
     if (k->m_srclocs[index] != WOORT_SRCLOC_INVALID_INDEX)
         return k->m_srclocs[index];
 
     const woort_SourceLocation* const location =
-        (const woort_SourceLocation*)woort_vector_at(&k->m_callee->m_source_locations, index);
+        (const woort_SourceLocation*)_woort_vector_at(&k->m_callee->m_source_locations, index);
 
     uint32_t mapped = WOORT_SRCLOC_INVALID_INDEX;
-    for (size_t i = 0; i < woort_vector_size(&k->m_caller->m_source_locations); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&k->m_caller->m_source_locations); ++i)
     {
-        if (woort_SourceLocation_equal(location,
-                (const woort_SourceLocation*)woort_vector_at(&k->m_caller->m_source_locations, i)))
+        if (_woort_SourceLocation_equal(location,
+                (const woort_SourceLocation*)_woort_vector_at(&k->m_caller->m_source_locations, i)))
         {
             mapped = (uint32_t)i;
             break;
@@ -757,9 +757,9 @@ WOORT_NODISCARD static uint32_t _map_srcloc(_Clone* k, uint32_t index)
     }
 
     if (mapped == WOORT_SRCLOC_INVALID_INDEX &&
-        woort_vector_push_back(&k->m_caller->m_source_locations, 1, location))
+        _woort_vector_push_back(&k->m_caller->m_source_locations, 1, location))
     {
-        mapped = (uint32_t)(woort_vector_size(&k->m_caller->m_source_locations) - 1);
+        mapped = (uint32_t)(_woort_vector_size(&k->m_caller->m_source_locations) - 1);
     }
 
     k->m_srclocs[index] = mapped;
@@ -779,7 +779,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _map_read(_Clone* k
         return mapped;
 
     const woort_IRv2Block* const where = read->m_def_block;
-    assert(where != NULL && where->m_index < woort_vector_size(&k->m_callee->m_blocks));
+    assert(where != NULL && where->m_index < _woort_vector_size(&k->m_callee->m_blocks));
 
     woort_IRv2Value* const copy = _woort_IRv2_new_value(k->m_caller, WOORT_IRv2_VALUE_VAR_REF, read->m_type);
     if (copy == NULL)
@@ -863,13 +863,13 @@ WOORT_NODISCARD static bool _clone_prepare(
 
     _map_init(&k->m_values);
 
-    const uint32_t block_count = (uint32_t)woort_vector_size(&callee->m_blocks);
+    const uint32_t block_count = (uint32_t)_woort_vector_size(&callee->m_blocks);
     woort_IRv2Type* types = NULL;
     uint32_t max_params = 0;
 
     for (uint32_t i = 0; i < block_count; ++i)
     {
-        const size_t params = woort_vector_size(&_woort_IRv2_block_at(callee, i)->m_params);
+        const size_t params = _woort_vector_size(&_woort_IRv2_block_at(callee, i)->m_params);
         if (params > max_params)
             max_params = (uint32_t)params;
     }
@@ -901,7 +901,7 @@ WOORT_NODISCARD static bool _clone_prepare(
         _param_types(source, types);
 
         woort_IRv2Block* const copy =
-            _woort_IRv2_new_block(caller, types, (uint32_t)woort_vector_size(&source->m_params));
+            _woort_IRv2_new_block(caller, types, (uint32_t)_woort_vector_size(&source->m_params));
         if (copy == NULL)
         {
             ok = false;
@@ -913,10 +913,10 @@ WOORT_NODISCARD static bool _clone_prepare(
         sources[*out_count] = i;
         ++*out_count;
 
-        for (size_t p = 0; ok && p < woort_vector_size(&source->m_params); ++p)
+        for (size_t p = 0; ok && p < _woort_vector_size(&source->m_params); ++p)
         {
-            ok = _map_put(&k->m_values, *(const woort_IRv2Value* const*)woort_vector_at(&source->m_params, p),
-                *(const woort_IRv2Value* const*)woort_vector_at(&copy->m_params, p));
+            ok = _map_put(&k->m_values, *(const woort_IRv2Value* const*)_woort_vector_at(&source->m_params, p),
+                *(const woort_IRv2Value* const*)_woort_vector_at(&copy->m_params, p));
         }
     }
 
@@ -939,8 +939,8 @@ WOORT_NODISCARD static bool _clone_prepare(
         ok = k->m_variables != NULL;
     }
 
-    for (woort_IRv2Variable* v = (woort_IRv2Variable*)woort_linklist_iter((woort_LinkList*)&callee->m_variable_pool);
-         ok && v != NULL; v = (woort_IRv2Variable*)woort_linklist_next(v))
+    for (woort_IRv2Variable* v = (woort_IRv2Variable*)_woort_linklist_iter((woort_LinkList*)&callee->m_variable_pool);
+         ok && v != NULL; v = (woort_IRv2Variable*)_woort_linklist_next(v))
     {
         woort_IRv2Variable* const copy = _woort_IRv2_new_variable(caller, v->m_type);
         if (copy == NULL)
@@ -952,7 +952,7 @@ WOORT_NODISCARD static bool _clone_prepare(
     /* 源码位置：先都记成「还没有」，用到时再去重登记 */
     if (ok)
     {
-        const size_t srcloc_count = woort_vector_size(&callee->m_source_locations);
+        const size_t srcloc_count = _woort_vector_size(&callee->m_source_locations);
         k->m_srclocs = (uint32_t*)malloc((srcloc_count + 1) * sizeof(uint32_t));
         ok = k->m_srclocs != NULL;
 
@@ -968,7 +968,7 @@ WOORT_NODISCARD static bool _clone_prepare(
             continue;
 
         const woort_IRv2Block* const b = _woort_IRv2_block_at(callee, i);
-        for (size_t p = 0; ok && p < woort_vector_size(&b->m_ops); ++p)
+        for (size_t p = 0; ok && p < _woort_vector_size(&b->m_ops); ++p)
         {
             const woort_IRv2Op* const op = _woort_IRv2_op_at(b, p);
 
@@ -1072,7 +1072,7 @@ WOORT_NODISCARD static bool _clone_ops(_Clone* k, const woort_IRv2Block* source,
         copy.m_prev_consumer = UINT32_MAX;
         copy.m_prev_effect = UINT32_MAX;
 
-        const uint32_t position = (uint32_t)woort_vector_size(&to->m_ops);
+        const uint32_t position = (uint32_t)_woort_vector_size(&to->m_ops);
 
         /* 结果 */
         if (op->m_result != NULL)
@@ -1191,7 +1191,7 @@ WOORT_NODISCARD static bool _clone_ops(_Clone* k, const woort_IRv2Block* source,
         }
 
         void* storage;
-        if (!woort_vector_emplace_back(&to->m_ops, 1, &storage))
+        if (!_woort_vector_emplace_back(&to->m_ops, 1, &storage))
             {
                 _woort_IRv2_free_array(copy.m_args);
                 return false;
@@ -1334,7 +1334,7 @@ WOORT_NODISCARD static bool _inline_call(
     woort_IRv2Compiler* const c = caller->m_compiler;
     woort_IRv2Op* const call = _woort_IRv2_op_at_mutable(call_block, position);
     woort_IRv2Value* const result = call->m_result;
-    const uint32_t old_size = (uint32_t)woort_vector_size(&call_block->m_ops);
+    const uint32_t old_size = (uint32_t)_woort_vector_size(&call_block->m_ops);
 
     const bool single = callee_size->m_single_block;
     /* 不返回值的调用，结果不是值（NO_RESULT），也没有使用者 */
@@ -1353,7 +1353,7 @@ WOORT_NODISCARD static bool _inline_call(
     k.m_args = call_args;
 
     woort_Vector operands;
-    woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
+    _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     uint32_t clone_count = 0;
     woort_IRv2Block** order = NULL;      /* 克隆块，按被调方的排布顺序 */
@@ -1361,7 +1361,7 @@ WOORT_NODISCARD static bool _inline_call(
     bool ok = _clone_prepare(&k, reach, &clone_count, &order, &sources);
 
     const woort_IRv2Block* const entry = _woort_IRv2_block_at(callee, 0);
-    const uint32_t entry_ops = (uint32_t)woort_vector_size(&entry->m_ops);
+    const uint32_t entry_ops = (uint32_t)_woort_vector_size(&entry->m_ops);
     const uint32_t tail = old_size - position - 1;
     woort_IRv2Op saved_term;
     woort_IRv2Terminator saved_terminator = WOORT_IRv2_TERM_NONE;
@@ -1376,7 +1376,7 @@ WOORT_NODISCARD static bool _inline_call(
                 ok = false;
             else if (returns)
             {
-                if (!woort_vector_push_back(&k.m_continue->m_params, 1, &result))
+                if (!_woort_vector_push_back(&k.m_continue->m_params, 1, &result))
                 {
                     ok = false;
                 }
@@ -1419,7 +1419,7 @@ WOORT_NODISCARD static bool _inline_call(
     {
         woort_IRv2Block* const cont = k.m_continue;
 
-        if (tail != 0 && !woort_vector_resize(&cont->m_ops, tail))
+        if (tail != 0 && !_woort_vector_resize(&cont->m_ops, tail))
             ok = false;
 
         if (ok)
@@ -1449,7 +1449,7 @@ WOORT_NODISCARD static bool _inline_call(
         call_block->m_terminator = WOORT_IRv2_TERM_NONE;
         memset(&call_block->m_term, 0, sizeof(call_block->m_term));
 
-        if (!woort_vector_resize(&call_block->m_ops, position))
+        if (!_woort_vector_resize(&call_block->m_ops, position))
             ok = false;
     }
 
@@ -1505,7 +1505,7 @@ WOORT_NODISCARD static bool _inline_call(
         const uint32_t inserted = entry_ops + (returns ? 1u : 0u);
         if (tail != 0)
         {
-            if (!woort_vector_resize(&call_block->m_ops, position + inserted + tail))
+            if (!_woort_vector_resize(&call_block->m_ops, position + inserted + tail))
                 ok = false;
             else
                 memcpy(_woort_IRv2_op_at_mutable(call_block, position + inserted), saved_tail, tail * sizeof(woort_IRv2Op));
@@ -1525,7 +1525,7 @@ WOORT_NODISCARD static bool _inline_call(
     for (uint32_t i = 0; ok && i < clone_count; ++i)
     {
         const woort_IRv2Block* const source = _woort_IRv2_block_at(callee, sources[i]);
-        ok = _clone_ops(&k, source, 0, (uint32_t)woort_vector_size(&source->m_ops), order[i]) &&
+        ok = _clone_ops(&k, source, 0, (uint32_t)_woort_vector_size(&source->m_ops), order[i]) &&
             _clone_terminator(&k, source, order[i]);
     }
 
@@ -1534,10 +1534,10 @@ WOORT_NODISCARD static bool _inline_call(
     {
         size_t place = _block_index(caller, call_block) + 1;
         for (uint32_t i = 0; ok && i < clone_count; ++i)
-            ok = woort_vector_insert(&caller->m_blocks, place++, &order[i]);
+            ok = _woort_vector_insert(&caller->m_blocks, place++, &order[i]);
 
         if (ok)
-            ok = woort_vector_insert(&caller->m_blocks, place, &k.m_continue);
+            ok = _woort_vector_insert(&caller->m_blocks, place, &k.m_continue);
     }
 
     /*
@@ -1553,7 +1553,7 @@ WOORT_NODISCARD static bool _inline_call(
         for (uint32_t i = 0; ok && i < clone_count; ++i)
         {
             const woort_IRv2Block* const b = order[i];
-            const uint32_t ops = (uint32_t)woort_vector_size(&b->m_ops);
+            const uint32_t ops = (uint32_t)_woort_vector_size(&b->m_ops);
             for (uint32_t p = 0; ok && p < ops; ++p)
                 ok = _woort_IRv2_touch_operands(_woort_IRv2_op_at(b, p), WOORT_IRv2_TERM_NONE, true, &operands);
         }
@@ -1563,13 +1563,13 @@ WOORT_NODISCARD static bool _inline_call(
     if (!ok)
     {
         bool placed_continue = false;
-        for (size_t i = 0; i < woort_vector_size(&caller->m_blocks); ++i)
+        for (size_t i = 0; i < _woort_vector_size(&caller->m_blocks); ++i)
             placed_continue = placed_continue || _woort_IRv2_block_at(caller, (uint32_t)i) == k.m_continue;
 
         for (uint32_t i = 0; order != NULL && i < clone_count; ++i)
         {
             bool placed = false;
-            for (size_t b = 0; b < woort_vector_size(&caller->m_blocks); ++b)
+            for (size_t b = 0; b < _woort_vector_size(&caller->m_blocks); ++b)
                 placed = placed || _woort_IRv2_block_at(caller, (uint32_t)b) == order[i];
 
             if (!placed)
@@ -1586,8 +1586,8 @@ WOORT_NODISCARD static bool _inline_call(
     free(k.m_blocks);
     free(k.m_variables);
     free(k.m_srclocs);
-    woort_hashmap_deinit(&k.m_values);
-    woort_vector_deinit(&operands);
+    _woort_hashmap_deinit(&k.m_values);
+    _woort_vector_deinit(&operands);
 
     return ok;
 }
@@ -1650,7 +1650,7 @@ WOORT_NODISCARD static bool _inline_calls(
         uint8_t* in_loop = NULL;
         if (heuristic)
         {
-            const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
+            const uint32_t blocks = (uint32_t)_woort_vector_size(&f->m_blocks);
             in_loop = (uint8_t*)calloc(blocks, 1);
 
             ok = in_loop != NULL && _woort_IRv2_cfg_ensure(&g->m_caller, _WOORT_IRV2_ANALYSIS_ALL) &&
@@ -1666,14 +1666,14 @@ WOORT_NODISCARD static bool _inline_calls(
         _Size chosen_size;
         const woort_IRv2Function* chosen_callee = NULL;
 
-        const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
+        const uint32_t blocks = (uint32_t)_woort_vector_size(&f->m_blocks);
         for (uint32_t i = 0; ok && chosen_callee == NULL && i < blocks; ++i)
         {
             if (!g->m_caller.m_reach[i])
                 continue;
 
             woort_IRv2Block* const b = _woort_IRv2_block_at(f, i);
-            const uint32_t ops = (uint32_t)woort_vector_size(&b->m_ops);
+            const uint32_t ops = (uint32_t)_woort_vector_size(&b->m_ops);
 
             for (uint32_t k = 0; ok && k < ops; ++k)
             {
@@ -1758,9 +1758,9 @@ WOORT_NODISCARD bool _woort_IRv2_inline_begin(
     if (g_woort_settings.m_optimize_inline_call == WOORT_SETTING_INLINE_CALL_OFF)
     {
         bool forced = false;
-        for (size_t i = 0; i < woort_vector_size(&c->m_functions) && !forced; ++i)
+        for (size_t i = 0; i < _woort_vector_size(&c->m_functions) && !forced; ++i)
         {
-            forced = (*(woort_IRv2Function* const*)woort_vector_at(&c->m_functions, i))->m_inline ==
+            forced = (*(woort_IRv2Function* const*)_woort_vector_at(&c->m_functions, i))->m_inline ==
                 WOORT_IRv2_INLINE_ALWAYS;
         }
 
@@ -1775,7 +1775,7 @@ WOORT_NODISCARD bool _woort_IRv2_inline_begin(
 void _woort_IRv2_inline_end(
     _woort_IRv2Inline* state)
 {
-    woort_hashmap_deinit(&state->m_call_chains);
+    _woort_hashmap_deinit(&state->m_call_chains);
     while (state->m_chains != NULL)
     {
         _woort_IRv2Chain* const next = state->m_chains->m_next;

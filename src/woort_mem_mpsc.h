@@ -37,7 +37,7 @@ typedef struct woort_mem_MpscGrayQueue
 
 } woort_mem_MpscGrayQueue;
 
-static inline void woort_mem_mpsc_init(woort_mem_MpscGrayQueue* self)
+static inline void _woort_mem_mpsc_init(woort_mem_MpscGrayQueue* self)
 {
     for (size_t i = 0; i < WOORT_MEM_GRAY_QUEUE_CAPACITY; ++i)
         woort_atomic_init(&self->m_slots[i].sequence, i);
@@ -45,7 +45,7 @@ static inline void woort_mem_mpsc_init(woort_mem_MpscGrayQueue* self)
     woort_atomic_init(&self->m_dequeue_pos, 0);
 }
 
-WOORT_NODISCARD static inline bool woort_mem_mpsc_try_enqueue(
+WOORT_NODISCARD static inline bool _woort_mem_mpsc_try_enqueue(
     woort_mem_MpscGrayQueue* self, woort_mem_UnitHead* item)
 {
     uint64_t pos = woort_atomic_load_explicit(
@@ -73,7 +73,7 @@ WOORT_NODISCARD static inline bool woort_mem_mpsc_try_enqueue(
     }
 }
 
-WOORT_NODISCARD static inline size_t woort_mem_mpsc_drain(
+WOORT_NODISCARD static inline size_t _woort_mem_mpsc_drain(
     woort_mem_MpscGrayQueue* self,
     woort_mem_UnitHead** output, size_t max_count)
 {
@@ -104,7 +104,7 @@ WOORT_NODISCARD static inline size_t woort_mem_mpsc_drain(
 
 /* NOTE: 不能用 const 形参——atomic 泛型宏对 const 限定的原子指针没有兼容分支，
    任何未启用 /experimental:c11atomics 的编译单元（如测试）包含本头都会失败。 */
-WOORT_NODISCARD static inline bool woort_mem_mpsc_empty(woort_mem_MpscGrayQueue* self)
+WOORT_NODISCARD static inline bool _woort_mem_mpsc_empty(woort_mem_MpscGrayQueue* self)
 {
     const uint64_t pos = woort_atomic_load_explicit(
         &self->m_dequeue_pos, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);

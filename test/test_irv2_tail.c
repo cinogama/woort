@@ -96,7 +96,7 @@ static void _check_shapes(woort_CodeEnv* cenv)
         g_target = s->m_target;
         while (p < end)
         {
-            const woort_Bytecode* const next = woort_disassembly(p, &_count_opcode);
+            const woort_Bytecode* const next = _woort_disassembly(p, &_count_opcode);
             if (next <= p || next > end)
             {
                 _fail("%s: invalid instruction range", f->m_name);

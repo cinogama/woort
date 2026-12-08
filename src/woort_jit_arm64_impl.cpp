@@ -7,7 +7,7 @@
 #include "woort_opcode.h"
 #include "woort_opcode_formal.h"
 
-extern "C" WOORT_NODISCARD woort_GCVec* woort_GCVec_new_sized_for_vm(size_t size);
+extern "C" WOORT_NODISCARD woort_GCVec* _woort_GCVec_new_sized_for_vm(size_t size);
 
 #include "woort_mem.h"
 
@@ -118,10 +118,10 @@ struct woort_JIT_Asmjit_arm64_emitter
     woort_JIT_Asmjit_arm64_emitter(const woort_CodeEnv* cenv_, const woort_Bytecode** ip) noexcept
         : c(nullptr)
         , cenv(cenv_)
-        , m_cenv_codes(woort_JIT_CodeEnv_codes(cenv_))
-        , m_cenv_codes_end(woort_JIT_CodeEnv_code_end(cenv_))
-        , m_cenv_constant_count(woort_JIT_CodeEnv_constant_count(cenv_))
-        , m_cenv_static_storage(woort_JIT_CodeEnv_static_data(cenv_))
+        , m_cenv_codes(_woort_JIT_CodeEnv_codes(cenv_))
+        , m_cenv_codes_end(_woort_JIT_CodeEnv_code_end(cenv_))
+        , m_cenv_constant_count(_woort_JIT_CodeEnv_constant_count(cenv_))
+        , m_cenv_static_storage(_woort_JIT_CodeEnv_static_data(cenv_))
         , m_code_holder{}
         , m_error_handler{}
         , m_last_error(Error::kOk)
@@ -136,7 +136,7 @@ struct woort_JIT_Asmjit_arm64_emitter
         , m_sync_runtime_status_site_count(0)
     {
         JitRuntime* const asmjit_runtime =
-            static_cast<JitRuntime*>(woort_JIT_Asmjit_get_runtime());
+            static_cast<JitRuntime*>(_woort_JIT_Asmjit_get_runtime());
 
         m_last_error = m_code_holder.init(asmjit_runtime->environment());
         if (m_last_error != Error::kOk)
@@ -509,12 +509,12 @@ struct woort_JIT_Asmjit_arm64_emitter
                 break;
             }
 
-            cur = woort_JIT_next_bytecode(cur);
+            cur = _woort_JIT_next_bytecode(cur);
         }
     }
 };
 
-WOORT_NODISCARD bool woort_JIT_Backend_arm64_prologue(
+WOORT_NODISCARD bool _woort_JIT_Backend_arm64_prologue(
     const woort_CodeEnv* cenv,
     const woort_Bytecode** ip,
     void** out_emitter)
@@ -572,7 +572,7 @@ WOORT_NODISCARD bool woort_JIT_Backend_arm64_prologue(
     return true;
 }
 
-WOORT_NODISCARD bool woort_JIT_Backend_arm64_epilogue(
+WOORT_NODISCARD bool _woort_JIT_Backend_arm64_epilogue(
     void* emitter,
     woort_JitFunction* out_code)
 {
@@ -602,7 +602,7 @@ WOORT_NODISCARD bool woort_JIT_Backend_arm64_epilogue(
         const Gp    checkpoint_status = em->c->new_gp32();
 
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_VMRuntime_JIT_request_handler, FuncSignature::build<woort_VmCallStatus, woort_VMRuntime*>());
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_VMRuntime_JIT_request_handler, FuncSignature::build<woort_VmCallStatus, woort_VMRuntime*>());
 
         invoke_node->set_arg(0, em->m_vm);
         invoke_node->set_ret(0, checkpoint_status);
@@ -641,7 +641,7 @@ WOORT_NODISCARD bool woort_JIT_Backend_arm64_epilogue(
         const Gp    so_status = em->c->new_gp32();
 
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_VMRuntime_JIT_stack_overflow_handler, FuncSignature::build<woort_VmCallStatus, woort_VMRuntime*>());
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_VMRuntime_JIT_stack_overflow_handler, FuncSignature::build<woort_VmCallStatus, woort_VMRuntime*>());
 
         invoke_node->set_arg(0, em->m_vm);
         invoke_node->set_ret(0, so_status);
@@ -721,7 +721,7 @@ WOORT_NODISCARD bool woort_JIT_Backend_arm64_epilogue(
     if (err == Error::kOk)
     {
         JitRuntime* const asmjit_runtime =
-            static_cast<JitRuntime*>(woort_JIT_Asmjit_get_runtime());
+            static_cast<JitRuntime*>(_woort_JIT_Asmjit_get_runtime());
 
         woort_JitFunction fn;
         err = asmjit_runtime->add(&fn, &em->m_code_holder);
@@ -733,7 +733,7 @@ WOORT_NODISCARD bool woort_JIT_Backend_arm64_epilogue(
     return err == Error::kOk;
 }
 
-WOORT_NODISCARD bool woort_JIT_Backend_arm64_pre_dispatch(
+WOORT_NODISCARD bool _woort_JIT_Backend_arm64_pre_dispatch(
     void* emitter)
 {
     woort_JIT_Asmjit_arm64_emitter* const em =
@@ -746,7 +746,7 @@ WOORT_NODISCARD bool woort_JIT_Backend_arm64_pre_dispatch(
     return true;
 }
 
-WOORT_NODISCARD bool woort_JIT_Backend_arm64_post_dispatch(
+WOORT_NODISCARD bool _woort_JIT_Backend_arm64_post_dispatch(
     void* emitter)
 {
     woort_JIT_Asmjit_arm64_emitter* const em =
@@ -761,12 +761,12 @@ WOORT_NODISCARD bool woort_JIT_Backend_arm64_post_dispatch(
     return true;
 }
 
-void woort_JIT_Backend_arm64_dropper(
+void _woort_JIT_Backend_arm64_dropper(
     woort_JitFunction* code)
 {
     if (code != NULL && *code != NULL) {
         JitRuntime* const asmjit_runtime =
-            static_cast<JitRuntime*>(woort_JIT_Asmjit_get_runtime());
+            static_cast<JitRuntime*>(_woort_JIT_Asmjit_get_runtime());
 
         asmjit_runtime->release(*code);
         *code = NULL;
@@ -777,12 +777,12 @@ void woort_JIT_Backend_arm64_dropper(
 /* 指令派发接口                                                               */
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_NOP(void* emitter)
+void _woort_JIT_Backend_arm64_NOP(void* emitter)
 {
     (void)emitter;
 }
 
-void woort_JIT_Backend_arm64_LOAD(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Global src)
+void _woort_JIT_Backend_arm64_LOAD(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Global src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -800,7 +800,7 @@ void woort_JIT_Backend_arm64_LOAD(void* emitter, woort_Opcode_Stack dst, woort_O
     }
 }
 
-void woort_JIT_Backend_arm64_STORE(void* emitter, woort_Opcode_Global dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STORE(void* emitter, woort_Opcode_Global dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -822,7 +822,7 @@ void woort_JIT_Backend_arm64_STORE(void* emitter, woort_Opcode_Global dst, woort
     WOORT_JIT_CODE(cbz(flag_val, L_fast));
     {
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_GC_mixed_write_barrier_value, FuncSignature::build<void, woort_Value*, uint64_t>());
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_GC_mixed_write_barrier_value, FuncSignature::build<void, woort_Value*, uint64_t>());
 
         invoke_node->set_arg(0, dst_ptr);
         invoke_node->set_arg(1, val);
@@ -835,7 +835,7 @@ void woort_JIT_Backend_arm64_STORE(void* emitter, woort_Opcode_Global dst, woort
     WOORT_JIT_CODE(bind(L_end));
 }
 
-void woort_JIT_Backend_arm64_LOADPVALUE(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_LOADPVALUE(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -845,7 +845,7 @@ void woort_JIT_Backend_arm64_LOADPVALUE(void* emitter, woort_Opcode_Stack dst, w
     em->store_stack(dst, val);
 }
 
-void woort_JIT_Backend_arm64_STOREPVALUE(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STOREPVALUE(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -862,7 +862,7 @@ void woort_JIT_Backend_arm64_STOREPVALUE(void* emitter, woort_Opcode_Stack dst, 
     WOORT_JIT_CODE(cbz(flag_val, L_fast));
     {
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_GC_mixed_write_barrier_value, FuncSignature::build<void, woort_Value*, uint64_t>());
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_GC_mixed_write_barrier_value, FuncSignature::build<void, woort_Value*, uint64_t>());
 
         invoke_node->set_arg(0, dst_ptr);
         invoke_node->set_arg(1, val);
@@ -875,7 +875,7 @@ void woort_JIT_Backend_arm64_STOREPVALUE(void* emitter, woort_Opcode_Stack dst, 
     WOORT_JIT_CODE(bind(L_end));
 }
 
-void woort_JIT_Backend_arm64_MOV(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_MOV(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -885,7 +885,7 @@ void woort_JIT_Backend_arm64_MOV(void* emitter, woort_Opcode_Stack dst, woort_Op
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_PUSHRCHK(void* emitter, woort_Opcode_Count n)
+void _woort_JIT_Backend_arm64_PUSHRCHK(void* emitter, woort_Opcode_Count n)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -911,7 +911,7 @@ void woort_JIT_Backend_arm64_PUSHRCHK(void* emitter, woort_Opcode_Count n)
     WOORT_JIT_CODE(mov(em->m_sp, new_sp));
 }
 
-void woort_JIT_Backend_arm64_PUSHSCHK(void* emitter, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_PUSHSCHK(void* emitter, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -932,7 +932,7 @@ void woort_JIT_Backend_arm64_PUSHSCHK(void* emitter, woort_Opcode_Stack src)
     WOORT_JIT_CODE(sub(em->m_sp, em->m_sp, static_cast<int32_t>(sizeof(woort_Value))));
 }
 
-void woort_JIT_Backend_arm64_PUSHCCHK(void* emitter, woort_Opcode_Global src)
+void _woort_JIT_Backend_arm64_PUSHCCHK(void* emitter, woort_Opcode_Global src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -966,7 +966,7 @@ void woort_JIT_Backend_arm64_PUSHCCHK(void* emitter, woort_Opcode_Global src)
     WOORT_JIT_CODE(sub(em->m_sp, em->m_sp, static_cast<int32_t>(sizeof(woort_Value))));
 }
 
-void woort_JIT_Backend_arm64_POPR(void* emitter, woort_Opcode_Count n)
+void _woort_JIT_Backend_arm64_POPR(void* emitter, woort_Opcode_Count n)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -980,7 +980,7 @@ void woort_JIT_Backend_arm64_POPR(void* emitter, woort_Opcode_Count n)
     }
 }
 
-void woort_JIT_Backend_arm64_POPS(void* emitter, woort_Opcode_Stack dst)
+void _woort_JIT_Backend_arm64_POPS(void* emitter, woort_Opcode_Stack dst)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -989,7 +989,7 @@ void woort_JIT_Backend_arm64_POPS(void* emitter, woort_Opcode_Stack dst)
     em->store_stack(dst, ptr(em->m_sp));
 }
 
-void woort_JIT_Backend_arm64_POPC(void* emitter, woort_Opcode_Global dst)
+void _woort_JIT_Backend_arm64_POPC(void* emitter, woort_Opcode_Global dst)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1014,7 +1014,7 @@ void woort_JIT_Backend_arm64_POPC(void* emitter, woort_Opcode_Global dst)
     WOORT_JIT_CODE(cbz(flag_val, L_fast));
     {
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_GC_mixed_write_barrier_value, FuncSignature::build<void, woort_Value*, uint64_t>());
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_GC_mixed_write_barrier_value, FuncSignature::build<void, woort_Value*, uint64_t>());
 
         invoke_node->set_arg(0, dst_ptr);
         invoke_node->set_arg(1, val);
@@ -1029,7 +1029,7 @@ void woort_JIT_Backend_arm64_POPC(void* emitter, woort_Opcode_Global dst)
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_ITOR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_ITOR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1043,7 +1043,7 @@ void woort_JIT_Backend_arm64_ITOR(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_ITOS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_ITOS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1051,7 +1051,7 @@ void woort_JIT_Backend_arm64_ITOS(void* emitter, woort_Opcode_Stack dst, woort_O
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_from_integer, FuncSignature::build<const woort_GCString*, woort_Int>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_from_integer, FuncSignature::build<const woort_GCString*, woort_Int>());
 
     invoke_node->set_arg(0, int_val);
     invoke_node->set_ret(0, result);
@@ -1059,7 +1059,7 @@ void woort_JIT_Backend_arm64_ITOS(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_RTOI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_RTOI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1073,7 +1073,7 @@ void woort_JIT_Backend_arm64_RTOI(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_RTOS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_RTOS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1083,7 +1083,7 @@ void woort_JIT_Backend_arm64_RTOS(void* emitter, woort_Opcode_Stack dst, woort_O
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_from_real, FuncSignature::build<const woort_GCString*, woort_Real>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_from_real, FuncSignature::build<const woort_GCString*, woort_Real>());
 
     invoke_node->set_arg(0, xmm);
     invoke_node->set_ret(0, result);
@@ -1093,7 +1093,7 @@ void woort_JIT_Backend_arm64_RTOS(void* emitter, woort_Opcode_Stack dst, woort_O
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_CASTSTO(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType target, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CASTSTO(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType target, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1112,7 +1112,7 @@ void woort_JIT_Backend_arm64_CASTSTO(void* emitter, woort_Opcode_Stack dst, woor
 
         const Gp result = em->c->new_gp64();
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_to_integer,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_to_integer,
             FuncSignature::build<woort_Int, const woort_GCString*>());
 
         invoke_node->set_arg(0, str_ptr);
@@ -1128,7 +1128,7 @@ void woort_JIT_Backend_arm64_CASTSTO(void* emitter, woort_Opcode_Stack dst, woor
 
         const Vec xmm = em->c->new_vec_d();
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_to_real,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_to_real,
             FuncSignature::build<woort_Real, const woort_GCString*>());
 
         invoke_node->set_arg(0, str_ptr);
@@ -1147,7 +1147,7 @@ void woort_JIT_Backend_arm64_CASTSTO(void* emitter, woort_Opcode_Stack dst, woor
         const Gp result = em->c->new_gp64();
 
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_GCString_to_bool,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_GCString_to_bool,
             FuncSignature::build<woort_Int, const woort_GCString*>());
 
         invoke_node->set_arg(0, str_ptr);
@@ -1163,7 +1163,7 @@ void woort_JIT_Backend_arm64_CASTSTO(void* emitter, woort_Opcode_Stack dst, woor
     }
 }
 
-void woort_JIT_Backend_arm64_CASTSFROM(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType srctype, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CASTSFROM(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType srctype, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1182,7 +1182,7 @@ void woort_JIT_Backend_arm64_CASTSFROM(void* emitter, woort_Opcode_Stack dst, wo
         const Gp dst_val = em->c->new_gp64();
 
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_from_integer,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_from_integer,
             FuncSignature::build<const woort_GCString*, woort_Int>());
 
         invoke_node->set_arg(0, int_val);
@@ -1201,7 +1201,7 @@ void woort_JIT_Backend_arm64_CASTSFROM(void* emitter, woort_Opcode_Stack dst, wo
         WOORT_JIT_CODE(fmov(xmm, reg_src));
 
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_from_real,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_from_real,
             FuncSignature::build<const woort_GCString*, woort_Real>());
 
         invoke_node->set_arg(0, xmm);
@@ -1217,7 +1217,7 @@ void woort_JIT_Backend_arm64_CASTSFROM(void* emitter, woort_Opcode_Stack dst, wo
         const Gp dst_val = em->c->new_gp64();
 
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_GCString_from_bool,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_GCString_from_bool,
             FuncSignature::build<const woort_GCString*, woort_Int>());
 
         invoke_node->set_arg(0, bool_val);
@@ -1245,7 +1245,7 @@ void woort_JIT_Backend_arm64_CASTSFROM(void* emitter, woort_Opcode_Stack dst, wo
         const Gp dst_val = em->c->new_gp64();
 
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_make_string,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_make_string,
             FuncSignature::build<const woort_GCString*, const char*, size_t>());
 
         invoke_node->set_arg(0, Imm(reinterpret_cast<intptr_t>(lit)));
@@ -1262,7 +1262,7 @@ void woort_JIT_Backend_arm64_CASTSFROM(void* emitter, woort_Opcode_Stack dst, wo
         const Gp dst_val = em->c->new_gp64();
 
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_serialize_vec,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_serialize_vec,
             FuncSignature::build<const woort_GCString*, woort_GCVec*>());
 
         invoke_node->set_arg(0, obj_ptr);
@@ -1286,7 +1286,7 @@ void woort_JIT_Backend_arm64_CASTSFROM(void* emitter, woort_Opcode_Stack dst, wo
         const Gp dst_val = em->c->new_gp64();
 
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_serialize_map,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_serialize_map,
             FuncSignature::build<const woort_GCString*, woort_GCMap*>());
 
         invoke_node->set_arg(0, obj_ptr);
@@ -1310,7 +1310,7 @@ void woort_JIT_Backend_arm64_CASTSFROM(void* emitter, woort_Opcode_Stack dst, wo
     }
 }
 
-void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType target, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType target, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1457,7 +1457,7 @@ void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woor
         {
             const Gp r = em->c->new_gp64();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_to_integer,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_to_integer,
                 FuncSignature::build<woort_Int, const woort_GCString*>());
             invoke_node->set_arg(0, val);
             invoke_node->set_ret(0, r);
@@ -1530,7 +1530,7 @@ void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woor
         {
             const Vec xmm = em->c->new_vec_d();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_to_real,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_to_real,
                 FuncSignature::build<woort_Real, const woort_GCString*>());
             invoke_node->set_arg(0, val);
             invoke_node->set_ret(0, xmm);
@@ -1615,7 +1615,7 @@ void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woor
         {
             const Gp r = em->c->new_gp64();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_GCString_to_bool,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_GCString_to_bool,
                 FuncSignature::build<woort_Int, const woort_GCString*>());
             invoke_node->set_arg(0, val);
             invoke_node->set_ret(0, r);
@@ -1633,7 +1633,7 @@ void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woor
         auto from_int = [&](const Gp& iv) {
             const Gp r = em->c->new_gp64();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_from_integer,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_from_integer,
                 FuncSignature::build<const woort_GCString*, woort_Int>());
             invoke_node->set_arg(0, iv);
             invoke_node->set_ret(0, r);
@@ -1642,7 +1642,7 @@ void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woor
         auto from_real = [&](const Vec& rv) {
             const Gp r = em->c->new_gp64();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_from_real,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_from_real,
                 FuncSignature::build<const woort_GCString*, woort_Real>());
             invoke_node->set_arg(0, rv);
             invoke_node->set_ret(0, r);
@@ -1651,7 +1651,7 @@ void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woor
         auto from_bool = [&](const Gp& bv) {
             const Gp r = em->c->new_gp64();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_GCString_from_bool,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_GCString_from_bool,
                 FuncSignature::build<const woort_GCString*, woort_Int>());
             invoke_node->set_arg(0, bv);
             invoke_node->set_ret(0, r);
@@ -1660,7 +1660,7 @@ void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woor
         auto make_literal = [&](const char* lit, size_t len) {
             const Gp r = em->c->new_gp64();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_make_string,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_make_string,
                 FuncSignature::build<const woort_GCString*, const char*, size_t>());
             invoke_node->set_arg(0, Imm(reinterpret_cast<intptr_t>(lit)));
             invoke_node->set_arg(1, Imm(static_cast<intptr_t>(len)));
@@ -1735,7 +1735,7 @@ void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woor
         {
             const Gp result = em->c->new_gp64();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_serialize_vec,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_serialize_vec,
                 FuncSignature::build<const woort_GCString*, woort_GCVec*>());
             invoke_node->set_arg(0, val);
             invoke_node->set_ret(0, result);
@@ -1752,7 +1752,7 @@ void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woor
         {
             const Gp result = em->c->new_gp64();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_serialize_map,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_serialize_map,
                 FuncSignature::build<const woort_GCString*, woort_GCMap*>());
             invoke_node->set_arg(0, val);
             invoke_node->set_ret(0, result);
@@ -1787,7 +1787,7 @@ void woort_JIT_Backend_arm64_CASTDYN(void* emitter, woort_Opcode_Stack dst, woor
     WOORT_JIT_CODE(bind(L_done));
 }
 
-void woort_JIT_Backend_arm64_ASSERTDYN(void* emitter, woort_BoxValueType target, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_ASSERTDYN(void* emitter, woort_BoxValueType target, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1807,7 +1807,7 @@ void woort_JIT_Backend_arm64_ASSERTDYN(void* emitter, woort_BoxValueType target,
         {
             const Gp ok = em->c->new_gp32();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_check_int_ex,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_check_int_ex,
                 FuncSignature::build<bool, woort_BoxedValue>());
 
             invoke_node->set_arg(0, val);
@@ -1836,7 +1836,7 @@ void woort_JIT_Backend_arm64_ASSERTDYN(void* emitter, woort_BoxValueType target,
         {
             const Gp ok = em->c->new_gp32();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_check_real_ex,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_check_real_ex,
                 FuncSignature::build<bool, woort_BoxedValue>());
 
             invoke_node->set_arg(0, val);
@@ -1871,7 +1871,7 @@ void woort_JIT_Backend_arm64_ASSERTDYN(void* emitter, woort_BoxValueType target,
     {
         const Gp ok = em->c->new_gp32();
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_check_gc,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_check_gc,
             FuncSignature::build<bool, woort_BoxedValue, woort_BoxValueType>());
 
         invoke_node->set_arg(0, val);
@@ -1895,7 +1895,7 @@ void woort_JIT_Backend_arm64_ASSERTDYN(void* emitter, woort_BoxValueType target,
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_CALLNWO(void* emitter, woort_Opcode_Global func)
+void _woort_JIT_Backend_arm64_CALLNWO(void* emitter, woort_Opcode_Global func)
 {
     (void)func;
 
@@ -1904,7 +1904,7 @@ void woort_JIT_Backend_arm64_CALLNWO(void* emitter, woort_Opcode_Global func)
     em->emit_failed_fallback(*em->m_ip);
 }
 
-void woort_JIT_Backend_arm64_CALLNFP(void* emitter, woort_Opcode_Global func)
+void _woort_JIT_Backend_arm64_CALLNFP(void* emitter, woort_Opcode_Global func)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1982,12 +1982,12 @@ void woort_JIT_Backend_arm64_CALLNFP(void* emitter, woort_Opcode_Global func)
         const Label L_done = em->c->new_label();
         WOORT_JIT_CODE(cmp(status, static_cast<int32_t>(WOORT_VM_CALL_STATUS_RESYNC)));
         WOORT_JIT_CODE(b_ne(L_done));
-        em->emit_checkpoint(woort_JIT_next_bytecode(*em->m_ip));
+        em->emit_checkpoint(_woort_JIT_next_bytecode(*em->m_ip));
         WOORT_JIT_CODE(bind(L_done));
     }
 }
 
-void woort_JIT_Backend_arm64_CALLNJIT(void* emitter, woort_Opcode_Global func)
+void _woort_JIT_Backend_arm64_CALLNJIT(void* emitter, woort_Opcode_Global func)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -1996,7 +1996,7 @@ void woort_JIT_Backend_arm64_CALLNJIT(void* emitter, woort_Opcode_Global func)
     /* Operand `func` is now an index into m_jit_functions (not a cidx).
        func_addr is the absolute address of the slot holding the woort_JitFunction. */
     const void* const func_addr =
-        woort_JIT_CodeEnv_jit_function_slot(em->cenv, func);
+        _woort_JIT_CodeEnv_jit_function_slot(em->cenv, func);
 
     const Label L_retry = em->c->new_label();
     WOORT_JIT_CODE(bind(L_retry));
@@ -2074,7 +2074,7 @@ void woort_JIT_Backend_arm64_CALLNJIT(void* emitter, woort_Opcode_Global func)
     WOORT_JIT_CODE(bind(L_continue));
 }
 
-static void woort_JIT_arm64_emit_closure_call(
+static void _JIT_arm64_emit_closure_call(
     woort_JIT_Asmjit_arm64_emitter* em, const Gp& target_closure)
 {
     static_assert(sizeof(woort_Value) == 8, "");
@@ -2260,7 +2260,7 @@ static void woort_JIT_arm64_emit_closure_call(
             const Label L_done = em->c->new_label();
             WOORT_JIT_CODE(cmp(status, static_cast<int32_t>(WOORT_VM_CALL_STATUS_RESYNC)));
             WOORT_JIT_CODE(b_ne(L_done));
-            em->emit_checkpoint(woort_JIT_next_bytecode(*em->m_ip));
+            em->emit_checkpoint(_woort_JIT_next_bytecode(*em->m_ip));
             WOORT_JIT_CODE(bind(L_done));
         }
 
@@ -2268,16 +2268,16 @@ static void woort_JIT_arm64_emit_closure_call(
     }
 }
 
-void woort_JIT_Backend_arm64_CALLS(void* emitter, woort_Opcode_Stack func)
+void _woort_JIT_Backend_arm64_CALLS(void* emitter, woort_Opcode_Stack func)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
     const Gp target_closure = em->load_stack_gp(func);
 
-    woort_JIT_arm64_emit_closure_call(em, target_closure);
+    _JIT_arm64_emit_closure_call(em, target_closure);
 }
 
-void woort_JIT_Backend_arm64_CALLC(void* emitter, woort_Opcode_Global func)
+void _woort_JIT_Backend_arm64_CALLC(void* emitter, woort_Opcode_Global func)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2288,17 +2288,17 @@ void woort_JIT_Backend_arm64_CALLC(void* emitter, woort_Opcode_Global func)
     const Gp target_closure = em->c->new_gp_ptr();
     WOORT_JIT_CODE(ldr(target_closure, ptr(addr)));
 
-    woort_JIT_arm64_emit_closure_call(em, target_closure);
+    _JIT_arm64_emit_closure_call(em, target_closure);
 }
 
-void woort_JIT_Backend_arm64_RET(void* emitter)
+void _woort_JIT_Backend_arm64_RET(void* emitter)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
     em->emit_ret();
 }
 
-void woort_JIT_Backend_arm64_RETVS(void* emitter, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_RETVS(void* emitter, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2309,7 +2309,7 @@ void woort_JIT_Backend_arm64_RETVS(void* emitter, woort_Opcode_Stack src)
     em->emit_ret();
 }
 
-void woort_JIT_Backend_arm64_RETVC(void* emitter, woort_Opcode_Global src)
+void _woort_JIT_Backend_arm64_RETVC(void* emitter, woort_Opcode_Global src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2343,7 +2343,7 @@ void woort_JIT_Backend_arm64_RETVC(void* emitter, woort_Opcode_Global src)
     em->emit_ret();
 }
 
-void woort_JIT_Backend_arm64_POPRS(void* emitter, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_POPRS(void* emitter, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2355,7 +2355,7 @@ void woort_JIT_Backend_arm64_POPRS(void* emitter, woort_Opcode_Stack src)
     WOORT_JIT_CODE(add(em->m_sp, em->m_sp, count, lsl(3)));
 }
 
-void woort_JIT_Backend_arm64_RESULT(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
+void _woort_JIT_Backend_arm64_RESULT(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2372,7 +2372,7 @@ void woort_JIT_Backend_arm64_RESULT(void* emitter, woort_Opcode_Stack dst, woort
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_JFWD(void* emitter, woort_Opcode_CodeAbs target)
+void _woort_JIT_Backend_arm64_JFWD(void* emitter, woort_Opcode_CodeAbs target)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2381,7 +2381,7 @@ void woort_JIT_Backend_arm64_JFWD(void* emitter, woort_Opcode_CodeAbs target)
     WOORT_JIT_CODE(b(lbl));
 }
 
-void woort_JIT_Backend_arm64_JBCK(void* emitter, woort_Opcode_CodeAbs target)
+void _woort_JIT_Backend_arm64_JBCK(void* emitter, woort_Opcode_CodeAbs target)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2392,7 +2392,7 @@ void woort_JIT_Backend_arm64_JBCK(void* emitter, woort_Opcode_CodeAbs target)
     WOORT_JIT_CODE(b(lbl));
 }
 
-void woort_JIT_Backend_arm64_JFWDNZ(void* emitter, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JFWDNZ(void* emitter, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2402,7 +2402,7 @@ void woort_JIT_Backend_arm64_JFWDNZ(void* emitter, woort_Opcode_Stack cond, woor
     WOORT_JIT_CODE(cbnz(reg_cond, lbl));
 }
 
-void woort_JIT_Backend_arm64_JFWDZ(void* emitter, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JFWDZ(void* emitter, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2412,7 +2412,7 @@ void woort_JIT_Backend_arm64_JFWDZ(void* emitter, woort_Opcode_Stack cond, woort
     WOORT_JIT_CODE(cbz(reg_cond, lbl));
 }
 
-void woort_JIT_Backend_arm64_JFWDEQ(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JFWDEQ(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2424,7 +2424,7 @@ void woort_JIT_Backend_arm64_JFWDEQ(void* emitter, woort_Opcode_Stack a, woort_O
     WOORT_JIT_CODE(b_eq(lbl));
 }
 
-void woort_JIT_Backend_arm64_JFWDNEQ(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JFWDNEQ(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2436,7 +2436,7 @@ void woort_JIT_Backend_arm64_JFWDNEQ(void* emitter, woort_Opcode_Stack a, woort_
     WOORT_JIT_CODE(b_ne(lbl));
 }
 
-void woort_JIT_Backend_arm64_JBCKNZ(void* emitter, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JBCKNZ(void* emitter, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2453,7 +2453,7 @@ void woort_JIT_Backend_arm64_JBCKNZ(void* emitter, woort_Opcode_Stack cond, woor
     WOORT_JIT_CODE(bind(L_skip));
 }
 
-void woort_JIT_Backend_arm64_JBCKZ(void* emitter, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JBCKZ(void* emitter, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2470,7 +2470,7 @@ void woort_JIT_Backend_arm64_JBCKZ(void* emitter, woort_Opcode_Stack cond, woort
     WOORT_JIT_CODE(bind(L_skip));
 }
 
-void woort_JIT_Backend_arm64_JBCKEQ(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JBCKEQ(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2489,7 +2489,7 @@ void woort_JIT_Backend_arm64_JBCKEQ(void* emitter, woort_Opcode_Stack a, woort_O
     WOORT_JIT_CODE(bind(L_skip));
 }
 
-void woort_JIT_Backend_arm64_JBCKNEQ(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JBCKNEQ(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2508,7 +2508,7 @@ void woort_JIT_Backend_arm64_JBCKNEQ(void* emitter, woort_Opcode_Stack a, woort_
     WOORT_JIT_CODE(bind(L_skip));
 }
 
-void woort_JIT_Backend_arm64_JFWDLT(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JFWDLT(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2520,7 +2520,7 @@ void woort_JIT_Backend_arm64_JFWDLT(void* emitter, woort_Opcode_Stack a, woort_O
     WOORT_JIT_CODE(b_lt(lbl));
 }
 
-void woort_JIT_Backend_arm64_JFWDGT(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JFWDGT(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2532,7 +2532,7 @@ void woort_JIT_Backend_arm64_JFWDGT(void* emitter, woort_Opcode_Stack a, woort_O
     WOORT_JIT_CODE(b_gt(lbl));
 }
 
-void woort_JIT_Backend_arm64_JFWDEL(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JFWDEL(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2544,7 +2544,7 @@ void woort_JIT_Backend_arm64_JFWDEL(void* emitter, woort_Opcode_Stack a, woort_O
     WOORT_JIT_CODE(b_le(target));
 }
 
-void woort_JIT_Backend_arm64_JFWDEG(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JFWDEG(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2556,7 +2556,7 @@ void woort_JIT_Backend_arm64_JFWDEG(void* emitter, woort_Opcode_Stack a, woort_O
     WOORT_JIT_CODE(b_ge(lbl));
 }
 
-void woort_JIT_Backend_arm64_JBCKLT(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JBCKLT(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2575,7 +2575,7 @@ void woort_JIT_Backend_arm64_JBCKLT(void* emitter, woort_Opcode_Stack a, woort_O
     WOORT_JIT_CODE(bind(L_skip));
 }
 
-void woort_JIT_Backend_arm64_JBCKGT(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JBCKGT(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2594,7 +2594,7 @@ void woort_JIT_Backend_arm64_JBCKGT(void* emitter, woort_Opcode_Stack a, woort_O
     WOORT_JIT_CODE(bind(L_skip));
 }
 
-void woort_JIT_Backend_arm64_JBCKEL(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JBCKEL(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2613,7 +2613,7 @@ void woort_JIT_Backend_arm64_JBCKEL(void* emitter, woort_Opcode_Stack a, woort_O
     WOORT_JIT_CODE(bind(L_skip));
 }
 
-void woort_JIT_Backend_arm64_JBCKEG(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
+void _woort_JIT_Backend_arm64_JBCKEG(void* emitter, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2634,7 +2634,7 @@ void woort_JIT_Backend_arm64_JBCKEG(void* emitter, woort_Opcode_Stack a, woort_O
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_MKVEC(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
+void _woort_JIT_Backend_arm64_MKVEC(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2642,7 +2642,7 @@ void woort_JIT_Backend_arm64_MKVEC(void* emitter, woort_Opcode_Stack dst, woort_
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_make_vec,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_make_vec,
         FuncSignature::build<woort_GCVec*, woort_Value*, size_t>());
 
     invoke_node->set_arg(0, em->m_sp);
@@ -2659,7 +2659,7 @@ void woort_JIT_Backend_arm64_MKVEC(void* emitter, woort_Opcode_Stack dst, woort_
     }
 }
 
-void woort_JIT_Backend_arm64_MKMAP(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
+void _woort_JIT_Backend_arm64_MKMAP(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2667,7 +2667,7 @@ void woort_JIT_Backend_arm64_MKMAP(void* emitter, woort_Opcode_Stack dst, woort_
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_make_map,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_make_map,
         FuncSignature::build<woort_GCMap*, woort_Value*, size_t>());
 
     invoke_node->set_arg(0, em->m_sp);
@@ -2684,7 +2684,7 @@ void woort_JIT_Backend_arm64_MKMAP(void* emitter, woort_Opcode_Stack dst, woort_
     }
 }
 
-void woort_JIT_Backend_arm64_MKSTRUCT(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
+void _woort_JIT_Backend_arm64_MKSTRUCT(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2692,7 +2692,7 @@ void woort_JIT_Backend_arm64_MKSTRUCT(void* emitter, woort_Opcode_Stack dst, woo
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_make_struct,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_make_struct,
         FuncSignature::build<void*, woort_Value*, size_t>());
 
     invoke_node->set_arg(0, em->m_sp);
@@ -2709,7 +2709,7 @@ void woort_JIT_Backend_arm64_MKSTRUCT(void* emitter, woort_Opcode_Stack dst, woo
     }
 }
 
-void woort_JIT_Backend_arm64_MKUNION(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_MKUNION(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2719,7 +2719,7 @@ void woort_JIT_Backend_arm64_MKUNION(void* emitter, woort_Opcode_Stack dst, woor
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_make_union,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_make_union,
         FuncSignature::build<void*, woort_Int, uint64_t>());
 
     invoke_node->set_arg(0, Imm(static_cast<woort_Int>(idx)));
@@ -2729,7 +2729,7 @@ void woort_JIT_Backend_arm64_MKUNION(void* emitter, woort_Opcode_Stack dst, woor
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_MKCLOSURE(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n, woort_Opcode_Global tmpl)
+void _woort_JIT_Backend_arm64_MKCLOSURE(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n, woort_Opcode_Global tmpl)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2740,7 +2740,7 @@ void woort_JIT_Backend_arm64_MKCLOSURE(void* emitter, woort_Opcode_Stack dst, wo
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_make_closure,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_make_closure,
         FuncSignature::build<void*, const void*, woort_Value*, size_t>());
 
     invoke_node->set_arg(0, Imm(reinterpret_cast<intptr_t>(tmpl_closure)));
@@ -2762,7 +2762,7 @@ void woort_JIT_Backend_arm64_MKCLOSURE(void* emitter, woort_Opcode_Stack dst, wo
 /* CONSNP：不弹栈的构造。与 MKVEC/MKMAP/MKSTRUCT/MKCLOSURE 的发射相同，
    只是构造完成后不推进 sp，栈顶的元素保持原位。 */
 
-void woort_JIT_Backend_arm64_MKVECNP(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
+void _woort_JIT_Backend_arm64_MKVECNP(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2770,7 +2770,7 @@ void woort_JIT_Backend_arm64_MKVECNP(void* emitter, woort_Opcode_Stack dst, woor
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_make_vec,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_make_vec,
         FuncSignature::build<woort_GCVec*, woort_Value*, size_t>());
 
     invoke_node->set_arg(0, em->m_sp);
@@ -2780,7 +2780,7 @@ void woort_JIT_Backend_arm64_MKVECNP(void* emitter, woort_Opcode_Stack dst, woor
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_MKMAPNP(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
+void _woort_JIT_Backend_arm64_MKMAPNP(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2788,7 +2788,7 @@ void woort_JIT_Backend_arm64_MKMAPNP(void* emitter, woort_Opcode_Stack dst, woor
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_make_map,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_make_map,
         FuncSignature::build<woort_GCMap*, woort_Value*, size_t>());
 
     invoke_node->set_arg(0, em->m_sp);
@@ -2798,7 +2798,7 @@ void woort_JIT_Backend_arm64_MKMAPNP(void* emitter, woort_Opcode_Stack dst, woor
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_MKSTRUCTNP(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
+void _woort_JIT_Backend_arm64_MKSTRUCTNP(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2806,7 +2806,7 @@ void woort_JIT_Backend_arm64_MKSTRUCTNP(void* emitter, woort_Opcode_Stack dst, w
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_make_struct,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_make_struct,
         FuncSignature::build<void*, woort_Value*, size_t>());
 
     invoke_node->set_arg(0, em->m_sp);
@@ -2816,7 +2816,7 @@ void woort_JIT_Backend_arm64_MKSTRUCTNP(void* emitter, woort_Opcode_Stack dst, w
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_MKCLOSURENP(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n, woort_Opcode_Global tmpl)
+void _woort_JIT_Backend_arm64_MKCLOSURENP(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count n, woort_Opcode_Global tmpl)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2827,7 +2827,7 @@ void woort_JIT_Backend_arm64_MKCLOSURENP(void* emitter, woort_Opcode_Stack dst, 
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_make_closure,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_make_closure,
         FuncSignature::build<void*, const void*, woort_Value*, size_t>());
 
     invoke_node->set_arg(0, Imm(reinterpret_cast<intptr_t>(tmpl_closure)));
@@ -2838,7 +2838,7 @@ void woort_JIT_Backend_arm64_MKCLOSURENP(void* emitter, woort_Opcode_Stack dst, 
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_BOXDYN(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType type, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_BOXDYN(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType type, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2874,7 +2874,7 @@ void woort_JIT_Backend_arm64_BOXDYN(void* emitter, woort_Opcode_Stack dst, woort
         {
             const Gp result = em->c->new_gp_ptr();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_box_int_ex,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_box_int_ex,
                 FuncSignature::build<woort_BoxedValue, woort_Int>());
 
             invoke_node->set_arg(0, val);
@@ -2933,7 +2933,7 @@ void woort_JIT_Backend_arm64_BOXDYN(void* emitter, woort_Opcode_Stack dst, woort
         {
             const Gp result = em->c->new_gp_ptr();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_box_real_ex,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_box_real_ex,
                 FuncSignature::build<woort_BoxedValue, woort_Real>());
 
             invoke_node->set_arg(0, xmm_val);
@@ -2954,7 +2954,7 @@ void woort_JIT_Backend_arm64_BOXDYN(void* emitter, woort_Opcode_Stack dst, woort
     }
 }
 
-void woort_JIT_Backend_arm64_UNBOXDYN(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType type, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_UNBOXDYN(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType type, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -2998,7 +2998,7 @@ void woort_JIT_Backend_arm64_UNBOXDYN(void* emitter, woort_Opcode_Stack dst, woo
 
             const Gp ok = em->c->new_gp32();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_unbox_int_ex,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_unbox_int_ex,
                 FuncSignature::build<bool, woort_BoxedValue, woort_Int*>());
 
             invoke_node->set_arg(0, val);
@@ -3061,7 +3061,7 @@ void woort_JIT_Backend_arm64_UNBOXDYN(void* emitter, woort_Opcode_Stack dst, woo
 
             const Gp ok = em->c->new_gp32();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_unbox_real_ex,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_unbox_real_ex,
                 FuncSignature::build<bool, woort_BoxedValue, woort_Real*>());
 
             invoke_node->set_arg(0, val);
@@ -3117,7 +3117,7 @@ void woort_JIT_Backend_arm64_UNBOXDYN(void* emitter, woort_Opcode_Stack dst, woo
 
         const Gp ok = em->c->new_gp32();
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_unbox_gc,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_unbox_gc,
             FuncSignature::build<bool, woort_BoxedValue, woort_BoxValueType, woort_Value*>());
 
         invoke_node->set_arg(0, val);
@@ -3137,7 +3137,7 @@ void woort_JIT_Backend_arm64_UNBOXDYN(void* emitter, woort_Opcode_Stack dst, woo
     }
 }
 
-void woort_JIT_Backend_arm64_CHECKDYN(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType type, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CHECKDYN(void* emitter, woort_Opcode_Stack dst, woort_BoxValueType type, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3157,7 +3157,7 @@ void woort_JIT_Backend_arm64_CHECKDYN(void* emitter, woort_Opcode_Stack dst, woo
         {
             const Gp ok = em->c->new_gp32();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_check_int_ex,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_check_int_ex,
                 FuncSignature::build<bool, woort_BoxedValue>());
 
             invoke_node->set_arg(0, val);
@@ -3186,7 +3186,7 @@ void woort_JIT_Backend_arm64_CHECKDYN(void* emitter, woort_Opcode_Stack dst, woo
         {
             const Gp ok = em->c->new_gp32();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_check_real_ex,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_check_real_ex,
                 FuncSignature::build<bool, woort_BoxedValue>());
 
             invoke_node->set_arg(0, val);
@@ -3221,7 +3221,7 @@ void woort_JIT_Backend_arm64_CHECKDYN(void* emitter, woort_Opcode_Stack dst, woo
     {
         const Gp ok = em->c->new_gp32();
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_check_gc,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_check_gc,
             FuncSignature::build<bool, woort_BoxedValue, woort_BoxValueType>());
 
         invoke_node->set_arg(0, val);
@@ -3237,7 +3237,7 @@ void woort_JIT_Backend_arm64_CHECKDYN(void* emitter, woort_Opcode_Stack dst, woo
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_PUSHBOXDYN(void* emitter, woort_BoxValueType type, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_PUSHBOXDYN(void* emitter, woort_BoxValueType type, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3286,7 +3286,7 @@ void woort_JIT_Backend_arm64_PUSHBOXDYN(void* emitter, woort_BoxValueType type, 
         {
             const Gp result = em->c->new_gp_ptr();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_box_int_ex,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_box_int_ex,
                 FuncSignature::build<woort_BoxedValue, woort_Int>());
 
             invoke_node->set_arg(0, val);
@@ -3343,7 +3343,7 @@ void woort_JIT_Backend_arm64_PUSHBOXDYN(void* emitter, woort_BoxValueType type, 
         {
             const Gp result = em->c->new_gp_ptr();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_box_real_ex,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_box_real_ex,
                 FuncSignature::build<woort_BoxedValue, woort_Real>());
 
             invoke_node->set_arg(0, xmm_val);
@@ -3368,7 +3368,7 @@ void woort_JIT_Backend_arm64_PUSHBOXDYN(void* emitter, woort_BoxValueType type, 
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_ADDI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_ADDI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3380,7 +3380,7 @@ void woort_JIT_Backend_arm64_ADDI(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_SUBI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_SUBI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3392,7 +3392,7 @@ void woort_JIT_Backend_arm64_SUBI(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_MULI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_MULI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3404,7 +3404,7 @@ void woort_JIT_Backend_arm64_MULI(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_DIVI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_DIVI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3417,7 +3417,7 @@ void woort_JIT_Backend_arm64_DIVI(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_MODI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_MODI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3434,7 +3434,7 @@ void woort_JIT_Backend_arm64_MODI(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_NEGI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_NEGI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3446,7 +3446,7 @@ void woort_JIT_Backend_arm64_NEGI(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LTI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_LTI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3460,7 +3460,7 @@ void woort_JIT_Backend_arm64_LTI(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_GTI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_GTI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3474,7 +3474,7 @@ void woort_JIT_Backend_arm64_GTI(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LEI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_LEI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3488,7 +3488,7 @@ void woort_JIT_Backend_arm64_LEI(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_GEI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_GEI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3502,7 +3502,7 @@ void woort_JIT_Backend_arm64_GEI(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_EQI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_EQI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3516,7 +3516,7 @@ void woort_JIT_Backend_arm64_EQI(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_NEI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_NEI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3532,7 +3532,7 @@ void woort_JIT_Backend_arm64_NEI(void* emitter, woort_Opcode_Stack dst, woort_Op
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_ADDR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_ADDR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3545,7 +3545,7 @@ void woort_JIT_Backend_arm64_ADDR(void* emitter, woort_Opcode_Stack dst, woort_O
     WOORT_JIT_CODE(str(vec_a, em->sb_slot(dst)));
 }
 
-void woort_JIT_Backend_arm64_SUBR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_SUBR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3558,7 +3558,7 @@ void woort_JIT_Backend_arm64_SUBR(void* emitter, woort_Opcode_Stack dst, woort_O
     WOORT_JIT_CODE(str(vec_a, em->sb_slot(dst)));
 }
 
-void woort_JIT_Backend_arm64_MULR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_MULR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3571,7 +3571,7 @@ void woort_JIT_Backend_arm64_MULR(void* emitter, woort_Opcode_Stack dst, woort_O
     WOORT_JIT_CODE(str(vec_a, em->sb_slot(dst)));
 }
 
-void woort_JIT_Backend_arm64_DIVR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_DIVR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3584,7 +3584,7 @@ void woort_JIT_Backend_arm64_DIVR(void* emitter, woort_Opcode_Stack dst, woort_O
     WOORT_JIT_CODE(str(vec_a, em->sb_slot(dst)));
 }
 
-void woort_JIT_Backend_arm64_MODR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_MODR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3604,7 +3604,7 @@ void woort_JIT_Backend_arm64_MODR(void* emitter, woort_Opcode_Stack dst, woort_O
     WOORT_JIT_CODE(str(vec_ret, em->sb_slot(dst)));
 }
 
-void woort_JIT_Backend_arm64_NEGR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_NEGR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3621,7 +3621,7 @@ void woort_JIT_Backend_arm64_NEGR(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LTR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_LTR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3638,7 +3638,7 @@ void woort_JIT_Backend_arm64_LTR(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_GTR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_GTR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3655,7 +3655,7 @@ void woort_JIT_Backend_arm64_GTR(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LER(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_LER(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3672,7 +3672,7 @@ void woort_JIT_Backend_arm64_LER(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_GER(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_GER(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3689,7 +3689,7 @@ void woort_JIT_Backend_arm64_GER(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_EQR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_EQR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3706,7 +3706,7 @@ void woort_JIT_Backend_arm64_EQR(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_NER(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_NER(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3726,17 +3726,17 @@ void woort_JIT_Backend_arm64_NER(void* emitter, woort_Opcode_Stack dst, woort_Op
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_ADDS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_ADDS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
-    /* ADDS: dst.m_string = woort_GCString_add_string(a.m_string, b.m_string) */
+    /* ADDS: dst.m_string = _woort_GCString_add_string(a.m_string, b.m_string) */
     const Gp reg_a = em->load_stack_gp(a);
     const Gp reg_b = em->load_stack_gp(b);
     const Gp result = em->c->new_gp64();
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_add_string, FuncSignature::build<const woort_GCString*, const woort_GCString*, const woort_GCString*>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_add_string, FuncSignature::build<const woort_GCString*, const woort_GCString*, const woort_GCString*>());
 
     invoke_node->set_arg(0, reg_a);
     invoke_node->set_arg(1, reg_b);
@@ -3745,18 +3745,18 @@ void woort_JIT_Backend_arm64_ADDS(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LTS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_LTS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
-    /* LTS: dst.m_integer = woort_GCString_compare(a, b) < 0 */
+    /* LTS: dst.m_integer = _woort_GCString_compare(a, b) < 0 */
     const Gp reg_a = em->load_stack_gp(a);
     const Gp reg_b = em->load_stack_gp(b);
     const Gp cmp_result = em->c->new_gp32();
     const Gp result = em->c->new_gp64();
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
 
     invoke_node->set_arg(0, reg_a);
     invoke_node->set_arg(1, reg_b);
@@ -3768,18 +3768,18 @@ void woort_JIT_Backend_arm64_LTS(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_GTS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_GTS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
-    /* GTS: dst.m_integer = woort_GCString_compare(a, b) > 0 */
+    /* GTS: dst.m_integer = _woort_GCString_compare(a, b) > 0 */
     const Gp reg_a = em->load_stack_gp(a);
     const Gp reg_b = em->load_stack_gp(b);
     const Gp cmp_result = em->c->new_gp32();
     const Gp result = em->c->new_gp64();
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
 
     invoke_node->set_arg(0, reg_a);
     invoke_node->set_arg(1, reg_b);
@@ -3791,18 +3791,18 @@ void woort_JIT_Backend_arm64_GTS(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LES(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_LES(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
-    /* LES: dst.m_integer = woort_GCString_compare(a, b) <= 0 */
+    /* LES: dst.m_integer = _woort_GCString_compare(a, b) <= 0 */
     const Gp reg_a = em->load_stack_gp(a);
     const Gp reg_b = em->load_stack_gp(b);
     const Gp cmp_result = em->c->new_gp32();
     const Gp result = em->c->new_gp64();
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
 
     invoke_node->set_arg(0, reg_a);
     invoke_node->set_arg(1, reg_b);
@@ -3814,18 +3814,18 @@ void woort_JIT_Backend_arm64_LES(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_GES(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_GES(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
-    /* GES: dst.m_integer = woort_GCString_compare(a, b) >= 0 */
+    /* GES: dst.m_integer = _woort_GCString_compare(a, b) >= 0 */
     const Gp reg_a = em->load_stack_gp(a);
     const Gp reg_b = em->load_stack_gp(b);
     const Gp cmp_result = em->c->new_gp32();
     const Gp result = em->c->new_gp64();
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
 
     invoke_node->set_arg(0, reg_a);
     invoke_node->set_arg(1, reg_b);
@@ -3837,11 +3837,11 @@ void woort_JIT_Backend_arm64_GES(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_EQS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_EQS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
-    /* EQS: dst.m_integer = (a == b) || woort_GCString_compare(a, b) == 0
+    /* EQS: dst.m_integer = (a == b) || _woort_GCString_compare(a, b) == 0
      * 不使用短路跳转，直接线性计算：ptr_eq | (compare == 0)。 */
     const Gp reg_a = em->load_stack_gp(a);
     const Gp reg_b = em->load_stack_gp(b);
@@ -3849,7 +3849,7 @@ void woort_JIT_Backend_arm64_EQS(void* emitter, woort_Opcode_Stack dst, woort_Op
     const Gp result = em->c->new_gp64();
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
 
     invoke_node->set_arg(0, reg_a);
     invoke_node->set_arg(1, reg_b);
@@ -3868,11 +3868,11 @@ void woort_JIT_Backend_arm64_EQS(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_NES(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_NES(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
-    /* NES: dst.m_integer = (a != b) && woort_GCString_compare(a, b) != 0
+    /* NES: dst.m_integer = (a != b) && _woort_GCString_compare(a, b) != 0
      * NES 是 EQS 的逻辑取反，用 && 而非 ||。线性计算：ptr_ne & (compare != 0)。 */
     const Gp reg_a = em->load_stack_gp(a);
     const Gp reg_b = em->load_stack_gp(b);
@@ -3880,7 +3880,7 @@ void woort_JIT_Backend_arm64_NES(void* emitter, woort_Opcode_Stack dst, woort_Op
     const Gp result = em->c->new_gp64();
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_compare, FuncSignature::build<int, const woort_GCString*, const woort_GCString*>());
 
     invoke_node->set_arg(0, reg_a);
     invoke_node->set_arg(1, reg_b);
@@ -3899,7 +3899,7 @@ void woort_JIT_Backend_arm64_NES(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LAND(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_LAND(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3922,7 +3922,7 @@ void woort_JIT_Backend_arm64_LAND(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LOR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
+void _woort_JIT_Backend_arm64_LOR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3945,7 +3945,7 @@ void woort_JIT_Backend_arm64_LOR(void* emitter, woort_Opcode_Stack dst, woort_Op
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LNOT(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_LNOT(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3962,7 +3962,7 @@ void woort_JIT_Backend_arm64_LNOT(void* emitter, woort_Opcode_Stack dst, woort_O
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_CADDI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CADDI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3973,7 +3973,7 @@ void woort_JIT_Backend_arm64_CADDI(void* emitter, woort_Opcode_Stack dst, woort_
     em->store_stack(dst, reg_dst);
 }
 
-void woort_JIT_Backend_arm64_CSUBI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CSUBI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3984,7 +3984,7 @@ void woort_JIT_Backend_arm64_CSUBI(void* emitter, woort_Opcode_Stack dst, woort_
     em->store_stack(dst, reg_dst);
 }
 
-void woort_JIT_Backend_arm64_CMULI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CMULI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -3995,7 +3995,7 @@ void woort_JIT_Backend_arm64_CMULI(void* emitter, woort_Opcode_Stack dst, woort_
     em->store_stack(dst, reg_dst);
 }
 
-void woort_JIT_Backend_arm64_CDIVI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CDIVI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4007,7 +4007,7 @@ void woort_JIT_Backend_arm64_CDIVI(void* emitter, woort_Opcode_Stack dst, woort_
     em->store_stack(dst, dividend);
 }
 
-void woort_JIT_Backend_arm64_CADDR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CADDR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4021,7 +4021,7 @@ void woort_JIT_Backend_arm64_CADDR(void* emitter, woort_Opcode_Stack dst, woort_
     WOORT_JIT_CODE(str(vec, em->sb_slot(dst)));
 }
 
-void woort_JIT_Backend_arm64_CSUBR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CSUBR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4035,7 +4035,7 @@ void woort_JIT_Backend_arm64_CSUBR(void* emitter, woort_Opcode_Stack dst, woort_
     WOORT_JIT_CODE(str(vec, em->sb_slot(dst)));
 }
 
-void woort_JIT_Backend_arm64_CMULR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CMULR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4049,7 +4049,7 @@ void woort_JIT_Backend_arm64_CMULR(void* emitter, woort_Opcode_Stack dst, woort_
     WOORT_JIT_CODE(str(vec, em->sb_slot(dst)));
 }
 
-void woort_JIT_Backend_arm64_CDIVR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CDIVR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4063,16 +4063,16 @@ void woort_JIT_Backend_arm64_CDIVR(void* emitter, woort_Opcode_Stack dst, woort_
     WOORT_JIT_CODE(str(vec, em->sb_slot(dst)));
 }
 
-void woort_JIT_Backend_arm64_CADDS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CADDS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
-    /* CADDS: [dst].m_string = woort_GCString_add_string([dst].m_string, [src].m_string) */
+    /* CADDS: [dst].m_string = _woort_GCString_add_string([dst].m_string, [src].m_string) */
     const Gp reg_dst = em->load_stack_gp(dst);
     const Gp reg_src = em->load_stack_gp(src);
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_add_string, FuncSignature::build<const woort_GCString*, const woort_GCString*, const woort_GCString*>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_add_string, FuncSignature::build<const woort_GCString*, const woort_GCString*, const woort_GCString*>());
 
     invoke_node->set_arg(0, reg_dst);
     invoke_node->set_arg(1, reg_src);
@@ -4081,17 +4081,17 @@ void woort_JIT_Backend_arm64_CADDS(void* emitter, woort_Opcode_Stack dst, woort_
     em->store_stack(dst, reg_dst);
 }
 
-void woort_JIT_Backend_arm64_CVADDS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CVADDS(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
-    /* CVADDS: [dst].m_string = woort_GCString_add_string([src].m_string, [dst].m_string)
+    /* CVADDS: [dst].m_string = _woort_GCString_add_string([src].m_string, [dst].m_string)
      * 注意与 CADDS 的操作数顺序相反（src 在前） */
     const Gp reg_dst = em->load_stack_gp(dst);
     const Gp reg_src = em->load_stack_gp(src);
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCString_add_string, FuncSignature::build<const woort_GCString*, const woort_GCString*, const woort_GCString*>());
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCString_add_string, FuncSignature::build<const woort_GCString*, const woort_GCString*, const woort_GCString*>());
 
     invoke_node->set_arg(0, reg_src);
     invoke_node->set_arg(1, reg_dst);
@@ -4100,7 +4100,7 @@ void woort_JIT_Backend_arm64_CVADDS(void* emitter, woort_Opcode_Stack dst, woort
     em->store_stack(dst, reg_dst);
 }
 
-void woort_JIT_Backend_arm64_CMODI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CMODI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4117,7 +4117,7 @@ void woort_JIT_Backend_arm64_CMODI(void* emitter, woort_Opcode_Stack dst, woort_
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_CMODR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CMODR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4138,7 +4138,7 @@ void woort_JIT_Backend_arm64_CMODR(void* emitter, woort_Opcode_Stack dst, woort_
     WOORT_JIT_CODE(str(vec_ret, em->sb_slot(dst)));
 }
 
-void woort_JIT_Backend_arm64_CLAND(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CLAND(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4160,7 +4160,7 @@ void woort_JIT_Backend_arm64_CLAND(void* emitter, woort_Opcode_Stack dst, woort_
     em->store_stack(dst, reg_dst);
 }
 
-void woort_JIT_Backend_arm64_CLOR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CLOR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4182,7 +4182,7 @@ void woort_JIT_Backend_arm64_CLOR(void* emitter, woort_Opcode_Stack dst, woort_O
     em->store_stack(dst, reg_dst);
 }
 
-void woort_JIT_Backend_arm64_CLNOT(void* emitter, woort_Opcode_Stack dst)
+void _woort_JIT_Backend_arm64_CLNOT(void* emitter, woort_Opcode_Stack dst)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4198,7 +4198,7 @@ void woort_JIT_Backend_arm64_CLNOT(void* emitter, woort_Opcode_Stack dst)
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_MKPVALUE(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_MKPVALUE(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4208,7 +4208,7 @@ void woort_JIT_Backend_arm64_MKPVALUE(void* emitter, woort_Opcode_Stack dst, woo
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_make_pvalue,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_make_pvalue,
         FuncSignature::build<woort_Value*, uint64_t>());
 
     invoke_node->set_arg(0, src_val);
@@ -4219,7 +4219,7 @@ void woort_JIT_Backend_arm64_MKPVALUE(void* emitter, woort_Opcode_Stack dst, woo
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_LDIDVEC(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack vec, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDVEC(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack vec, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4247,7 +4247,7 @@ void woort_JIT_Backend_arm64_LDIDVEC(void* emitter, woort_Opcode_Stack dst, woor
 
     const Gp result = em->c->new_gp64();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_unbox_dyn_no_check,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_unbox_dyn_no_check,
         FuncSignature::build<uint64_t, woort_BoxedValue>());
 
     invoke_node->set_arg(0, elem);
@@ -4256,7 +4256,7 @@ void woort_JIT_Backend_arm64_LDIDVEC(void* emitter, woort_Opcode_Stack dst, woor
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LDIDVECX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack vec, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDVECX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack vec, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4285,7 +4285,7 @@ void woort_JIT_Backend_arm64_LDIDVECX(void* emitter, woort_Opcode_Stack dst, woo
     em->store_stack(dst, elem);
 }
 
-void woort_JIT_Backend_arm64_LDIDSTRUCT(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
+void _woort_JIT_Backend_arm64_LDIDSTRUCT(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4310,7 +4310,7 @@ void woort_JIT_Backend_arm64_LDIDSTRUCT(void* emitter, woort_Opcode_Stack dst, w
     em->store_stack(dst, field);
 }
 
-void woort_JIT_Backend_arm64_LDIDSTRING(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack str, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDSTRING(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack str, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4328,7 +4328,7 @@ void woort_JIT_Backend_arm64_LDIDSTRING(void* emitter, woort_Opcode_Stack dst, w
 
     const Gp ok = em->c->new_gp32();
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_ldidstring,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_ldidstring,
         FuncSignature::build<bool, const woort_GCString*, woort_Int, woort_Value*>());
 
     invoke_node->set_arg(0, str_ptr);
@@ -4349,7 +4349,7 @@ void woort_JIT_Backend_arm64_LDIDSTRING(void* emitter, woort_Opcode_Stack dst, w
 /* LDIDSTBOX：结构体索引装箱到栈槽。与 PUSHIDSTBOXI/R/B 的装箱相同，
    区别仅在于不检查栈、不压栈，结果写入 [SB + dst]。 */
 
-void woort_JIT_Backend_arm64_LDIDSTBOXI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
+void _woort_JIT_Backend_arm64_LDIDSTBOXI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4385,7 +4385,7 @@ void woort_JIT_Backend_arm64_LDIDSTBOXI(void* emitter, woort_Opcode_Stack dst, w
     {
         const Gp result = em->c->new_gp_ptr();
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_box_int_ex,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_box_int_ex,
             FuncSignature::build<woort_BoxedValue, woort_Int>());
 
         invoke_node->set_arg(0, val);
@@ -4399,7 +4399,7 @@ void woort_JIT_Backend_arm64_LDIDSTBOXI(void* emitter, woort_Opcode_Stack dst, w
     em->store_stack(dst, boxed);
 }
 
-void woort_JIT_Backend_arm64_LDIDSTBOXR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
+void _woort_JIT_Backend_arm64_LDIDSTBOXR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4466,7 +4466,7 @@ void woort_JIT_Backend_arm64_LDIDSTBOXR(void* emitter, woort_Opcode_Stack dst, w
     {
         const Gp result = em->c->new_gp_ptr();
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_box_real_ex,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_box_real_ex,
             FuncSignature::build<woort_BoxedValue, woort_Real>());
 
         invoke_node->set_arg(0, xmm_val);
@@ -4480,7 +4480,7 @@ void woort_JIT_Backend_arm64_LDIDSTBOXR(void* emitter, woort_Opcode_Stack dst, w
     em->store_stack(dst, boxed);
 }
 
-void woort_JIT_Backend_arm64_LDIDSTBOXB(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
+void _woort_JIT_Backend_arm64_LDIDSTBOXB(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4509,7 +4509,7 @@ void woort_JIT_Backend_arm64_LDIDSTBOXB(void* emitter, woort_Opcode_Stack dst, w
     em->store_stack(dst, boxed);
 }
 
-void woort_JIT_Backend_arm64_LDIDDICTI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDDICTI(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4520,7 +4520,7 @@ void woort_JIT_Backend_arm64_LDIDDICTI(void* emitter, woort_Opcode_Stack dst, wo
 
     const Gp val_ptr = em->c->new_gp_ptr();
     InvokeNode* lookup_node;
-    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), woort_JIT_map_get_int,
+    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), _woort_JIT_map_get_int,
         FuncSignature::build<woort_DynBox*, woort_GCMap*, woort_Int>());
 
     lookup_node->set_arg(0, map_ptr);
@@ -4540,7 +4540,7 @@ void woort_JIT_Backend_arm64_LDIDDICTI(void* emitter, woort_Opcode_Stack dst, wo
 
     const Gp result = em->c->new_gp64();
     InvokeNode* unbox_node;
-    WOORT_JIT_INVOKE_ADDR(Out(unbox_node), woort_JIT_unbox_dyn_no_check,
+    WOORT_JIT_INVOKE_ADDR(Out(unbox_node), _woort_JIT_unbox_dyn_no_check,
         FuncSignature::build<uint64_t, woort_BoxedValue>());
 
     unbox_node->set_arg(0, elem);
@@ -4549,7 +4549,7 @@ void woort_JIT_Backend_arm64_LDIDDICTI(void* emitter, woort_Opcode_Stack dst, wo
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LDIDDICTR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDDICTR(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4560,7 +4560,7 @@ void woort_JIT_Backend_arm64_LDIDDICTR(void* emitter, woort_Opcode_Stack dst, wo
 
     const Gp val_ptr = em->c->new_gp_ptr();
     InvokeNode* lookup_node;
-    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), woort_JIT_map_get_real,
+    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), _woort_JIT_map_get_real,
         FuncSignature::build<woort_DynBox*, woort_GCMap*, woort_BoxedValue>());
 
     lookup_node->set_arg(0, map_ptr);
@@ -4580,7 +4580,7 @@ void woort_JIT_Backend_arm64_LDIDDICTR(void* emitter, woort_Opcode_Stack dst, wo
 
     const Gp result = em->c->new_gp64();
     InvokeNode* unbox_node;
-    WOORT_JIT_INVOKE_ADDR(Out(unbox_node), woort_JIT_unbox_dyn_no_check,
+    WOORT_JIT_INVOKE_ADDR(Out(unbox_node), _woort_JIT_unbox_dyn_no_check,
         FuncSignature::build<uint64_t, woort_BoxedValue>());
 
     unbox_node->set_arg(0, elem);
@@ -4589,7 +4589,7 @@ void woort_JIT_Backend_arm64_LDIDDICTR(void* emitter, woort_Opcode_Stack dst, wo
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LDIDDICTB(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDDICTB(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4600,7 +4600,7 @@ void woort_JIT_Backend_arm64_LDIDDICTB(void* emitter, woort_Opcode_Stack dst, wo
 
     const Gp val_ptr = em->c->new_gp_ptr();
     InvokeNode* lookup_node;
-    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), woort_JIT_map_get_bool,
+    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), _woort_JIT_map_get_bool,
         FuncSignature::build<woort_DynBox*, woort_GCMap*, woort_Int>());
 
     lookup_node->set_arg(0, map_ptr);
@@ -4620,7 +4620,7 @@ void woort_JIT_Backend_arm64_LDIDDICTB(void* emitter, woort_Opcode_Stack dst, wo
 
     const Gp result = em->c->new_gp64();
     InvokeNode* unbox_node;
-    WOORT_JIT_INVOKE_ADDR(Out(unbox_node), woort_JIT_unbox_dyn_no_check,
+    WOORT_JIT_INVOKE_ADDR(Out(unbox_node), _woort_JIT_unbox_dyn_no_check,
         FuncSignature::build<uint64_t, woort_BoxedValue>());
 
     unbox_node->set_arg(0, elem);
@@ -4629,7 +4629,7 @@ void woort_JIT_Backend_arm64_LDIDDICTB(void* emitter, woort_Opcode_Stack dst, wo
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LDIDDICTX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDDICTX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4640,7 +4640,7 @@ void woort_JIT_Backend_arm64_LDIDDICTX(void* emitter, woort_Opcode_Stack dst, wo
 
     const Gp val_ptr = em->c->new_gp_ptr();
     InvokeNode* lookup_node;
-    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), woort_JIT_map_get_dyn,
+    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), _woort_JIT_map_get_dyn,
         FuncSignature::build<woort_DynBox*, woort_GCMap*, woort_BoxedValue>());
 
     lookup_node->set_arg(0, map_ptr);
@@ -4660,7 +4660,7 @@ void woort_JIT_Backend_arm64_LDIDDICTX(void* emitter, woort_Opcode_Stack dst, wo
 
     const Gp result = em->c->new_gp64();
     InvokeNode* unbox_node;
-    WOORT_JIT_INVOKE_ADDR(Out(unbox_node), woort_JIT_unbox_dyn_no_check,
+    WOORT_JIT_INVOKE_ADDR(Out(unbox_node), _woort_JIT_unbox_dyn_no_check,
         FuncSignature::build<uint64_t, woort_BoxedValue>());
 
     unbox_node->set_arg(0, elem);
@@ -4669,7 +4669,7 @@ void woort_JIT_Backend_arm64_LDIDDICTX(void* emitter, woort_Opcode_Stack dst, wo
     em->store_stack(dst, result);
 }
 
-void woort_JIT_Backend_arm64_LDIDDICTIX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDDICTIX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4680,7 +4680,7 @@ void woort_JIT_Backend_arm64_LDIDDICTIX(void* emitter, woort_Opcode_Stack dst, w
 
     const Gp val_ptr = em->c->new_gp_ptr();
     InvokeNode* lookup_node;
-    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), woort_JIT_map_get_int,
+    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), _woort_JIT_map_get_int,
         FuncSignature::build<woort_DynBox*, woort_GCMap*, woort_Int>());
 
     lookup_node->set_arg(0, map_ptr);
@@ -4701,7 +4701,7 @@ void woort_JIT_Backend_arm64_LDIDDICTIX(void* emitter, woort_Opcode_Stack dst, w
     em->store_stack(dst, elem);
 }
 
-void woort_JIT_Backend_arm64_LDIDDICTRX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDDICTRX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4712,7 +4712,7 @@ void woort_JIT_Backend_arm64_LDIDDICTRX(void* emitter, woort_Opcode_Stack dst, w
 
     const Gp val_ptr = em->c->new_gp_ptr();
     InvokeNode* lookup_node;
-    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), woort_JIT_map_get_real,
+    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), _woort_JIT_map_get_real,
         FuncSignature::build<woort_DynBox*, woort_GCMap*, woort_BoxedValue>());
 
     lookup_node->set_arg(0, map_ptr);
@@ -4733,7 +4733,7 @@ void woort_JIT_Backend_arm64_LDIDDICTRX(void* emitter, woort_Opcode_Stack dst, w
     em->store_stack(dst, elem);
 }
 
-void woort_JIT_Backend_arm64_LDIDDICTBX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDDICTBX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4744,7 +4744,7 @@ void woort_JIT_Backend_arm64_LDIDDICTBX(void* emitter, woort_Opcode_Stack dst, w
 
     const Gp val_ptr = em->c->new_gp_ptr();
     InvokeNode* lookup_node;
-    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), woort_JIT_map_get_bool,
+    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), _woort_JIT_map_get_bool,
         FuncSignature::build<woort_DynBox*, woort_GCMap*, woort_Int>());
 
     lookup_node->set_arg(0, map_ptr);
@@ -4765,7 +4765,7 @@ void woort_JIT_Backend_arm64_LDIDDICTBX(void* emitter, woort_Opcode_Stack dst, w
     em->store_stack(dst, elem);
 }
 
-void woort_JIT_Backend_arm64_LDIDDICTXX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
+void _woort_JIT_Backend_arm64_LDIDDICTXX(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4776,7 +4776,7 @@ void woort_JIT_Backend_arm64_LDIDDICTXX(void* emitter, woort_Opcode_Stack dst, w
 
     const Gp val_ptr = em->c->new_gp_ptr();
     InvokeNode* lookup_node;
-    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), woort_JIT_map_get_dyn,
+    WOORT_JIT_INVOKE_ADDR(Out(lookup_node), _woort_JIT_map_get_dyn,
         FuncSignature::build<woort_DynBox*, woort_GCMap*, woort_BoxedValue>());
 
     lookup_node->set_arg(0, map_ptr);
@@ -4799,7 +4799,7 @@ void woort_JIT_Backend_arm64_LDIDDICTXX(void* emitter, woort_Opcode_Stack dst, w
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_STIDVECI(void* emitter, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDVECI(void* emitter, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4828,14 +4828,14 @@ void woort_JIT_Backend_arm64_STIDVECI(void* emitter, woort_Opcode_Stack vec, woo
     const Gp src_val = em->load_stack_gp(src);
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_store_dynbox_int,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_store_dynbox_int,
         FuncSignature::build<void, woort_DynBox*, woort_Int>());
 
     invoke_node->set_arg(0, dst_addr);
     invoke_node->set_arg(1, src_val);
 }
 
-void woort_JIT_Backend_arm64_STIDVECR(void* emitter, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDVECR(void* emitter, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4864,14 +4864,14 @@ void woort_JIT_Backend_arm64_STIDVECR(void* emitter, woort_Opcode_Stack vec, woo
     const Gp src_val = em->load_stack_gp(src);
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_store_dynbox_real,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_store_dynbox_real,
         FuncSignature::build<void, woort_DynBox*, woort_BoxedValue>());
 
     invoke_node->set_arg(0, dst_addr);
     invoke_node->set_arg(1, src_val);
 }
 
-void woort_JIT_Backend_arm64_STIDVECB(void* emitter, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDVECB(void* emitter, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4900,14 +4900,14 @@ void woort_JIT_Backend_arm64_STIDVECB(void* emitter, woort_Opcode_Stack vec, woo
     const Gp src_val = em->load_stack_gp(src);
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_store_dynbox_bool,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_store_dynbox_bool,
         FuncSignature::build<void, woort_DynBox*, woort_Int>());
 
     invoke_node->set_arg(0, dst_addr);
     invoke_node->set_arg(1, src_val);
 }
 
-void woort_JIT_Backend_arm64_STIDVECX(void* emitter, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDVECX(void* emitter, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4936,7 +4936,7 @@ void woort_JIT_Backend_arm64_STIDVECX(void* emitter, woort_Opcode_Stack vec, woo
     const Gp src_val = em->load_stack_gp(src);
 
     InvokeNode* invoke_node;
-    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_store_dynbox_dyn,
+    WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_store_dynbox_dyn,
         FuncSignature::build<void, woort_DynBox*, woort_BoxedValue>());
 
     invoke_node->set_arg(0, dst_addr);
@@ -4944,7 +4944,7 @@ void woort_JIT_Backend_arm64_STIDVECX(void* emitter, woort_Opcode_Stack vec, woo
 }
 
 template <auto LookupFn, typename KeyT, auto StoreFn, typename ValT>
-static void woort_JIT_stid_dict_impl(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+static void _JIT_stid_dict_impl(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -4981,7 +4981,7 @@ static void woort_JIT_stid_dict_impl(void* emitter, woort_Opcode_Stack map, woor
 }
 
 template <auto LookupFn, typename KeyT, auto StoreFn, typename ValT>
-static void woort_JIT_stid_map_impl(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+static void _JIT_stid_map_impl(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5009,169 +5009,169 @@ static void woort_JIT_stid_map_impl(void* emitter, woort_Opcode_Stack map, woort
     store_node->set_arg(1, src_val);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTII(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTII(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_int, woort_Int, woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTIR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTIR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_int, woort_Int, woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTIB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTIB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_int, woort_Int, woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTIX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTIX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_int, woort_Int, woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_int, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTRI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTRI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_real, woort_BoxedValue, woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTRR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTRR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_real, woort_BoxedValue, woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTRB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTRB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_real, woort_BoxedValue, woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTRX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTRX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_real, woort_BoxedValue, woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_real, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTBI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTBI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_bool, woort_Int, woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTBR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTBR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_bool, woort_Int, woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTBB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTBB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_bool, woort_Int, woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTBX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTBX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_bool, woort_Int, woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_bool, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTXI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTXI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_dyn, woort_BoxedValue, woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTXR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTXR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_dyn, woort_BoxedValue, woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTXB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTXB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_dyn, woort_BoxedValue, woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDDICTXX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDDICTXX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_dict_impl<woort_JIT_map_get_dyn, woort_BoxedValue, woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_dict_impl<_woort_JIT_map_get_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPII(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPII(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_int, woort_Int, woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPIR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPIR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_int, woort_Int, woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPIB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPIB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_int, woort_Int, woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPIX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPIX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_int, woort_Int, woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_int, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPRI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPRI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_real, woort_BoxedValue, woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPRR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPRR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_real, woort_BoxedValue, woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPRB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPRB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_real, woort_BoxedValue, woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPRX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPRX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_real, woort_BoxedValue, woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_real, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPBI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPBI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_bool, woort_Int, woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPBR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPBR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_bool, woort_Int, woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPBB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPBB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_bool, woort_Int, woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPBX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPBX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_bool, woort_Int, woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_bool, woort_Int, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPXI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPXI(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_dyn, woort_BoxedValue, woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_int, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPXR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPXR(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_dyn, woort_BoxedValue, woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_real, woort_BoxedValue>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPXB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPXB(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_dyn, woort_BoxedValue, woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_bool, woort_Int>(emitter, map, key, src);
 }
 
-void woort_JIT_Backend_arm64_STIDMAPXX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDMAPXX(void* emitter, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
 {
-    woort_JIT_stid_map_impl<woort_JIT_map_get_or_create_dyn, woort_BoxedValue, woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
+    _JIT_stid_map_impl<_woort_JIT_map_get_or_create_dyn, woort_BoxedValue, _woort_JIT_store_dynbox_dyn, woort_BoxedValue>(emitter, map, key, src);
 }
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_STIDSTRUCT(void* emitter, woort_Opcode_Stack obj, woort_Opcode_Count idx, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_STIDSTRUCT(void* emitter, woort_Opcode_Stack obj, woort_Opcode_Count idx, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5202,7 +5202,7 @@ void woort_JIT_Backend_arm64_STIDSTRUCT(void* emitter, woort_Opcode_Stack obj, w
     WOORT_JIT_CODE(cbz(flag_val, L_fast));
     {
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_GC_mixed_write_barrier_value,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_GC_mixed_write_barrier_value,
             FuncSignature::build<void, woort_Value*, uint64_t>());
 
         invoke_node->set_arg(0, dst_addr);
@@ -5216,7 +5216,7 @@ void woort_JIT_Backend_arm64_STIDSTRUCT(void* emitter, woort_Opcode_Stack obj, w
     WOORT_JIT_CODE(bind(L_end));
 }
 
-void woort_JIT_Backend_arm64_UNPACKVEC(void* emitter, woort_Opcode_Count n, woort_Opcode_Stack vec)
+void _woort_JIT_Backend_arm64_UNPACKVEC(void* emitter, woort_Opcode_Count n, woort_Opcode_Stack vec)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5268,7 +5268,7 @@ void woort_JIT_Backend_arm64_UNPACKVEC(void* emitter, woort_Opcode_Count n, woor
 
             const Gp result = em->c->new_gp64();
             InvokeNode* invoke_node;
-            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_unbox_dyn_no_check,
+            WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_unbox_dyn_no_check,
                 FuncSignature::build<uint64_t, woort_BoxedValue>());
 
             invoke_node->set_arg(0, dynbox_val);
@@ -5279,7 +5279,7 @@ void woort_JIT_Backend_arm64_UNPACKVEC(void* emitter, woort_Opcode_Count n, woor
     }
 }
 
-void woort_JIT_Backend_arm64_UNPACKVECX(void* emitter, woort_Opcode_Count n, woort_Opcode_Stack vec)
+void _woort_JIT_Backend_arm64_UNPACKVECX(void* emitter, woort_Opcode_Count n, woort_Opcode_Stack vec)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5333,7 +5333,7 @@ void woort_JIT_Backend_arm64_UNPACKVECX(void* emitter, woort_Opcode_Count n, woo
     }
 }
 
-void woort_JIT_Backend_arm64_UNPACKVECALL(void* emitter, woort_Opcode_Stack count_dst, woort_Opcode_Count n, woort_Opcode_Stack vec)
+void _woort_JIT_Backend_arm64_UNPACKVECALL(void* emitter, woort_Opcode_Stack count_dst, woort_Opcode_Count n, woort_Opcode_Stack vec)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5383,7 +5383,7 @@ void woort_JIT_Backend_arm64_UNPACKVECALL(void* emitter, woort_Opcode_Stack coun
 
         const Gp result = em->c->new_gp64();
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_unbox_dyn_no_check,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_unbox_dyn_no_check,
             FuncSignature::build<uint64_t, woort_BoxedValue>());
 
         invoke_node->set_arg(0, dynbox_val);
@@ -5431,7 +5431,7 @@ void woort_JIT_Backend_arm64_UNPACKVECALL(void* emitter, woort_Opcode_Stack coun
     em->store_stack(count_dst, vec_len);
 }
 
-void woort_JIT_Backend_arm64_UNPACKVECXALL(void* emitter, woort_Opcode_Stack count_dst, woort_Opcode_Count n, woort_Opcode_Stack vec)
+void _woort_JIT_Backend_arm64_UNPACKVECXALL(void* emitter, woort_Opcode_Stack count_dst, woort_Opcode_Count n, woort_Opcode_Stack vec)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5494,7 +5494,7 @@ void woort_JIT_Backend_arm64_UNPACKVECXALL(void* emitter, woort_Opcode_Stack cou
     em->store_stack(count_dst, vec_len);
 }
 
-void woort_JIT_Backend_arm64_PUSHIDSTRUCT(void* emitter, woort_Opcode_Count idx, woort_Opcode_Stack obj)
+void _woort_JIT_Backend_arm64_PUSHIDSTRUCT(void* emitter, woort_Opcode_Count idx, woort_Opcode_Stack obj)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5531,7 +5531,7 @@ void woort_JIT_Backend_arm64_PUSHIDSTRUCT(void* emitter, woort_Opcode_Count idx,
     WOORT_JIT_CODE(sub(em->m_sp, em->m_sp, static_cast<int32_t>(sizeof(woort_Value))));
 }
 
-void woort_JIT_Backend_arm64_PUSHIDSTBOXI(void* emitter, woort_Opcode_Count idx, woort_Opcode_Stack obj)
+void _woort_JIT_Backend_arm64_PUSHIDSTBOXI(void* emitter, woort_Opcode_Count idx, woort_Opcode_Stack obj)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5578,7 +5578,7 @@ void woort_JIT_Backend_arm64_PUSHIDSTBOXI(void* emitter, woort_Opcode_Count idx,
     {
         const Gp result = em->c->new_gp_ptr();
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_box_int_ex,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_box_int_ex,
             FuncSignature::build<woort_BoxedValue, woort_Int>());
 
         invoke_node->set_arg(0, val);
@@ -5593,7 +5593,7 @@ void woort_JIT_Backend_arm64_PUSHIDSTBOXI(void* emitter, woort_Opcode_Count idx,
     WOORT_JIT_CODE(sub(em->m_sp, em->m_sp, static_cast<int32_t>(sizeof(woort_Value))));
 }
 
-void woort_JIT_Backend_arm64_PUSHIDSTBOXR(void* emitter, woort_Opcode_Count idx, woort_Opcode_Stack obj)
+void _woort_JIT_Backend_arm64_PUSHIDSTBOXR(void* emitter, woort_Opcode_Count idx, woort_Opcode_Stack obj)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5671,7 +5671,7 @@ void woort_JIT_Backend_arm64_PUSHIDSTBOXR(void* emitter, woort_Opcode_Count idx,
     {
         const Gp result = em->c->new_gp_ptr();
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_JIT_box_real_ex,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_JIT_box_real_ex,
             FuncSignature::build<woort_BoxedValue, woort_Real>());
 
         invoke_node->set_arg(0, xmm_val);
@@ -5686,7 +5686,7 @@ void woort_JIT_Backend_arm64_PUSHIDSTBOXR(void* emitter, woort_Opcode_Count idx,
     WOORT_JIT_CODE(sub(em->m_sp, em->m_sp, static_cast<int32_t>(sizeof(woort_Value))));
 }
 
-void woort_JIT_Backend_arm64_PUSHIDSTBOXB(void* emitter, woort_Opcode_Count idx, woort_Opcode_Stack obj)
+void _woort_JIT_Backend_arm64_PUSHIDSTBOXB(void* emitter, woort_Opcode_Count idx, woort_Opcode_Stack obj)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5727,7 +5727,7 @@ void woort_JIT_Backend_arm64_PUSHIDSTBOXB(void* emitter, woort_Opcode_Count idx,
     WOORT_JIT_CODE(sub(em->m_sp, em->m_sp, static_cast<int32_t>(sizeof(woort_Value))));
 }
 
-void woort_JIT_Backend_arm64_PACKARG(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count skip)
+void _woort_JIT_Backend_arm64_PACKARG(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Count skip)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5743,7 +5743,7 @@ void woort_JIT_Backend_arm64_PACKARG(void* emitter, woort_Opcode_Stack dst, woor
     const Gp gcvec = em->c->new_gp_ptr();
     {
         InvokeNode* invoke_node;
-        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), woort_GCVec_new_sized_for_vm,
+        WOORT_JIT_INVOKE_ADDR(Out(invoke_node), _woort_GCVec_new_sized_for_vm,
             FuncSignature::build<woort_GCVec*, size_t>());
         invoke_node->set_arg(0, pack_argc);
         invoke_node->set_ret(0, gcvec);
@@ -5777,7 +5777,7 @@ void woort_JIT_Backend_arm64_PACKARG(void* emitter, woort_Opcode_Stack dst, woor
 
 /* -------------------------------------------------------------------------- */
 
-void woort_JIT_Backend_arm64_ASTORE(void* emitter, woort_Opcode_Global storage, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_ASTORE(void* emitter, woort_Opcode_Global storage, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5791,7 +5791,7 @@ void woort_JIT_Backend_arm64_ASTORE(void* emitter, woort_Opcode_Global storage, 
     WOORT_JIT_CODE(stlr(val, ptr(storage_ptr)));
 }
 
-void woort_JIT_Backend_arm64_ALOAD(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Global storage)
+void _woort_JIT_Backend_arm64_ALOAD(void* emitter, woort_Opcode_Stack dst, woort_Opcode_Global storage)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5806,7 +5806,7 @@ void woort_JIT_Backend_arm64_ALOAD(void* emitter, woort_Opcode_Stack dst, woort_
     em->store_stack(dst, val);
 }
 
-void woort_JIT_Backend_arm64_CAS(void* emitter, woort_Opcode_Global storage, woort_Opcode_Stack desired, woort_Opcode_Stack expected)
+void _woort_JIT_Backend_arm64_CAS(void* emitter, woort_Opcode_Global storage, woort_Opcode_Stack desired, woort_Opcode_Stack expected)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5825,7 +5825,7 @@ void woort_JIT_Backend_arm64_CAS(void* emitter, woort_Opcode_Global storage, woo
     em->store_stack(expected, acc);
 }
 
-void woort_JIT_Backend_arm64_JIFINITED(void* emitter, woort_Opcode_Global flag, woort_Opcode_CodeAbs target)
+void _woort_JIT_Backend_arm64_JIFINITED(void* emitter, woort_Opcode_Global flag, woort_Opcode_CodeAbs target)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5870,23 +5870,14 @@ void woort_JIT_Backend_arm64_JIFINITED(void* emitter, woort_Opcode_Global flag, 
     }
 }
 
-void woort_JIT_Backend_arm64_DEBUGTRAP(void* emitter)
+void _woort_JIT_Backend_arm64_DEBUGTRAP(void* emitter)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
     em->emit_failed_fallback(*em->m_ip);
 }
 
-void woort_JIT_Backend_arm64_PANICS(void* emitter, woort_Opcode_Stack src)
-{
-    (void)src;
-
-    woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
-
-    em->emit_failed_fallback(*em->m_ip);
-}
-
-void woort_JIT_Backend_arm64_PANICC(void* emitter, woort_Opcode_Global src)
+void _woort_JIT_Backend_arm64_PANICS(void* emitter, woort_Opcode_Stack src)
 {
     (void)src;
 
@@ -5895,7 +5886,16 @@ void woort_JIT_Backend_arm64_PANICC(void* emitter, woort_Opcode_Global src)
     em->emit_failed_fallback(*em->m_ip);
 }
 
-void woort_JIT_Backend_arm64_CHKDIVIL(void* emitter, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_PANICC(void* emitter, woort_Opcode_Global src)
+{
+    (void)src;
+
+    woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
+
+    em->emit_failed_fallback(*em->m_ip);
+}
+
+void _woort_JIT_Backend_arm64_CHKDIVIL(void* emitter, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5913,7 +5913,7 @@ void woort_JIT_Backend_arm64_CHKDIVIL(void* emitter, woort_Opcode_Stack src)
     WOORT_JIT_CODE(bind(L_ok));
 }
 
-void woort_JIT_Backend_arm64_CHKDIVIR(void* emitter, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CHKDIVIR(void* emitter, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5937,7 +5937,7 @@ void woort_JIT_Backend_arm64_CHKDIVIR(void* emitter, woort_Opcode_Stack src)
     WOORT_JIT_CODE(bind(L_ok));
 }
 
-void woort_JIT_Backend_arm64_CHKDIVIRZ(void* emitter, woort_Opcode_Stack src)
+void _woort_JIT_Backend_arm64_CHKDIVIRZ(void* emitter, woort_Opcode_Stack src)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 
@@ -5952,7 +5952,7 @@ void woort_JIT_Backend_arm64_CHKDIVIRZ(void* emitter, woort_Opcode_Stack src)
     WOORT_JIT_CODE(bind(L_ok));
 }
 
-void woort_JIT_Backend_arm64_CHKDIVILR(void* emitter, woort_Opcode_Stack divisor, woort_Opcode_Stack dividend)
+void _woort_JIT_Backend_arm64_CHKDIVILR(void* emitter, woort_Opcode_Stack divisor, woort_Opcode_Stack dividend)
 {
     woort_JIT_Asmjit_arm64_emitter* const em = static_cast<woort_JIT_Asmjit_arm64_emitter*>(emitter);
 

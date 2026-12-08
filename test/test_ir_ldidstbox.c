@@ -286,7 +286,7 @@ static void _check_field_emission(const woort_CodeEnv* cenv, const woort_IRFunct
             (void)_fail(tag, "LDIDSTBOX was lowered to BOXDYN");
         }
 
-        p = woort_OpcodeDispatcher_decode(p, NULL, NULL);
+        p = _woort_OpcodeDispatcher_decode(p, NULL, NULL);
     }
 
     if (seen != FIELD_COUNT)
@@ -645,7 +645,7 @@ static void run_far_slots(int jit)
             ++seen;
         }
 
-        p = woort_OpcodeDispatcher_decode(p, NULL, NULL);
+        p = _woort_OpcodeDispatcher_decode(p, NULL, NULL);
     }
     if (seen != 4)
         (void)_fail(tag, "%d LDIDSTBOX instructions, expected 4", seen);
@@ -677,7 +677,7 @@ static const char* _disassemble(const woort_Bytecode* p, const woort_Bytecode** 
 {
     g_dis_len = 0;
     g_dis_text[0] = '\0';
-    *out_next = woort_disassembly(p, &_dis_callback);
+    *out_next = _woort_disassembly(p, &_dis_callback);
     return g_dis_text;
 }
 
@@ -734,7 +734,7 @@ static void run_mode3(void)
     {
         if (_is_ldidstbox(p[0]))
             target = p;
-        p = woort_OpcodeDispatcher_decode(p, NULL, NULL);
+        p = _woort_OpcodeDispatcher_decode(p, NULL, NULL);
     }
 
     if (target == NULL)

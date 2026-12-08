@@ -1,7 +1,7 @@
 /*
  * test_waipo_step_ret.c
  *
- * 端到端验证调试器单步跨过 RET 时「下一条指令」的计算（_woort_WAIPO_get_next_ip
+ * 端到端验证调试器单步跨过 RET 时「下一条指令」的计算（_WAIPO_get_next_ip
  * 的 RET 分支）。RET 后的落点是沿调用栈向上、第一个并非从 native 进入的帧的
  * 返回地址：
  *   1. 普通脚本帧（NEAR）：落点是调用者中 CALL 之后的指令；
@@ -171,7 +171,7 @@ static bool ip_is_ret(const woort_Bytecode* ip)
 static const woort_Bytecode* function_entry_of(const woort_Bytecode* ip)
 {
     const woort_FunctionBoundary* const boundary =
-        woort_CodeEnv_find_function_boundary_by_offset(
+        _woort_CodeEnv_find_function_boundary_by_offset(
             g_cenv, (uint32_t)(ip - g_cenv->m_code_begin));
     if (boundary == NULL)
         return NULL;

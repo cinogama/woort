@@ -1,7 +1,7 @@
 /*
  * test_gc_shutdown_trace.c
  *
- * 端到端验证关机清单的版式。woort_GC_shutdown 发现仍有 VM 未关闭时，输出警告、各 VM 的
+ * 端到端验证关机清单的版式。_woort_GC_shutdown 发现仍有 VM 未关闭时，输出警告、各 VM 的
  * 调用栈与未显示的数量。每个 VM 以标题行起头，它的调用栈缩进到标题之下一级，多个 VM
  * 连排时才能一眼看出哪些帧属于哪个 VM：
  *
@@ -228,7 +228,7 @@ woort_api park_until_dumped(void)
                     | WOORT_VMRUNTIME_CHECK_REQUEST_GC_PROCESSING)) != 0))
         {
             /* 在途 GC 轮次在等本 VM 到检查点：代为应答 */
-            woort_VMRuntime_gc_checkpoint(vm);
+            _woort_VMRuntime_gc_checkpoint(vm);
         }
         else if ((mask & WOORT_VMRUNTIME_CHECK_REQUEST_TERMINATE) != 0
             && (mask & WOORT_VMRUNTIME_CHECK_REQUEST_GC_CHECK) != 0)
@@ -243,7 +243,7 @@ woort_api park_until_dumped(void)
             || waited_ms >= WAIT_TIMEOUT_MS)
             break;
 
-        woort_thread_sleep_ms(1);
+        _woort_thread_sleep_ms(1);
         ++waited_ms;
     }
 
@@ -288,7 +288,7 @@ static uint32_t wait_all_parked(void)
                &g_parked_count, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) < VM_COUNT
         && waited_ms < WAIT_TIMEOUT_MS)
     {
-        woort_thread_sleep_ms(1);
+        _woort_thread_sleep_ms(1);
         ++waited_ms;
     }
 
@@ -297,7 +297,7 @@ static uint32_t wait_all_parked(void)
 }
 
 /*
- * 关机。woort_log 写标准错误，把它接到临时文件，读回输出（去掉可能随文本模式写入的
+ * 关机。_woort_log 写标准错误，把它接到临时文件，读回输出（去掉可能随文本模式写入的
  * 回车）存入 g_output。返回是否捕获到了输出；无论成败都会执行关机。
  */
 static bool shutdown_and_capture(void)
@@ -449,7 +449,7 @@ int main(int argc, char** argv)
     /* ===== 4 个 VM 各自停进 park ===== */
     woort_Thread* threads[VM_COUNT] = { NULL };
     for (uintptr_t i = 0; i < VM_COUNT; ++i)
-        CHECK(woort_thread_start(&vm_thread_entry, (void*)i, &threads[i]));
+        CHECK(_woort_thread_start(&vm_thread_entry, (void*)i, &threads[i]));
 
     const uint32_t parked = wait_all_parked();
     CHECK(parked == VM_COUNT); /* 清单里的 VM 数、各 VM 的调用栈都以全部停住为准 */
@@ -464,7 +464,7 @@ int main(int argc, char** argv)
     for (uintptr_t i = 0; i < VM_COUNT; ++i)
     {
         if (threads[i] != NULL)
-            woort_thread_join(threads[i]);
+            _woort_thread_join(threads[i]);
         printf("vm %" PRIuPTR ": status=%d\n", i, (int)g_status[i]);
     }
 

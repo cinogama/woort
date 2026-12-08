@@ -87,9 +87,9 @@ WOORT_NODISCARD static bool _add_cfg_edge(
     woort_IRBlock* from_block, uint32_t from_idx,
     woort_IRBlock* to_block, uint32_t to_idx)
 {
-    if (!woort_vector_push_back(&from_block->m_successors, 1, &to_idx))
+    if (!_woort_vector_push_back(&from_block->m_successors, 1, &to_idx))
         return false;
-    if (!woort_vector_push_back(&to_block->m_predecessors, 1, &from_idx))
+    if (!_woort_vector_push_back(&to_block->m_predecessors, 1, &from_idx))
         return false;
     return true;
 }
@@ -160,7 +160,7 @@ WOORT_NODISCARD static int _compare_intervals_by_start(const void* a, const void
 /*
  * vreg 是否需要参与线性扫描栈槽分配。
  * 排除：参数（含捕获，预分配偏移）、操作数窗口的槽（偏移随帧大小确定，
- * 见 _woort_compute_frame）、const_direct 常量（发射层直连，
+ * 见 _compute_frame）、const_direct 常量（发射层直连，
  * 不占栈槽）、无放置块的常量、以及无任何活跃区间的 vreg。
  * 非 const_direct 的 CONST vreg 参与统一线性扫描。
  */
@@ -189,7 +189,7 @@ WOORT_NODISCARD static bool _should_allocate_interval(
  * 公共 API 实现
  * ======================================================================== */
 
-void woort_IRFunction_init(
+void _woort_IRFunction_init(
     woort_IRFunction* f,
     woort_IRCompiler* c,
     uint32_t param_count,
@@ -199,15 +199,15 @@ void woort_IRFunction_init(
     f->m_captured_count = captured_count;
     f->m_ircompiler = c;
 
-    woort_linklist_init(&f->m_ir_values, sizeof(woort_IRValue));
+    _woort_linklist_init(&f->m_ir_values, sizeof(woort_IRValue));
     f->m_next_vreg_id = 0;
-    woort_vector_init(&f->m_const_vreg_table, sizeof(woort_IRValue*));
+    _woort_vector_init(&f->m_const_vreg_table, sizeof(woort_IRValue*));
 
-    woort_linklist_init(&f->m_ir_labels, sizeof(woort_IRLabel));
+    _woort_linklist_init(&f->m_ir_labels, sizeof(woort_IRLabel));
     f->m_next_label_id = 0;
 
-    woort_vector_init(&f->m_instructions, sizeof(woort_IROp));
-    woort_vector_init(&f->m_blocks, sizeof(woort_IRBlock));
+    _woort_vector_init(&f->m_instructions, sizeof(woort_IROp));
+    _woort_vector_init(&f->m_blocks, sizeof(woort_IRBlock));
 
     f->m_operand_window = 0;
     f->m_name = NULL;
@@ -215,34 +215,34 @@ void woort_IRFunction_init(
     f->m_code_length = 0;
 
     /* 源码位置支持 */
-    woort_SourceLocationStack_init(&f->m_srcloc_stack);
-    woort_vector_init(&f->m_source_locations, sizeof(woort_SourceLocation));
+    _woort_SourceLocationStack_init(&f->m_srcloc_stack);
+    _woort_vector_init(&f->m_source_locations, sizeof(woort_SourceLocation));
 
     /* 局部变量记录 */
-    woort_vector_init(&f->m_local_var_records, sizeof(woort_LocalVarRecord));
+    _woort_vector_init(&f->m_local_var_records, sizeof(woort_LocalVarRecord));
 }
 
-void woort_IRFunction_deinit(woort_IRFunction* f)
+void _woort_IRFunction_deinit(woort_IRFunction* f)
 {
     /* 销毁所有 block */
-    for (size_t i = 0; i < woort_vector_size(&f->m_blocks); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&f->m_blocks); ++i)
     {
-        woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, i);
+        woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, i);
         _woort_IRBlock_deinit(blk);
     }
 
-    woort_linklist_deinit(&f->m_ir_values);
-    woort_vector_deinit(&f->m_const_vreg_table);
-    woort_linklist_deinit(&f->m_ir_labels);
-    woort_vector_deinit(&f->m_instructions);
-    woort_vector_deinit(&f->m_blocks);
+    _woort_linklist_deinit(&f->m_ir_values);
+    _woort_vector_deinit(&f->m_const_vreg_table);
+    _woort_linklist_deinit(&f->m_ir_labels);
+    _woort_vector_deinit(&f->m_instructions);
+    _woort_vector_deinit(&f->m_blocks);
 
     /* 源码位置支持 */
-    woort_SourceLocationStack_deinit(&f->m_srcloc_stack);
-    woort_vector_deinit(&f->m_source_locations);
+    _woort_SourceLocationStack_deinit(&f->m_srcloc_stack);
+    _woort_vector_deinit(&f->m_source_locations);
 
     /* 局部变量记录 */
-    woort_vector_deinit(&f->m_local_var_records);
+    _woort_vector_deinit(&f->m_local_var_records);
 }
 
 /* ========================================================================
@@ -264,19 +264,19 @@ WOORT_NODISCARD bool woort_IRFunction_push_srcloc(
     loc.m_end_line = end_line;
     loc.m_end_column = end_column;
 
-    return woort_SourceLocationStack_push(&f->m_srcloc_stack, &loc);
+    return _woort_SourceLocationStack_push(&f->m_srcloc_stack, &loc);
 }
 
 void woort_IRFunction_pop_srcloc(woort_IRFunction* f)
 {
-    woort_SourceLocationStack_pop(&f->m_srcloc_stack);
+    _woort_SourceLocationStack_pop(&f->m_srcloc_stack);
 }
 
 WOORT_NODISCARD uint32_t _woort_IRFunction_current_srcloc_index(
     woort_IRFunction* f)
 {
     const woort_SourceLocation* top =
-        woort_SourceLocationStack_top(&f->m_srcloc_stack);
+        _woort_SourceLocationStack_top(&f->m_srcloc_stack);
 
     if (top == NULL)
         return WOORT_SRCLOC_INVALID_INDEX;
@@ -285,44 +285,44 @@ WOORT_NODISCARD uint32_t _woort_IRFunction_current_srcloc_index(
      * 在 m_source_locations 中去重查找。
      * 通常源码位置数量不多，线性扫描即可。
      */
-    for (size_t i = 0; i < woort_vector_size(&f->m_source_locations); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&f->m_source_locations); ++i)
     {
         const woort_SourceLocation* existing =
-            (const woort_SourceLocation*)woort_vector_at(
+            (const woort_SourceLocation*)_woort_vector_at(
                 &f->m_source_locations, i);
 
-        if (woort_SourceLocation_equal(top, existing))
+        if (_woort_SourceLocation_equal(top, existing))
             return (uint32_t)i;
     }
 
     /* 未找到，追加新条目 */
-    if (!woort_vector_push_back(&f->m_source_locations, 1, top))
+    if (!_woort_vector_push_back(&f->m_source_locations, 1, top))
         return WOORT_SRCLOC_INVALID_INDEX; /* OOM: 降级为无源码信息 */
 
-    return (uint32_t)(woort_vector_size(&f->m_source_locations) - 1);
+    return (uint32_t)(_woort_vector_size(&f->m_source_locations) - 1);
 }
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* woort_IRFunction_new_vreg(
     woort_IRFunction* f)
 {
     woort_IRValue* v;
-    if (!woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
+    if (!_woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
         return NULL;
 
-    woort_IRValue_init_vreg(v, f->m_next_vreg_id);
+    _woort_IRValue_init_vreg(v, f->m_next_vreg_id);
     f->m_next_vreg_id++;
     return v;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* woort_IRFunction_new_slot(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* _woort_IRFunction_new_slot(
     woort_IRFunction* f,
     uint32_t slot_index)
 {
     woort_IRValue* v;
-    if (!woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
+    if (!_woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
         return NULL;
 
-    woort_IRValue_init_slot(v, f->m_next_vreg_id, slot_index);
+    _woort_IRValue_init_slot(v, f->m_next_vreg_id, slot_index);
     f->m_next_vreg_id++;
     return v;
 }
@@ -333,10 +333,10 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* woort_IRFunction_get_argument(
     assert(param_idx < f->m_param_count);
 
     woort_IRValue* v;
-    if (!woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
+    if (!_woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
         return NULL;
 
-    woort_IRValue_init_argument(v, f->m_next_vreg_id, param_idx);
+    _woort_IRValue_init_argument(v, f->m_next_vreg_id, param_idx);
     f->m_next_vreg_id++;
     return v;
 }
@@ -347,10 +347,10 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* woort_IRFunction_get_captured(
     assert(captured_idx < f->m_captured_count);
 
     woort_IRValue* v;
-    if (!woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
+    if (!_woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
         return NULL;
 
-    woort_IRValue_init_captured(v, f->m_next_vreg_id, captured_idx);
+    _woort_IRValue_init_captured(v, f->m_next_vreg_id, captured_idx);
     f->m_next_vreg_id++;
     return v;
 }
@@ -359,7 +359,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRLabel* woort_IRFunction_new_label(
     woort_IRFunction* f)
 {
     woort_IRLabel* label;
-    if (!woort_linklist_emplace_back(&f->m_ir_labels, (void**)&label))
+    if (!_woort_linklist_emplace_back(&f->m_ir_labels, (void**)&label))
         return NULL;
 
     label->m_id = f->m_next_label_id;
@@ -376,31 +376,31 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRValue* woort_IRFunction_fetch_const
     /*
      * 同一 const_index 返回同一 IRValue*。
      * 侧表按 const_idx 直接索引（O(1) 命中）；条目为 NULL 表示尚未创建。
-     * 扩表时手动填 NULL（woort_vector_resize 不清零新区域）。
+     * 扩表时手动填 NULL（_woort_vector_resize 不清零新区域）。
      */
-    if (idx >= woort_vector_size(&f->m_const_vreg_table))
+    if (idx >= _woort_vector_size(&f->m_const_vreg_table))
     {
-        const size_t old_size = woort_vector_size(&f->m_const_vreg_table);
-        if (!woort_vector_resize(&f->m_const_vreg_table, (size_t)idx + 1))
+        const size_t old_size = _woort_vector_size(&f->m_const_vreg_table);
+        if (!_woort_vector_resize(&f->m_const_vreg_table, (size_t)idx + 1))
             return NULL;
-        for (size_t i = old_size; i < woort_vector_size(&f->m_const_vreg_table); ++i)
-            *(woort_IRValue**)woort_vector_at(&f->m_const_vreg_table, i) = NULL;
+        for (size_t i = old_size; i < _woort_vector_size(&f->m_const_vreg_table); ++i)
+            *(woort_IRValue**)_woort_vector_at(&f->m_const_vreg_table, i) = NULL;
     }
 
     woort_IRValue* const existing =
-        *(woort_IRValue**)woort_vector_at(&f->m_const_vreg_table, idx);
+        *(woort_IRValue**)_woort_vector_at(&f->m_const_vreg_table, idx);
     if (existing != NULL)
         return existing;
 
     /* 首次请求该 const_index，创建新的 CONST vreg */
     woort_IRValue* v;
-    if (!woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
+    if (!_woort_linklist_emplace_back(&f->m_ir_values, (void**)&v))
         return NULL;
 
-    woort_IRValue_init_const(v, f->m_next_vreg_id, idx);
+    _woort_IRValue_init_const(v, f->m_next_vreg_id, idx);
     f->m_next_vreg_id++;
 
-    *(woort_IRValue**)woort_vector_at(&f->m_const_vreg_table, idx) = v;
+    *(woort_IRValue**)_woort_vector_at(&f->m_const_vreg_table, idx) = v;
     return v;
 }
 
@@ -445,9 +445,9 @@ static void _remap_captured_window(const woort_IRFunction* f)
 
     const int32_t tail_base = _woort_captured_relocate_tail_base(captured_count);
 
-    for (woort_IRValue* v = (woort_IRValue*)woort_linklist_iter(&f->m_ir_values);
+    for (woort_IRValue* v = (woort_IRValue*)_woort_linklist_iter(&f->m_ir_values);
         v != NULL;
-        v = (woort_IRValue*)woort_linklist_next(v))
+        v = (woort_IRValue*)_woort_linklist_next(v))
     {
         if (v->m_source != WOORT_IRVALUE_SOURCE_ARGUMENT)
             continue;
@@ -504,7 +504,7 @@ static void _remap_captured_window(const woort_IRFunction* f)
 
 static void _phase0_jump_chaining(const woort_IRFunction* f)
 {
-    const size_t instr_count = woort_vector_size(&f->m_instructions);
+    const size_t instr_count = _woort_vector_size(&f->m_instructions);
     if (instr_count == 0)
         return;
 
@@ -618,7 +618,7 @@ WOORT_NODISCARD static bool _is_noop_jump(
 
 static void _phase2b_remove_noop_jumps(const woort_IRFunction* f)
 {
-    const size_t instr_count = woort_vector_size(&f->m_instructions);
+    const size_t instr_count = _woort_vector_size(&f->m_instructions);
     if (instr_count == 0)
         return;
 
@@ -651,7 +651,7 @@ static void _phase2b_remove_noop_jumps(const woort_IRFunction* f)
 
 WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction* f)
 {
-    const size_t instr_count = woort_vector_size(&f->m_instructions);
+    const size_t instr_count = _woort_vector_size(&f->m_instructions);
     if (instr_count == 0)
         return true;
 
@@ -716,7 +716,7 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
     }
 
     /* 预分配 blocks vector */
-    if (!woort_vector_resize(&f->m_blocks, block_count))
+    if (!_woort_vector_resize(&f->m_blocks, block_count))
     {
         free(instr_to_block);
         free(is_leader);
@@ -734,13 +734,13 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
                 {
                     /* 填充前一个 block 的 m_end */
                     woort_IRBlock* const prev_blk =
-                        (woort_IRBlock*)woort_vector_at(
+                        (woort_IRBlock*)_woort_vector_at(
                             &f->m_blocks, blk_idx - 1);
                     prev_blk->m_end = (uint32_t)i;
                 }
 
                 woort_IRBlock* const blk =
-                    (woort_IRBlock*)woort_vector_at(&f->m_blocks, blk_idx);
+                    (woort_IRBlock*)_woort_vector_at(&f->m_blocks, blk_idx);
                 _woort_IRBlock_init(blk);
                 blk->m_begin = (uint32_t)i;
                 blk_idx++;
@@ -753,7 +753,7 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
         /* 最后一个 block 的 m_end */
         {
             woort_IRBlock* const last_blk =
-                (woort_IRBlock*)woort_vector_at(
+                (woort_IRBlock*)_woort_vector_at(
                     &f->m_blocks, block_count - 1);
             last_blk->m_end = (uint32_t)instr_count;
         }
@@ -762,9 +762,9 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
     free(is_leader);
 
     /* 为每个 label 设置 m_block_index */
-    for (woort_IRLabel* label = (woort_IRLabel*)woort_linklist_iter(&f->m_ir_labels);
+    for (woort_IRLabel* label = (woort_IRLabel*)_woort_linklist_iter(&f->m_ir_labels);
         label != NULL;
-        label = (woort_IRLabel*)woort_linklist_next(label))
+        label = (woort_IRLabel*)_woort_linklist_next(label))
     {
         if (label->m_bound)
         {
@@ -778,7 +778,7 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
      */
     for (uint32_t b = 0; b < block_count; ++b)
     {
-        woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+        woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
         assert(blk->m_end > blk->m_begin);
 
         /* 最后一条指令 */
@@ -789,7 +789,7 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
         {
             /* JMP: 仅目标边 */
             uint32_t target_blk = last_op->m_jump_target->m_block_index;
-            woort_IRBlock* target_block = (woort_IRBlock*)woort_vector_at(
+            woort_IRBlock* target_block = (woort_IRBlock*)_woort_vector_at(
                 &f->m_blocks, target_blk);
             if (!_add_cfg_edge(blk, b, target_block, target_blk))
             {
@@ -801,7 +801,7 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
         {
             /* 条件跳转: 目标边 + fallthrough 边 */
             uint32_t target_blk = last_op->m_jump_target->m_block_index;
-            woort_IRBlock* const target_block = (woort_IRBlock*)woort_vector_at(
+            woort_IRBlock* const target_block = (woort_IRBlock*)_woort_vector_at(
                 &f->m_blocks, target_blk);
             if (!_add_cfg_edge(blk, b, target_block, target_blk))
             {
@@ -811,7 +811,7 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
 
             if (b + 1 < block_count)
             {
-                woort_IRBlock* next_block = (woort_IRBlock*)woort_vector_at(
+                woort_IRBlock* next_block = (woort_IRBlock*)_woort_vector_at(
                     &f->m_blocks, b + 1);
                 if (!_add_cfg_edge(blk, b, next_block, b + 1))
                 {
@@ -829,7 +829,7 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
             /* 无终结符，fallthrough */
             if (b + 1 < block_count)
             {
-                woort_IRBlock* next_block = (woort_IRBlock*)woort_vector_at(
+                woort_IRBlock* next_block = (woort_IRBlock*)_woort_vector_at(
                     &f->m_blocks, b + 1);
                 if (!_add_cfg_edge(blk, b, next_block, b + 1))
                 {
@@ -853,7 +853,7 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
 
 static void _phase1b_eliminate_dead_blocks(const woort_IRFunction* f)
 {
-    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
     if (block_count <= 1)
         return;
 
@@ -875,10 +875,10 @@ static void _phase1b_eliminate_dead_blocks(const woort_IRFunction* f)
     while (head < tail)
     {
         uint32_t bi = queue[head++];
-        woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, bi);
-        for (size_t si = 0; si < woort_vector_size(&blk->m_successors); ++si)
+        woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, bi);
+        for (size_t si = 0; si < _woort_vector_size(&blk->m_successors); ++si)
         {
-            uint32_t succ = *(uint32_t*)woort_vector_at(&blk->m_successors, si);
+            uint32_t succ = *(uint32_t*)_woort_vector_at(&blk->m_successors, si);
             if (!reachable[succ])
             {
                 reachable[succ] = true;
@@ -895,7 +895,7 @@ static void _phase1b_eliminate_dead_blocks(const woort_IRFunction* f)
         if (reachable[b])
             continue;
 
-        woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+        woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
         for (uint32_t i = blk->m_begin; i < blk->m_end; ++i)
         {
             if (instrs[i].m_op != WOORT_IROP_KIND_LABEL)
@@ -924,8 +924,8 @@ static void _record_use(
     if (val == NULL)
         return;
     /* 如果还没被 DEF 过，则加入 USE */
-    if (!woort_bitset_test(def_set, val->m_id))
-        (void)woort_bitset_set(use_set, val->m_id);
+    if (!_woort_bitset_test(def_set, val->m_id))
+        (void)_woort_bitset_set(use_set, val->m_id);
 }
 
 static void _record_def(
@@ -934,7 +934,7 @@ static void _record_def(
 {
     if (val == NULL)
         return;
-    (void)woort_bitset_set(def_set, val->m_id);
+    (void)_woort_bitset_set(def_set, val->m_id);
 }
 
 WOORT_NODISCARD static bool _phase2_liveness_analysis(
@@ -942,7 +942,7 @@ WOORT_NODISCARD static bool _phase2_liveness_analysis(
     /* OPTIONAL */ const uint32_t* const_placement_block)
 {
     const uint32_t vreg_count = f->m_next_vreg_id;
-    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
     woort_IROp* instrs = (woort_IROp*)f->m_instructions.m_data;
 
     if (vreg_count == 0 || block_count == 0)
@@ -951,15 +951,15 @@ WOORT_NODISCARD static bool _phase2_liveness_analysis(
     /* 为每个 block 初始化活跃性 bitset */
     for (uint32_t b = 0; b < block_count; ++b)
     {
-        woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+        woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
 
-        if (!woort_bitset_init(&blk->m_use, vreg_count))
+        if (!_woort_bitset_init(&blk->m_use, vreg_count))
             return false;
-        if (!woort_bitset_init(&blk->m_def, vreg_count))
+        if (!_woort_bitset_init(&blk->m_def, vreg_count))
             return false;
-        if (!woort_bitset_init(&blk->m_live_in, vreg_count))
+        if (!_woort_bitset_init(&blk->m_live_in, vreg_count))
             return false;
-        if (!woort_bitset_init(&blk->m_live_out, vreg_count))
+        if (!_woort_bitset_init(&blk->m_live_out, vreg_count))
             return false;
     }
 
@@ -970,16 +970,16 @@ WOORT_NODISCARD static bool _phase2_liveness_analysis(
         {
             if (const_placement_block[id] == UINT32_MAX)
                 continue;
-            woort_IRBlock* place_blk = (woort_IRBlock*)woort_vector_at(
+            woort_IRBlock* place_blk = (woort_IRBlock*)_woort_vector_at(
                 &f->m_blocks, const_placement_block[id]);
-            (void)woort_bitset_set(&place_blk->m_def, id);
+            (void)_woort_bitset_set(&place_blk->m_def, id);
         }
     }
 
     /* 计算每个 block 的 USE 和 DEF 集合 */
     for (uint32_t b = 0; b < block_count; ++b)
     {
-        woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+        woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
 
         for (uint32_t i = blk->m_begin; i < blk->m_end; ++i)
         {
@@ -1010,14 +1010,14 @@ WOORT_NODISCARD static bool _phase2_liveness_analysis(
             for (uint32_t bi = block_count; bi > 0; --bi)
             {
                 uint32_t b = bi - 1;
-                woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+                woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
 
                 /* LIVE_OUT(B) = union of LIVE_IN(S) for all successors S */
-                for (size_t si = 0; si < woort_vector_size(&blk->m_successors); ++si)
+                for (size_t si = 0; si < _woort_vector_size(&blk->m_successors); ++si)
                 {
-                    uint32_t succ_idx = *(uint32_t*)woort_vector_at(
+                    uint32_t succ_idx = *(uint32_t*)_woort_vector_at(
                         &blk->m_successors, si);
-                    woort_IRBlock* succ = (woort_IRBlock*)woort_vector_at(
+                    woort_IRBlock* succ = (woort_IRBlock*)_woort_vector_at(
                         &f->m_blocks, succ_idx);
                     if (_bitset_union_into(&blk->m_live_out, &succ->m_live_in))
                         changed = true;
@@ -1051,7 +1051,7 @@ WOORT_NODISCARD static bool _phase2_liveness_analysis(
 WOORT_NODISCARD static bool _phase3b_const_optimization(const woort_IRFunction* f)
 {
     const uint32_t vreg_count = f->m_next_vreg_id;
-    const size_t instr_count = woort_vector_size(&f->m_instructions);
+    const size_t instr_count = _woort_vector_size(&f->m_instructions);
     woort_IROp* instrs = (woort_IROp*)f->m_instructions.m_data;
 
     if (vreg_count == 0 || instr_count == 0)
@@ -1101,9 +1101,9 @@ WOORT_NODISCARD static bool _phase3b_const_optimization(const woort_IRFunction* 
         }
     }
 
-    for (woort_IRValue* cv = (woort_IRValue*)woort_linklist_iter(&f->m_ir_values);
+    for (woort_IRValue* cv = (woort_IRValue*)_woort_linklist_iter(&f->m_ir_values);
         cv != NULL;
-        cv = (woort_IRValue*)woort_linklist_next(cv))
+        cv = (woort_IRValue*)_woort_linklist_next(cv))
     {
         if (cv->m_source != WOORT_IRVALUE_SOURCE_CONST)
             continue;
@@ -1166,7 +1166,7 @@ WOORT_NODISCARD static bool _phase3b_const_optimization(const woort_IRFunction* 
  *     临时槽 -126..-128 与捕获重定位的尾接区都在它上面；此时与没有窗口
  *     时一样，预留量再加 3。
  */
-static void _woort_compute_frame(
+static void _compute_frame(
     const woort_IRFunction* f,
     size_t max_slots,
     size_t* out_stack_space)
@@ -1230,11 +1230,11 @@ static void _woort_compute_frame(
 
     /*
      * 操作数窗口的槽：偏移随帧大小确定，逻辑深度 >= 126 的由发射层再平移。
-     * 下标是窗口内的读序（0 最靠近 sp），见 woort_IRFunction_new_slot()。
+     * 下标是窗口内的读序（0 最靠近 sp），见 _woort_IRFunction_new_slot()。
      */
-    for (woort_IRValue* v = (woort_IRValue*)woort_linklist_iter(&f->m_ir_values);
+    for (woort_IRValue* v = (woort_IRValue*)_woort_linklist_iter(&f->m_ir_values);
          v != NULL;
-         v = (woort_IRValue*)woort_linklist_next(v))
+         v = (woort_IRValue*)_woort_linklist_next(v))
     {
         if (v->m_source != WOORT_IRVALUE_SOURCE_SLOT)
             continue;
@@ -1254,8 +1254,8 @@ WOORT_NODISCARD static bool _phase3_stack_allocation(
     /* OPTIONAL */ const uint32_t* const_placement_block)
 {
     const uint32_t vreg_count = f->m_next_vreg_id;
-    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
-    const size_t instr_count = woort_vector_size(&f->m_instructions);
+    const uint32_t block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
+    const size_t instr_count = _woort_vector_size(&f->m_instructions);
     woort_IROp* instrs = (woort_IROp*)f->m_instructions.m_data;
 
     if (vreg_count == 0)
@@ -1265,7 +1265,7 @@ WOORT_NODISCARD static bool _phase3_stack_allocation(
 
         /* 没有 vreg 可分配，但操作数窗口仍要预留 */
         if (f->m_operand_window != 0)
-            _woort_compute_frame(f, 0, out_stack_space);
+            _compute_frame(f, 0, out_stack_space);
         return true;
     }
 
@@ -1276,9 +1276,9 @@ WOORT_NODISCARD static bool _phase3_stack_allocation(
     if (vreg_by_id == NULL)
         return false;
 
-    for (woort_IRValue* v = (woort_IRValue*)woort_linklist_iter(&f->m_ir_values);
+    for (woort_IRValue* v = (woort_IRValue*)_woort_linklist_iter(&f->m_ir_values);
         v != NULL;
-        v = (woort_IRValue*)woort_linklist_next(v))
+        v = (woort_IRValue*)_woort_linklist_next(v))
     {
         assert(v->m_id < vreg_count);
         vreg_by_id[v->m_id] = v;
@@ -1346,7 +1346,7 @@ WOORT_NODISCARD static bool _phase3_stack_allocation(
         {
             if (const_placement_block[id] == UINT32_MAX)
                 continue;
-            woort_IRBlock* const place_blk = (woort_IRBlock*)woort_vector_at(
+            woort_IRBlock* const place_blk = (woort_IRBlock*)_woort_vector_at(
                 &f->m_blocks, const_placement_block[id]);
 
             if (place_blk->m_begin * 5 < first_point[id])
@@ -1357,12 +1357,12 @@ WOORT_NODISCARD static bool _phase3_stack_allocation(
     /* 根据活跃性信息扩展区间以覆盖跨块活跃 */
     for (uint32_t b = 0; b < block_count; ++b)
     {
-        woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+        woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
 
         for (uint32_t id = 0; id < vreg_count; ++id)
         {
             /* 如果 vreg 在 block 出口活跃，区间需覆盖到 block 末尾 */
-            if (woort_bitset_test(&blk->m_live_out, id))
+            if (_woort_bitset_test(&blk->m_live_out, id))
             {
                 if (blk->m_end > 0)
                 {
@@ -1374,7 +1374,7 @@ WOORT_NODISCARD static bool _phase3_stack_allocation(
                     first_point[id] = blk->m_begin * 5;
             }
             /* 如果 vreg 在 block 入口活跃，区间需覆盖到 block 起始 */
-            if (woort_bitset_test(&blk->m_live_in, id))
+            if (_woort_bitset_test(&blk->m_live_in, id))
             {
                 if (blk->m_begin * 5 < first_point[id])
                     first_point[id] = blk->m_begin * 5;
@@ -1520,7 +1520,7 @@ WOORT_NODISCARD static bool _phase3_stack_allocation(
     free(intervals);
     free(vreg_by_id);
 
-    _woort_compute_frame(f, max_slots, out_stack_space);
+    _compute_frame(f, max_slots, out_stack_space);
     return true;
 }
 
@@ -1530,7 +1530,7 @@ WOORT_NODISCARD static bool _phase3_stack_allocation(
 
 WOORT_NODISCARD static bool _phase4a_build_dominator_tree(const woort_IRFunction* f)
 {
-    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
     if (block_count == 0)
         return true;
 
@@ -1572,11 +1572,11 @@ WOORT_NODISCARD static bool _phase4a_build_dominator_tree(const woort_IRFunction
         while (stack_top > 0)
         {
             uint32_t cur = stack[stack_top - 1];
-            woort_IRBlock* cur_blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, cur);
+            woort_IRBlock* cur_blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, cur);
 
-            if (state[cur] < woort_vector_size(&cur_blk->m_successors))
+            if (state[cur] < _woort_vector_size(&cur_blk->m_successors))
             {
-                uint32_t succ = *(uint32_t*)woort_vector_at(
+                uint32_t succ = *(uint32_t*)_woort_vector_at(
                     &cur_blk->m_successors, state[cur]);
                 state[cur]++;
 
@@ -1634,12 +1634,12 @@ WOORT_NODISCARD static bool _phase4a_build_dominator_tree(const woort_IRFunction
                 if (b == 0)
                     continue; /* 跳过入口 */
 
-                woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+                woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
                 int32_t new_idom = -1;
 
-                for (size_t pi = 0; pi < woort_vector_size(&blk->m_predecessors); ++pi)
+                for (size_t pi = 0; pi < _woort_vector_size(&blk->m_predecessors); ++pi)
                 {
-                    uint32_t pred = *(uint32_t*)woort_vector_at(
+                    uint32_t pred = *(uint32_t*)_woort_vector_at(
                         &blk->m_predecessors, pi);
                     if (idom[pred] == -1)
                         continue;
@@ -1711,7 +1711,7 @@ WOORT_NODISCARD static bool _phase4a_build_dominator_tree(const woort_IRFunction
 
         for (uint32_t b = 0; b < block_count; ++b)
         {
-            woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+            woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
             blk->m_idom = (b == 0) ? -1 : idom[b];
             blk->m_dom_depth = depth[b];
         }
@@ -1729,7 +1729,7 @@ WOORT_NODISCARD static bool _phase4a_build_dominator_tree(const woort_IRFunction
 
 WOORT_NODISCARD static bool _phase4b_detect_loops(const woort_IRFunction* f)
 {
-    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
     if (block_count == 0)
         return true;
 
@@ -1739,11 +1739,11 @@ WOORT_NODISCARD static bool _phase4b_detect_loops(const woort_IRFunction* f)
      */
     for (uint32_t b = 0; b < block_count; ++b)
     {
-        woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+        woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
 
-        for (size_t si = 0; si < woort_vector_size(&blk->m_successors); ++si)
+        for (size_t si = 0; si < _woort_vector_size(&blk->m_successors); ++si)
         {
-            uint32_t succ = *(uint32_t*)woort_vector_at(&blk->m_successors, si);
+            uint32_t succ = *(uint32_t*)_woort_vector_at(&blk->m_successors, si);
 
             /* 检查 succ 是否支配 b：沿 idom 链向上查找 */
             bool succ_dom_b = false;
@@ -1756,7 +1756,7 @@ WOORT_NODISCARD static bool _phase4b_detect_loops(const woort_IRFunction* f)
                         succ_dom_b = true;
                         break;
                     }
-                    woort_IRBlock* cur_blk = (woort_IRBlock*)woort_vector_at(
+                    woort_IRBlock* cur_blk = (woort_IRBlock*)_woort_vector_at(
                         &f->m_blocks, (uint32_t)cur);
                     if (cur_blk->m_idom == cur || cur_blk->m_idom < 0)
                         break;
@@ -1791,11 +1791,11 @@ WOORT_NODISCARD static bool _phase4b_detect_loops(const woort_IRFunction* f)
             while (wl_count > 0)
             {
                 uint32_t n = worklist[--wl_count];
-                woort_IRBlock* n_blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, n);
+                woort_IRBlock* n_blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, n);
 
-                for (size_t pi = 0; pi < woort_vector_size(&n_blk->m_predecessors); ++pi)
+                for (size_t pi = 0; pi < _woort_vector_size(&n_blk->m_predecessors); ++pi)
                 {
-                    uint32_t pred = *(uint32_t*)woort_vector_at(
+                    uint32_t pred = *(uint32_t*)_woort_vector_at(
                         &n_blk->m_predecessors, pi);
                     if (!in_loop[pred])
                     {
@@ -1812,7 +1812,7 @@ WOORT_NODISCARD static bool _phase4b_detect_loops(const woort_IRFunction* f)
             {
                 if (in_loop[lb])
                 {
-                    woort_IRBlock* lb_blk = (woort_IRBlock*)woort_vector_at(
+                    woort_IRBlock* lb_blk = (woort_IRBlock*)_woort_vector_at(
                         &f->m_blocks, lb);
                     lb_blk->m_is_in_loop = true;
                     if (lb_blk->m_loop_header < 0)
@@ -1844,9 +1844,9 @@ WOORT_NODISCARD static int32_t _find_common_dominator(const woort_IRFunction* f,
 
     while (fa != fb)
     {
-        woort_IRBlock* fa_blk = (woort_IRBlock*)woort_vector_at(
+        woort_IRBlock* fa_blk = (woort_IRBlock*)_woort_vector_at(
             &f->m_blocks, (uint32_t)fa);
-        woort_IRBlock* fb_blk = (woort_IRBlock*)woort_vector_at(
+        woort_IRBlock* fb_blk = (woort_IRBlock*)_woort_vector_at(
             &f->m_blocks, (uint32_t)fb);
 
         if (fa_blk->m_dom_depth > fb_blk->m_dom_depth)
@@ -1875,8 +1875,8 @@ WOORT_NODISCARD static bool _phase4c_determine_const_load_placement(
     const woort_IRFunction* f,
     uint32_t** out_const_placement_block)
 {
-    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
-    const size_t instr_count = woort_vector_size(&f->m_instructions);
+    const uint32_t block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
+    const size_t instr_count = _woort_vector_size(&f->m_instructions);
     woort_IROp* instrs = (woort_IROp*)f->m_instructions.m_data;
     const uint32_t vreg_count = f->m_next_vreg_id;
 
@@ -1908,7 +1908,7 @@ WOORT_NODISCARD static bool _phase4c_determine_const_load_placement(
 
     for (uint32_t b = 0; b < block_count; ++b)
     {
-        woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+        woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
         for (uint32_t i = blk->m_begin; i < blk->m_end; ++i)
             instr_to_block[i] = b;
     }
@@ -1921,7 +1921,7 @@ WOORT_NODISCARD static bool _phase4c_determine_const_load_placement(
      * 指令按线性顺序遍历，instr_to_block 单调不减，因此每个列表内的
      * block 索引单调不减，去重只需与最后一个元素比较。
      * use_blocks_by_id 由 calloc 清零；woort_Vector 首次使用前需要
-     * woort_vector_init 设置元素大小（对全零内存调用 deinit 安全）。
+     * _woort_vector_init 设置元素大小（对全零内存调用 deinit 安全）。
      */
     woort_Vector* use_blocks_by_id =
         (woort_Vector*)calloc(vreg_count, sizeof(woort_Vector));
@@ -1945,18 +1945,18 @@ WOORT_NODISCARD static bool _phase4c_determine_const_load_placement(
                 continue;
 
             woort_Vector* use_blocks = &use_blocks_by_id[src->m_id];
-            if (woort_vector_size(use_blocks) == 0 && use_blocks->m_element_size == 0)
-                woort_vector_init(use_blocks, sizeof(uint32_t));
+            if (_woort_vector_size(use_blocks) == 0 && use_blocks->m_element_size == 0)
+                _woort_vector_init(use_blocks, sizeof(uint32_t));
 
             const uint32_t blk_idx = instr_to_block[i];
-            if (woort_vector_size(use_blocks) > 0 &&
-                *(uint32_t*)woort_vector_at(use_blocks, woort_vector_size(use_blocks) - 1) == blk_idx)
+            if (_woort_vector_size(use_blocks) > 0 &&
+                *(uint32_t*)_woort_vector_at(use_blocks, _woort_vector_size(use_blocks) - 1) == blk_idx)
                 continue;
 
-            if (!woort_vector_push_back(use_blocks, 1, &blk_idx))
+            if (!_woort_vector_push_back(use_blocks, 1, &blk_idx))
             {
                 for (uint32_t id = 0; id < vreg_count; ++id)
-                    woort_vector_deinit(&use_blocks_by_id[id]);
+                    _woort_vector_deinit(&use_blocks_by_id[id]);
                 free(use_blocks_by_id);
                 free(instr_to_block);
                 free(const_placement_block);
@@ -1970,9 +1970,9 @@ WOORT_NODISCARD static bool _phase4c_determine_const_load_placement(
     /*
      * 为每个 CONST vreg 计算放置位置（不分配栈槽）
      */
-    for (woort_IRValue* cv = (woort_IRValue*)woort_linklist_iter(&f->m_ir_values);
+    for (woort_IRValue* cv = (woort_IRValue*)_woort_linklist_iter(&f->m_ir_values);
         cv != NULL;
-        cv = (woort_IRValue*)woort_linklist_next(cv))
+        cv = (woort_IRValue*)_woort_linklist_next(cv))
     {
         if (cv->m_source != WOORT_IRVALUE_SOURCE_CONST)
             continue;
@@ -1980,26 +1980,26 @@ WOORT_NODISCARD static bool _phase4c_determine_const_load_placement(
             continue;
 
         woort_Vector* use_blocks = &use_blocks_by_id[cv->m_id];
-        if (woort_vector_size(use_blocks) == 0)
+        if (_woort_vector_size(use_blocks) == 0)
             continue;
 
         /* 所有使用 block 的公共支配者 */
         int32_t common_dom = (int32_t)(
-            *(uint32_t*)woort_vector_at(use_blocks, 0));
-        for (size_t ubi = 1; ubi < woort_vector_size(use_blocks); ++ubi)
+            *(uint32_t*)_woort_vector_at(use_blocks, 0));
+        for (size_t ubi = 1; ubi < _woort_vector_size(use_blocks); ++ubi)
         {
-            uint32_t ub = *(uint32_t*)woort_vector_at(use_blocks, ubi);
+            uint32_t ub = *(uint32_t*)_woort_vector_at(use_blocks, ubi);
             common_dom = _find_common_dominator(f, common_dom, (int32_t)ub);
         }
 
         /* 如果公共支配者在循环内，提升到 loop header 的 idom */
         if (common_dom >= 0 && (uint32_t)common_dom < block_count)
         {
-            woort_IRBlock* dom_blk = (woort_IRBlock*)woort_vector_at(
+            woort_IRBlock* dom_blk = (woort_IRBlock*)_woort_vector_at(
                 &f->m_blocks, (uint32_t)common_dom);
             if (dom_blk->m_is_in_loop && dom_blk->m_loop_header >= 0)
             {
-                woort_IRBlock* header_blk = (woort_IRBlock*)woort_vector_at(
+                woort_IRBlock* header_blk = (woort_IRBlock*)_woort_vector_at(
                     &f->m_blocks, (uint32_t)dom_blk->m_loop_header);
                 if (header_blk->m_idom >= 0)
                     common_dom = header_blk->m_idom;
@@ -2014,17 +2014,17 @@ WOORT_NODISCARD static bool _phase4c_determine_const_load_placement(
             const_placement_block[cv->m_id] = (uint32_t)common_dom;
 
             /* 在放置 block 中记录常量加载（栈偏移暂为占位符） */
-            woort_IRBlock* place_blk = (woort_IRBlock*)woort_vector_at(
+            woort_IRBlock* place_blk = (woort_IRBlock*)_woort_vector_at(
                 &f->m_blocks, (uint32_t)common_dom);
 
             _woort_ConstLoadInfo load_info;
             load_info.m_const_index = cv->m_const_idx;
             load_info.m_stack_offset = WOORT_IRVALUE_STACK_NOT_ASSIGN;
 
-            if (!woort_vector_push_back(&place_blk->m_const_loads, 1, &load_info))
+            if (!_woort_vector_push_back(&place_blk->m_const_loads, 1, &load_info))
             {
                 for (uint32_t id = 0; id < vreg_count; ++id)
-                    woort_vector_deinit(&use_blocks_by_id[id]);
+                    _woort_vector_deinit(&use_blocks_by_id[id]);
                 free(use_blocks_by_id);
                 free(const_placement_block);
                 return false;
@@ -2033,7 +2033,7 @@ WOORT_NODISCARD static bool _phase4c_determine_const_load_placement(
     }
 
     for (uint32_t id = 0; id < vreg_count; ++id)
-        woort_vector_deinit(&use_blocks_by_id[id]);
+        _woort_vector_deinit(&use_blocks_by_id[id]);
     free(use_blocks_by_id);
 
     *out_const_placement_block = const_placement_block;
@@ -2046,17 +2046,17 @@ WOORT_NODISCARD static bool _phase4c_determine_const_load_placement(
 
 WOORT_NODISCARD static bool _phase4c_update_const_load_offsets(const woort_IRFunction* f)
 {
-    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
 
     /*
      * 构建 const_index → m_assigned_stack_offset 映射
      */
     woort_Vector /* _woort_ConstLoadInfo */ const_map;
-    woort_vector_init(&const_map, sizeof(_woort_ConstLoadInfo));
+    _woort_vector_init(&const_map, sizeof(_woort_ConstLoadInfo));
 
-    for (woort_IRValue* cv = (woort_IRValue*)woort_linklist_iter(&f->m_ir_values);
+    for (woort_IRValue* cv = (woort_IRValue*)_woort_linklist_iter(&f->m_ir_values);
         cv != NULL;
-        cv = (woort_IRValue*)woort_linklist_next(cv))
+        cv = (woort_IRValue*)_woort_linklist_next(cv))
     {
         if (cv->m_source != WOORT_IRVALUE_SOURCE_CONST)
             continue;
@@ -2069,9 +2069,9 @@ WOORT_NODISCARD static bool _phase4c_update_const_load_offsets(const woort_IRFun
         entry.m_const_index = cv->m_const_idx;
         entry.m_stack_offset = cv->m_assigned_stack_offset;
 
-        if (!woort_vector_push_back(&const_map, 1, &entry))
+        if (!_woort_vector_push_back(&const_map, 1, &entry))
         {
-            woort_vector_deinit(&const_map);
+            _woort_vector_deinit(&const_map);
             return false;
         }
     }
@@ -2081,20 +2081,20 @@ WOORT_NODISCARD static bool _phase4c_update_const_load_offsets(const woort_IRFun
      */
     for (uint32_t b = 0; b < block_count; ++b)
     {
-        woort_IRBlock* blk = (woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+        woort_IRBlock* blk = (woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
 
-        for (size_t li = 0; li < woort_vector_size(&blk->m_const_loads); ++li)
+        for (size_t li = 0; li < _woort_vector_size(&blk->m_const_loads); ++li)
         {
-            _woort_ConstLoadInfo* info = (_woort_ConstLoadInfo*)woort_vector_at(
+            _woort_ConstLoadInfo* info = (_woort_ConstLoadInfo*)_woort_vector_at(
                 &blk->m_const_loads, li);
 
             if (info->m_stack_offset != WOORT_IRVALUE_STACK_NOT_ASSIGN)
                 continue;
 
-            for (size_t mi = 0; mi < woort_vector_size(&const_map); ++mi)
+            for (size_t mi = 0; mi < _woort_vector_size(&const_map); ++mi)
             {
                 const _woort_ConstLoadInfo* map_entry =
-                    (const _woort_ConstLoadInfo*)woort_vector_at(&const_map, mi);
+                    (const _woort_ConstLoadInfo*)_woort_vector_at(&const_map, mi);
                 if (map_entry->m_const_index == info->m_const_index)
                 {
                     info->m_stack_offset = map_entry->m_stack_offset;
@@ -2104,7 +2104,7 @@ WOORT_NODISCARD static bool _phase4c_update_const_load_offsets(const woort_IRFun
         }
     }
 
-    woort_vector_deinit(&const_map);
+    _woort_vector_deinit(&const_map);
     return true;
 }
 
@@ -2238,17 +2238,17 @@ WOORT_NODISCARD static bool _phase5_block_reachable(const woort_IRFunction* f, u
 {
     if (b == 0)
         return true;
-    const woort_IRBlock* const blk = (const woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+    const woort_IRBlock* const blk = (const woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
     return blk->m_idom >= 0;
 }
 
 WOORT_NODISCARD static bool _phase5_const_loads_write_slot(const woort_IRBlock* blk, int32_t slot)
 {
-    const size_t count = woort_vector_size(&blk->m_const_loads);
+    const size_t count = _woort_vector_size(&blk->m_const_loads);
     for (size_t i = 0; i < count; ++i)
     {
         const _woort_ConstLoadInfo* const info =
-            (const _woort_ConstLoadInfo*)woort_vector_at(&blk->m_const_loads, i);
+            (const _woort_ConstLoadInfo*)_woort_vector_at(&blk->m_const_loads, i);
         if (info->m_stack_offset == slot)
             return true;
     }
@@ -2295,7 +2295,7 @@ WOORT_NODISCARD static bool _phase5_scan_backward_range(
     uint32_t* out_producer)
 {
     const woort_IRBlock* const blk =
-        (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
+        (const woort_IRBlock*)_woort_vector_at(&ctx->m_f->m_blocks, b);
 
     for (uint32_t idx = end_idx; idx-- > blk->m_begin;)
     {
@@ -2341,14 +2341,14 @@ WOORT_NODISCARD static bool _phase5_enqueue_reachable_preds(
         return false;
 
     const woort_IRBlock* const blk =
-        (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
-    const size_t pred_count = woort_vector_size(&blk->m_predecessors);
+        (const woort_IRBlock*)_woort_vector_at(&ctx->m_f->m_blocks, b);
+    const size_t pred_count = _woort_vector_size(&blk->m_predecessors);
     bool any_pred = false;
 
     for (size_t pi = 0; pi < pred_count; ++pi)
     {
         const uint32_t pred =
-            *(const uint32_t*)woort_vector_at(&blk->m_predecessors, pi);
+            *(const uint32_t*)_woort_vector_at(&blk->m_predecessors, pi);
         if (!_phase5_block_reachable(ctx->m_f, pred))
             continue;
 
@@ -2370,13 +2370,13 @@ static void _phase5_enqueue_succs(
     uint32_t* q_tail)
 {
     const woort_IRBlock* const blk =
-        (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
-    const size_t succ_count = woort_vector_size(&blk->m_successors);
+        (const woort_IRBlock*)_woort_vector_at(&ctx->m_f->m_blocks, b);
+    const size_t succ_count = _woort_vector_size(&blk->m_successors);
 
     for (size_t si = 0; si < succ_count; ++si)
     {
         const uint32_t succ =
-            *(const uint32_t*)woort_vector_at(&blk->m_successors, si);
+            *(const uint32_t*)_woort_vector_at(&blk->m_successors, si);
         if (ctx->m_visited[succ] != stamp)
         {
             ctx->m_visited[succ] = stamp;
@@ -2448,7 +2448,7 @@ WOORT_NODISCARD static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move
     else
     {
         const woort_IRBlock* const move_blk =
-            (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, move_block);
+            (const woort_IRBlock*)_woort_vector_at(&ctx->m_f->m_blocks, move_block);
         if (_phase5_const_loads_write_slot(move_blk, dst_slot) ||
             _phase5_const_loads_write_slot(move_blk, src_slot))
         {
@@ -2462,7 +2462,7 @@ WOORT_NODISCARD static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move
     {
         const uint32_t b = ctx->m_queue[q_head++];
         const woort_IRBlock* const blk =
-            (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
+            (const woort_IRBlock*)_woort_vector_at(&ctx->m_f->m_blocks, b);
 
         if (!_phase5_scan_backward_range(
                 ctx, b, blk->m_end, src, dst, move_idx, &found, &prod_idx))
@@ -2503,7 +2503,7 @@ WOORT_NODISCARD static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move
         {
             const uint32_t pb = ctx->m_producer_blocks[k];
             const woort_IRBlock* const pb_blk =
-                (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, pb);
+                (const woort_IRBlock*)_woort_vector_at(&ctx->m_f->m_blocks, pb);
             bool killed = false;
 
             for (uint32_t idx = ctx->m_producers[k] + 1; idx < pb_blk->m_end; ++idx)
@@ -2528,7 +2528,7 @@ WOORT_NODISCARD static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move
         {
             const uint32_t b = ctx->m_queue[q_head++];
             const woort_IRBlock* const blk =
-                (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
+                (const woort_IRBlock*)_woort_vector_at(&ctx->m_f->m_blocks, b);
             bool killed = false;
 
             for (uint32_t idx = blk->m_begin; idx < blk->m_end; ++idx)
@@ -2560,7 +2560,7 @@ WOORT_NODISCARD static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move
         {
             const uint32_t pb = ctx->m_producer_blocks[k];
             const woort_IRBlock* const pb_blk =
-                (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, pb);
+                (const woort_IRBlock*)_woort_vector_at(&ctx->m_f->m_blocks, pb);
             bool stopped = false;
 
             for (uint32_t idx = ctx->m_producers[k] + 1; idx < pb_blk->m_end; ++idx)
@@ -2590,7 +2590,7 @@ WOORT_NODISCARD static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move
         {
             const uint32_t b = ctx->m_queue[q_head++];
             const woort_IRBlock* const blk =
-                (const woort_IRBlock*)woort_vector_at(&ctx->m_f->m_blocks, b);
+                (const woort_IRBlock*)_woort_vector_at(&ctx->m_f->m_blocks, b);
 
             /* 块头常量加载覆写 dst 槽（若该块能到 move_idx，步骤 1 已拦截；此处为分叉路径的覆写） */
             if (_phase5_const_loads_write_slot(blk, dst_slot))
@@ -2637,8 +2637,8 @@ WOORT_NODISCARD static bool _phase5_try_fold_move(_Phase5Ctx* ctx, uint32_t move
 static void _phase5_fold_result_moves(const woort_IRFunction* f)
 {
     const uint32_t vreg_count = f->m_next_vreg_id;
-    const size_t instr_count = woort_vector_size(&f->m_instructions);
-    const uint32_t block_count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const size_t instr_count = _woort_vector_size(&f->m_instructions);
+    const uint32_t block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
 
     if (vreg_count == 0 || instr_count == 0 || block_count == 0)
         return;
@@ -2697,7 +2697,7 @@ static void _phase5_fold_result_moves(const woort_IRFunction* f)
                 continue;
 
             const woort_IRBlock* const blk =
-                (const woort_IRBlock*)woort_vector_at(&f->m_blocks, b);
+                (const woort_IRBlock*)_woort_vector_at(&f->m_blocks, b);
 
             for (uint32_t i = blk->m_begin; i < blk->m_end; ++i)
             {

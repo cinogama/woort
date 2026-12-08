@@ -50,7 +50,7 @@ typedef enum woort_CodeEnv_RestoreResult {
 * **布局**：32 字节头部（magic、version、code_size、data_count、constant_count）→ 代码段 → 字符串池（长度前缀，二进制安全）→ 外部库表 → 常量数据 → 外部常量映射 → 函数边界 / 源码映射 / trap / 局部变量 / 静态变量调试信息。详见 `src/woort_codeenv_bin.c` 文件顶部的布局注释。
 * **外部函数恢复**：常量池中的 extern 函数/闭包记录了库名与函数名（见 `woort_ConstRecord`），反序列化时通过 Dylib 子系统重新解析符号。
 
-> 序列化要求常量池的每个槽都通过 `woort_CodeEnv_set_const_record()` 记录了类型元数据（`woort_ConstRecordType`），因为 `woort_Value` 是无标签联合体，无法从其二进制表示反推类型。
+> 序列化要求常量池的每个槽都通过 `_woort_CodeEnv_set_const_record()` 记录了类型元数据（`woort_ConstRecordType`），因为 `woort_Value` 是无标签联合体，无法从其二进制表示反推类型。
 
 ---
 
@@ -218,7 +218,7 @@ size_t woort_WAIPO_Debugger_query_vms(
 ```
 
 * `attach`：引擎侧逻辑（断点命中、step/next/return 完成、调试中断请求）始终由内部回调执行，与传入的回调无关；VM 真正停下（陷阱）时才调用陷阱回调——`breakdown_callback` 非 NULL 时用之，否则进入内置命令行 REPL。`out_debugger_handle` 用于取回调试器实例，例如在自定义回调里驱动会话。若已有调试器挂载，`attach` 会释放新实例并返回 `ALREADY_ATTACHED`，原调试器保持不变。
-* `query_vms`：遍历 GC 的 root VM 集合（`woort_GC_foreach_root_vm`），向 `out_vms` 最多写入 `vms_buffer_count` 个 VM，返回遍历到的存活 VM 总数（可能大于缓冲区容量，调用方可据此重试更大的缓冲）。无论是否挂载调试器均可调用。
+* `query_vms`：遍历 GC 的 root VM 集合（`_woort_GC_foreach_root_vm`），向 `out_vms` 最多写入 `vms_buffer_count` 个 VM，返回遍历到的存活 VM 总数（可能大于缓冲区容量，调用方可据此重试更大的缓冲）。无论是否挂载调试器均可调用。
 * `try_breakdown_any_vm`：异步且尽力而为。布防一次性标志并唤醒后台 GC 线程后立即返回（可用于信号处理函数）；GC 开始时向所有 root VM 设置 `WOORT_VMRUNTIME_CHECK_REQUEST_EXTERNAL_DEBUG_BREAK`，最先到达检查点的 VM 赢得 race、取消其余 VM 的请求并中断进调试器——每次调用**至多一个** VM 停下。无调试器挂载时请求被消费，VM 照常运行。
 
 ### Ctrl+C 信号处理
@@ -254,13 +254,13 @@ woort_Bytecode woort_CodeEnv_raw_trap(woort_CodeEnv* env, const woort_Bytecode* 
 
 陷阱回调返回 `CONTINUE` 以外的值时，引擎为当前 VM 布防一个一次性步进断点，再放行 VM，直到它再次命中陷阱。步进断点落在「下一条指令」上，每个受关注 VM 至多同时持有 2 个（`m_step_breakpoints`）。
 
-「下一条指令」由 `_woort_WAIPO_get_next_ip`（`src/woort_waipo_debugger.c`）解码当前指令得出：
+「下一条指令」由 `_WAIPO_get_next_ip`（`src/woort_waipo_debugger.c`）解码当前指令得出：
 
 * 跳转取目标地址；条件跳转按栈上的值决定取目标还是顺序执行。
 * 调用：`STEPIR` / `STEPIN` 取被调函数入口，`STEPOVER` / `STEPOUT` 取调用之后的指令。`CALLNFP` / `CALLNJIT` 以及已有 JIT 版本的闭包无法步入，`STEPIR` / `STEPIN` 对它们同样取调用之后的指令，并另置 `DEBUG_TRAP` 请求，使 native 内部的子调用也能回到调试器。
 * `RET` / `RETV` / `RETVC`：取调用者的返回地址。当前帧若是从 native 进入的（`FROM_NATIVE`），`RET` 后会先回到 native、再由 native 返回脚本，因此沿帧链向上跳过连续的 `FROM_NATIVE` 帧，取第一个脚本调用帧的返回地址。向上没有脚本帧（宿主调起的顶层闭包）时返回失败，引擎输出 `Cannot determine next instruction.`，并在原指令上重新调用陷阱回调。
 
-步进断点命中时未必停下：源码级步进在「源码位置未变」时不中断，步越（`STEPOVER`）时落在更深层、步出（`STEPOUT`）时仍在当前函数内也不中断。这些情况不进入回调，由 `_woort_WAIPO_Debugger_meet_breakpoint` 重新计算下一条指令并续装断点（代码中的 refill）；但只要当前地址上有用户断点，就无条件中断。
+步进断点命中时未必停下：源码级步进在「源码位置未变」时不中断，步越（`STEPOVER`）时落在更深层、步出（`STEPOUT`）时仍在当前函数内也不中断。这些情况不进入回调，由 `_WAIPO_Debugger_meet_breakpoint` 重新计算下一条指令并续装断点（代码中的 refill）；但只要当前地址上有用户断点，就无条件中断。
 
 > RET 的走链使用调用栈 trace 接口（见 [runtime.md · 调用栈追踪](./runtime.md#调用栈追踪)）：以 `woort_VMRuntime_trace_next` 逐帧向上，按每帧的 `m_call_way` 跳过 `WOORT_CALL_WAY_FROM_NATIVE` 帧，落点是第一个其余帧的返回地址，即 trace 为更外一帧给出的 `m_code_addr`。`trace_next` 在返回地址为 NULL 的帧处停止，所以这依赖「native 运行期间 `vm->m_ip` 为其函数地址」的约定。`test/test_waipo_step_ret.c` 覆盖这些情形。
 
@@ -270,7 +270,7 @@ IR 层可用 `woort_IR_debugtrap(f)` 发射 `DEBUGTRAP` 指令（见 [ir.md](./i
 
 ### 分层结构
 
-* **`src/woort_vm_debugger_api.h`**：底层 VM 调试回调管道。`woort_VMRuntime_Debugger_attach(callback, context, destroy_callback)` 注册通用回调（调试器对象带引用计数，回调在全局执行互斥下运行，同一时刻只有一个调试器回调在执行），VM 在检查点调用；`try_breakdown_any_vm` 的 GC 传播与 `EXTERNAL_DEBUG_BREAK` race 仲裁也在这里实现。
+* **`src/woort_vm_debugger_api.h`**：底层 VM 调试回调管道。`_woort_VMRuntime_Debugger_attach(callback, context, destroy_callback)` 注册通用回调（调试器对象带引用计数，回调在全局执行互斥下运行，同一时刻只有一个调试器回调在执行），VM 在检查点调用；`try_breakdown_any_vm` 的 GC 传播与 `EXTERNAL_DEBUG_BREAK` race 仲裁也在这里实现。
 * **`src/woort_waipo_debugger.h/.c`**：WAIPO 调试器本体（引擎与状态）。断点集中在 `woort_WAIPO_BreakpointCollection`：
   * `m_breakpoints`：普通断点（ip → 计数）；
   * `m_debug_breakpoints`：无条件断点（无视 focus，总中断）；
@@ -287,7 +287,7 @@ IR 层可用 `woort_IR_debugtrap(f)` 发射 `DEBUGTRAP` 指令（见 [ir.md](./i
 
 `src/woort_threads.h` 提供 OS 线程抽象，**不**通过 `woort.h` 公开：
 
-* `woort_Thread` + `woort_thread_start/join/sleep_ms/yield`
+* `woort_Thread` + `_woort_thread_start/join/sleep_ms/yield`
 * 互斥锁族：`woort_Mutex`、`woort_TimeMutex`、`woort_RecursiveMutex`、`woort_TimeRecursiveMutex`
 * 条件变量：`woort_ConditionVariable`（wait/timed_wait/signal/broadcast）
 * `WOORT_THREAD_LOCAL` 宏

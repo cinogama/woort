@@ -17,7 +17,7 @@
   * woort_SourceLocation
   * ======================================================================== */
 
-WOORT_NODISCARD bool woort_SourceLocation_equal(
+WOORT_NODISCARD bool _woort_SourceLocation_equal(
     const woort_SourceLocation* a,
     const woort_SourceLocation* b)
 {
@@ -33,30 +33,30 @@ WOORT_NODISCARD bool woort_SourceLocation_equal(
  * woort_StringPool
  * ======================================================================== */
 
-void woort_StringPool_init(woort_StringPool* pool)
+void _woort_StringPool_init(woort_StringPool* pool)
 {
-    woort_hashmap_init(
+    _woort_hashmap_init(
         &pool->m_map,
         sizeof(const char*),   /* key: const char* */
         sizeof(const char*),   /* value: const char* (same pointer) */
-        &woort_util_cstr_hash,
-        &woort_util_cstr_equal);
-    woort_vector_init(&pool->m_strings, sizeof(char*));
+        &_woort_util_cstr_hash,
+        &_woort_util_cstr_equal);
+    _woort_vector_init(&pool->m_strings, sizeof(char*));
 }
 
-void woort_StringPool_deinit(woort_StringPool* pool)
+void _woort_StringPool_deinit(woort_StringPool* pool)
 {
     /* 释放所有已分配的字符串 */
-    for (size_t i = 0; i < woort_vector_size(&pool->m_strings); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&pool->m_strings); ++i)
     {
-        char** str_ptr = (char**)woort_vector_at(&pool->m_strings, i);
+        char** str_ptr = (char**)_woort_vector_at(&pool->m_strings, i);
         free(*str_ptr);
     }
-    woort_vector_deinit(&pool->m_strings);
-    woort_hashmap_deinit(&pool->m_map);
+    _woort_vector_deinit(&pool->m_strings);
+    _woort_hashmap_deinit(&pool->m_map);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ const char* woort_StringPool_intern(
+WOORT_NODISCARD /* OPTIONAL */ const char* _woort_StringPool_intern(
     woort_StringPool* pool, /* OPTIONAL */ const char* str)
 {
     if (str == NULL)
@@ -64,7 +64,7 @@ WOORT_NODISCARD /* OPTIONAL */ const char* woort_StringPool_intern(
 
     /* 先尝试查找已有的 */
     void* value_addr;
-    if (woort_hashmap_find(&pool->m_map, &str, &value_addr))
+    if (_woort_hashmap_find(&pool->m_map, &str, &value_addr))
     {
         /* 已存在，返回已有的指针 */
         return *(const char**)value_addr;
@@ -78,20 +78,20 @@ WOORT_NODISCARD /* OPTIONAL */ const char* woort_StringPool_intern(
     memcpy(dup, str, len + 1);
 
     /* 将 dup 记录到 strings vector 以便在 deinit 时释放 */
-    if (!woort_vector_push_back(&pool->m_strings, 1, &dup))
+    if (!_woort_vector_push_back(&pool->m_strings, 1, &dup))
     {
         free(dup);
         return NULL;
     }
 
     /* 用 dup 作为 key 和 value 插入到 hashmap */
-    woort_hashmap_Result ins_result = woort_hashmap_insert(
+    woort_hashmap_Result ins_result = _woort_hashmap_insert(
         &pool->m_map, &dup, &dup);
 
     if (ins_result != WOORT_HASHMAP_RESULT_OK)
     {
         /* 回滚：从 vector 中移除最后一个条目并释放 */
-        (void)woort_vector_pop_back(&pool->m_strings);
+        (void)_woort_vector_pop_back(&pool->m_strings);
         free(dup);
         return NULL;
     }
@@ -103,51 +103,51 @@ WOORT_NODISCARD /* OPTIONAL */ const char* woort_StringPool_intern(
  * woort_SourceLocationStack
  * ======================================================================== */
 
-void woort_SourceLocationStack_init(woort_SourceLocationStack* stack)
+void _woort_SourceLocationStack_init(woort_SourceLocationStack* stack)
 {
-    woort_vector_init(&stack->m_stack, sizeof(woort_SourceLocation));
+    _woort_vector_init(&stack->m_stack, sizeof(woort_SourceLocation));
 }
 
-void woort_SourceLocationStack_deinit(woort_SourceLocationStack* stack)
+void _woort_SourceLocationStack_deinit(woort_SourceLocationStack* stack)
 {
-    woort_vector_deinit(&stack->m_stack);
+    _woort_vector_deinit(&stack->m_stack);
 }
 
-WOORT_NODISCARD bool woort_SourceLocationStack_push(
+WOORT_NODISCARD bool _woort_SourceLocationStack_push(
     woort_SourceLocationStack* stack,
     const woort_SourceLocation* loc)
 {
-    return woort_vector_push_back(&stack->m_stack, 1, loc);
+    return _woort_vector_push_back(&stack->m_stack, 1, loc);
 }
 
-void woort_SourceLocationStack_pop(woort_SourceLocationStack* stack)
+void _woort_SourceLocationStack_pop(woort_SourceLocationStack* stack)
 {
-    assert(woort_vector_size(&stack->m_stack) > 0);
-    (void)woort_vector_pop_back(&stack->m_stack);
+    assert(_woort_vector_size(&stack->m_stack) > 0);
+    (void)_woort_vector_pop_back(&stack->m_stack);
 }
 
 WOORT_NODISCARD /* OPTIONAL */ const woort_SourceLocation*
-woort_SourceLocationStack_top(const woort_SourceLocationStack* stack)
+_woort_SourceLocationStack_top(const woort_SourceLocationStack* stack)
 {
-    const size_t count = woort_vector_size(&stack->m_stack);
+    const size_t count = _woort_vector_size(&stack->m_stack);
     if (count == 0)
         return NULL;
 
-    return (const woort_SourceLocation*)woort_vector_at(
+    return (const woort_SourceLocation*)_woort_vector_at(
         (woort_Vector*)&stack->m_stack, count - 1);
 }
 
-WOORT_NODISCARD bool woort_SourceLocationStack_empty(
+WOORT_NODISCARD bool _woort_SourceLocationStack_empty(
     const woort_SourceLocationStack* stack)
 {
-    return woort_vector_size(&stack->m_stack) == 0;
+    return _woort_vector_size(&stack->m_stack) == 0;
 }
 
 /* ========================================================================
  * woort_SourceMap 查询
  * ======================================================================== */
 
-WOORT_NODISCARD bool woort_SourceMap_find_by_offset(
+WOORT_NODISCARD bool _woort_SourceMap_find_by_offset(
     const woort_SourceMap* map,
     uint32_t bytecode_offset,
     woort_SourceLocation* out_location)
@@ -182,7 +182,7 @@ WOORT_NODISCARD bool woort_SourceMap_find_by_offset(
     return true;
 }
 
-WOORT_NODISCARD bool woort_SourceMap_find_by_line(
+WOORT_NODISCARD bool _woort_SourceMap_find_by_line(
     const woort_SourceMap* map,
     const char* filepath,
     uint32_t line,
@@ -249,7 +249,7 @@ WOORT_NODISCARD bool woort_SourceMap_find_by_line(
 }
 
 /* 按字节码偏移升序回调所有覆盖指定行的条目 */
-WOORT_NODISCARD static bool _woort_SourceMap_visit_covering(
+WOORT_NODISCARD static bool _SourceMap_visit_covering(
     const woort_SourceMap* map,
     const char* filepath,
     uint32_t line,
@@ -278,7 +278,7 @@ WOORT_NODISCARD static bool _woort_SourceMap_visit_covering(
     return visited;
 }
 
-WOORT_NODISCARD bool woort_SourceMap_foreach_by_line(
+WOORT_NODISCARD bool _woort_SourceMap_foreach_by_line(
     const woort_SourceMap* map,
     const char* filepath,
     uint32_t line,
@@ -291,7 +291,7 @@ WOORT_NODISCARD bool woort_SourceMap_foreach_by_line(
 
     assert(map->m_entries != NULL);
 
-    if (_woort_SourceMap_visit_covering(map, filepath, line, callback, user_data))
+    if (_SourceMap_visit_covering(map, filepath, line, callback, user_data))
         return true;
 
     /*
@@ -330,5 +330,5 @@ WOORT_NODISCARD bool woort_SourceMap_foreach_by_line(
     else
         return false; /* 该文件无任何条目 */
 
-    return _woort_SourceMap_visit_covering(map, filepath, line, callback, user_data);
+    return _SourceMap_visit_covering(map, filepath, line, callback, user_data);
 }

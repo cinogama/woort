@@ -151,7 +151,7 @@ static bool wait_until(bool (*condition)(void))
     {
         if (condition())
             return true;
-        woort_thread_sleep_ms(1);
+        _woort_thread_sleep_ms(1);
     }
     return condition();
 }
@@ -181,7 +181,7 @@ static void blocker_mark_function(void* user)
     while (!woort_atomic_load_explicit(
         &g_release_blockers, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
     {
-        woort_thread_sleep_ms(1);
+        _woort_thread_sleep_ms(1);
     }
 }
 
@@ -198,7 +198,7 @@ static void mutator_thread_entry(void* user_data)
 
     /* Fix this thread's TLS-assigned GC worker before the round starts, so
        that nothing shifts the round's root-to-worker assignment. */
-    (void)woort_mem_get_thread_context();
+    (void)_woort_mem_get_thread_context();
     woort_atomic_store_explicit(
         &g_mutator_ready, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
@@ -212,7 +212,7 @@ static void mutator_thread_entry(void* user_data)
 
     if (g_protocol_error == NULL)
     {
-        woort_mutex_lock(gc->m_gc_worker_threshold_mx);
+        _woort_mutex_lock(gc->m_gc_worker_threshold_mx);
 
         /* Let the workers finish their drains. No worker can report the end
            of the parallel mark while this thread holds the mutex, so the
@@ -233,14 +233,14 @@ static void mutator_thread_entry(void* user_data)
                worker's queue until the final mark. The slot holds the
                handle to begin with, so taking it out marks the handle and
                putting it back is a no-op. */
-            woort_GC_mixed_write_barrier_gcaddr(&g_holder_slot, NULL);
-            woort_GC_mixed_write_barrier_gcaddr(
+            _woort_GC_mixed_write_barrier_gcaddr(&g_holder_slot, NULL);
+            _woort_GC_mixed_write_barrier_gcaddr(
                 &g_holder_slot, (void*)g_holder_handle);
 
             ++g_parked_moves;
         }
 
-        woort_mutex_unlock(gc->m_gc_worker_threshold_mx);
+        _woort_mutex_unlock(gc->m_gc_worker_threshold_mx);
     }
 
     /* Never leave the round blocked: from here on the blockers return at
@@ -284,7 +284,7 @@ int main(int argc, char** argv)
     /* The holder is reachable from no root: nothing grays it while the
        workers drain the parallel mark. It survives each round only because
        the final mark drains the parked gray. */
-    g_holder_handle = woort_GCHandle_new_with_marker(
+    g_holder_handle = _woort_GCHandle_new_with_marker(
         &dummy_user_handle,
         &holder_mark_function,
         &holder_destruct_function,
@@ -309,7 +309,7 @@ int main(int argc, char** argv)
     }
     for (size_t i = 0; i < g_blocker_count; ++i)
     {
-        g_blockers[i] = woort_GCHandle_new_with_marker(
+        g_blockers[i] = _woort_GCHandle_new_with_marker(
             &dummy_blocker_handle,
             &blocker_mark_function,
             &blocker_destruct_function,
@@ -321,7 +321,7 @@ int main(int argc, char** argv)
             printf("test_gc_weakvm_late_mark: FAILED (blocker %zu)\n", i);
             return 1;
         }
-        woort_GC_init_write_barrier_gcaddr(
+        _woort_GC_init_write_barrier_gcaddr(
             g_blocker_roots[i], (void*)g_blockers[i]);
     }
 
@@ -332,15 +332,15 @@ int main(int argc, char** argv)
 
     /* One round is enough: the round waits for the test. */
     woort_Thread* mutator = NULL;
-    if (!woort_thread_start(&mutator_thread_entry, NULL, &mutator))
+    if (!_woort_thread_start(&mutator_thread_entry, NULL, &mutator))
     {
         printf("test_gc_weakvm_late_mark: FAILED (mutator thread)\n");
         return 1;
     }
     (void)wait_until(&mutator_is_ready);
 
-    woort_mem_trigger_gc(false);
-    woort_thread_join(mutator);
+    _woort_mem_trigger_gc(false);
+    _woort_thread_join(mutator);
 
     if (g_protocol_error != NULL)
     {
@@ -365,7 +365,7 @@ int main(int argc, char** argv)
         failed = 1;
     }
 
-    if (woort_VMRuntime_request_check(
+    if (_woort_VMRuntime_request_check(
             held_weak_vm, WOORT_VMRUNTIME_CHECK_REQUEST_TERMINATE))
     {
         printf("  [FAIL] held weak VM got TERMINATEd: its holder's mark "
@@ -373,7 +373,7 @@ int main(int argc, char** argv)
         failed = 1;
     }
 
-    if (!woort_VMRuntime_request_check(
+    if (!_woort_VMRuntime_request_check(
             orphan_weak_vm, WOORT_VMRUNTIME_CHECK_REQUEST_TERMINATE))
     {
         printf("  [FAIL] orphan weak VM was NOT terminated: the genuine "
@@ -398,7 +398,7 @@ int main(int argc, char** argv)
     /* Drop the blocker roots so that shutdown's final rounds can reclaim
        them and their handles (it loops until alive memory reaches zero). */
     for (size_t i = 0; i < g_blocker_count; ++i)
-        woort_mem_remove_from_root_set(g_blocker_roots[i]);
+        _woort_mem_remove_from_root_set(g_blocker_roots[i]);
     free(g_blocker_roots);
     free(g_blockers);
 

@@ -89,7 +89,7 @@ static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, _Fn*
         g_text_length = 0;
         g_text[0] = '\0';
 
-        const woort_Bytecode* const next = woort_disassembly(p, &_text_callback);
+        const woort_Bytecode* const next = _woort_disassembly(p, &_text_callback);
 
         _Ins* const ins = &fn->m_ins[fn->m_count++];
         memcpy(ins->m_text, g_text, g_text_length + 1);
@@ -132,14 +132,14 @@ static size_t _direct_calls(const _Fn* fn)
  */
 static void _check_values(_Module* m)
 {
-    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_functions); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&m->m_compiler->m_functions); ++i)
     {
         woort_IRv2Function* const f =
-            *(woort_IRv2Function* const*)woort_vector_at(&m->m_compiler->m_functions, i);
+            *(woort_IRv2Function* const*)_woort_vector_at(&m->m_compiler->m_functions, i);
         const char* const name = f->m_name != NULL ? f->m_name : "?";
 
-        for (woort_IRv2Value* v = (woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
-             v != NULL; v = (woort_IRv2Value*)woort_linklist_next(v))
+        for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList*)&f->m_values);
+             v != NULL; v = (woort_IRv2Value*)_woort_linklist_next(v))
         {
             if (v->m_kind == WOORT_IRv2_VALUE_NEVER_READ &&
                 ((int)v->m_type < WOORT_IRv2_TYPE_INT || (int)v->m_type > WOORT_IRv2_TYPE_PVALUE))
@@ -157,16 +157,16 @@ static void _check_values(_Module* m)
 /* 函数 name 里这种种类、这个类型的值有多少个 */
 static long long _count_values(const _Module* m, const char* name, woort_IRv2ValueKind kind, woort_IRv2Type type)
 {
-    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_functions); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&m->m_compiler->m_functions); ++i)
     {
         woort_IRv2Function* const f =
-            *(woort_IRv2Function* const*)woort_vector_at(&m->m_compiler->m_functions, i);
+            *(woort_IRv2Function* const*)_woort_vector_at(&m->m_compiler->m_functions, i);
         if (f->m_name == NULL || strcmp(f->m_name, name) != 0)
             continue;
 
         long long count = 0;
-        for (woort_IRv2Value* v = (woort_IRv2Value*)woort_linklist_iter((woort_LinkList*)&f->m_values);
-             v != NULL; v = (woort_IRv2Value*)woort_linklist_next(v))
+        for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList*)&f->m_values);
+             v != NULL; v = (woort_IRv2Value*)_woort_linklist_next(v))
         {
             if (v->m_kind == kind && v->m_type == type)
                 ++count;
@@ -207,7 +207,7 @@ static void _compile(_Build build, _Before before, _Module* m)
 
     _check_values(m);
 
-    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_functions); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&m->m_compiler->m_functions); ++i)
     {
         if (m->m_count == MAX_FUNCTIONS)
         {
@@ -223,7 +223,7 @@ static void _compile(_Build build, _Before before, _Module* m)
             break;
         }
 
-        _decode(m->m_cenv, *(const woort_IRv2Function* const*)woort_vector_at(&m->m_compiler->m_functions, i), fn);
+        _decode(m->m_cenv, *(const woort_IRv2Function* const*)_woort_vector_at(&m->m_compiler->m_functions, i), fn);
 
         if (fn->m_count == MAX_INSTRUCTIONS)
             _fail("function %s has more than %d instructions",
@@ -331,21 +331,21 @@ static woort_Int _loaded_const(const _Module* m, const _Fn* fn, size_t which)
         }
     }
 
-    if (loaded < 0 || (size_t)loaded >= woort_vector_size(&m->m_compiler->m_constants))
+    if (loaded < 0 || (size_t)loaded >= _woort_vector_size(&m->m_compiler->m_constants))
         return INT64_MIN;
 
     const woort_IRv2Constant* const k =
-        (const woort_IRv2Constant*)woort_vector_at(&m->m_compiler->m_constants, (size_t)loaded);
+        (const woort_IRv2Constant*)_woort_vector_at(&m->m_compiler->m_constants, (size_t)loaded);
     return k->m_kind == WOORT_IRV2_CONST_INT ? k->m_int : INT64_MIN;
 }
 
 /* 编译器的常量表里有没有这种装箱常量（种类与整数值都相符） */
 static bool _has_boxed_constant(const _Module* m, woort_IRv2ConstKind kind, woort_Int value)
 {
-    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_constants); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&m->m_compiler->m_constants); ++i)
     {
         const woort_IRv2Constant* const k =
-            (const woort_IRv2Constant*)woort_vector_at(&m->m_compiler->m_constants, i);
+            (const woort_IRv2Constant*)_woort_vector_at(&m->m_compiler->m_constants, i);
         if (k->m_kind == kind && k->m_int == value)
             return true;
     }
@@ -1182,12 +1182,12 @@ static void _check_recursive_inline_shape(const _Module* m, const char* name, co
 
     const woort_IRv2Function* const f = fn->m_function;
     size_t branches = 0, calls = 0, to_target = 0;
-    const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t blocks = (uint32_t)_woort_vector_size(&f->m_blocks);
     for (uint32_t i = 0; i < blocks; ++i)
     {
         const woort_IRv2Block* const b = _woort_IRv2_block_at(f, i);
         branches += b->m_terminator == WOORT_IRv2_TERM_COND_BR;
-        for (size_t j = 0; j < woort_vector_size(&b->m_ops); ++j)
+        for (size_t j = 0; j < _woort_vector_size(&b->m_ops); ++j)
         {
             const woort_IRv2Op* const op = _woort_IRv2_op_at(b, j);
             if (op->m_kind == WOORT_IRV2_OP_CALL)
@@ -2509,14 +2509,14 @@ static void _check_const_box(void)
 
     /* 标量：登记一条装箱的常量 */
     const woort_IRv2Value* const one = _int(c, 1);
-    const size_t before_scalar = woort_vector_size(&c->m_constants);
+    const size_t before_scalar = _woort_vector_size(&c->m_constants);
     const woort_IRv2Value* const boxed_int = woort_IRv2_const_box(c, one);
     _check_int("int adds a constant",
-        boxed_int != NULL ? (long long)woort_vector_size(&c->m_constants) - (long long)before_scalar : -1, 1);
+        boxed_int != NULL ? (long long)_woort_vector_size(&c->m_constants) - (long long)before_scalar : -1, 1);
 
     for (int i = 0; i < 4; ++i)
     {
-        const size_t before = woort_vector_size(&c->m_constants);
+        const size_t before = _woort_vector_size(&c->m_constants);
         const woort_IRv2Value* const boxed = woort_IRv2_const_box(c, originals[i]);
         if (boxed == NULL)
         {
@@ -2525,7 +2525,7 @@ static void _check_const_box(void)
         }
 
         _check_box(woort_IRv2_type_of(boxed) == WOORT_IRv2_TYPE_DYN, names[i], "type is DYN");
-        _check_box(woort_vector_size(&c->m_constants) == before, names[i], "no constant added");
+        _check_box(_woort_vector_size(&c->m_constants) == before, names[i], "no constant added");
         _check_box(boxed->m_index == originals[i]->m_index, names[i], "same pool slot");
         _check_box(woort_IRv2_const_box(c, originals[i]) == boxed, names[i], "same value every time");
     }

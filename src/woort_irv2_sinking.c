@@ -69,7 +69,7 @@ WOORT_NODISCARD static bool _mark_sinks(_woort_IRv2LowerFunc* L, woort_Vector* o
     const uint32_t window = L->m_window;
     const bool debug_variables = L->m_compiler->m_debug_variables;
 
-    for (size_t i = 0; i < woort_vector_size(&b->m_ops); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&b->m_ops); ++i)
     {
         const woort_IRv2Op* const op = &ops[i];
 
@@ -183,10 +183,10 @@ WOORT_NODISCARD static bool _mark_sinks(_woort_IRv2LowerFunc* L, woort_Vector* o
 WOORT_NODISCARD bool _woort_IRv2_sinking(_woort_IRv2LowerFunc* L)
 {
     woort_Vector operands;
-    woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
+    _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     const bool ok = _mark_sinks(L, &operands);
 
-    woort_vector_deinit(&operands);
+    _woort_vector_deinit(&operands);
     return ok;
 }

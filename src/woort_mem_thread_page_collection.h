@@ -22,7 +22,7 @@ typedef struct woort_mem_ThreadPageCollection
 
 } woort_mem_ThreadPageCollection;
 
-static inline void woort_mem_tpc_init(
+static inline void _woort_mem_tpc_init(
     woort_mem_ThreadPageCollection* self,
     /* OPTIONAL */ woort_mem_GlobalPageCollection* global_page_collection)
 {
@@ -31,7 +31,7 @@ static inline void woort_mem_tpc_init(
         self->m_cached_pages[i] = NULL;
 }
 
-static inline void woort_mem_tpc_init_manually(
+static inline void _woort_mem_tpc_init_manually(
     woort_mem_ThreadPageCollection* self,
     woort_mem_GlobalPageCollection* global_page_collection)
 {
@@ -39,7 +39,7 @@ static inline void woort_mem_tpc_init_manually(
     self->m_global_page_collection = global_page_collection;
 }
 
-static inline void woort_mem_tpc_shutdown_manually(
+static inline void _woort_mem_tpc_shutdown_manually(
     woort_mem_ThreadPageCollection* self)
 {
     if (self->m_global_page_collection != NULL)
@@ -48,7 +48,7 @@ static inline void woort_mem_tpc_shutdown_manually(
         {
             woort_mem_PageHead* page = self->m_cached_pages[i];
             if (page != NULL)
-                woort_mem_gpc_return_page(
+                _woort_mem_gpc_return_page(
                     self->m_global_page_collection,
                     page,
                     (woort_mem_UnitAllocGroup)i);
@@ -57,14 +57,14 @@ static inline void woort_mem_tpc_shutdown_manually(
     }
 }
 
-WOORT_NODISCARD static inline void* woort_mem_tpc_pick_unit_in_page(
+WOORT_NODISCARD static inline void* _woort_mem_tpc_pick_unit_in_page(
     woort_mem_ThreadPageCollection* self, size_t unit_size)
 {
     assert(self->m_global_page_collection != NULL
         && unit_size <= WOORT_MEM_MAX_IN_PAGE_UNIT_SIZE);
 
     const woort_mem_UnitAllocGroup belong_group =
-        woort_mem_eval_group_by_small_unit_size(unit_size);
+        _woort_mem_eval_group_by_small_unit_size(unit_size);
 
     woort_mem_PageHead** cached_page =
         &self->m_cached_pages[belong_group];
@@ -73,14 +73,14 @@ WOORT_NODISCARD static inline void* woort_mem_tpc_pick_unit_in_page(
     _label_retry_allocate_with_new_page:
         {
             woort_mem_UnitHead* const unit =
-                woort_mem_pick_unit_from_page_without_init(*cached_page);
+                _woort_mem_pick_unit_from_page_without_init(*cached_page);
             if (unit != NULL)
                 return unit + 1;
         }
     }
 
     *cached_page =
-        woort_mem_gpc_require_normal_page(
+        _woort_mem_gpc_require_normal_page(
             self->m_global_page_collection, belong_group);
     if (*cached_page == NULL)
         return NULL;

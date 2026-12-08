@@ -18,12 +18,12 @@
 
 WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Op* _tail_call(const woort_IRv2Block* b)
 {
-    const size_t count = woort_vector_size(&b->m_ops);
+    const size_t count = _woort_vector_size(&b->m_ops);
     if (b->m_terminator != WOORT_IRv2_TERM_RET || count == 0)
         return NULL;
 
     const woort_IRv2Function* const f = b->m_function;
-    woort_IRv2Op* const call = (woort_IRv2Op*)woort_vector_at(&b->m_ops, count - 1);
+    woort_IRv2Op* const call = (woort_IRv2Op*)_woort_vector_at(&b->m_ops, count - 1);
     if (call->m_kind != WOORT_IRV2_OP_CALL || call->m_aux != f || call->m_argc != f->m_param_count)
         return NULL;
 
@@ -56,20 +56,20 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Op* _tail_call(const woort_IRv2B
 WOORT_NODISCARD static bool _add_entry(woort_IRv2Function* f, woort_IRv2Block* head)
 {
     const uint32_t count = f->m_param_count;
-    assert(woort_vector_size(&head->m_params) == 0);
+    assert(_woort_vector_size(&head->m_params) == 0);
     woort_IRv2Block* const entry = _woort_IRv2_new_block(f, NULL, 0);
     if (entry == NULL)
         return false;
-    if (!woort_vector_insert(&f->m_blocks, 0, &entry))
+    if (!_woort_vector_insert(&f->m_blocks, 0, &entry))
     {
-        woort_vector_deinit(&entry->m_params);
-        woort_vector_deinit(&entry->m_ops);
+        _woort_vector_deinit(&entry->m_params);
+        _woort_vector_deinit(&entry->m_ops);
         return false;
     }
 
     /* 原值的身份不变：旧操作数自然读到本轮的参数，
        使用次数也不变。真正的 ABI 参数另建，只用在新入口的出边。 */
-    if (count != 0 && !woort_vector_push_back(&head->m_params, count, f->m_param_values))
+    if (count != 0 && !_woort_vector_push_back(&head->m_params, count, f->m_param_values))
         return false;
 
     for (uint32_t i = 0; i < count; ++i)
@@ -107,7 +107,7 @@ static void _make_backedge(woort_IRv2Block* b, woort_IRv2Op* call, woort_IRv2Blo
     call->m_result->m_use_count = 0;
     call->m_result->m_def_block = NULL;
     call->m_result->m_def_op = 0;
-    (void)woort_vector_pop_back(&b->m_ops);
+    (void)_woort_vector_pop_back(&b->m_ops);
 }
 
 WOORT_NODISCARD bool _woort_IRv2_tailrec(
@@ -121,7 +121,7 @@ WOORT_NODISCARD bool _woort_IRv2_tailrec(
         return true;
 
     /* 常见的无候选函数不分配遍历缓冲区。 */
-    const size_t count = woort_vector_size(&f->m_blocks);
+    const size_t count = _woort_vector_size(&f->m_blocks);
     size_t first = 0;
     while (first < count && _tail_call(_woort_IRv2_block_at(f, (uint32_t)first)) == NULL)
         ++first;
@@ -134,7 +134,7 @@ WOORT_NODISCARD bool _woort_IRv2_tailrec(
     /* 可达块按指针收集：插入新入口时块的下标会变。缓冲区复用分析的遍历栈。 */
     woort_IRv2Block** const blocks = (woort_IRv2Block**)cfg->m_scratch;
     size_t reachable = 0;
-    for (uint32_t i = 0; i < woort_vector_size(&f->m_blocks); ++i)
+    for (uint32_t i = 0; i < _woort_vector_size(&f->m_blocks); ++i)
     {
         if (cfg->m_reach[i])
             blocks[reachable++] = _woort_IRv2_block_at(f, i);

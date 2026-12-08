@@ -27,7 +27,7 @@
 #define WOORT_SRCLOC_INVALID_INDEX UINT32_MAX
 
 /* 比较两个 SourceLocation 是否相同（m_filepath 使用指针比较） */
-WOORT_NODISCARD bool woort_SourceLocation_equal(
+WOORT_NODISCARD bool _woort_SourceLocation_equal(
     const woort_SourceLocation* a,
     const woort_SourceLocation* b);
 
@@ -45,8 +45,8 @@ typedef struct woort_StringPool
 
 } woort_StringPool;
 
-void woort_StringPool_init(woort_StringPool* pool);
-void woort_StringPool_deinit(woort_StringPool* pool);
+void _woort_StringPool_init(woort_StringPool* pool);
+void _woort_StringPool_deinit(woort_StringPool* pool);
 
 /*
  * intern 一个字符串到池中。
@@ -54,7 +54,7 @@ void woort_StringPool_deinit(woort_StringPool* pool);
  * 否则复制并存储，返回新指针。
  * 返回 NULL 表示 OOM，或者参数为 NULL。
  */
-WOORT_NODISCARD /* OPTIONAL */ const char* woort_StringPool_intern(
+WOORT_NODISCARD /* OPTIONAL */ const char* _woort_StringPool_intern(
     woort_StringPool* pool, /* OPTIONAL */ const char* str);
 
 /* ========== 源码位置栈 ========== */
@@ -70,23 +70,23 @@ typedef struct woort_SourceLocationStack
 
 } woort_SourceLocationStack;
 
-void woort_SourceLocationStack_init(woort_SourceLocationStack* stack);
-void woort_SourceLocationStack_deinit(woort_SourceLocationStack* stack);
+void _woort_SourceLocationStack_init(woort_SourceLocationStack* stack);
+void _woort_SourceLocationStack_deinit(woort_SourceLocationStack* stack);
 
 /* 推入一个源码位置 */
-WOORT_NODISCARD bool woort_SourceLocationStack_push(
+WOORT_NODISCARD bool _woort_SourceLocationStack_push(
     woort_SourceLocationStack* stack,
     const woort_SourceLocation* loc);
 
 /* 弹出栈顶的源码位置 */
-void woort_SourceLocationStack_pop(woort_SourceLocationStack* stack);
+void _woort_SourceLocationStack_pop(woort_SourceLocationStack* stack);
 
 /* 获取栈顶的源码位置。栈为空时返回 NULL。 */
 WOORT_NODISCARD /* OPTIONAL */ const woort_SourceLocation*
-    woort_SourceLocationStack_top(const woort_SourceLocationStack* stack);
+    _woort_SourceLocationStack_top(const woort_SourceLocationStack* stack);
 
 /* 栈是否为空 */
-WOORT_NODISCARD bool woort_SourceLocationStack_empty(
+WOORT_NODISCARD bool _woort_SourceLocationStack_empty(
     const woort_SourceLocationStack* stack);
 
 /* ========== 局部变量记录（编译期） ========== */
@@ -153,7 +153,7 @@ typedef struct woort_SourceMap
  * 在映射表中二分查找 <= bytecode_offset 的最大条目。
  * 返回 true 表示找到了匹配的源码位置。
  */
-WOORT_NODISCARD bool woort_SourceMap_find_by_offset(
+WOORT_NODISCARD bool _woort_SourceMap_find_by_offset(
     const woort_SourceMap* map,
     uint32_t bytecode_offset,
     woort_SourceLocation* out_location);
@@ -164,7 +164,7 @@ WOORT_NODISCARD bool woort_SourceMap_find_by_offset(
  * filepath 必须是 intern 过的指针（使用指针比较）。
  * 返回 true 表示找到了匹配条目。
  */
-WOORT_NODISCARD bool woort_SourceMap_find_by_line(
+WOORT_NODISCARD bool _woort_SourceMap_find_by_line(
     const woort_SourceMap* map,
     const char* filepath,
     uint32_t line,
@@ -188,7 +188,7 @@ typedef bool (*woort_SourceMap_OffsetCallback)(
  * 回调返回 false 时提前终止迭代。
  * 返回 true 表示至少回调了一个条目。
  */
-WOORT_NODISCARD bool woort_SourceMap_foreach_by_line(
+WOORT_NODISCARD bool _woort_SourceMap_foreach_by_line(
     const woort_SourceMap* map,
     const char* filepath,
     uint32_t line,

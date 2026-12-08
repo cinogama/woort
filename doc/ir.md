@@ -25,7 +25,7 @@ IR 接口的声明集中在 [`include/woort_ir.h`](../include/woort_ir.h) 的 `I
 ## 编译流程总览
 
 ```text
-woort_IRCompiler_init(&irc)
+_woort_IRCompiler_init(&irc)
         │
         │  （可选）woort_IRCompiler_intern_string()  预注册源码路径
         │  （可选）woort_IRCompiler_add_static()      预留静态存储槽
@@ -52,7 +52,7 @@ woort_GC_sync_marking_lock() → woort_CodeEnv_set_const_*(...) → woort_GC_syn
 
 ```c
 woort_IRCompiler irc;
-woort_IRCompiler_init(&irc);
+_woort_IRCompiler_init(&irc);
 
 /* 在 add_function 之前先预留常量/静态槽（按需，顺序无关） */
 woort_IRConstantIndex ci = woort_IRCompiler_add_constant(&irc);
@@ -88,7 +88,7 @@ const woort_IRValue* c = woort_IRFunction_fetch_const(f, ci);
 | `ARGUMENT` | `get_argument` | `SB+3+idx`（固定） | 只读 |
 | `CONST` | `fetch_const` | 绑定 `G[idx]` | 不可变 |
 
-另有第四种来源 `SLOT`（`woort_IRFunction_new_slot`，私有头文件里），只给 [IRv2](./irv2.md) 的 lowering 使用：它是**操作数窗口**里的一个槽，下标是窗口里的读序（0 最靠近 `sp`），偏移到栈槽分配时随帧大小一起确定。函数的 `m_operand_window`（私有）大于 0 时，入口的 `PUSHRCHK` 把窗口和寄存器一并预留，放得进的调用与构造把实参直接写进这些槽，不需要逐个压栈。
+另有第四种来源 `SLOT`（`_woort_IRFunction_new_slot`，私有头文件里），只给 [IRv2](./irv2.md) 的 lowering 使用：它是**操作数窗口**里的一个槽，下标是窗口里的读序（0 最靠近 `sp`），偏移到栈槽分配时随帧大小一起确定。函数的 `m_operand_window`（私有）大于 0 时，入口的 `PUSHRCHK` 把窗口和寄存器一并预留，放得进的调用与构造把实参直接写进这些槽，不需要逐个压栈。
 
 ### 指令发射
 
@@ -307,7 +307,7 @@ woort_IRFunction_pop_srcloc(f);
 
 ```c
 woort_IRCompiler irc;
-woort_IRCompiler_init(&irc);
+_woort_IRCompiler_init(&irc);
 
 woort_IRConstantIndex c2   = woort_IRCompiler_add_constant(&irc);
 woort_IRConstantIndex c1   = woort_IRCompiler_add_constant(&irc);

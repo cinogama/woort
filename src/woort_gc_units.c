@@ -12,14 +12,14 @@
 
 woort_Mutex* g_gcunit_alloc_failed_log_mx;
 
-WOORT_NODISCARD bool woort_GCUnit_bootup(void)
+WOORT_NODISCARD bool _woort_GCUnit_bootup(void)
 {
-    return woort_mutex_create(&g_gcunit_alloc_failed_log_mx);
+    return _woort_mutex_create(&g_gcunit_alloc_failed_log_mx);
 }
 
-void woort_GCUnit_shutdown(void)
+void _woort_GCUnit_shutdown(void)
 {
-    woort_mutex_destroy(g_gcunit_alloc_failed_log_mx);
+    _woort_mutex_destroy(g_gcunit_alloc_failed_log_mx);
 }
 
 void _woort_GCUnit_alloc_failed(void)
@@ -32,7 +32,7 @@ void _woort_GCUnit_alloc_failed(void)
      * 持有者放锁：当前线程持着这把锁时（往常量池、静态区里写值的调用方按约定持着它）先放掉，
      * 回收之后再取回来。
      */
-    const bool marking_scope = woort_GC_sync_marking_held();
+    const bool marking_scope = _woort_GC_sync_marking_held();
     if (marking_scope)
         woort_GC_sync_marking_unlock();
 
@@ -40,12 +40,12 @@ void _woort_GCUnit_alloc_failed(void)
     {
         current_vm = WOORT_t_this_thread_vm;
 
-        woort_mutex_lock(g_gcunit_alloc_failed_log_mx);
+        _woort_mutex_lock(g_gcunit_alloc_failed_log_mx);
         {
-            woort_log(WOORT_ANSI_HIY "GC Allocate failed " WOORT_ANSI_RST ", ");
+            _woort_log(WOORT_ANSI_HIY "GC Allocate failed " WOORT_ANSI_RST ", ");
             woort_VMRuntime_print_backtrace(current_vm, 8);
         }
-        woort_mutex_unlock(g_gcunit_alloc_failed_log_mx);
+        _woort_mutex_unlock(g_gcunit_alloc_failed_log_mx);
 
         osp = current_vm->m_sp;
         current_vm->m_sp = current_vm->m_stack;
@@ -53,7 +53,7 @@ void _woort_GCUnit_alloc_failed(void)
         (void)woort_vm_swap(NULL);
     }
 
-    woort_mem_trigger_gc(false);
+    _woort_mem_trigger_gc(false);
 
     if (marking_scope)
     {

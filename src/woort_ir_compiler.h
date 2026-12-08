@@ -33,8 +33,8 @@ struct woort_IRCompiler
 
 };
 
-void woort_IRCompiler_init(woort_IRCompiler* c);
-void woort_IRCompiler_deinit(woort_IRCompiler* c);
+void _woort_IRCompiler_init(woort_IRCompiler* c);
+void _woort_IRCompiler_deinit(woort_IRCompiler* c);
 
 /*
  * intern 一个路径字符串到编译器的字符串池。

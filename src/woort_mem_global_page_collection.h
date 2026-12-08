@@ -31,38 +31,38 @@ typedef struct woort_mem_GlobalPageCollection
 
 } woort_mem_GlobalPageCollection;
 
-void woort_mem_gpc_init(
+void _woort_mem_gpc_init(
     woort_mem_GlobalPageCollection* self, woort_mem_Chunk* chunk);
-void woort_mem_gpc_deinit(woort_mem_GlobalPageCollection* self);
+void _woort_mem_gpc_deinit(woort_mem_GlobalPageCollection* self);
 
-static inline void woort_mem_free_page_list_init(
+static inline void _woort_mem_free_page_list_init(
     woort_mem_FreePageList* self)
 {
-    woort_spinlock_init(&self->m_spin);
-    woort_vector_init(&self->m_pages, sizeof(void*));
+    _woort_spinlock_init(&self->m_spin);
+    _woort_vector_init(&self->m_pages, sizeof(void*));
 }
 
-static inline void woort_mem_free_page_list_deinit(
+static inline void _woort_mem_free_page_list_deinit(
     woort_mem_FreePageList* self)
 {
-    woort_vector_deinit(&self->m_pages);
-    woort_spinlock_deinit(&self->m_spin);
+    _woort_vector_deinit(&self->m_pages);
+    _woort_spinlock_deinit(&self->m_spin);
 }
 
-WOORT_NODISCARD static inline woort_mem_PageHead* woort_mem_free_page_list_pick(
+WOORT_NODISCARD static inline woort_mem_PageHead* _woort_mem_free_page_list_pick(
     woort_mem_FreePageList* self)
 {
-    woort_spinlock_lock(&self->m_spin);
+    _woort_spinlock_lock(&self->m_spin);
     {
         woort_mem_PageHead* page = NULL;
-        while (woort_vector_size(&self->m_pages) > 0)
+        while (_woort_vector_size(&self->m_pages) > 0)
         {
             page = *(woort_mem_PageHead**)
-                woort_vector_at(&self->m_pages, woort_vector_size(&self->m_pages) - 1);
-            if (!woort_vector_erase_at(
-                    &self->m_pages, woort_vector_size(&self->m_pages) - 1))
+                _woort_vector_at(&self->m_pages, _woort_vector_size(&self->m_pages) - 1);
+            if (!_woort_vector_erase_at(
+                    &self->m_pages, _woort_vector_size(&self->m_pages) - 1))
             {
-                WOORT_DEBUG("woort_vector_erase_at failed in free page list pick");
+                WOORT_DEBUG("_woort_vector_erase_at failed in free page list pick");
                 abort();
             }
 
@@ -86,30 +86,30 @@ WOORT_NODISCARD static inline woort_mem_PageHead* woort_mem_free_page_list_pick(
             break;
         }
 
-        woort_spinlock_unlock(&self->m_spin);
+        _woort_spinlock_unlock(&self->m_spin);
         return page;
     }
 }
 
-static inline void woort_mem_free_page_list_return(
+static inline void _woort_mem_free_page_list_return(
     woort_mem_FreePageList* self, const woort_mem_PageHead* page)
 {
-    woort_spinlock_lock(&self->m_spin);
+    _woort_spinlock_lock(&self->m_spin);
     {
-        if (!woort_vector_push_back(&self->m_pages, 1, &page))
+        if (!_woort_vector_push_back(&self->m_pages, 1, &page))
         {
-            WOORT_DEBUG("woort_vector_push_back failed in free page list return");
+            WOORT_DEBUG("_woort_vector_push_back failed in free page list return");
             abort();
         }
     }
-    woort_spinlock_unlock(&self->m_spin);
+    _woort_spinlock_unlock(&self->m_spin);
 }
 
-WOORT_NODISCARD static inline woort_mem_PageHead* woort_mem_gpc_require_normal_page(
+WOORT_NODISCARD static inline woort_mem_PageHead* _woort_mem_gpc_require_normal_page(
     woort_mem_GlobalPageCollection* self, woort_mem_UnitAllocGroup group)
 {
     woort_mem_PageHead* page =
-        woort_mem_free_page_list_pick(&self->m_free_pages[group]);
+        _woort_mem_free_page_list_pick(&self->m_free_pages[group]);
     if (page != NULL)
     {
         assert(page->m_page_count_if_huge == 0
@@ -122,35 +122,35 @@ WOORT_NODISCARD static inline woort_mem_PageHead* woort_mem_gpc_require_normal_p
         return page;
     }
 
-    page = woort_mem_chunk_allocate_page(self->m_chunk);
+    page = _woort_mem_chunk_allocate_page(self->m_chunk);
     if (page != NULL)
     {
-        woort_mem_init_page_for_unit_allocating(page, group);
+        _woort_mem_init_page_for_unit_allocating(page, group);
     }
     return page;
 }
 
-static inline void woort_mem_gpc_return_page(
+static inline void _woort_mem_gpc_return_page(
     woort_mem_GlobalPageCollection* self,
     const woort_mem_PageHead* page, woort_mem_UnitAllocGroup group)
 {
-    woort_mem_free_page_list_return(&self->m_free_pages[group], page);
+    _woort_mem_free_page_list_return(&self->m_free_pages[group], page);
 }
 
-static inline void woort_mem_gpc_remove_marked_run_out_pages(
+static inline void _woort_mem_gpc_remove_marked_run_out_pages(
     woort_mem_GlobalPageCollection* self)
 {
     for (size_t group = 0; group < WOORT_MEM_MAX_GROUP; ++group)
     {
         woort_mem_FreePageList* free_list = &self->m_free_pages[group];
 
-        woort_spinlock_lock(&free_list->m_spin);
+        _woort_spinlock_lock(&free_list->m_spin);
         {
-            for (size_t i = 0; i < woort_vector_size(&free_list->m_pages); ++i)
+            for (size_t i = 0; i < _woort_vector_size(&free_list->m_pages); ++i)
             {
                 woort_mem_PageHead* page =
                     *(woort_mem_PageHead**)
-                        woort_vector_at(&free_list->m_pages, i);
+                        _woort_vector_at(&free_list->m_pages, i);
 
                 if (page != NULL)
                 {
@@ -167,11 +167,11 @@ static inline void woort_mem_gpc_remove_marked_run_out_pages(
 
                         page = NULL;
                         *(woort_mem_PageHead**)
-                            woort_vector_at(&free_list->m_pages, i) = page;
+                            _woort_vector_at(&free_list->m_pages, i) = page;
                     }
                 }
             }
         }
-        woort_spinlock_unlock(&free_list->m_spin);
+        _woort_spinlock_unlock(&free_list->m_spin);
     }
 }

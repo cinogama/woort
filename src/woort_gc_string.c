@@ -20,10 +20,10 @@ const woort_GCUnitProxy WOORT_GCSTRING_UNIT_PROXY = {
     .m_marker = NULL,
 };
 
-WOORT_NODISCARD const woort_GCString* woort_GCString_make_string(const char* str, size_t len)
+WOORT_NODISCARD const woort_GCString* _woort_GCString_make_string(const char* str, size_t len)
 {
     woort_GCString* const gcstr =
-        woort_GCUnit_alloc_delay_init(sizeof(woort_GCString) + len + 1);
+        _woort_GCUnit_alloc_delay_init(sizeof(woort_GCString) + len + 1);
 
     gcstr->m_gc_unit.m_proxy = &WOORT_GCSTRING_UNIT_PROXY;
     gcstr->m_length = len;
@@ -38,7 +38,7 @@ WOORT_NODISCARD const woort_GCString* woort_GCString_make_string(const char* str
     return gcstr;
 }
 
-WOORT_NODISCARD const woort_GCString* woort_GCString_make_format_va(
+WOORT_NODISCARD const woort_GCString* _woort_GCString_make_format_va(
     const char* fmt, va_list args)
 {
     va_list args_copy;
@@ -49,7 +49,7 @@ WOORT_NODISCARD const woort_GCString* woort_GCString_make_format_va(
     assert(len >= 0);
 
     woort_GCString* const gcstr =
-        woort_GCUnit_alloc_delay_init(sizeof(woort_GCString) + (size_t)len + 1);
+        _woort_GCUnit_alloc_delay_init(sizeof(woort_GCString) + (size_t)len + 1);
 
     gcstr->m_gc_unit.m_proxy = &WOORT_GCSTRING_UNIT_PROXY;
     gcstr->m_length = (size_t)len;
@@ -61,10 +61,10 @@ WOORT_NODISCARD const woort_GCString* woort_GCString_make_format_va(
     return gcstr;
 }
 
-WOORT_NODISCARD const woort_GCString* woort_GCString_add_string(const woort_GCString* a, const woort_GCString* b)
+WOORT_NODISCARD const woort_GCString* _woort_GCString_add_string(const woort_GCString* a, const woort_GCString* b)
 {
     woort_GCString* const gcstr =
-        woort_GCUnit_alloc_delay_init(sizeof(woort_GCString) + a->m_length + b->m_length + 1);
+        _woort_GCUnit_alloc_delay_init(sizeof(woort_GCString) + a->m_length + b->m_length + 1);
 
     gcstr->m_gc_unit.m_proxy = &WOORT_GCSTRING_UNIT_PROXY;
     gcstr->m_length = a->m_length + b->m_length;
@@ -78,7 +78,7 @@ WOORT_NODISCARD const woort_GCString* woort_GCString_add_string(const woort_GCSt
     return gcstr;
 }
 
-WOORT_NODISCARD int woort_GCString_compare(const woort_GCString* a, const woort_GCString* b)
+WOORT_NODISCARD int _woort_GCString_compare(const woort_GCString* a, const woort_GCString* b)
 {
     const size_t min_len = a->m_length < b->m_length ? a->m_length : b->m_length;
     const int cmp_result = memcmp(a->m_content, b->m_content, min_len);
@@ -94,36 +94,36 @@ WOORT_NODISCARD int woort_GCString_compare(const woort_GCString* a, const woort_
     return 0;
 }
 
-WOORT_NODISCARD size_t woort_GCString_hash(const woort_GCString* str)
+WOORT_NODISCARD size_t _woort_GCString_hash(const woort_GCString* str)
 {
-    return woort_hash_string(str->m_content, str->m_length);
+    return _woort_hash_string(str->m_content, str->m_length);
 }
 
-WOORT_NODISCARD const woort_GCString* woort_GCString_from_integer(woort_Int value)
+WOORT_NODISCARD const woort_GCString* _woort_GCString_from_integer(woort_Int value)
 {
     /* int64_t 最大是 -9223372036854775808，需要最多 21 字节 */
     char buffer[32];
     const int len = snprintf(buffer, sizeof(buffer), "%" PRId64, value);
 
-    return woort_GCString_make_string(buffer, (size_t)len);
+    return _woort_GCString_make_string(buffer, (size_t)len);
 }
 
-WOORT_NODISCARD const woort_GCString* woort_GCString_from_real(woort_Real value)
+WOORT_NODISCARD const woort_GCString* _woort_GCString_from_real(woort_Real value)
 {
     /* double 最大精度约 17 位，加上符号、小数点、指数部分等，需要足够空间
        使用 %.17g 格式保证精度，最多需要约 24 字节 */
     char buffer[64];
     const int len = snprintf(buffer, sizeof(buffer), "%.17g", value);
 
-    return woort_GCString_make_string(buffer, (size_t)len);
+    return _woort_GCString_make_string(buffer, (size_t)len);
 }
 
-WOORT_NODISCARD woort_Int woort_GCString_to_integer(const woort_GCString* str)
+WOORT_NODISCARD woort_Int _woort_GCString_to_integer(const woort_GCString* str)
 {
     return (woort_Int)strtoll(str->m_content, NULL, 0);
 }
 
-WOORT_NODISCARD woort_Real woort_GCString_to_real(const woort_GCString* str)
+WOORT_NODISCARD woort_Real _woort_GCString_to_real(const woort_GCString* str)
 {
     return (woort_Real)strtod(str->m_content, NULL);
 }

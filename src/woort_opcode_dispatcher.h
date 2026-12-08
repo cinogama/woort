@@ -386,7 +386,7 @@ typedef struct woort_OpcodeDispatchers
 
 #undef WOORT_OPCODE_DISPATCHER_FIELD_DECL
 
-WOORT_NODISCARD const woort_Bytecode* woort_OpcodeDispatcher_decode(
+WOORT_NODISCARD const woort_Bytecode* _woort_OpcodeDispatcher_decode(
     const woort_Bytecode* c, 
     /* OPTIONAL */ const woort_OpcodeDispatchers* dispatchers,
     /* OPTIONAL */ void* userdata);

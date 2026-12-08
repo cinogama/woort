@@ -9,7 +9,7 @@ woort_diagnosis.h
 #include <stdarg.h>
 #include <stdbool.h>
 
-WOORT_NODISCARD bool woort_raise_panic_v(
+WOORT_NODISCARD bool _woort_raise_panic_v(
     woort_PanicReason reason, 
     const char* funcname,
     const char* location,

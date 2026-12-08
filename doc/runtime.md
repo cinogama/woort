@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
 
     /* 1. 用 IR 编译器构造 CodeEnv */
     woort_IRCompiler irc;
-    woort_IRCompiler_init(&irc);
+    _woort_IRCompiler_init(&irc);
     /* ... woort_IRCompiler_add_function / woort_IR_* 发射指令 ... */
     woort_IRConstantIndex c_print = woort_IRCompiler_add_constant(&irc);
     woort_IRConstantIndex c_val   = woort_IRCompiler_add_constant(&irc);
@@ -152,11 +152,11 @@ int main(int argc, char** argv) {
 
 | 函数 | 说明 |
 |------|------|
-| `woort_CodeEnv_create(bytecodes, count, const_count, static_count, &out)` | 从裸字节数组创建（低层 API） |
+| `_woort_CodeEnv_create(bytecodes, count, const_count, static_count, &out)` | 从裸字节数组创建（低层 API） |
 | `woort_CodeEnv_drop(env)` | 释放 CodeEnv 及其全部资源 |
 | `woort_CodeEnv_lock(env)` / `unlock(env)` | **已废弃**：不再是互斥锁，转发到 `woort_GC_sync_marking_lock()` / `unlock()`（见下） |
 | `woort_CodeEnv_query_function(env, f, &out_addr)` | 查询某 IR 函数的字节码入口地址 |
-| `woort_CodeEnv_find(env_addr, &out)` | 按字节码地址反查所属 CodeEnv |
+| `_woort_CodeEnv_find(env_addr, &out)` | 按字节码地址反查所属 CodeEnv |
 | `woort_CodeEnv_set_const_*(env, cidx, val)` | 写常量池（int/real/string/extern_function/...） |
 | `woort_CodeEnv_find_srcloc_by_offset(...)` | 字节码偏移 → 源码位置 |
 | `woort_CodeEnv_find_function_name_by_offset(...)` | 字节码偏移 → 函数名 |
@@ -165,9 +165,9 @@ int main(int argc, char** argv) {
 
 ### 全局表与回收
 
-`woort_CodeEnv_create` 把 CodeEnv 按代码起始地址登记进全局表；`woort_CodeEnv_find` 取起始地址不超过给定地址、并且范围包含它的那个条目。未 `drop` 的 CodeEnv 每轮回收都作为根被标记；`drop` 之后如果没有手动标记（`woort_GC_mark_droped_env_manually`），它和它的代码缓冲区都会被回收。
+`_woort_CodeEnv_create` 把 CodeEnv 按代码起始地址登记进全局表；`_woort_CodeEnv_find` 取起始地址不超过给定地址、并且范围包含它的那个条目。未 `drop` 的 CodeEnv 每轮回收都作为根被标记；`drop` 之后如果没有手动标记（`woort_GC_mark_droped_env_manually`），它和它的代码缓冲区都会被回收。
 
-代码缓冲区和 CodeEnv 是两个 GC 单元，清扫释放它们的时刻不同，而释放的内存立刻可以分配给别的 CodeEnv。所以表项随代码缓冲区走：代码缓冲区被清扫时就从全局表移除这个 CodeEnv（`_woort_CodeEnv_GC_destroy_code`），不等 CodeEnv 自己的析构。否则在两者之间，死 CodeEnv 的条目可能落在新 CodeEnv 的代码范围里，按地址查找会查到它。
+代码缓冲区和 CodeEnv 是两个 GC 单元，清扫释放它们的时刻不同，而释放的内存立刻可以分配给别的 CodeEnv。所以表项随代码缓冲区走：代码缓冲区被清扫时就从全局表移除这个 CodeEnv（`_CodeEnv_GC_destroy_code`），不等 CodeEnv 自己的析构。否则在两者之间，死 CodeEnv 的条目可能落在新 CodeEnv 的代码范围里，按地址查找会查到它。
 
 ### 常量池填充约定
 
@@ -186,7 +186,7 @@ if (locked) woort_GC_sync_marking_unlock();
 
 `woort_CodeEnv_set_static_value()` 的写屏障有同样的要求。JIT（`woort_CodeEnv_jit`）、断点（`woort_CodeEnv_set_trap` / `clear_trap`）和二进制的保存 / 加载由运行时在内部持 CodeEnv 自己的互斥锁，调用方不需要再持任何锁。
 
-extern 函数/闭包的 `lib_name`/`func_name` 参数与 `woort_CodeEnv_set_const_record()` 对应：两者都提供时，`save_binary` 直接按登记名序列化（restore 时按名从库重解析），不再反查 dylib 运行时表。不需要序列化信息时传 `NULL`。
+extern 函数/闭包的 `lib_name`/`func_name` 参数与 `_woort_CodeEnv_set_const_record()` 对应：两者都提供时，`save_binary` 直接按登记名序列化（restore 时按名从库重解析），不再反查 dylib 运行时表。不需要序列化信息时传 `NULL`。
 
 ### 执行入口约定
 
@@ -436,7 +436,7 @@ VM 支持异步请求处理，通过 `m_check_request_mask`（原子）协调 GC
 | `SHRINK_STACK` | 请求收缩栈 |
 | `GC_MARK_FINISHED` | 标记阶段完成 |
 
-相关内部函数：`woort_VMRuntime_request_set/check/accept`、`woort_VMRuntime_hangup/wakeup`、`woort_VMRuntime_gc_checkpoint`。
+相关内部函数：`_woort_VMRuntime_request_set/check/accept`、`_woort_VMRuntime_hangup/wakeup`、`_woort_VMRuntime_gc_checkpoint`。
 
 ---
 
@@ -467,7 +467,7 @@ void woort_VMRuntime_print_backtrace(woort_VMRuntime* vm, size_t max_depth);  /*
 * `m_location_begin` / `m_location_end` 是 0 起始的 `[行, 列]`，`woort_VMRuntime_log_trace` 输出时加 1。
 * `m_callstack_offset_of_base` 是该帧基址到 `m_stack_end` 的距离，`vm->m_stack_end - m_callstack_offset_of_base` 即该帧的 `sb`（调试器据此读取指定帧的局部变量）。
 * `m_call_way` 是该帧的进入方式（`woort_CallWay`，定义于 `woort.h`）：`WOORT_CALL_WAY_NEAR` / `WOORT_CALL_WAY_FAR` 表示由脚本调用（同 / 不同代码环境），`WOORT_CALL_WAY_FROM_NATIVE` 表示由 native 函数或宿主进入。离栈顶不足 3 个槽的位置放不下完整的帧（VM 空闲时、宿主调起的顶层帧之外），那里的帧一律报 `WOORT_CALL_WAY_FROM_NATIVE`。
-* `log_trace` 只输出一帧的信息——`函数名 (文件:行:列)`、native 帧的 `函数名 (库名)`、只有函数名时的 `函数名`，查不到的为 `<unknown>`——不带缩进、`at` 与换行，版式由调用方拼接，例如 `woort_log("    at "); woort_VMRuntime_log_trace(&trace); woort_log("\n");`。
+* `log_trace` 只输出一帧的信息——`函数名 (文件:行:列)`、native 帧的 `函数名 (库名)`、只有函数名时的 `函数名`，查不到的为 `<unknown>`——不带缩进、`at` 与换行，版式由调用方拼接，例如 `_woort_log("    at "); woort_VMRuntime_log_trace(&trace); _woort_log("\n");`。
 * `print_backtrace` 先输出 `Backtrace:`，再逐帧输出 `    at ` 加该帧的信息；`max_depth` 是最多输出的帧数，0 表示不限，被截断时输出 `...`。
 
 **从 native 进入的帧**：宿主经 `woort_invoke` / `woort_spawn` 调起脚本，或 native 函数回调脚本时，建立的帧调用方式为 `WOORT_CALL_WAY_FROM_NATIVE`（见[栈布局](#栈布局)），trace 会照常穿过：
@@ -479,8 +479,8 @@ void woort_VMRuntime_print_backtrace(woort_VMRuntime* vm, size_t max_depth);  /*
 
 | 场合 | 输出 |
 |------|------|
-| panic（默认处理器，`woort_raise_panic_v`） | panic 消息与 C 侧位置（`Location:`，即 `woort_panic` 的调用点），随后是 `Trace:`；连续相同的帧折叠为 `... (repeated N times)` |
-| `woort_GC_shutdown` 时仍有 VM 未退出 | 每秒至多一次、且仅在存活 VM 数量变化时警告，输出至多 3 个 VM 各 4 帧，其余的帧与 VM 只给数量。每个 VM 以缩进 4 格的 `VM <地址> trace:` 起头，它的帧行缩进 8 格；`... (N more frames not shown)` 与帧行对齐，`... N more VM(s) not shown` 与 VM 标题对齐 |
+| panic（默认处理器，`_woort_raise_panic_v`） | panic 消息与 C 侧位置（`Location:`，即 `woort_panic` 的调用点），随后是 `Trace:`；连续相同的帧折叠为 `... (repeated N times)` |
+| `_woort_GC_shutdown` 时仍有 VM 未退出 | 每秒至多一次、且仅在存活 VM 数量变化时警告，输出至多 3 个 VM 各 4 帧，其余的帧与 VM 只给数量。每个 VM 以缩进 4 格的 `VM <地址> trace:` 起头，它的帧行缩进 8 格；`... (N more frames not shown)` 与帧行对齐，`... N more VM(s) not shown` 与 VM 标题对齐 |
 | GC 单元分配失败（`_woort_GCUnit_alloc_failed`） | `GC Allocate failed` 与至多 8 帧 |
 | 调试器 | `bt [depth]`（默认 32 帧）、`vm` / `list vm`（每个 VM 3 帧）：每帧输出 `#层号  函数 (文件:行:列)`，层号自栈顶 0 起算，即 `frame` 命令的 frameid；`bt` 另在层号前以 `>` 标出 `frame` 命令当前选中的帧。见 [subsystems.md](./subsystems.md) |
 | 脚本内建 `debug_trace_callstack(layer_count)` | 不打印；把各帧转成向量返回，每个元素为「函数名、文件名、位置」三项，位置是 `option<((起始行, 起始列), (结束行, 结束列))>`。`layer_count > 0` 时只取前 `layer_count` 层 |

@@ -1057,13 +1057,13 @@ static woort_api _touch_native(void)
          * 直到这一轮结束。同步触发会与本 VM 互相等待，所以不用。
          */
         const uint64_t before = _gc_cycles();
-        woort_mem_gc_trigger_gc(g_woort_mem_gc, true);
+        _woort_mem_gc_trigger_gc(g_woort_mem_gc, true);
 
         uint32_t waited = 0;
         while (_gc_cycles() == before && waited < 10000000)
         {
-            woort_VMRuntime_gc_checkpoint(woort_VMRuntime_current());
-            woort_thread_yield();
+            _woort_VMRuntime_gc_checkpoint(woort_VMRuntime_current());
+            _woort_thread_yield();
             ++waited;
         }
 

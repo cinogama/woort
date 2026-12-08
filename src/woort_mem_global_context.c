@@ -11,31 +11,31 @@ woort_mem_global_context.c
 
 woort_mem_GlobalContext g_woort_mem_global_context;
 
-void woort_mem_global_context_thread_entries_insert(
+void _woort_mem_global_context_thread_entries_insert(
     const woort_mem_ThreadContext* ctx)
 {
-    woort_spinlock_lock(
+    _woort_spinlock_lock(
         &g_woort_mem_global_context.m_thread_entries_mx);
     {
-        (void)woort_hashmap_insert(
+        (void)_woort_hashmap_insert(
             &g_woort_mem_global_context.m_thread_entries,
             &ctx, NULL);
     }
-    woort_spinlock_unlock(
+    _woort_spinlock_unlock(
         &g_woort_mem_global_context.m_thread_entries_mx);
 }
 
-void woort_mem_global_context_thread_entries_remove(
+void _woort_mem_global_context_thread_entries_remove(
     const woort_mem_ThreadContext* ctx)
 {
-    woort_spinlock_lock(
+    _woort_spinlock_lock(
         &g_woort_mem_global_context.m_thread_entries_mx);
     {
-        (void)woort_hashmap_remove(
+        (void)_woort_hashmap_remove(
             &g_woort_mem_global_context.m_thread_entries,
             &ctx);
     }
-    woort_spinlock_unlock(
+    _woort_spinlock_unlock(
         &g_woort_mem_global_context.m_thread_entries_mx);
 }
 
@@ -44,7 +44,7 @@ typedef struct _woort_mem_init_te_ctx
     woort_mem_GlobalPageCollection* gpc;
 } _woort_mem_init_te_ctx;
 
-WOORT_NODISCARD static bool _woort_mem_init_te_callback(
+WOORT_NODISCARD static bool _mem_init_te_callback(
     const void* key, void* value, void* user_data)
 {
     (void)value;
@@ -53,7 +53,7 @@ WOORT_NODISCARD static bool _woort_mem_init_te_callback(
     _woort_mem_init_te_ctx* ctx =
         (_woort_mem_init_te_ctx*)user_data;
 
-    woort_mem_tpc_init_manually(
+    _woort_mem_tpc_init_manually(
         &thread_ctx->m_thread_page_collection,
         ctx->gpc);
     return true;
@@ -64,7 +64,7 @@ typedef struct _woort_mem_shutdown_te_ctx
     int unused;
 } _woort_mem_shutdown_te_ctx;
 
-WOORT_NODISCARD static bool _woort_mem_shutdown_te_callback(
+WOORT_NODISCARD static bool _mem_shutdown_te_callback(
     const void* key, void* value, void* user_data)
 {
     (void)value;
@@ -72,7 +72,7 @@ WOORT_NODISCARD static bool _woort_mem_shutdown_te_callback(
     woort_mem_ThreadContext* thread_ctx =
         *(woort_mem_ThreadContext* const*)key;
 
-    woort_mem_tpc_shutdown_manually(
+    _woort_mem_tpc_shutdown_manually(
         &thread_ctx->m_thread_page_collection);
 
     /* reset tls ptr when global shutdown. */
@@ -81,63 +81,63 @@ WOORT_NODISCARD static bool _woort_mem_shutdown_te_callback(
     return true;
 }
 
-WOORT_NODISCARD bool woort_mem_global_context_init(size_t reserved_chunk_size)
+WOORT_NODISCARD bool _woort_mem_global_context_init(size_t reserved_chunk_size)
 {
     assert(NULL == woort_atomic_load_explicit(
         &g_woort_mem_global_context.m_all_page_list,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
 
-    if (!woort_mem_chunk_init(
+    if (!_woort_mem_chunk_init(
         &g_woort_mem_global_context.m_chunk, reserved_chunk_size))
     {
-        woort_mem_chunk_deinit(&g_woort_mem_global_context.m_chunk);
+        _woort_mem_chunk_deinit(&g_woort_mem_global_context.m_chunk);
         return false;
     }
 
-    woort_mem_gpc_init(
+    _woort_mem_gpc_init(
         &g_woort_mem_global_context.m_gpc,
         &g_woort_mem_global_context.m_chunk);
 
-    woort_spinlock_init(&g_woort_mem_global_context.m_thread_entries_mx);
-    woort_hashmap_init(
+    _woort_spinlock_init(&g_woort_mem_global_context.m_thread_entries_mx);
+    _woort_hashmap_init(
         &g_woort_mem_global_context.m_thread_entries,
         sizeof(woort_mem_ThreadContext*),
         0,
-        woort_util_ptr_hash,
-        woort_util_ptr_equal);
+        _woort_util_ptr_hash,
+        _woort_util_ptr_equal);
 
     return true;
 }
 
-void woort_mem_global_context_deinit(void)
+void _woort_mem_global_context_deinit(void)
 {
-    woort_spinlock_lock(
+    _woort_spinlock_lock(
         &g_woort_mem_global_context.m_thread_entries_mx);
     {
         _woort_mem_shutdown_te_ctx ctx = { .unused = 0 };
-        (void)woort_hashmap_foreach(
+        (void)_woort_hashmap_foreach(
             &g_woort_mem_global_context.m_thread_entries,
-            _woort_mem_shutdown_te_callback,
+            _mem_shutdown_te_callback,
             &ctx);
     }
-    woort_spinlock_unlock(
+    _woort_spinlock_unlock(
         &g_woort_mem_global_context.m_thread_entries_mx);
 
-    woort_mem_gpc_deinit(&g_woort_mem_global_context.m_gpc);
-    woort_mem_chunk_deinit(&g_woort_mem_global_context.m_chunk);
+    _woort_mem_gpc_deinit(&g_woort_mem_global_context.m_gpc);
+    _woort_mem_chunk_deinit(&g_woort_mem_global_context.m_chunk);
 
     woort_atomic_store_explicit(
         &g_woort_mem_global_context.m_all_page_list,
         NULL,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-    woort_hashmap_deinit(
+    _woort_hashmap_deinit(
         &g_woort_mem_global_context.m_thread_entries);
-    woort_spinlock_deinit(
+    _woort_spinlock_deinit(
         &g_woort_mem_global_context.m_thread_entries_mx);
 }
 
-void woort_mem_global_context_add_new_page_into_chain(
+void _woort_mem_global_context_add_new_page_into_chain(
     woort_mem_PageHead* page)
 {
     assert(woort_atomic_load_explicit(
@@ -149,10 +149,10 @@ void woort_mem_global_context_add_new_page_into_chain(
         false,
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
-    woort_mem_global_context_add_page_back_to_into_chain(page);
+    _woort_mem_global_context_add_page_back_to_into_chain(page);
 }
 
-void woort_mem_global_context_add_page_back_to_into_chain(
+void _woort_mem_global_context_add_page_back_to_into_chain(
     woort_mem_PageHead* page)
 {
     void* expected = woort_atomic_load_explicit(
@@ -172,9 +172,9 @@ void woort_mem_global_context_add_page_back_to_into_chain(
     }
 }
 
-WOORT_NODISCARD woort_mem_PageHead* woort_mem_global_context_allocate_huge_page(
+WOORT_NODISCARD woort_mem_PageHead* _woort_mem_global_context_allocate_huge_page(
     size_t size)
 {
-    return woort_mem_chunk_allocate_huge_page(
+    return _woort_mem_chunk_allocate_huge_page(
         &g_woort_mem_global_context.m_chunk, size);
 }

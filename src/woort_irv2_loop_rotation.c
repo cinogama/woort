@@ -151,9 +151,9 @@ WOORT_NODISCARD static int _uses_in_head(
 {
     int uses = head->m_term.m_a == value;
 
-    for (uint32_t k = 0; k < woort_vector_size(&head->m_ops) && uses >= 0; ++k)
+    for (uint32_t k = 0; k < _woort_vector_size(&head->m_ops) && uses >= 0; ++k)
     {
-        const int n = _woort_IRv2_count_reads((const woort_IRv2Op*)woort_vector_at(&head->m_ops, k),
+        const int n = _woort_IRv2_count_reads((const woort_IRv2Op*)_woort_vector_at(&head->m_ops, k),
             WOORT_IRv2_TERM_NONE, value, operands);
         uses = n < 0 ? -1 : uses + n;
     }
@@ -182,20 +182,20 @@ WOORT_NODISCARD static bool _mark_escaping_reads(
 {
     const woort_IRv2Function* const f = cfg->m_f;
 
-    (void)memset(escaping, 0, woort_vector_size(&f->m_blocks) * sizeof(bool));
+    (void)memset(escaping, 0, _woort_vector_size(&f->m_blocks) * sizeof(bool));
 
-    for (uint32_t i = 0; i < woort_vector_size(&f->m_blocks); ++i)
+    for (uint32_t i = 0; i < _woort_vector_size(&f->m_blocks); ++i)
     {
         if (!cfg->m_reach[i])
             continue;
 
         const woort_IRv2Block* const b = _woort_IRv2_block_at(f, i);
 
-        woort_vector_clear(operands);
+        _woort_vector_clear(operands);
         bool ok = true;
-        for (size_t k = 0; ok && k < woort_vector_size(&b->m_ops); ++k)
+        for (size_t k = 0; ok && k < _woort_vector_size(&b->m_ops); ++k)
         {
-            ok = _woort_IRv2_operands((const woort_IRv2Op*)woort_vector_at(&b->m_ops, k),
+            ok = _woort_IRv2_operands((const woort_IRv2Op*)_woort_vector_at(&b->m_ops, k),
                 WOORT_IRv2_TERM_NONE, operands);
         }
 
@@ -203,10 +203,10 @@ WOORT_NODISCARD static bool _mark_escaping_reads(
         if (!ok)
             return false;
 
-        for (size_t j = 0; j < woort_vector_size(operands); ++j)
+        for (size_t j = 0; j < _woort_vector_size(operands); ++j)
         {
             const woort_IRv2Value* const root =
-                *(const woort_IRv2Value* const*)woort_vector_at(operands, j);
+                *(const woort_IRv2Value* const*)_woort_vector_at(operands, j);
 
             if (root->m_kind == WOORT_IRv2_VALUE_VAR_REF && root->m_def_block != b)
                 escaping[root->m_def_block->m_index] = true;
@@ -239,9 +239,9 @@ WOORT_NODISCARD static int _rotatable(
     }
 
     int ok = 1;
-    for (uint32_t k = 0; ok == 1 && k < woort_vector_size(&head->m_ops); ++k)
+    for (uint32_t k = 0; ok == 1 && k < _woort_vector_size(&head->m_ops); ++k)
     {
-        const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&head->m_ops, k);
+        const woort_IRv2Op* const op = (const woort_IRv2Op*)_woort_vector_at(&head->m_ops, k);
         if (!_recomputable(op))
             return 0;
 
@@ -252,10 +252,10 @@ WOORT_NODISCARD static int _rotatable(
             return 0;
     }
 
-    for (size_t k = 0; ok == 1 && k < woort_vector_size(&head->m_params); ++k)
+    for (size_t k = 0; ok == 1 && k < _woort_vector_size(&head->m_params); ++k)
     {
         const woort_IRv2Value* const param =
-            *(const woort_IRv2Value* const*)woort_vector_at(&head->m_params, k);
+            *(const woort_IRv2Value* const*)_woort_vector_at(&head->m_params, k);
 
         const int uses = _uses_in_head(head, param, operands);
         if (uses < 0)
@@ -272,7 +272,7 @@ WOORT_NODISCARD static bool _rotate(
     woort_IRv2Block* head,
     woort_IRv2Block* latch)
 {
-    const size_t count = woort_vector_size(&head->m_ops);
+    const size_t count = _woort_vector_size(&head->m_ops);
     const size_t arg_count = (size_t)head->m_term.m_argc + head->m_term.m_argc2;
 
     /* 拷贝的结果，之后是两边上映射过的实参 */
@@ -305,7 +305,7 @@ WOORT_NODISCARD static bool _rotate(
         ok = ok && copies[k] != NULL;
 
         if (ok)
-            ((woort_IRv2Op*)woort_vector_at(&latch->m_ops, copies[k]->m_def_op))->m_srcloc = ops[k].m_srcloc;
+            ((woort_IRv2Op*)_woort_vector_at(&latch->m_ops, copies[k]->m_def_op))->m_srcloc = ops[k].m_srcloc;
     }
 
     const woort_IRv2Value* const cond = ok ? _at_latch(&r, head->m_term.m_a) : NULL;
@@ -341,10 +341,10 @@ WOORT_NODISCARD static int _rotate_loops(
     const woort_IRv2Function* f,
     _woort_IRv2Cfg* cfg)
 {
-    const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t blocks = (uint32_t)_woort_vector_size(&f->m_blocks);
 
     woort_Vector operands;
-    woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
+    _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     /*
      * 各块里创建、却在块外使用的变量读取。旋转只在尾块里新建读取，它们都用在尾块里，
@@ -430,7 +430,7 @@ WOORT_NODISCARD static int _rotate_loops(
     free(latches);
     free(start);
     free(escaping);
-    woort_vector_deinit(&operands);
+    _woort_vector_deinit(&operands);
     return result;
 }
 

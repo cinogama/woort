@@ -981,7 +981,7 @@ WOORT_LIB_API void woort_import_value(
  *        JIT-compile it, and invoke it.
  *
  * When @p jit is true, the code environment is JIT-compiled via
- * woort_JIT_compile_env() before invocation. Reserves a stack slot,
+ * _woort_JIT_compile_env() before invocation. Reserves a stack slot,
  * loads the extern constant named WOORT_DEFAULT_ENTRY ("@entry"), and
  * invokes it.
  *

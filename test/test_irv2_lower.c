@@ -103,7 +103,7 @@ static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, _Fn*
         g_text_length = 0;
         g_text[0] = '\0';
 
-        const woort_Bytecode* const next = woort_disassembly(p, &_text_callback);
+        const woort_Bytecode* const next = _woort_disassembly(p, &_text_callback);
 
         _Ins* const ins = &fn->m_ins[fn->m_count++];
         ins->m_code = p;
@@ -276,10 +276,10 @@ static void _compile(_Build build, _Module* m)
         return;
     }
 
-    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_functions); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&m->m_compiler->m_functions); ++i)
     {
         const woort_IRv2Function* const f =
-            *(const woort_IRv2Function* const*)woort_vector_at(&m->m_compiler->m_functions, i);
+            *(const woort_IRv2Function* const*)_woort_vector_at(&m->m_compiler->m_functions, i);
 
         if (m->m_count == MAX_FUNCTIONS)
         {
@@ -2388,17 +2388,17 @@ static void _check_debug(void)
         static const char* const names[2] = { "i", "acc" };
         const woort_Vector* const records = &main->m_function->m_lir->m_local_var_records;
 
-        if (woort_vector_size(records) != 2)
+        if (_woort_vector_size(records) != 2)
             _fail("debug(main): %u variables recorded for the debugger, expected 2",
-                (unsigned)woort_vector_size(records));
+                (unsigned)_woort_vector_size(records));
 
         for (size_t k = 0; k < 2; ++k)
         {
             size_t matches = 0;
-            for (size_t j = 0; j < woort_vector_size(records); ++j)
+            for (size_t j = 0; j < _woort_vector_size(records); ++j)
             {
                 const woort_LocalVarRecord* const record =
-                    (const woort_LocalVarRecord*)woort_vector_at(records, j);
+                    (const woort_LocalVarRecord*)_woort_vector_at(records, j);
                 if (strcmp(record->m_name, names[k]) != 0)
                     continue;
 
@@ -2438,9 +2438,9 @@ static void _check_debug(void)
         _check_reserves(plain, 1, 0, 0);
         _simulate_all(&ssa);
 
-        if (woort_vector_size(&plain->m_function->m_lir->m_local_var_records) != 0)
+        if (_woort_vector_size(&plain->m_function->m_lir->m_local_var_records) != 0)
             _fail("debug(main, ssa): %u variables recorded for the debugger, expected 0",
-                (unsigned)woort_vector_size(&plain->m_function->m_lir->m_local_var_records));
+                (unsigned)_woort_vector_size(&plain->m_function->m_lir->m_local_var_records));
     }
 
     _dispose(&ssa);
@@ -2517,15 +2517,15 @@ static void _check_debug_home(void)
 
         const woort_Vector* const records = &main->m_function->m_lir->m_local_var_records;
 
-        if (woort_vector_size(records) != 1)
+        if (_woort_vector_size(records) != 1)
         {
             _fail("debug home(main): %u variables recorded for the debugger, expected 1",
-                (unsigned)woort_vector_size(records));
+                (unsigned)_woort_vector_size(records));
         }
         else
         {
             const woort_LocalVarRecord* const record =
-                (const woort_LocalVarRecord*)woort_vector_at(records, 0);
+                (const woort_LocalVarRecord*)_woort_vector_at(records, 0);
             const int32_t home = record->m_ir_value->m_assigned_stack_offset;
 
             size_t stores = 0;   /* 写进变量的槽的装载（v = g 读出来的全局槽，与 v = 2 的常量） */

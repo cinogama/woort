@@ -16,18 +16,18 @@ typedef struct woort_Spinlock
 } woort_Spinlock;
 
 /* Initialize a spinlock. */
-void woort_spinlock_init(woort_Spinlock* lock);
-void woort_spinlock_deinit(const woort_Spinlock* lock);
+void _woort_spinlock_init(woort_Spinlock* lock);
+void _woort_spinlock_deinit(const woort_Spinlock* lock);
 
 /* Acquire the spinlock (blocking). */
-void woort_spinlock_lock(woort_Spinlock* lock);
+void _woort_spinlock_lock(woort_Spinlock* lock);
 
 /* Try to acquire the spinlock (non-blocking).
    Returns true if the lock was acquired, false otherwise. */
-WOORT_NODISCARD bool woort_spinlock_trylock(woort_Spinlock* lock);
+WOORT_NODISCARD bool _woort_spinlock_trylock(woort_Spinlock* lock);
 
 /* Release the spinlock. */
-void woort_spinlock_unlock(woort_Spinlock* lock);
+void _woort_spinlock_unlock(woort_Spinlock* lock);
 
 /* Bit 31 (0x80000000): Write lock indicator - set when a writer holds or waits for the lock
    Bits 0-30: Reader count - number of readers currently holding the lock
@@ -42,27 +42,27 @@ typedef struct woort_RWSpinlock
 } woort_RWSpinlock;
 
 /* Initialize a read-write spinlock. */
-void woort_rwspinlock_init(woort_RWSpinlock* lock);
-void woort_rwspinlock_deinit(const woort_RWSpinlock* lock);
+void _woort_rwspinlock_init(woort_RWSpinlock* lock);
+void _woort_rwspinlock_deinit(const woort_RWSpinlock* lock);
 
 /* Acquire read lock (blocking).
    Multiple readers can hold the lock simultaneously. */
-void woort_rwspinlock_read_lock(woort_RWSpinlock* lock);
+void _woort_rwspinlock_read_lock(woort_RWSpinlock* lock);
 
 /* Try to acquire read lock (non-blocking).
    Returns true if the lock was acquired, false otherwise. */
-WOORT_NODISCARD bool woort_rwspinlock_try_read_lock(woort_RWSpinlock* lock);
+WOORT_NODISCARD bool _woort_rwspinlock_try_read_lock(woort_RWSpinlock* lock);
 
 /* Release read lock. */
-void woort_rwspinlock_read_unlock(woort_RWSpinlock* lock);
+void _woort_rwspinlock_read_unlock(woort_RWSpinlock* lock);
 
 /* Acquire write lock (blocking).
    Only one writer can hold the lock, and no readers can hold it. */
-void woort_rwspinlock_write_lock(woort_RWSpinlock* lock);
+void _woort_rwspinlock_write_lock(woort_RWSpinlock* lock);
 
 /* Try to acquire write lock (non-blocking).
    Returns true if the lock was acquired, false otherwise. */
-WOORT_NODISCARD bool woort_rwspinlock_try_write_lock(woort_RWSpinlock* lock);
+WOORT_NODISCARD bool _woort_rwspinlock_try_write_lock(woort_RWSpinlock* lock);
 
 /* Release write lock. */
-void woort_rwspinlock_write_unlock(woort_RWSpinlock* lock);
+void _woort_rwspinlock_write_unlock(woort_RWSpinlock* lock);

@@ -29,40 +29,40 @@ WOORT_NODISCARD static inline struct woort_BoxedExValue* _woort_boxed_to_exvalue
     return (struct woort_BoxedExValue*)(uintptr_t)val;
 }
 
-WOORT_NODISCARD woort_DynBox woort_DynBox_box_real(woort_Real val);
-WOORT_NODISCARD woort_DynBox woort_DynBox_box_int(woort_Int val);
-WOORT_NODISCARD woort_DynBox woort_DynBox_box_bool(bool val);
-WOORT_NODISCARD woort_DynBox woort_DynBox_box(woort_Value val, woort_BoxValueType type);
+WOORT_NODISCARD woort_DynBox _woort_DynBox_box_real(woort_Real val);
+WOORT_NODISCARD woort_DynBox _woort_DynBox_box_int(woort_Int val);
+WOORT_NODISCARD woort_DynBox _woort_DynBox_box_bool(bool val);
+WOORT_NODISCARD woort_DynBox _woort_DynBox_box(woort_Value val, woort_BoxValueType type);
 
 /* ======================================================================
  * 带混合写屏障的装箱函数：用于向 GC 管理的内存中写入装箱值
  * ====================================================================== */
 
-void woort_DynBox_box_real_with_barrier(woort_DynBox* dst, woort_Real val);
-void woort_DynBox_box_int_with_barrier(woort_DynBox* dst, woort_Int val);
-void woort_DynBox_box_bool_with_barrier(woort_DynBox* dst, bool val);
-void woort_DynBox_box_with_barrier(woort_DynBox* dst, woort_Value val, woort_BoxValueType type);
+void _woort_DynBox_box_real_with_barrier(woort_DynBox* dst, woort_Real val);
+void _woort_DynBox_box_int_with_barrier(woort_DynBox* dst, woort_Int val);
+void _woort_DynBox_box_bool_with_barrier(woort_DynBox* dst, bool val);
+void _woort_DynBox_box_with_barrier(woort_DynBox* dst, woort_Value val, woort_BoxValueType type);
 
-WOORT_NODISCARD bool woort_DynBox_check(
+WOORT_NODISCARD bool _woort_DynBox_check(
     woort_DynBox val,
     woort_BoxValueType /* != WOORT_BOX_VALUE_TYPE_GCUNIT */ type);
 
-WOORT_NODISCARD bool woort_DynBox_unbox(
+WOORT_NODISCARD bool _woort_DynBox_unbox(
     woort_DynBox val,
     woort_BoxValueType /* != WOORT_BOX_VALUE_TYPE_GCUNIT */ type,
     woort_Value* out_val);
 
-void woort_DynBox_unbox_no_check(
+void _woort_DynBox_unbox_no_check(
     woort_DynBox val,
     woort_Value* out_val);
 
 WOORT_NODISCARD woort_BoxValueType
-woort_DynBox_unbox_no_check_and_get_type(
+_woort_DynBox_unbox_no_check_and_get_type(
     woort_DynBox val,
     woort_Value* out_val);
 
-WOORT_NODISCARD size_t woort_DynBox_hash(woort_DynBox val);
-WOORT_NODISCARD bool woort_DynBox_equal(woort_DynBox a, woort_DynBox b);
+WOORT_NODISCARD size_t _woort_DynBox_hash(woort_DynBox val);
+WOORT_NODISCARD bool _woort_DynBox_equal(woort_DynBox a, woort_DynBox b);
 
 WOORT_NODISCARD woort_DynBox _woort_DynBox_make_dup_boxed(woort_DynBox v_m_s_to_dup);
 
@@ -85,10 +85,10 @@ extern const woort_GCUnitProxy WOORT_EX_BOX_PROXY;
  * 类型特化的比较函数：避免装箱分配
  * ====================================================================== */
 
-WOORT_NODISCARD bool woort_DynBox_equal_int(woort_DynBox boxed_key, woort_Int int_key);
-WOORT_NODISCARD bool woort_DynBox_equal_real(woort_DynBox boxed_key, woort_Real real_key);
-WOORT_NODISCARD bool woort_DynBox_equal_bool(woort_DynBox boxed_key, bool bool_key);
-WOORT_NODISCARD bool woort_DynBox_equal_gcunit(woort_DynBox boxed_key, /* OPTIONAL */ const woort_GCUnit* gcunit_key);
-WOORT_NODISCARD bool woort_DynBox_equal_string(woort_DynBox boxed_key, const char* str, size_t len);
+WOORT_NODISCARD bool _woort_DynBox_equal_int(woort_DynBox boxed_key, woort_Int int_key);
+WOORT_NODISCARD bool _woort_DynBox_equal_real(woort_DynBox boxed_key, woort_Real real_key);
+WOORT_NODISCARD bool _woort_DynBox_equal_bool(woort_DynBox boxed_key, bool bool_key);
+WOORT_NODISCARD bool _woort_DynBox_equal_gcunit(woort_DynBox boxed_key, /* OPTIONAL */ const woort_GCUnit* gcunit_key);
+WOORT_NODISCARD bool _woort_DynBox_equal_string(woort_DynBox boxed_key, const char* str, size_t len);
 
-WOORT_NODISCARD bool woort_DynBox_debug_check_is_valid(woort_DynBox may_not_a_valid_box);
+WOORT_NODISCARD bool _woort_DynBox_debug_check_is_valid(woort_DynBox may_not_a_valid_box);

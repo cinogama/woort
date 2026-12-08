@@ -25,7 +25,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Block* _woort_IRv2_successor(
     const woort_IRv2Block* b,
     uint32_t n)
 {
-    const uint32_t once_count = (uint32_t)woort_vector_size(&b->m_ops);
+    const uint32_t once_count = (uint32_t)_woort_vector_size(&b->m_ops);
 
     for (uint32_t i = 0; i < once_count; ++i)
     {
@@ -64,7 +64,7 @@ WOORT_NODISCARD uint32_t _woort_IRv2_reach(
     uint32_t reachable = 0;
     size_t depth = 0;
 
-    memset(reach, 0, woort_vector_size(&f->m_blocks) * sizeof(bool));
+    memset(reach, 0, _woort_vector_size(&f->m_blocks) * sizeof(bool));
 
     scratch[depth++] = _woort_IRv2_block_at(f, 0);
     reach[0] = true;
@@ -104,7 +104,7 @@ WOORT_NODISCARD uint32_t _woort_IRv2_reverse_postorder(
 
     } _Frame;
 
-    const uint32_t count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t count = (uint32_t)_woort_vector_size(&f->m_blocks);
     if (count == 0)
         return 0;
 
@@ -130,7 +130,7 @@ WOORT_NODISCARD uint32_t _woort_IRv2_reverse_postorder(
             const woort_IRv2Block* const b = _woort_IRv2_block_at(f, frame->m_block);
 
             const woort_IRv2Block* target = NULL;
-            while (frame->m_next < (uint32_t)woort_vector_size(&b->m_ops) + 2)
+            while (frame->m_next < (uint32_t)_woort_vector_size(&b->m_ops) + 2)
             {
                 const woort_IRv2Block* const candidate = _woort_IRv2_successor(b, frame->m_next++);
                 if (candidate != NULL)
@@ -180,7 +180,7 @@ WOORT_NODISCARD bool _woort_IRv2_dominators(
     uint32_t reachable,
     int32_t* idom)
 {
-    const uint32_t count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t count = (uint32_t)_woort_vector_size(&f->m_blocks);
 
     /* 每块的入边数：同一个前驱的两条边各算一条 */
     uint32_t* const degree = (uint32_t*)calloc((size_t)count + 1, sizeof(uint32_t));
@@ -330,7 +330,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_reset(
     _woort_IRv2Cfg* cfg,
     const woort_IRv2Function* f)
 {
-    const uint32_t count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t count = (uint32_t)_woort_vector_size(&f->m_blocks);
 
     cfg->m_f = f;
     cfg->m_valid = 0;
@@ -429,14 +429,14 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Function* _next_callee(
     uint32_t* block,
     uint32_t* op)
 {
-    const uint32_t count = (uint32_t)woort_vector_size(&f->m_blocks);
+    const uint32_t count = (uint32_t)_woort_vector_size(&f->m_blocks);
     for (uint32_t i = *block; i < count; ++i, *op = 0)
     {
         if (!reach[i])
             continue;
 
         const woort_IRv2Block* const b = _woort_IRv2_block_at(f, i);
-        const uint32_t ops = (uint32_t)woort_vector_size(&b->m_ops);
+        const uint32_t ops = (uint32_t)_woort_vector_size(&b->m_ops);
         for (uint32_t k = *op; k < ops; ++k)
         {
             const woort_IRv2Op* const instruction = _woort_IRv2_op_at(b, k);
@@ -466,7 +466,7 @@ WOORT_NODISCARD bool _woort_IRv2_callgraph(
 
     } _Frame;
 
-    const uint32_t count = (uint32_t)woort_vector_size(&c->m_functions);
+    const uint32_t count = (uint32_t)_woort_vector_size(&c->m_functions);
 
     memset(g, 0, sizeof(*g));
     g->m_count = count;
@@ -486,7 +486,7 @@ WOORT_NODISCARD bool _woort_IRv2_callgraph(
     /* 可达位图：各函数的依次排在一块存储里；scratch 是遍历栈（总块数大小，对所有函数都够用） */
     size_t total_blocks = 1;
     for (uint32_t i = 0; i < count; ++i)
-        total_blocks += woort_vector_size(&(*(woort_IRv2Function* const*)woort_vector_at(&c->m_functions, i))->m_blocks);
+        total_blocks += _woort_vector_size(&(*(woort_IRv2Function* const*)_woort_vector_at(&c->m_functions, i))->m_blocks);
 
     bool* const storage = (bool*)calloc(total_blocks, 1);
     bool* cursor_storage = storage;
@@ -500,10 +500,10 @@ WOORT_NODISCARD bool _woort_IRv2_callgraph(
     /* 各函数的可达块：算一次，建图期间函数体不变 */
     for (uint32_t i = 0; ok && i < count; ++i)
     {
-        woort_IRv2Function* const f = *(woort_IRv2Function* const*)woort_vector_at(&c->m_functions, i);
+        woort_IRv2Function* const f = *(woort_IRv2Function* const*)_woort_vector_at(&c->m_functions, i);
 
         reach[i] = cursor_storage;
-        cursor_storage += woort_vector_size(&f->m_blocks);
+        cursor_storage += _woort_vector_size(&f->m_blocks);
 
         _woort_IRv2_reindex_blocks(f);
         (void)_woort_IRv2_reach(f, reach[i], scratch);
@@ -534,7 +534,7 @@ WOORT_NODISCARD bool _woort_IRv2_callgraph(
                 _Frame* const frame = &frames[depth - 1];
                 const uint32_t a = frame->m_function;
                 const woort_IRv2Function* const f =
-                    *(const woort_IRv2Function* const*)woort_vector_at(&c->m_functions, a);
+                    *(const woort_IRv2Function* const*)_woort_vector_at(&c->m_functions, a);
 
                 const woort_IRv2Function* const callee =
                     _next_callee(f, reach[a], &frame->m_block, &frame->m_op);

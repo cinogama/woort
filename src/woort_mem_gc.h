@@ -86,7 +86,7 @@ typedef struct woort_mem_GC
 
 extern woort_mem_GC* g_woort_mem_gc;
 
-WOORT_NODISCARD woort_mem_GC* woort_mem_gc_create(
+WOORT_NODISCARD woort_mem_GC* _woort_mem_gc_create(
     size_t worker_count,
     void (*callback_for_marking_root)(void),
     void (*callback_stop_marking)(void),
@@ -95,19 +95,19 @@ WOORT_NODISCARD woort_mem_GC* woort_mem_gc_create(
     void (*user_free_callback)(void*),
     void (*main_entry_callback)(void),
     void (*worker_entry_callback)(void));
-void woort_mem_gc_destroy(woort_mem_GC* self);
+void _woort_mem_gc_destroy(woort_mem_GC* self);
 
-void woort_mem_gc_trigger_gc(woort_mem_GC* self, bool async);
+void _woort_mem_gc_trigger_gc(woort_mem_GC* self, bool async);
 
-void woort_mem_gc_register_root_unit_head(
+void _woort_mem_gc_register_root_unit_head(
     woort_mem_GC* self, const woort_mem_UnitHead* unit_head);
-void woort_mem_gc_unregister_root_unit_head(
+void _woort_mem_gc_unregister_root_unit_head(
     woort_mem_GC* self, const woort_mem_UnitHead* unit_head);
 
-void woort_mem_gc_mark_root_unit_to_gray(
+void _woort_mem_gc_mark_root_unit_to_gray(
     woort_mem_GC* self, woort_mem_UnitHead* unit_head);
-WOORT_NODISCARD woort_mem_GCWorker* woort_mem_gc_fetch_thread_worker(woort_mem_GC* self);
+WOORT_NODISCARD woort_mem_GCWorker* _woort_mem_gc_fetch_thread_worker(woort_mem_GC* self);
 
 /* GCWorker methods */
-void woort_mem_gcworker_mark_unit_to_gray(
+void _woort_mem_gcworker_mark_unit_to_gray(
     woort_mem_GCWorker* self, woort_mem_UnitHead* unit_head);

@@ -16,17 +16,17 @@ static void* _observed_at(const woort_Vector* vector, size_t index)
 {
     if (vector == g_watched_edges)
         ++g_edge_reads;
-    return woort_vector_at(vector, index);
+    return _woort_vector_at(vector, index);
 }
 
 /* 直接测试插槽里的私有谓词，不给生产代码加测试钩子。 */
-#define woort_vector_at _observed_at
+#define _woort_vector_at _observed_at
 #define _woort_IRv2_hoist_begin _test_hoist_begin
 #define _woort_IRv2_hoist_plan _test_hoist_plan
 #include "../src/woort_irv2_copy_hoisting.c"
 #undef _woort_IRv2_hoist_plan
 #undef _woort_IRv2_hoist_begin
-#undef woort_vector_at
+#undef _woort_vector_at
 
 static bool _check(
     const char* name,

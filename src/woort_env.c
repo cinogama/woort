@@ -52,7 +52,7 @@
  * only in which wchar_t is substituted on Ctrl+C (ERROR_OPERATION_ABORTED).
  */
 
-WOORT_NODISCARD static int _woort_console_is_console_handle(void)
+WOORT_NODISCARD static int _console_is_console_handle(void)
 {
     HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
     return (GetFileType(hin) == FILE_TYPE_CHAR) ? 1 : 0;
@@ -62,7 +62,7 @@ WOORT_NODISCARD static int _woort_console_is_console_handle(void)
  * buffer (*pbuf / *pcap / *plen / *ppos).  ctrlc_sub is delivered in
  * place of a real character when Ctrl+C interrupts the read.
  * Returns 1 if bytes became available, 0 on EOF / unrecoverable error. */
-WOORT_NODISCARD static int _woort_console_refill(
+WOORT_NODISCARD static int _console_refill(
     char** pbuf, size_t* pcap, size_t* plen, size_t* ppos,
     wchar_t ctrlc_sub)
 {
@@ -128,9 +128,9 @@ WOORT_NODISCARD const char* woort_env_locale_name(void)
 
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
 /* Reset console-input static state; defined near the conin impl below. */
-static void woort_conin_reset(void);
+static void _conin_reset(void);
 /* Reset the raw console byte-stream static state (woort_console_getc). */
-static void woort_raw_reset(void);
+static void _raw_reset(void);
 #endif
 
 /* ================================================================
@@ -166,8 +166,8 @@ void _woort_env_bootup(void)
 void _woort_env_shutdown(void)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
-    woort_conin_reset();
-    woort_raw_reset();
+    _conin_reset();
+    _raw_reset();
 #else
     /* Nothing to clean up currently. */
 #endif
@@ -369,7 +369,7 @@ void woort_free(/* OPTIONAL */ void* buf)
 }
 
 /* ================================================================
- * woort_conin_getc / woort_conin_ungetc / woort_conin_readline
+ * _woort_conin_getc / _woort_conin_ungetc / _woort_conin_readline
  *
  * Internal UTF-8 console input byte stream for the built-in input
  * functions. A real Windows console is read with ReadConsoleW (UTF-16)
@@ -391,9 +391,9 @@ static int    g_conin_ungot  = EOF;    /* 1-deep ungetc slot    */
 static int    g_conin_is_console = -1; /* lazy: -1 unknown, 0/1 */
 
 /* Ctrl+C in the conin stream behaves like an empty line. */
-WOORT_NODISCARD static int woort_conin_refill(void)
+WOORT_NODISCARD static int _conin_refill(void)
 {
-    return _woort_console_refill(
+    return _console_refill(
         &g_conin_u8buf, &g_conin_u8cap, &g_conin_u8len, &g_conin_u8pos,
         L'\n');
 }
@@ -401,7 +401,7 @@ WOORT_NODISCARD static int woort_conin_refill(void)
 /* Free and re-initialize the console-input statics so a subsequent
  * _woort_env_bootup within the same process starts from a clean slate
  * (no leaked buffer, no leftover bytes, console-ness re-detected). */
-static void woort_conin_reset(void)
+static void _conin_reset(void)
 {
     free(g_conin_u8buf);
     g_conin_u8buf      = NULL;
@@ -414,7 +414,7 @@ static void woort_conin_reset(void)
 
 #endif /* WOORT_PLATFORM_OS_WINDOWS */
 
-WOORT_NODISCARD int woort_conin_getc(void)
+WOORT_NODISCARD int _woort_conin_getc(void)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
     if (g_conin_ungot != EOF)
@@ -425,13 +425,13 @@ WOORT_NODISCARD int woort_conin_getc(void)
     }
 
     if (g_conin_is_console < 0)
-        g_conin_is_console = _woort_console_is_console_handle();
+        g_conin_is_console = _console_is_console_handle();
 
     if (g_conin_is_console)
     {
         if (g_conin_u8pos >= g_conin_u8len)
         {
-            if (!woort_conin_refill())
+            if (!_conin_refill())
                 return EOF;
         }
         return (unsigned char)g_conin_u8buf[g_conin_u8pos++];
@@ -441,14 +441,14 @@ WOORT_NODISCARD int woort_conin_getc(void)
     return getchar();
 }
 
-WOORT_NODISCARD int woort_conin_ungetc(int ch)
+WOORT_NODISCARD int _woort_conin_ungetc(int ch)
 {
     if (ch == EOF)
         return EOF;
 
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
     if (g_conin_is_console < 0)
-        g_conin_is_console = _woort_console_is_console_handle();
+        g_conin_is_console = _console_is_console_handle();
 
     if (g_conin_is_console)
     {
@@ -459,7 +459,7 @@ WOORT_NODISCARD int woort_conin_ungetc(int ch)
     return ungetc(ch, stdin);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ char* woort_conin_readline(size_t* out_len)
+WOORT_NODISCARD /* OPTIONAL */ char* _woort_conin_readline(size_t* out_len)
 {
     char*  buf = NULL;
     size_t len = 0;
@@ -468,7 +468,7 @@ WOORT_NODISCARD /* OPTIONAL */ char* woort_conin_readline(size_t* out_len)
 
     for (;;)
     {
-        c = woort_conin_getc();
+        c = _woort_conin_getc();
         if (c == EOF)
         {
             if (len == 0)
@@ -572,14 +572,14 @@ static size_t g_raw_u8pos      = 0;     /* next byte to serve          */
 static int    g_raw_is_console = -1;    /* lazy: -1 unknown, 0/1       */
 
 /* Ctrl+C in the raw stream delivers ETX (0x03) for key decoders. */
-WOORT_NODISCARD static int woort_raw_refill(void)
+WOORT_NODISCARD static int _raw_refill(void)
 {
-    return _woort_console_refill(
+    return _console_refill(
         &g_raw_u8buf, &g_raw_u8cap, &g_raw_u8len, &g_raw_u8pos,
         L'\x03');
 }
 
-static void woort_raw_reset(void)
+static void _raw_reset(void)
 {
     free(g_raw_u8buf);
     g_raw_u8buf      = NULL;
@@ -605,13 +605,13 @@ WOORT_NODISCARD int woort_console_getc(void)
     }
 
     if (g_raw_is_console < 0)
-        g_raw_is_console = _woort_console_is_console_handle();
+        g_raw_is_console = _console_is_console_handle();
 
     if (g_raw_is_console)
     {
         if (g_raw_u8pos >= g_raw_u8len)
         {
-            if (!woort_raw_refill())
+            if (!_raw_refill())
                 return EOF;
         }
         return (unsigned char)g_raw_u8buf[g_raw_u8pos++];
@@ -652,7 +652,7 @@ WOORT_NODISCARD int woort_console_ungetc(int ch)
 
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
     if (g_raw_is_console < 0)
-        g_raw_is_console = _woort_console_is_console_handle();
+        g_raw_is_console = _console_is_console_handle();
 
     if (g_raw_is_console)
     {

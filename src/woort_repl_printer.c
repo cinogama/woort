@@ -32,7 +32,7 @@ WOORT_NODISCARD bool woort_REPLPrinter_create(
         return false;
     }
 
-    woort_vector_init(&instance->m_print_buffer, sizeof(char));
+    _woort_vector_init(&instance->m_print_buffer, sizeof(char));
     instance->m_print_callback = callback;
     instance->m_print_callback_param = param;
 
@@ -43,22 +43,22 @@ WOORT_NODISCARD bool woort_REPLPrinter_create(
 
 void woort_REPLPrinter_destroy(woort_REPLPrinter* printer)
 {
-    woort_vector_deinit(&printer->m_print_buffer);
+    _woort_vector_deinit(&printer->m_print_buffer);
     free(printer);
 }
 
-WOORT_NODISCARD bool woort_REPLPrinter_print_mixed(
+WOORT_NODISCARD bool _woort_REPLPrinter_print_mixed(
     woort_REPLPrinter* printer, woort_DynBox boxed)
 {
     woort_HashMap visited_set;
-    woort_hashmap_init(
+    _woort_hashmap_init(
         &visited_set,
         sizeof(const woort_GCUnit*),
         0,
-        woort_util_ptr_hash,
-        woort_util_ptr_equal);
+        _woort_util_ptr_hash,
+        _woort_util_ptr_equal);
 
-    const size_t origin_buf_len = woort_vector_size(&printer->m_print_buffer);
+    const size_t origin_buf_len = _woort_vector_size(&printer->m_print_buffer);
     if (!_woort_serialize_dynbox_to_buf(
         boxed,
         &printer->m_print_buffer,
@@ -66,27 +66,27 @@ WOORT_NODISCARD bool woort_REPLPrinter_print_mixed(
         0,
         WOORT_SERIALIZE_FLAG_NONE))
     {
-        woort_hashmap_deinit(&visited_set);
-        (void)woort_vector_resize(&printer->m_print_buffer, origin_buf_len);
+        _woort_hashmap_deinit(&visited_set);
+        (void)_woort_vector_resize(&printer->m_print_buffer, origin_buf_len);
         return false;
     }
 
-    woort_hashmap_deinit(&visited_set);
+    _woort_hashmap_deinit(&visited_set);
     return true;
 }
 
-WOORT_NODISCARD bool woort_REPLPrinter_print_debug(
+WOORT_NODISCARD bool _woort_REPLPrinter_print_debug(
     woort_REPLPrinter* printer, woort_DynBox boxed)
 {
     woort_HashMap visited_set;
-    woort_hashmap_init(
+    _woort_hashmap_init(
         &visited_set,
         sizeof(const woort_GCUnit*),
         0,
-        woort_util_ptr_hash,
-        woort_util_ptr_equal);
+        _woort_util_ptr_hash,
+        _woort_util_ptr_equal);
 
-    const size_t origin_buf_len = woort_vector_size(&printer->m_print_buffer);
+    const size_t origin_buf_len = _woort_vector_size(&printer->m_print_buffer);
     if (!_woort_serialize_dynbox_to_buf_for_debug(
         boxed,
         &printer->m_print_buffer,
@@ -94,22 +94,22 @@ WOORT_NODISCARD bool woort_REPLPrinter_print_debug(
         0,
         false))
     {
-        woort_hashmap_deinit(&visited_set);
-        (void)woort_vector_resize(&printer->m_print_buffer, origin_buf_len);
+        _woort_hashmap_deinit(&visited_set);
+        (void)_woort_vector_resize(&printer->m_print_buffer, origin_buf_len);
         return false;
     }
 
-    woort_hashmap_deinit(&visited_set);
+    _woort_hashmap_deinit(&visited_set);
     return true;
 }
 
-WOORT_NODISCARD bool woort_REPLPrinter_print_string(
+WOORT_NODISCARD bool _woort_REPLPrinter_print_string(
     woort_REPLPrinter* printer, const char* str)
 {
     const size_t str_len = strlen(str);
 
-    const size_t origin_buf_len = woort_vector_size(&printer->m_print_buffer);
-    if (!woort_vector_resize(&printer->m_print_buffer, origin_buf_len + str_len))
+    const size_t origin_buf_len = _woort_vector_size(&printer->m_print_buffer);
+    if (!_woort_vector_resize(&printer->m_print_buffer, origin_buf_len + str_len))
         return false;
 
     memcpy(
@@ -123,11 +123,11 @@ WOORT_NODISCARD bool woort_REPLPrinter_print_string(
 WOORT_NODISCARD woort_REPLPrinter_FlushResult woort_REPLPrinter_flush(
     woort_REPLPrinter* printer)
 {
-    if (woort_vector_size(&printer->m_print_buffer) == 0)
+    if (_woort_vector_size(&printer->m_print_buffer) == 0)
         return WOORT_REPL_PRINTER_FLUSH_NOTHING;
 
     const char zero = '\0';
-    if (!woort_vector_push_back(&printer->m_print_buffer, 1, &zero))
+    if (!_woort_vector_push_back(&printer->m_print_buffer, 1, &zero))
         return WOORT_REPL_PRINTER_FLUSH_FAILED;
 
     if (printer->m_print_callback == NULL)
@@ -139,11 +139,11 @@ WOORT_NODISCARD woort_REPLPrinter_FlushResult woort_REPLPrinter_flush(
     {
         printer->m_print_callback(
             printer->m_print_buffer.m_data,
-            woort_vector_size(&printer->m_print_buffer) - 1,
+            _woort_vector_size(&printer->m_print_buffer) - 1,
             printer->m_print_callback_param);
     }
 
-    woort_vector_clear(&printer->m_print_buffer);
+    _woort_vector_clear(&printer->m_print_buffer);
 
     return WOORT_REPL_PRINTER_FLUSH_OK;
 }

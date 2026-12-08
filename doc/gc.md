@@ -76,7 +76,7 @@ struct woort_GCUnit {
 woort_mem 通过两个 trampoline 回调到 WooRT，再由 proxy 分派（`src/woort_gc.c`）：
 
 ```c
-static void _woort_GC_marker_callback(void* unit) {
+static void _GC_marker_callback(void* unit) {
     woort_GCUnit* gcunit = unit;
     gcunit->m_proxy->m_marker(gcunit);
 }
@@ -106,7 +106,7 @@ woort_mem 的并发 mark/sweep 要求分配与「向 GC 注册」分离，否则
 
 ```c
 /* 阶段 1：分配未初始化、未跟踪的内存（不暴露给 GC）*/
-MyType* obj = woort_GCUnit_alloc_delay_init(sizeof(MyType));
+MyType* obj = _woort_GCUnit_alloc_delay_init(sizeof(MyType));
 
 /* 阶段 1.5：写入 m_proxy 及 mark 回调会读取的所有字段 */
 obj->m_gc_unit.m_proxy = &MY_TYPE_UNIT_PROXY;
@@ -116,14 +116,14 @@ obj->m_field = ...;
 woort_GCUnit_init_delay_alloc(ATTRIB, obj);
 ```
 
-* `woort_GCUnit_alloc_delay_init(sz)`：循环调用 `woort_mem_allocate_begin`，OOM 时触发一次 GC 后重试。返回的内存**尚未注册**。
-* `woort_GCUnit_init_delay_alloc(ATTRIB, PTR)` 宏：展开为 `woort_mem_allocate_end(PTR, WOORT_MEM_ATTRIB_NEED_SWEEP | ATTRIB)`。这是对象对 GC 可见的时刻。
+* `_woort_GCUnit_alloc_delay_init(sz)`：循环调用 `_woort_mem_allocate_begin`，OOM 时触发一次 GC 后重试。返回的内存**尚未注册**。
+* `woort_GCUnit_init_delay_alloc(ATTRIB, PTR)` 宏：展开为 `_woort_mem_allocate_end(PTR, WOORT_MEM_ATTRIB_NEED_SWEEP | ATTRIB)`。这是对象对 GC 可见的时刻。
 
-> **可能失败的分配**：若需要在分配后、注册前执行可能失败的操作，改用 `woort_mem_allocate_begin(sz)` 直接分配，失败可中途放弃；成功初始化字段后再 `woort_GCUnit_init_delay_alloc`。
+> **可能失败的分配**：若需要在分配后、注册前执行可能失败的操作，改用 `_woort_mem_allocate_begin(sz)` 直接分配，失败可中途放弃；成功初始化字段后再 `woort_GCUnit_init_delay_alloc`。
 
-还有 `woort_GCUnit_realloc(ptr, sz)` 用于原地扩容（调用 `woort_mem_reallocate`）。
+还有 `_woort_GCUnit_realloc(ptr, sz)` 用于原地扩容（调用 `_woort_mem_reallocate`）。
 
-**需要多次分配的对象**（容器的实例与它的数据区）：让实例保持未注册，先把数据区分配好挂到实例上，最后才注册实例。数据区的分配失败、让出 GC 作用域时，未注册的单元不参与回收，实例既不会被清扫，也不需要先写进虚拟机栈里保活。VM 构造指令（`MKVEC*` / `MKMAP*` / `PACKARG`，解释器与 JIT）使用的 `woort_GCVec_new_sized_for_vm` 与 `woort_GCMap_new_reserved_for_vm` 就是这样实现的，所以这些指令可以读完栈上的元素再写目的槽；装箱值的副本（`woort_set_dup_boxed`、`woort_GCPin_set_dup_boxed`）同理，用 `*_new_with_copy_for_vm` 连数据区一起建好再填内容。这类构造函数返回之后、实例被写到可被扫描到的地方之前，调用方不得再触发分配。实例已经可以放进栈上或别的能被扫到的地方时（`woort_set_union_vec` / `woort_set_union_map`），就先放好再扩容：扩容里的分配让出 GC 作用域时它已经能被扫到。
+**需要多次分配的对象**（容器的实例与它的数据区）：让实例保持未注册，先把数据区分配好挂到实例上，最后才注册实例。数据区的分配失败、让出 GC 作用域时，未注册的单元不参与回收，实例既不会被清扫，也不需要先写进虚拟机栈里保活。VM 构造指令（`MKVEC*` / `MKMAP*` / `PACKARG`，解释器与 JIT）使用的 `_woort_GCVec_new_sized_for_vm` 与 `_woort_GCMap_new_reserved_for_vm` 就是这样实现的，所以这些指令可以读完栈上的元素再写目的槽；装箱值的副本（`woort_set_dup_boxed`、`woort_GCPin_set_dup_boxed`）同理，用 `*_new_with_copy_for_vm` 连数据区一起建好再填内容。这类构造函数返回之后、实例被写到可被扫描到的地方之前，调用方不得再触发分配。实例已经可以放进栈上或别的能被扫到的地方时（`woort_set_union_vec` / `woort_set_union_map`），就先放好再扩容：扩容里的分配让出 GC 作用域时它已经能被扫到。
 
 ---
 
@@ -145,7 +145,7 @@ woort_GCUnit_init_delay_alloc(ATTRIB, obj);
 
 | 后缀 | 槽位类型 | 标记方式 |
 |------|----------|----------|
-| `_gcaddr` | 裸 `void*`，可能指向对象内部（内部指针） | `woort_mem_mark_fuzzy_unit`（src 与 old 都用 fuzzy） |
+| `_gcaddr` | 裸 `void*`，可能指向对象内部（内部指针） | `_woort_mem_mark_fuzzy_unit`（src 与 old 都用 fuzzy） |
 | `_gcunit` | 裸 `void*`，指向对象**头部**（`woort_GCUnit`） | src 用 `mark_unit_head`（精确），old 用 `mark_fuzzy_unit_head` |
 | `_value` | `woort_Value` 联合体 | 经 `m_gcinstance` 字段 fuzzy 标记 |
 | `_dynbox` | `woort_DynBox`（装箱值） | 仅当 `boxed != 0 && (boxed & 0b111) == 0`（即 GCUNIT 标签）时标记 |
@@ -154,13 +154,13 @@ woort_GCUnit_init_delay_alloc(ATTRIB, obj);
 
 ```c
 /* 写一个 GC 对象指针到容器内部的槽（覆盖旧值）*/
-woort_GC_mixed_write_barrier_gcunit(&container->m_slot, new_obj);
+_woort_GC_mixed_write_barrier_gcunit(&container->m_slot, new_obj);
 
 /* 首次写入一个 woort_Value 槽 */
-woort_GC_init_write_barrier_value(&slot, val);
+_woort_GC_init_write_barrier_value(&slot, val);
 
 /* 从容器移除一个元素前，对被移除值发 delete barrier */
-woort_GC_delete_barrier_dynbox(removed_box);
+_woort_GC_delete_barrier_dynbox(removed_box);
 ```
 
 公开 API 层的封装：
@@ -174,32 +174,32 @@ woort_GC_delete_barrier_dynbox(removed_box);
 
 `woort_DynBox_box_*_with_barrier`（见 [values.md](./values.md)）内部使用 `init_write_barrier_dynbox`，用于向容器写入装箱值。
 
-> **fuzzy vs head**：fuzzy 标记（`woort_mem_mark_fuzzy_unit[_head]`）允许传入内部指针或已被 sweep 的地址；head 标记（`woort_mem_mark_unit_head`）要求传入有效的对象头部指针。具体见 `src/woort_mem.h`。
+> **fuzzy vs head**：fuzzy 标记（`_woort_mem_mark_fuzzy_unit[_head]`）允许传入内部指针或已被 sweep 的地址；head 标记（`_woort_mem_mark_unit_head`）要求传入有效的对象头部指针。具体见 `src/woort_mem.h`。
 
 ---
 
 ## GC 生命周期
 
 ```c
-bool woort_GC_bootup(size_t reserving_memory_size);   /* woort_init 内部调用 */
-void woort_GC_shutdown(void);                          /* woort_shutdown 内部调用 */
+bool _woort_GC_bootup(size_t reserving_memory_size);   /* woort_init 内部调用 */
+void _woort_GC_shutdown(void);                          /* woort_shutdown 内部调用 */
 ```
 
-`woort_GC_bootup` 调用 `woort_mem_init`，注册四个回调：
+`_woort_GC_bootup` 调用 `_woort_mem_init`，注册四个回调：
 
 | 回调 | 作用 |
 |------|------|
-| `_woort_GC_start_callback` | mark 阶段开始：遍历所有 root VM，请求 GC 检查点 |
-| `_woort_GC_stop_mark_callback` | mark 阶段结束 |
-| `_woort_GC_marker_callback` | 分派到对象的 `m_proxy->m_marker` |
+| `_GC_start_callback` | mark 阶段开始：遍历所有 root VM，请求 GC 检查点 |
+| `_GC_stop_mark_callback` | mark 阶段结束 |
+| `_GC_marker_callback` | 分派到对象的 `m_proxy->m_marker` |
 | `_woort_GC_destroier_callback` | 分派到对象的 `m_proxy->m_destructor` |
 
 ### 回收触发
 
-**没有** `woort_GC_collect`。回收由 woort_mem 的 `woort_mem_trigger_gc(bool async)` 触发，WooRT 在两处调用：
+**没有** `woort_GC_collect`。回收由 woort_mem 的 `_woort_mem_trigger_gc(bool async)` 触发，WooRT 在两处调用：
 
 1. **分配失败**：`_woort_GCUnit_alloc_failed`（`src/woort_gc_units.c`）临时脱离当前 VM（保存/恢复 `m_sp`），同步触发 GC 后重试分配。
-2. **关闭**：`woort_GC_shutdown` 执行最后一次 mark → finalize → sweep。
+2. **关闭**：`_woort_GC_shutdown` 执行最后一次 mark → finalize → sweep。
 
 除上述强制路径外，GC 主线程（`src/woort_mem_gc.c`）按以下策略自动触发并发回收，每 100ms 轮询一次：
 
@@ -231,12 +231,12 @@ GC 的根集合包括：
 ### 1. 注册的 VM（自动 root）
 
 ```c
-bool woort_GC_register_root_vm(vm);
-void woort_GC_unregister_root_vm(vm);
-void woort_GC_foreach_root_vm(callback, user_data);
+bool _woort_GC_register_root_vm(vm);
+void _woort_GC_unregister_root_vm(vm);
+void _woort_GC_foreach_root_vm(callback, user_data);
 ```
 
-每个运行中的 VM 都是 root。mark 开始时，`_woort_GC_start_callback` 遍历所有 root VM，请求 GC 检查点，等待 VM 自标记其栈/env（`woort_VMRuntime_mark_vm_after_sync`），或由 GC 线程代理标记。
+每个运行中的 VM 都是 root。mark 开始时，`_GC_start_callback` 遍历所有 root VM，请求 GC 检查点，等待 VM 自标记其栈/env（`_woort_VMRuntime_mark_vm_after_sync`），或由 GC 线程代理标记。
 
 ### 2. 弱 VM（手动标记）
 
@@ -257,7 +257,7 @@ void  woort_GC_mark_droped_env_manually(env);    /* 手动标记 dropped CodeEnv
 void  woort_GC_mark_internal_value_manually(val);/* 手动标记一个 woort_Value */
 ```
 
-`woort_GC_mark_droped_env_manually` 标记的是 CodeEnv 单元，它的自动扫描会把代码缓冲区一并标上。未 `drop` 的 CodeEnv 不需要手动标记：每轮开始时 `woort_CodeEnv_GC_mark_all_envs()` 把它们都当作根。代码缓冲区和 CodeEnv 是两个 GC 单元，全局表里的表项随代码缓冲区被清扫而移除（见 [runtime.md](./runtime.md)）。
+`woort_GC_mark_droped_env_manually` 标记的是 CodeEnv 单元，它的自动扫描会把代码缓冲区一并标上。未 `drop` 的 CodeEnv 不需要手动标记：每轮开始时 `_woort_CodeEnv_GC_mark_all_envs()` 把它们都当作根。代码缓冲区和 CodeEnv 是两个 GC 单元，全局表里的表项随代码缓冲区被清扫而移除（见 [runtime.md](./runtime.md)）。
 
 ### 4. GC Pin
 

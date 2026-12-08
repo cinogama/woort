@@ -12,7 +12,7 @@
             d->FIELD(userdata,##__VA_ARGS__);   \
     }while(0)       
 
-WOORT_NODISCARD const woort_Bytecode* woort_OpcodeDispatcher_decode(
+WOORT_NODISCARD const woort_Bytecode* _woort_OpcodeDispatcher_decode(
     const woort_Bytecode* c, 
     /* OPTIONAL */ const woort_OpcodeDispatchers* d, 
     /* OPTIONAL */ void* userdata)
@@ -1177,7 +1177,7 @@ _label_retry_entry:
              * 才回调 m_DEBUGTRAP。
              */
             woort_CodeEnv* cenv;
-            if (woort_CodeEnv_find(c, &cenv))
+            if (_woort_CodeEnv_find(c, &cenv))
             {
                 bc = woort_CodeEnv_raw_trap(cenv, c);
                 if (bc != woort_OpCode_DEBUGTRAP())

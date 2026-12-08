@@ -26,46 +26,46 @@
  * 内部工具：输出字符到缓冲区
  * ======================================================================== */
 
-WOORT_NODISCARD static bool _woort_serialize_append_char(woort_Vector* buf, char ch)
+WOORT_NODISCARD static bool _serialize_append_char(woort_Vector* buf, char ch)
 {
-    return woort_vector_push_back(buf, 1, &ch);
+    return _woort_vector_push_back(buf, 1, &ch);
 }
 
-WOORT_NODISCARD static bool _woort_serialize_append_str(woort_Vector* buf, const char* str)
+WOORT_NODISCARD static bool _serialize_append_str(woort_Vector* buf, const char* str)
 {
     const size_t len = strlen(str);
-    return woort_vector_push_back(buf, len, str);
+    return _woort_vector_push_back(buf, len, str);
 }
 
 /* 前向声明 */
-WOORT_NODISCARD static bool _woort_serialize_append_cstr(woort_Vector* buf, const char* str, size_t len)
+WOORT_NODISCARD static bool _serialize_append_cstr(woort_Vector* buf, const char* str, size_t len)
 {
-    return woort_vector_push_back(buf, len, str);
+    return _woort_vector_push_back(buf, len, str);
 }
 
 /*
 将整数写入缓冲区（使用 snprintf）。
 */
-WOORT_NODISCARD static bool _woort_serialize_append_int(woort_Vector* buf, woort_Int val)
+WOORT_NODISCARD static bool _serialize_append_int(woort_Vector* buf, woort_Int val)
 {
     char tmp[32];
     const int n = snprintf(tmp, sizeof(tmp), "%" PRId64, (int64_t)val);
     if (n < 0 || (size_t)n >= sizeof(tmp))
         return false;
-    return woort_vector_push_back(buf, (size_t)n, tmp);
+    return _woort_vector_push_back(buf, (size_t)n, tmp);
 }
 
 /*
 将实数写入缓冲区（使用 snprintf）。
 */
-WOORT_NODISCARD static bool _woort_serialize_append_real(woort_Vector* buf, woort_Real val)
+WOORT_NODISCARD static bool _serialize_append_real(woort_Vector* buf, woort_Real val)
 {
     /* 各平台 printf 对非有限值的拼写不一致（MSVC 输出 "-nan(ind)"，
      * glibc 可能输出 "-nan"），统一归一化为固定拼写以保证 round-trip。 */
     if (isnan(val))
-        return _woort_serialize_append_str(buf, "nan");
+        return _serialize_append_str(buf, "nan");
     if (isinf(val))
-        return _woort_serialize_append_str(buf, val > 0 ? "inf" : "-inf");
+        return _serialize_append_str(buf, val > 0 ? "inf" : "-inf");
 
     char tmp[64];
     const int n = snprintf(tmp, sizeof(tmp), "%.16g", val);
@@ -91,26 +91,26 @@ WOORT_NODISCARD static bool _woort_serialize_append_real(woort_Vector* buf, woor
         memcpy(augmented, tmp, n);
         augmented[n] = '.';
         augmented[n + 1] = '0';
-        return woort_vector_push_back(buf, (size_t)(n + 2), augmented);
+        return _woort_vector_push_back(buf, (size_t)(n + 2), augmented);
     }
 
-    return woort_vector_push_back(buf, (size_t)n, tmp);
+    return _woort_vector_push_back(buf, (size_t)n, tmp);
 }
 
 /*
 写入缩进（仅 PRETTY 模式）。
 */
-WOORT_NODISCARD static bool _woort_serialize_append_indent(woort_Vector* buf, int depth, uint32_t flags)
+WOORT_NODISCARD static bool _serialize_append_indent(woort_Vector* buf, int depth, uint32_t flags)
 {
     if (!(flags & WOORT_SERIALIZE_FLAG_PRETTY))
         return true;
 
-    if (!_woort_serialize_append_char(buf, '\n'))
+    if (!_serialize_append_char(buf, '\n'))
         return false;
 
     for (int i = 0; i <= depth; ++i)
     {
-        if (!_woort_serialize_append_cstr(buf, "    ", 4))
+        if (!_serialize_append_cstr(buf, "    ", 4))
             return false;
     }
     return true;
@@ -128,21 +128,21 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
     uint32_t flags)
 {
     woort_Value temp_val;
-    switch (woort_DynBox_unbox_no_check_and_get_type(box, &temp_val))
+    switch (_woort_DynBox_unbox_no_check_and_get_type(box, &temp_val))
     {
     case WOORT_BOX_VALUE_TYPE_INT:
-        return _woort_serialize_append_int(buf, temp_val.m_integer);
+        return _serialize_append_int(buf, temp_val.m_integer);
 
     case WOORT_BOX_VALUE_TYPE_REAL:
-        return _woort_serialize_append_real(buf, temp_val.m_real);
+        return _serialize_append_real(buf, temp_val.m_real);
 
     case WOORT_BOX_VALUE_TYPE_BOOL:
-        return _woort_serialize_append_str(buf, temp_val.m_integer ? "true" : "false");
+        return _serialize_append_str(buf, temp_val.m_integer ? "true" : "false");
 
     case WOORT_BOX_VALUE_TYPE_NIL:
         if (flags & WOORT_SERIALIZE_FLAG_USE_NULL)
-            return _woort_serialize_append_str(buf, "null");
-        return _woort_serialize_append_str(buf, "nil");
+            return _serialize_append_str(buf, "null");
+        return _serialize_append_str(buf, "nil");
 
     case WOORT_BOX_VALUE_TYPE_STRING:
     {
@@ -152,7 +152,7 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
         if (escaped == NULL)
             return false;
 
-        const bool ok = _woort_serialize_append_str(buf, escaped);
+        const bool ok = _serialize_append_str(buf, escaped);
         free(escaped);
         return ok;
     }
@@ -162,9 +162,9 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
         const woort_GCVec* const vec = temp_val.m_vec;
 
         if (vec->m_length == 0)
-            return _woort_serialize_append_str(buf, "[]");
+            return _serialize_append_str(buf, "[]");
 
-        woort_hashmap_Result _hr = woort_hashmap_insert(
+        woort_hashmap_Result _hr = _woort_hashmap_insert(
             visited_set,
             (void**)&vec,
             NULL);
@@ -173,25 +173,25 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
         {
             if (flags & WOORT_SERIALIZE_FLAG_STRICT)
                 return false;
-            return _woort_serialize_append_str(buf, "[...]");
+            return _serialize_append_str(buf, "[...]");
         }
         if (_hr == WOORT_HASHMAP_RESULT_OUT_OF_MEMORY)
             return false;
 
-        if (!_woort_serialize_append_char(buf, '['))
+        if (!_serialize_append_char(buf, '['))
             return false;
 
         for (size_t i = 0; i < vec->m_length; ++i)
         {
             if (i > 0)
             {
-                if (!_woort_serialize_append_str(buf, ", "))
+                if (!_serialize_append_str(buf, ", "))
                     return false;
             }
 
             if (flags & WOORT_SERIALIZE_FLAG_PRETTY)
             {
-                if (!_woort_serialize_append_indent(buf, depth, flags))
+                if (!_serialize_append_indent(buf, depth, flags))
                     return false;
             }
 
@@ -204,13 +204,13 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
 
         if (flags & WOORT_SERIALIZE_FLAG_PRETTY)
         {
-            if (!_woort_serialize_append_indent(buf, depth - 1, flags))
+            if (!_serialize_append_indent(buf, depth - 1, flags))
                 return false;
         }
 
-        if (!woort_hashmap_remove(visited_set, (void**)&vec))
+        if (!_woort_hashmap_remove(visited_set, (void**)&vec))
             return false;
-        return _woort_serialize_append_char(buf, ']');
+        return _serialize_append_char(buf, ']');
     }
 
     case WOORT_BOX_VALUE_TYPE_MAP:
@@ -218,9 +218,9 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
         const woort_GCMap* const gcmap = temp_val.m_map;
 
         if (gcmap->m_size == 0)
-            return _woort_serialize_append_str(buf, "{}");
+            return _serialize_append_str(buf, "{}");
 
-        woort_hashmap_Result _hr = woort_hashmap_insert(
+        woort_hashmap_Result _hr = _woort_hashmap_insert(
             visited_set,
             (void**)&gcmap,
             NULL);
@@ -229,12 +229,12 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
         {
             if (flags & WOORT_SERIALIZE_FLAG_STRICT)
                 return false;
-            return _woort_serialize_append_str(buf, "{...}");
+            return _serialize_append_str(buf, "{...}");
         }
         if (_hr == WOORT_HASHMAP_RESULT_OUT_OF_MEMORY)
             return false;
 
-        if (!_woort_serialize_append_char(buf, '{'))
+        if (!_serialize_append_char(buf, '{'))
             return false;
 
         for (size_t i = 0; i < gcmap->m_size; ++i)
@@ -244,13 +244,13 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
 
             if (i > 0)
             {
-                if (!_woort_serialize_append_str(buf, ", "))
+                if (!_serialize_append_str(buf, ", "))
                     return false;
             }
 
             if (flags & WOORT_SERIALIZE_FLAG_PRETTY)
             {
-                if (!_woort_serialize_append_indent(buf, depth, flags))
+                if (!_serialize_append_indent(buf, depth, flags))
                     return false;
             }
 
@@ -260,7 +260,7 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
                 return false;
             }
 
-            if (!_woort_serialize_append_str(buf, ": "))
+            if (!_serialize_append_str(buf, ": "))
                 return false;
 
             if (!_woort_serialize_dynbox_to_buf(
@@ -272,27 +272,27 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
 
         if (flags & WOORT_SERIALIZE_FLAG_PRETTY)
         {
-            if (!_woort_serialize_append_indent(buf, depth - 1, flags))
+            if (!_serialize_append_indent(buf, depth - 1, flags))
                 return false;
         }
 
-        if (!woort_hashmap_remove(visited_set, (void**)&gcmap))
+        if (!_woort_hashmap_remove(visited_set, (void**)&gcmap))
             return false;
-        return _woort_serialize_append_char(buf, '}');
+        return _serialize_append_char(buf, '}');
     }
 
     case WOORT_BOX_VALUE_TYPE_STRUCT:
         if (flags & WOORT_SERIALIZE_FLAG_STRICT)
             return false;
-        return _woort_serialize_append_str(buf, "<struct>");
+        return _serialize_append_str(buf, "<struct>");
     case WOORT_BOX_VALUE_TYPE_GCHANDLE:
         if (flags & WOORT_SERIALIZE_FLAG_STRICT)
             return false;
-        return _woort_serialize_append_str(buf, "<gchandle>");
+        return _serialize_append_str(buf, "<gchandle>");
     case WOORT_BOX_VALUE_TYPE_CLOSURE:
         if (flags & WOORT_SERIALIZE_FLAG_STRICT)
             return false;
-        return _woort_serialize_append_str(buf, "<function>");
+        return _serialize_append_str(buf, "<function>");
     default:
         /* Should not been here. */
         abort();
@@ -305,7 +305,7 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
  * 内部辅助：snprintf 到临时缓冲区，然后写入 Vector
  * ======================================================================== */
 
-WOORT_NODISCARD static bool _woort_serialize_append_vfmt(woort_Vector* buf, const char* fmt, ...)
+WOORT_NODISCARD static bool _serialize_append_vfmt(woort_Vector* buf, const char* fmt, ...)
 {
     char tmp[256];
     va_list args;
@@ -314,14 +314,14 @@ WOORT_NODISCARD static bool _woort_serialize_append_vfmt(woort_Vector* buf, cons
     va_end(args);
     if (n < 0 || (size_t)n >= sizeof(tmp))
         return false;
-    return woort_vector_push_back(buf, (size_t)n, tmp);
+    return _woort_vector_push_back(buf, (size_t)n, tmp);
 }
 
 /* ========================================================================
  * 内部序列化：DynBox -> 调试缓冲区
  * ======================================================================== */
 
-WOORT_NODISCARD int _woort_guess_float_weight(const void* valp)
+WOORT_NODISCARD static int _guess_float_weight(const void* valp)
 {
     uint64_t bits;
     int64_t as_int;
@@ -381,17 +381,17 @@ WOORT_NODISCARD int _woort_guess_float_weight(const void* valp)
     return float_score - int_score;
 }
 
-WOORT_NODISCARD bool _woort_serialize_guess_int_or_real_to_buf(
+WOORT_NODISCARD static bool _serialize_guess_int_or_real_to_buf(
     const woort_Value* val, woort_Vector* buf)
 {
-    if (_woort_guess_float_weight(val) > 0)
-        return _woort_serialize_append_real(buf, val->m_real);
+    if (_guess_float_weight(val) > 0)
+        return _serialize_append_real(buf, val->m_real);
     else
-        return _woort_serialize_append_int(buf, val->m_integer);
+        return _serialize_append_int(buf, val->m_integer);
 }
 
 /* ========================================================================
- * 内部辅助：fuzzy 模式下，使用 _woort_guess_float_weight 的权重值比较
+ * 内部辅助：fuzzy 模式下，使用 _guess_float_weight 的权重值比较
  * boxed（正确装箱）与 raw（missed unbox）两种解释，输出最可能的值。
  *
  * boxed_type: 由 tag bits 检测到的类型（INT 或 REAL）
@@ -399,14 +399,14 @@ WOORT_NODISCARD bool _woort_serialize_guess_int_or_real_to_buf(
  * vp:         原始字节重新解释为 woort_Value
  * ======================================================================== */
 
-WOORT_NODISCARD static bool _woort_serialize_fuzzy_scalar(
+WOORT_NODISCARD static bool _serialize_fuzzy_scalar(
     woort_BoxValueType boxed_type,
     const woort_Value* val,
     const woort_Value* vp,
     woort_Vector* buf)
 {
-    const int w_boxed = _woort_guess_float_weight(val);
-    const int w_raw = _woort_guess_float_weight(vp);
+    const int w_boxed = _guess_float_weight(val);
+    const int w_raw = _guess_float_weight(vp);
 
     if (boxed_type == WOORT_BOX_VALUE_TYPE_INT)
     {
@@ -414,7 +414,7 @@ WOORT_NODISCARD static bool _woort_serialize_fuzzy_scalar(
         if (w_boxed > 0)
         {
             /* 解箱结果更像浮点 → boxed INT 不可信，判定 missed unbox */
-            return _woort_serialize_guess_int_or_real_to_buf(vp, buf);
+            return _serialize_guess_int_or_real_to_buf(vp, buf);
         }
 
         /* boxed 整数可信，与 raw 解释比较 */
@@ -424,32 +424,32 @@ WOORT_NODISCARD static bool _woort_serialize_fuzzy_scalar(
             if (w_raw > -w_boxed)
             {
                 /* raw 浮点权重高于 boxed 整数 → 更可能 missed unbox */
-                return _woort_serialize_append_real(buf, vp->m_real)
-                    && _woort_serialize_append_str(buf, "?Boxed(")
-                    && _woort_serialize_append_int(buf, val->m_integer)
-                    && _woort_serialize_append_str(buf, ")");
+                return _serialize_append_real(buf, vp->m_real)
+                    && _serialize_append_str(buf, "?Boxed(")
+                    && _serialize_append_int(buf, val->m_integer)
+                    && _serialize_append_str(buf, ")");
             }
             /* boxed 整数权重更高，但 raw 浮点也有可能 */
-            return _woort_serialize_append_int(buf, val->m_integer)
-                && _woort_serialize_append_str(buf, "?Raw(")
-                && _woort_serialize_append_real(buf, vp->m_real)
-                && _woort_serialize_append_str(buf, ")");
+            return _serialize_append_int(buf, val->m_integer)
+                && _serialize_append_str(buf, "?Raw(")
+                && _serialize_append_real(buf, vp->m_real)
+                && _serialize_append_str(buf, ")");
         }
 
         /* 两者都像整数 */
         if (-w_raw >= -w_boxed)
         {
-            return _woort_serialize_append_int(buf, vp->m_integer)
-                && _woort_serialize_append_str(buf, "?Boxed(")
-                && _woort_serialize_append_int(buf, val->m_integer)
-                && _woort_serialize_append_str(buf, ")");
+            return _serialize_append_int(buf, vp->m_integer)
+                && _serialize_append_str(buf, "?Boxed(")
+                && _serialize_append_int(buf, val->m_integer)
+                && _serialize_append_str(buf, ")");
         }
         else
         {
-            return _woort_serialize_append_int(buf, val->m_integer)
-                && _woort_serialize_append_str(buf, "?Raw(")
-                && _woort_serialize_append_int(buf, vp->m_integer)
-                && _woort_serialize_append_str(buf, ")");
+            return _serialize_append_int(buf, val->m_integer)
+                && _serialize_append_str(buf, "?Raw(")
+                && _serialize_append_int(buf, vp->m_integer)
+                && _serialize_append_str(buf, ")");
         }
     }
     else /* WOORT_BOX_VALUE_TYPE_REAL */
@@ -458,7 +458,7 @@ WOORT_NODISCARD static bool _woort_serialize_fuzzy_scalar(
         if (w_boxed <= 0)
         {
             /* 解箱结果更像整数 → boxed REAL 不可信，判定 missed unbox */
-            return _woort_serialize_guess_int_or_real_to_buf(vp, buf);
+            return _serialize_guess_int_or_real_to_buf(vp, buf);
         }
 
         /* boxed 浮点可信，与 raw 解释比较 */
@@ -468,51 +468,51 @@ WOORT_NODISCARD static bool _woort_serialize_fuzzy_scalar(
             if (-w_raw > w_boxed)
             {
                 /* raw 整数权重高于 boxed 浮点 → 更可能 missed unbox */
-                return _woort_serialize_append_int(buf, vp->m_integer)
-                    && _woort_serialize_append_str(buf, "?Boxed(")
-                    && _woort_serialize_append_real(buf, val->m_real)
-                    && _woort_serialize_append_str(buf, ")");
+                return _serialize_append_int(buf, vp->m_integer)
+                    && _serialize_append_str(buf, "?Boxed(")
+                    && _serialize_append_real(buf, val->m_real)
+                    && _serialize_append_str(buf, ")");
             }
             /* boxed 浮点权重更高，但 raw 整数也有可能 */
-            return _woort_serialize_append_real(buf, val->m_real)
-                && _woort_serialize_append_str(buf, "?Raw(")
-                && _woort_serialize_append_int(buf, vp->m_integer)
-                && _woort_serialize_append_str(buf, ")");
+            return _serialize_append_real(buf, val->m_real)
+                && _serialize_append_str(buf, "?Raw(")
+                && _serialize_append_int(buf, vp->m_integer)
+                && _serialize_append_str(buf, ")");
         }
 
         /* 两者都像浮点 */
         if (w_raw >= w_boxed)
         {
-            return _woort_serialize_append_real(buf, vp->m_real)
-                && _woort_serialize_append_str(buf, "?Boxed(")
-                && _woort_serialize_append_real(buf, val->m_real)
-                && _woort_serialize_append_str(buf, ")");
+            return _serialize_append_real(buf, vp->m_real)
+                && _serialize_append_str(buf, "?Boxed(")
+                && _serialize_append_real(buf, val->m_real)
+                && _serialize_append_str(buf, ")");
         }
         else
         {
-            return _woort_serialize_append_real(buf, val->m_real)
-                && _woort_serialize_append_str(buf, "?Raw(")
-                && _woort_serialize_append_real(buf, vp->m_real)
-                && _woort_serialize_append_str(buf, ")");
+            return _serialize_append_real(buf, val->m_real)
+                && _serialize_append_str(buf, "?Raw(")
+                && _serialize_append_real(buf, vp->m_real)
+                && _serialize_append_str(buf, ")");
         }
     }
 }
 
-WOORT_NODISCARD static size_t _woort_validate_mem_ptr_and_get_capacity(
+WOORT_NODISCARD static size_t _validate_mem_ptr_and_get_capacity(
     void* addr, size_t expected_align_in_byte)
 {
-    void* const data_head = woort_mem_validate_addr(addr);
+    void* const data_head = _woort_mem_validate_addr(addr);
 
     if (data_head == NULL
         || (intptr_t)addr < (intptr_t)data_head
         || (intptr_t)addr % expected_align_in_byte != 0)
         return 0;
 
-    return woort_mem_get_capacity_of_addr_head(data_head)
+    return _woort_mem_get_capacity_of_addr_head(data_head)
         - (size_t)((char*)addr - (char*)data_head);
 }
 
-WOORT_NODISCARD static bool _woort_check_size_in_capacity_with_overflow_check(
+WOORT_NODISCARD static bool _check_size_in_capacity_with_overflow_check(
     size_t capacity, size_t base_size, size_t count, size_t elem_size)
 {
     if (capacity < base_size
@@ -533,30 +533,30 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 {
     woort_Value* const vp = (woort_Value*)&boxed;
 
-    if (!woort_DynBox_debug_check_is_valid(boxed))
-        return _woort_serialize_guess_int_or_real_to_buf(vp, buf);
+    if (!_woort_DynBox_debug_check_is_valid(boxed))
+        return _serialize_guess_int_or_real_to_buf(vp, buf);
 
     if (depth > WOORT_SERIALIZE_MAX_DEBUG_DEPTH)
-        return _woort_serialize_append_str(buf, "<max depth>");
+        return _serialize_append_str(buf, "<max depth>");
 
     woort_Value val;
-    switch (woort_DynBox_unbox_no_check_and_get_type(boxed, &val))
+    switch (_woort_DynBox_unbox_no_check_and_get_type(boxed, &val))
     {
     case WOORT_BOX_VALUE_TYPE_INT:
         if (is_fuzzy)
         {
-            return _woort_serialize_fuzzy_scalar(
+            return _serialize_fuzzy_scalar(
                 WOORT_BOX_VALUE_TYPE_INT, &val, vp, buf);
         }
-        return _woort_serialize_append_int(buf, val.m_integer);
+        return _serialize_append_int(buf, val.m_integer);
 
     case WOORT_BOX_VALUE_TYPE_REAL:
         if (is_fuzzy)
         {
-            return _woort_serialize_fuzzy_scalar(
+            return _serialize_fuzzy_scalar(
                 WOORT_BOX_VALUE_TYPE_REAL, &val, vp, buf);
         }
-        return _woort_serialize_append_real(buf, val.m_real);
+        return _serialize_append_real(buf, val.m_real);
 
     case WOORT_BOX_VALUE_TYPE_BOOL:
         if (is_fuzzy)
@@ -566,21 +566,21 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
             {
                 /* 合法 bool 模式，但同样的位模式也可能是原始小整数
                  * （4 或 12），两者权重均为 0，真正模棱两可 */
-                return _woort_serialize_append_vfmt(buf,
+                return _serialize_append_vfmt(buf,
                     "%s? Raw(%llu)",
                     val.m_integer ? "true" : "false",
                     (unsigned long long)boxed.m_boxed);
             }
             /* 非合法 bool 模式 → 确定是 missed unbox */
-            return _woort_serialize_guess_int_or_real_to_buf(vp, buf);
+            return _serialize_guess_int_or_real_to_buf(vp, buf);
         }
-        return _woort_serialize_append_str(buf,
+        return _serialize_append_str(buf,
             val.m_integer ? "true" : "false");
 
     case WOORT_BOX_VALUE_TYPE_NIL:
         /* 零字节在所有解释下都是零（nil / int 0 / float 0.0），
          * 没有实质歧义 */
-        return _woort_serialize_append_str(buf, "nil");
+        return _serialize_append_str(buf, "nil");
 
     case WOORT_BOX_VALUE_TYPE_STRING:
     {
@@ -588,16 +588,16 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
         size_t gcstr_length;
 
-        const size_t gcstr_capacity = _woort_validate_mem_ptr_and_get_capacity(
+        const size_t gcstr_capacity = _validate_mem_ptr_and_get_capacity(
             (void*)gcstr, _Alignof(woort_GCString));
         if (gcstr_capacity < sizeof(woort_GCString)
-            || !_woort_check_size_in_capacity_with_overflow_check(
+            || !_check_size_in_capacity_with_overflow_check(
                 gcstr_capacity,
                 sizeof(woort_GCString),
                 (gcstr_length = gcstr->m_length),
                 sizeof(char)))
         {
-            return _woort_serialize_append_str(buf, "<bad>");
+            return _serialize_append_str(buf, "<bad>");
         }
 
         char* const enstr = woort_u8enstring(
@@ -605,14 +605,14 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
         if (enstr != NULL)
         {
-            const bool ok = _woort_serialize_append_vfmt(
+            const bool ok = _serialize_append_vfmt(
                 buf, "%s", enstr);
             free(enstr);
             return ok;
         }
         else
         {
-            return _woort_serialize_append_str(
+            return _serialize_append_str(
                 buf, "<string: out of memory>");
         }
     }
@@ -621,49 +621,49 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
     {
         const woort_GCVec* const gcvec = val.m_vec;
 
-        if (!_woort_check_size_in_capacity_with_overflow_check(
-            _woort_validate_mem_ptr_and_get_capacity((void*)gcvec, _Alignof(woort_GCVec)),
+        if (!_check_size_in_capacity_with_overflow_check(
+            _validate_mem_ptr_and_get_capacity((void*)gcvec, _Alignof(woort_GCVec)),
             sizeof(woort_GCVec),
             0,
             0))
         {
-            return _woort_serialize_append_str(buf, "<bad>");
+            return _serialize_append_str(buf, "<bad>");
         }
 
         const size_t gcvec_length = gcvec->m_length;
 
         if (gcvec_length == 0)
-            return _woort_serialize_append_str(buf, "[]");
+            return _serialize_append_str(buf, "[]");
 
-        switch (woort_hashmap_insert(
+        switch (_woort_hashmap_insert(
             visited_set, (void**)&gcvec, NULL))
         {
         case WOORT_HASHMAP_RESULT_ALREADY_EXIST:
-            return _woort_serialize_append_str(buf, "[...]");
+            return _serialize_append_str(buf, "[...]");
         case WOORT_HASHMAP_RESULT_OUT_OF_MEMORY:
-            return _woort_serialize_append_str(buf, "[<out of memory>]");
+            return _serialize_append_str(buf, "[<out of memory>]");
         default:
             break;
         }
 
         woort_DynBox* const gcvec_datas = gcvec->m_datas;
-        if (!_woort_check_size_in_capacity_with_overflow_check(
-            _woort_validate_mem_ptr_and_get_capacity(gcvec_datas, _Alignof(woort_DynBox)),
+        if (!_check_size_in_capacity_with_overflow_check(
+            _validate_mem_ptr_and_get_capacity(gcvec_datas, _Alignof(woort_DynBox)),
             0,
             gcvec_length,
             sizeof(woort_DynBox)))
         {
-            return _woort_serialize_append_str(buf, "<bad>");
+            return _serialize_append_str(buf, "<bad>");
         }
 
-        if (!_woort_serialize_append_char(buf, '['))
+        if (!_serialize_append_char(buf, '['))
             return false;
 
         for (size_t i = 0; i < gcvec_length; ++i)
         {
             if (i > 0)
             {
-                if (!_woort_serialize_append_str(buf, ", "))
+                if (!_serialize_append_str(buf, ", "))
                     return false;
             }
             if (!_woort_serialize_dynbox_to_buf_for_debug(
@@ -673,50 +673,50 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
             }
         }
 
-        (void)woort_hashmap_remove(visited_set, (void**)&gcvec);
-        return _woort_serialize_append_char(buf, ']');
+        (void)_woort_hashmap_remove(visited_set, (void**)&gcvec);
+        return _serialize_append_char(buf, ']');
     }
 
     case WOORT_BOX_VALUE_TYPE_MAP:
     {
         const woort_GCMap* const gcmap = val.m_map;
 
-        if (!_woort_check_size_in_capacity_with_overflow_check(
-            _woort_validate_mem_ptr_and_get_capacity((void*)gcmap, _Alignof(woort_GCMap)),
+        if (!_check_size_in_capacity_with_overflow_check(
+            _validate_mem_ptr_and_get_capacity((void*)gcmap, _Alignof(woort_GCMap)),
             sizeof(woort_GCMap),
             0,
             0))
         {
-            return _woort_serialize_append_str(buf, "<bad>");
+            return _serialize_append_str(buf, "<bad>");
         }
 
         const size_t gcmap_size = gcmap->m_size;
 
         if (gcmap_size == 0)
-            return _woort_serialize_append_str(buf, "{}");
+            return _serialize_append_str(buf, "{}");
 
-        switch (woort_hashmap_insert(
+        switch (_woort_hashmap_insert(
             visited_set, (void**)&gcmap, NULL))
         {
         case WOORT_HASHMAP_RESULT_ALREADY_EXIST:
-            return _woort_serialize_append_str(buf, "{...}");
+            return _serialize_append_str(buf, "{...}");
         case WOORT_HASHMAP_RESULT_OUT_OF_MEMORY:
-            return _woort_serialize_append_str(buf, "{<out of memory>}");
+            return _serialize_append_str(buf, "{<out of memory>}");
         default:
             break;
         }
 
         woort_GCMap_Bucket* const gcmap_buckets = gcmap->m_buckets;
-        if (!_woort_check_size_in_capacity_with_overflow_check(
-            _woort_validate_mem_ptr_and_get_capacity(gcmap_buckets, _Alignof(woort_GCMap_Bucket)),
+        if (!_check_size_in_capacity_with_overflow_check(
+            _validate_mem_ptr_and_get_capacity(gcmap_buckets, _Alignof(woort_GCMap_Bucket)),
             0,
             gcmap_size,
             sizeof(woort_GCMap_Bucket)))
         {
-            return _woort_serialize_append_str(buf, "<bad>");
+            return _serialize_append_str(buf, "<bad>");
         }
 
-        if (!_woort_serialize_append_char(buf, '{'))
+        if (!_serialize_append_char(buf, '{'))
             return false;
 
         for (size_t i = 0; i < gcmap_size; ++i)
@@ -726,21 +726,21 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
             if (i > 0)
             {
-                if (!_woort_serialize_append_str(buf, ", "))
+                if (!_serialize_append_str(buf, ", "))
                     return false;
             }
             if (!_woort_serialize_dynbox_to_buf_for_debug(
                 bucket->m_key, buf, visited_set, depth + 1, false))
                 return false;
-            if (!_woort_serialize_append_str(buf, ": "))
+            if (!_serialize_append_str(buf, ": "))
                 return false;
             if (!_woort_serialize_dynbox_to_buf_for_debug(
                 bucket->m_val, buf, visited_set, depth + 1, false))
                 return false;
         }
 
-        (void)woort_hashmap_remove(visited_set, (void**)&gcmap);
-        return _woort_serialize_append_char(buf, '}');
+        (void)_woort_hashmap_remove(visited_set, (void**)&gcmap);
+        return _serialize_append_char(buf, '}');
     }
 
     case WOORT_BOX_VALUE_TYPE_STRUCT:
@@ -749,41 +749,41 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
         size_t gcstruct_length;
         const size_t gcstruct_capacity =
-            _woort_validate_mem_ptr_and_get_capacity(
+            _validate_mem_ptr_and_get_capacity(
                 (void*)gcstruct, _Alignof(woort_GCStruct));
 
         if (gcstruct_capacity < sizeof(woort_GCStruct)
-            || !_woort_check_size_in_capacity_with_overflow_check(
+            || !_check_size_in_capacity_with_overflow_check(
                 gcstruct_capacity,
                 sizeof(woort_GCStruct),
                 (gcstruct_length = gcstruct->m_size),
                 sizeof(woort_Value)))
         {
-            return _woort_serialize_append_str(buf, "<bad>");
+            return _serialize_append_str(buf, "<bad>");
         }
 
         if (gcstruct_length == 0)
-            return _woort_serialize_append_str(buf, "()");
+            return _serialize_append_str(buf, "()");
 
-        switch (woort_hashmap_insert(
+        switch (_woort_hashmap_insert(
             visited_set, (void**)&gcstruct, NULL))
         {
         case WOORT_HASHMAP_RESULT_ALREADY_EXIST:
-            return _woort_serialize_append_str(buf, "(...)");
+            return _serialize_append_str(buf, "(...)");
         case WOORT_HASHMAP_RESULT_OUT_OF_MEMORY:
-            return _woort_serialize_append_str(buf,
+            return _serialize_append_str(buf,
                 "(<out of memory>)");
         default:
             break;
         }
 
-        if (!_woort_serialize_append_char(buf, '('))
+        if (!_serialize_append_char(buf, '('))
             return false;
         for (size_t i = 0; i < gcstruct_length; ++i)
         {
             if (i > 0)
             {
-                if (!_woort_serialize_append_str(buf, ", "))
+                if (!_serialize_append_str(buf, ", "))
                     return false;
             }
             if (!_woort_serialize_dynbox_to_buf_for_debug(
@@ -794,24 +794,24 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
             }
         }
 
-        (void)woort_hashmap_remove(visited_set, (void**)&gcstruct);
-        return _woort_serialize_append_char(buf, ')');
+        (void)_woort_hashmap_remove(visited_set, (void**)&gcstruct);
+        return _serialize_append_char(buf, ')');
     }
 
     case WOORT_BOX_VALUE_TYPE_GCHANDLE:
     {
         const woort_GCHandle* const gchandle = val.m_gchandle;
 
-        if (!_woort_check_size_in_capacity_with_overflow_check(
-            _woort_validate_mem_ptr_and_get_capacity((void*)gchandle, _Alignof(woort_GCHandle)),
+        if (!_check_size_in_capacity_with_overflow_check(
+            _validate_mem_ptr_and_get_capacity((void*)gchandle, _Alignof(woort_GCHandle)),
             sizeof(woort_GCHandle),
             0,
             0))
         {
-            return _woort_serialize_append_str(buf, "<bad>");
+            return _serialize_append_str(buf, "<bad>");
         }
 
-        return _woort_serialize_append_vfmt(
+        return _serialize_append_vfmt(
             buf, "<gchandle %p>", (const void*)gchandle);
     }
 
@@ -819,52 +819,52 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
     {
         const woort_GCClosure* const gcclosure = val.m_closure;
 
-        const size_t gcclosure_capacity = _woort_validate_mem_ptr_and_get_capacity(
+        const size_t gcclosure_capacity = _validate_mem_ptr_and_get_capacity(
             (void*)gcclosure, _Alignof(woort_GCClosure));
         if (gcclosure_capacity < sizeof(woort_GCClosure)
-            || !_woort_check_size_in_capacity_with_overflow_check(
+            || !_check_size_in_capacity_with_overflow_check(
                 gcclosure_capacity,
                 sizeof(woort_GCClosure),
                 gcclosure->m_size,
                 sizeof(woort_Value)))
         {
-            return _woort_serialize_append_str(buf, "<bad>");
+            return _serialize_append_str(buf, "<bad>");
         }
 
         if (gcclosure->m_script_function != NULL)
         {
             woort_CodeEnv* cenv = NULL;
-            if (woort_CodeEnv_find(gcclosure->m_script_function, &cenv))
+            if (_woort_CodeEnv_find(gcclosure->m_script_function, &cenv))
             {
                 const uint32_t offset = (uint32_t)(
                     gcclosure->m_script_function - cenv->m_code_begin);
                 const char* const name =
                     woort_CodeEnv_find_function_name_by_offset(cenv, offset);
                 if (name != NULL)
-                    return _woort_serialize_append_vfmt(
+                    return _serialize_append_vfmt(
                         buf, "<function %s>", name);
                 else
-                    return _woort_serialize_append_vfmt(
+                    return _serialize_append_vfmt(
                         buf, "<function %p>",
                         (const void*)gcclosure->m_script_function);
             }
             else
             {
-                return _woort_serialize_append_vfmt(
+                return _serialize_append_vfmt(
                     buf, "<function %p>",
                     (const void*)gcclosure->m_script_function);
             }
         }
         else
         {
-            return _woort_serialize_append_vfmt(
+            return _serialize_append_vfmt(
                 buf, "<native %p>",
                 (const void*)(uintptr_t)gcclosure->m_native_function);
         }
     }
 
     default:
-        return _woort_serialize_append_str(buf, "<unknown>");
+        return _serialize_append_str(buf, "<unknown>");
     }
 }
 
@@ -885,29 +885,29 @@ WOORT_NODISCARD bool _woort_serialize_map_impl(
     box.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)gcmap);
 
     woort_Vector buf;
-    woort_vector_init(&buf, sizeof(char));
+    _woort_vector_init(&buf, sizeof(char));
 
     woort_HashMap visited_set;
-    woort_hashmap_init(
+    _woort_hashmap_init(
         &visited_set,
         sizeof(const woort_GCUnit*),
         0,
-        woort_util_ptr_hash,
-        woort_util_ptr_equal);
+        _woort_util_ptr_hash,
+        _woort_util_ptr_equal);
 
     if (!_woort_serialize_dynbox_to_buf(
         box, &buf, &visited_set, 0, flags))
     {
-        woort_hashmap_deinit(&visited_set);
-        woort_vector_deinit(&buf);
+        _woort_hashmap_deinit(&visited_set);
+        _woort_vector_deinit(&buf);
         return false;
     }
 
-    woort_hashmap_deinit(&visited_set);
+    _woort_hashmap_deinit(&visited_set);
 
-    const woort_GCString* const gcstr = woort_GCString_make_string(
-        buf.m_data, woort_vector_size(&buf));
-    woort_vector_deinit(&buf);
+    const woort_GCString* const gcstr = _woort_GCString_make_string(
+        buf.m_data, _woort_vector_size(&buf));
+    _woort_vector_deinit(&buf);
 
     dst->m_string = gcstr;
     return true;
@@ -926,29 +926,29 @@ WOORT_NODISCARD bool _woort_serialize_vec_impl(
     box.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)gcvec);
 
     woort_Vector buf;
-    woort_vector_init(&buf, sizeof(char));
+    _woort_vector_init(&buf, sizeof(char));
 
     woort_HashMap visited_set;
-    woort_hashmap_init(
+    _woort_hashmap_init(
         &visited_set,
         sizeof(const woort_GCUnit*),
         0,
-        woort_util_ptr_hash,
-        woort_util_ptr_equal);
+        _woort_util_ptr_hash,
+        _woort_util_ptr_equal);
 
     if (!_woort_serialize_dynbox_to_buf(
         box, &buf, &visited_set, 0, flags))
     {
-        woort_hashmap_deinit(&visited_set);
-        woort_vector_deinit(&buf);
+        _woort_hashmap_deinit(&visited_set);
+        _woort_vector_deinit(&buf);
         return false;
     }
 
-    woort_hashmap_deinit(&visited_set);
+    _woort_hashmap_deinit(&visited_set);
 
-    const woort_GCString* const gcstr = woort_GCString_make_string(
-        buf.m_data, woort_vector_size(&buf));
-    woort_vector_deinit(&buf);
+    const woort_GCString* const gcstr = _woort_GCString_make_string(
+        buf.m_data, _woort_vector_size(&buf));
+    _woort_vector_deinit(&buf);
 
     dst->m_string = gcstr;
     return true;
@@ -966,14 +966,14 @@ WOORT_NODISCARD const char* _woort_deserialize_skip_whitespace(const char* p)
 }
 
 /* 前向声明 */
-WOORT_NODISCARD static bool _woort_deserialize_value(
+WOORT_NODISCARD static bool _deserialize_value(
     const char** p,
     woort_DynBox* out_box);
 
 /*
 解析整数或实数。
 */
-WOORT_NODISCARD static bool _woort_deserialize_number(
+WOORT_NODISCARD static bool _deserialize_number(
     const char** p,
     woort_DynBox* out_box)
 {
@@ -987,7 +987,7 @@ WOORT_NODISCARD static bool _woort_deserialize_number(
     {
         const double d = strtod(start, &end);
         *p = end;
-        *out_box = woort_DynBox_box_real(d);
+        *out_box = _woort_DynBox_box_real(d);
         return true;
     }
 
@@ -1000,7 +1000,7 @@ WOORT_NODISCARD static bool _woort_deserialize_number(
         if (end == start)
             return false;
         *p = end;
-        *out_box = woort_DynBox_box_real(d);
+        *out_box = _woort_DynBox_box_real(d);
         return true;
     }
 
@@ -1013,24 +1013,24 @@ WOORT_NODISCARD static bool _woort_deserialize_number(
         if (d >= (double)INT64_MIN && d <= (double)INT64_MAX
             && d == (double)(int64_t)d)
         {
-            *out_box = woort_DynBox_box_int((int64_t)d);
+            *out_box = _woort_DynBox_box_int((int64_t)d);
         }
         else
         {
-            *out_box = woort_DynBox_box_real(d);
+            *out_box = _woort_DynBox_box_real(d);
         }
         return true;
     }
 
     *p = end;
-    *out_box = woort_DynBox_box_int(i64_val);
+    *out_box = _woort_DynBox_box_int(i64_val);
     return true;
 }
 
 /*
 解析字符串字面量。
 */
-WOORT_NODISCARD static bool _woort_deserialize_string(
+WOORT_NODISCARD static bool _deserialize_string(
     const char** p,
     woort_DynBox* out_box)
 {
@@ -1072,12 +1072,12 @@ WOORT_NODISCARD static bool _woort_deserialize_string(
     if (unescaped == NULL)
         return false;
 
-    const woort_GCString* const gcstr = woort_GCString_make_string(
+    const woort_GCString* const gcstr = _woort_GCString_make_string(
         unescaped, unescaped_len);
     {
         woort_DynBox tmp;
         tmp.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)gcstr);
-        woort_GC_init_write_barrier_dynbox(out_box, tmp);
+        _woort_GC_init_write_barrier_dynbox(out_box, tmp);
     }
 
     free(unescaped);
@@ -1097,11 +1097,11 @@ WOORT_NODISCARD bool _woort_deserialize_map_impl(
     assert(*pp == '{');
     ++pp;
 
-    woort_GCMap* const gcmap = woort_GCMap_new();
+    woort_GCMap* const gcmap = _woort_GCMap_new();
     {
         woort_DynBox tmp;
         tmp.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)gcmap);
-        woort_GC_init_write_barrier_dynbox(out_gcmap, tmp);
+        _woort_GC_init_write_barrier_dynbox(out_gcmap, tmp);
     }
 
     pp = _woort_deserialize_skip_whitespace(pp);
@@ -1117,9 +1117,9 @@ WOORT_NODISCARD bool _woort_deserialize_map_impl(
     {
         pp = _woort_deserialize_skip_whitespace(pp);
 
-        woort_GCMap_Bucket* const bucket = woort_GCMap_emplace_prepare(gcmap);
+        woort_GCMap_Bucket* const bucket = _woort_GCMap_emplace_prepare(gcmap);
 
-        if (!_woort_deserialize_value(&pp, &bucket->m_key))
+        if (!_deserialize_value(&pp, &bucket->m_key))
             return false;
 
         pp = _woort_deserialize_skip_whitespace(pp);
@@ -1130,10 +1130,10 @@ WOORT_NODISCARD bool _woort_deserialize_map_impl(
 
         pp = _woort_deserialize_skip_whitespace(pp);
 
-        if (!_woort_deserialize_value(&pp, &bucket->m_val))
+        if (!_deserialize_value(&pp, &bucket->m_val))
             return false;
 
-        woort_GCMap_emplace_commit(gcmap);
+        _woort_GCMap_emplace_commit(gcmap);
 
         pp = _woort_deserialize_skip_whitespace(pp);
 
@@ -1174,11 +1174,11 @@ WOORT_NODISCARD bool _woort_deserialize_vec_impl(
     assert(*pp == '[');
     ++pp;
 
-    woort_GCVec* const gcvec = woort_GCVec_new();
+    woort_GCVec* const gcvec = _woort_GCVec_new();
     {
         woort_DynBox tmp;
         tmp.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)gcvec);
-        woort_GC_init_write_barrier_dynbox(out_gcvec, tmp);
+        _woort_GC_init_write_barrier_dynbox(out_gcvec, tmp);
     }
 
     pp = _woort_deserialize_skip_whitespace(pp);
@@ -1194,9 +1194,9 @@ WOORT_NODISCARD bool _woort_deserialize_vec_impl(
     {
         pp = _woort_deserialize_skip_whitespace(pp);
 
-        woort_DynBox* elem = woort_GCVec_emplace_back(gcvec, 1);
+        woort_DynBox* elem = _woort_GCVec_emplace_back(gcvec, 1);
 
-        if (!_woort_deserialize_value(&pp, elem))
+        if (!_deserialize_value(&pp, elem))
             return false;
 
         pp = _woort_deserialize_skip_whitespace(pp);
@@ -1229,7 +1229,7 @@ WOORT_NODISCARD bool _woort_deserialize_vec_impl(
 /*
 解析单个值，派发到具体类型的解析函数。
 */
-WOORT_NODISCARD static bool _woort_deserialize_value(
+WOORT_NODISCARD static bool _deserialize_value(
     const char** p,
     woort_DynBox* out_box)
 {
@@ -1262,7 +1262,7 @@ WOORT_NODISCARD static bool _woort_deserialize_value(
     if (*pp == '"')
     {
         *p = pp;
-        return _woort_deserialize_string(p, out_box);
+        return _deserialize_string(p, out_box);
     }
 
     /* nil */
@@ -1304,7 +1304,7 @@ WOORT_NODISCARD static bool _woort_deserialize_value(
             || next == '\n' || next == '\r' || next == ':')
         {
             pp += 4;
-            *out_box = woort_DynBox_box_bool(true);
+            *out_box = _woort_DynBox_box_bool(true);
             *p = pp;
             return true;
         }
@@ -1319,7 +1319,7 @@ WOORT_NODISCARD static bool _woort_deserialize_value(
             || next == '\n' || next == '\r' || next == ':')
         {
             pp += 5;
-            *out_box = woort_DynBox_box_bool(false);
+            *out_box = _woort_DynBox_box_bool(false);
             *p = pp;
             return true;
         }
@@ -1334,7 +1334,7 @@ WOORT_NODISCARD static bool _woort_deserialize_value(
         || *pp == 'n' || *pp == 'N')
     {
         *p = pp;
-        return _woort_deserialize_number(p, out_box);
+        return _deserialize_number(p, out_box);
     }
 
     return false;
@@ -1346,7 +1346,7 @@ WOORT_NODISCARD bool _woort_deserialize_dynbox_from_str(
 {
     const char* pp = *p;
 
-    if (!_woort_deserialize_value(&pp, out_box))
+    if (!_deserialize_value(&pp, out_box))
         return false;
 
     pp = _woort_deserialize_skip_whitespace(pp);

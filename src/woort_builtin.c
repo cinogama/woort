@@ -38,22 +38,22 @@ static char** g_cmdlines_argv = NULL;
  * Built-in native function implementations
  * ================================================================ */
 
-static woort_api woort_builtin_return_it_self(void)
+static woort_api _builtin_return_it_self(void)
 {
     return woort_ret_value(0);
 }
 
-static woort_api woort_builtin_bad_function(void)
+static woort_api _builtin_bad_function(void)
 {
     return woort_ret_panic("This function cannot be invoked.");
 }
 
-static woort_api woort_builtin_panic(void)
+static woort_api _builtin_panic(void)
 {
     return woort_ret_panic("%s", woort_string(0));
 }
 
-WOORT_NODISCARD static bool woort_builtin_print_impl(void)
+WOORT_NODISCARD static bool _builtin_print_impl(void)
 {
     const woort_Int argn = woort_int(0);
     for (woort_Int i = 1; i <= argn; ++i)
@@ -85,18 +85,18 @@ WOORT_NODISCARD static bool woort_builtin_print_impl(void)
     return true;
 }
 
-static woort_api woort_builtin_print(void)
+static woort_api _builtin_print(void)
 {
-    const bool print_result = woort_builtin_print_impl();
+    const bool print_result = _builtin_print_impl();
 
     if (!print_result)
         return woort_ret_panic("Out of memory.");
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_println(void)
+static woort_api _builtin_println(void)
 {
-    const bool print_result = woort_builtin_print_impl();
+    const bool print_result = _builtin_print_impl();
     putchar('\n');
 
     if (!print_result)
@@ -107,12 +107,12 @@ static woort_api woort_builtin_println(void)
 /* ASCII whitespace test that is safe for EOF and high (UTF-8) bytes:
  * non-ASCII continuation/lead bytes are never whitespace, so they form part
  * of a token, which keeps non-ASCII input intact. */
-WOORT_NODISCARD static int woort_builtin_input_is_space(int c)
+WOORT_NODISCARD static int _builtin_input_is_space(int c)
 {
     return c == ' ' || c == '\t' || c == '\n'
         || c == '\r' || c == '\v' || c == '\f';
 }
-static woort_api woort_builtin_input_read_i(void)
+static woort_api _builtin_input_read_i(void)
 {
     long long result = 0;
 
@@ -126,8 +126,8 @@ static woort_api woort_builtin_input_read_i(void)
 
         /* skip leading whitespace */
         do
-            c = woort_conin_getc();
-        while (c != EOF && woort_builtin_input_is_space(c));
+            c = _woort_conin_getc();
+        while (c != EOF && _builtin_input_is_space(c));
 
         if (c == EOF)
             break; /* absolute EOF -> return 0 */
@@ -137,12 +137,12 @@ static woort_api woort_builtin_input_read_i(void)
         {
             if (tlen < sizeof(tok) - 1)
                 tok[tlen++] = (char)c;
-            c = woort_conin_getc();
-        } while (c != EOF && !woort_builtin_input_is_space(c));
+            c = _woort_conin_getc();
+        } while (c != EOF && !_builtin_input_is_space(c));
 
         /* leave the whitespace terminator for the next read */
         if (c != EOF)
-            (void)woort_conin_ungetc(c);
+            (void)_woort_conin_ungetc(c);
 
         tok[tlen] = '\0';
         result = strtoll(tok, &endptr, 10);
@@ -155,13 +155,13 @@ static woort_api woort_builtin_input_read_i(void)
 
         /* parse failed: discard the rest of this line, then retry */
         while (c != '\n' && c != EOF)
-            c = woort_conin_getc();
+            c = _woort_conin_getc();
     }
 
     (void)woort_vm_swap(this_vm);
     return woort_ret_int((woort_Int)result);
 }
-static woort_api woort_builtin_input_read_r(void)
+static woort_api _builtin_input_read_r(void)
 {
     double result = 0.0;
 
@@ -174,8 +174,8 @@ static woort_api woort_builtin_input_read_r(void)
         char* endptr;
 
         do
-            c = woort_conin_getc();
-        while (c != EOF && woort_builtin_input_is_space(c));
+            c = _woort_conin_getc();
+        while (c != EOF && _builtin_input_is_space(c));
 
         if (c == EOF)
             break; /* absolute EOF -> return 0.0 */
@@ -184,11 +184,11 @@ static woort_api woort_builtin_input_read_r(void)
         {
             if (tlen < sizeof(tok) - 1)
                 tok[tlen++] = (char)c;
-            c = woort_conin_getc();
-        } while (c != EOF && !woort_builtin_input_is_space(c));
+            c = _woort_conin_getc();
+        } while (c != EOF && !_builtin_input_is_space(c));
 
         if (c != EOF)
-            (void)woort_conin_ungetc(c);
+            (void)_woort_conin_ungetc(c);
 
         tok[tlen] = '\0';
         result = strtod(tok, &endptr);
@@ -199,24 +199,24 @@ static woort_api woort_builtin_input_read_r(void)
         }
 
         while (c != '\n' && c != EOF)
-            c = woort_conin_getc();
+            c = _woort_conin_getc();
     }
 
     (void)woort_vm_swap(this_vm);
     return woort_ret_real((woort_Real)result);
 }
-static woort_api woort_builtin_input_read_s(void)
+static woort_api _builtin_input_read_s(void)
 {
     woort_vm* this_vm = woort_vm_swap(NULL);
 
     woort_Vector vec;
-    woort_vector_init(&vec, sizeof(char));
+    _woort_vector_init(&vec, sizeof(char));
 
     int c;
     /* Skip leading whitespace (same semantics as scanf %s) */
     do
-        c = woort_conin_getc();
-    while (c != EOF && woort_builtin_input_is_space(c));
+        c = _woort_conin_getc();
+    while (c != EOF && _builtin_input_is_space(c));
 
     if (c != EOF)
     {
@@ -224,31 +224,31 @@ static woort_api woort_builtin_input_read_s(void)
         do
         {
             const char ch = (char)c;
-            if (!woort_vector_push_back(&vec, 1, &ch))
+            if (!_woort_vector_push_back(&vec, 1, &ch))
             {
-                woort_vector_deinit(&vec);
+                _woort_vector_deinit(&vec);
                 (void)woort_vm_swap(this_vm);
                 return woort_ret_panic("Out of memory.");
             }
-            c = woort_conin_getc();
-        } while (c != EOF && !woort_builtin_input_is_space(c));
+            c = _woort_conin_getc();
+        } while (c != EOF && !_builtin_input_is_space(c));
 
         /* Put back the whitespace terminator (matching scanf/std::cin>>) */
         if (c != EOF)
-            (void)woort_conin_ungetc(c);
+            (void)_woort_conin_ungetc(c);
     }
     (void)woort_vm_swap(this_vm);
 
-    const woort_api r = woort_ret_buffer(vec.m_data, woort_vector_size(&vec));
-    woort_vector_deinit(&vec);
+    const woort_api r = woort_ret_buffer(vec.m_data, _woort_vector_size(&vec));
+    _woort_vector_deinit(&vec);
     return r;
 }
-static woort_api woort_builtin_input_readline(void)
+static woort_api _builtin_input_readline(void)
 {
     woort_vm* this_vm = woort_vm_swap(NULL);
 
     size_t len = 0;
-    char* line = woort_conin_readline(&len);
+    char* line = _woort_conin_readline(&len);
 
     (void)woort_vm_swap(this_vm);
 
@@ -264,7 +264,7 @@ static woort_api woort_builtin_input_readline(void)
         return r;
     }
 }
-WOORT_NODISCARD static uint64_t _woort_random_u64(void)
+WOORT_NODISCARD static uint64_t _random_u64(void)
 {
     uint64_t z;
     uint64_t old = woort_atomic_load(&g_random_state);
@@ -277,7 +277,7 @@ WOORT_NODISCARD static uint64_t _woort_random_u64(void)
     z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
     return z ^ (z >> 31);
 }
-static woort_api woort_builtin_random_i(void)
+static woort_api _builtin_random_i(void)
 {
     woort_Int from = woort_int(0);
     woort_Int to = woort_int(1);
@@ -292,11 +292,11 @@ static woort_api woort_builtin_random_i(void)
     if (from == to)
         return woort_ret_int(from);
 
-    const uint64_t r = _woort_random_u64();
+    const uint64_t r = _random_u64();
     const uint64_t range = (uint64_t)(to - from) + 1;
     return woort_ret_int((woort_Int)(from + (woort_Int)(r % range)));
 }
-static woort_api woort_builtin_random_r(void)
+static woort_api _builtin_random_r(void)
 {
     woort_Real from = woort_real(0);
     woort_Real to = woort_real(1);
@@ -311,15 +311,15 @@ static woort_api woort_builtin_random_r(void)
     if (from == to)
         return woort_ret_real(from);
 
-    const uint64_t r = _woort_random_u64();
+    const uint64_t r = _random_u64();
     const woort_Real uniform = (woort_Real)(r >> 11) * 0x1.0p-53;
     return woort_ret_real(from + (to - from) * uniform);
 }
-static woort_api woort_builtin_yield(void)
+static woort_api _builtin_yield(void)
 {
     return woort_ret_yield();
 }
-static woort_api woort_builtin_sleep(void)
+static woort_api _builtin_sleep(void)
 {
     const woort_Real tm = woort_real(0);
 
@@ -327,20 +327,20 @@ static woort_api woort_builtin_sleep(void)
     {
         woort_VMRuntime* const last_vm = woort_vm_swap(NULL);
         {
-            woort_thread_sleep_ms((uint32_t)(tm * 1000.0));
+            _woort_thread_sleep_ms((uint32_t)(tm * 1000.0));
         }
         (void)woort_vm_swap(last_vm);
     }
 
     return woort_ret_void();
 }
-static woort_api woort_builtin_is_same(void)
+static woort_api _builtin_is_same(void)
 {
     const woort_Int a = woort_int(0);
     const woort_Int b = woort_int(1);
     return woort_ret_bool(a == b);
 }
-static woort_api woort_builtin_is_same_gc_unit(void)
+static woort_api _builtin_is_same_gc_unit(void)
 {
 #ifdef WOORT_PLATFORM_64
     const woort_Int a = woort_int(0);
@@ -352,7 +352,7 @@ static woort_api woort_builtin_is_same_gc_unit(void)
     return woort_ret_bool(a == b);
 #endif
 }
-static woort_api woort_builtin_cmdlines(void)
+static woort_api _builtin_cmdlines(void)
 {
     woort_StackValue elem_slot;
     if (!woort_push_reserve(1, &elem_slot))
@@ -368,7 +368,7 @@ static woort_api woort_builtin_cmdlines(void)
 
     return woort_ret();
 }
-static woort_api woort_builtin_host_path(void)
+static woort_api _builtin_host_path(void)
 {
     size_t need = woort_exe_path(NULL, 0) + 1;
     if (need <= 1)
@@ -384,18 +384,18 @@ static woort_api woort_builtin_host_path(void)
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-static woort_api woort_builtin_make_dup(void)
+static woort_api _builtin_make_dup(void)
 {
     woort_set_dup_boxed(WOORT_RETURN_SLOT, 0);
     return woort_ret();
 }
 
-static woort_api woort_builtin_clock(void)
+static woort_api _builtin_clock(void)
 {
     return woort_ret_real(clock() / (woort_Real)CLOCKS_PER_SEC);
 }
 
-static woort_api woort_builtin_serialize_dynamic(void)
+static woort_api _builtin_serialize_dynamic(void)
 {
     char* const result = woort_serialize_dynbox(0, WOORT_SERIALIZE_FLAG_STRICT);
 
@@ -409,7 +409,7 @@ static woort_api woort_builtin_serialize_dynamic(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_deserialize_dynamic(void)
+static woort_api _builtin_deserialize_dynamic(void)
 {
     if (woort_deserialize_dynbox(WOORT_RETURN_SLOT, woort_string(0)))
         return woort_ret_option_value(WOORT_RETURN_SLOT);
@@ -417,7 +417,7 @@ static woort_api woort_builtin_deserialize_dynamic(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_char_tostring(void)
+static woort_api _builtin_char_tostring(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
 
@@ -429,7 +429,7 @@ static woort_api woort_builtin_char_tostring(void)
     return woort_ret_buffer(result, len);
 }
 
-static woort_api woort_builtin_char_toupper(void)
+static woort_api _builtin_char_toupper(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
 
@@ -441,7 +441,7 @@ static woort_api woort_builtin_char_toupper(void)
             ));
 }
 
-static woort_api woort_builtin_char_tolower(void)
+static woort_api _builtin_char_tolower(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
 
@@ -453,7 +453,7 @@ static woort_api woort_builtin_char_tolower(void)
             ));
 }
 
-static woort_api woort_builtin_char_isspace(void)
+static woort_api _builtin_char_isspace(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
 
@@ -461,7 +461,7 @@ static woort_api woort_builtin_char_isspace(void)
         woort_u32isu16(wc) && iswspace((wchar_t)(wc)));
 }
 
-static woort_api woort_builtin_char_isalpha(void)
+static woort_api _builtin_char_isalpha(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
 
@@ -469,7 +469,7 @@ static woort_api woort_builtin_char_isalpha(void)
         !woort_u32isu16(wc) || iswalpha((wchar_t)(wc)));
 }
 
-static woort_api woort_builtin_char_isalnum(void)
+static woort_api _builtin_char_isalnum(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
 
@@ -477,7 +477,7 @@ static woort_api woort_builtin_char_isalnum(void)
         !woort_u32isu16(wc) || iswalnum((wchar_t)(wc)));
 }
 
-static woort_api woort_builtin_char_isnumber(void)
+static woort_api _builtin_char_isnumber(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
 
@@ -485,7 +485,7 @@ static woort_api woort_builtin_char_isnumber(void)
         woort_u32isu16(wc) && iswdigit((wchar_t)(wc)));
 }
 
-static woort_api woort_builtin_char_ishex(void)
+static woort_api _builtin_char_ishex(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
 
@@ -493,7 +493,7 @@ static woort_api woort_builtin_char_ishex(void)
         woort_u32isu16(wc) && iswxdigit((wchar_t)(wc)));
 }
 
-static woort_api woort_builtin_char_isoct(void)
+static woort_api _builtin_char_isoct(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
 
@@ -501,7 +501,7 @@ static woort_api woort_builtin_char_isoct(void)
         wc >= (char32_t)'0' && wc <= (char32_t)'7');
 }
 
-static woort_api woort_builtin_char_hexnum(void)
+static woort_api _builtin_char_hexnum(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
     if (!woort_u32isu16(wc) || !iswxdigit((wchar_t)(wc)))
@@ -518,7 +518,7 @@ static woort_api woort_builtin_char_hexnum(void)
     return woort_ret_int((woort_Int)val);
 }
 
-static woort_api woort_builtin_char_octnum(void)
+static woort_api _builtin_char_octnum(void)
 {
     const char32_t wc = (char32_t)woort_int(0);
     if (wc < (char32_t)'0' || wc >(char32_t)'7')
@@ -527,7 +527,7 @@ static woort_api woort_builtin_char_octnum(void)
     return woort_ret_int((woort_Int)(wc - (char32_t)'0'));
 }
 
-static woort_api woort_builtin_take_token(void)
+static woort_api _builtin_take_token(void)
 {
     const char* input = woort_string(0);
     const char* format = woort_string(1);
@@ -564,7 +564,7 @@ static woort_api woort_builtin_take_token(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_take_string(void)
+static woort_api _builtin_take_string(void)
 {
     const char* input = woort_string(0);
     size_t token_length;
@@ -589,7 +589,7 @@ static woort_api woort_builtin_take_string(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_take_int(void)
+static woort_api _builtin_take_int(void)
 {
     const char* input = woort_string(0);
     size_t token_length;
@@ -614,7 +614,7 @@ static woort_api woort_builtin_take_int(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_take_real(void)
+static woort_api _builtin_take_real(void)
 {
     const char* input = woort_string(0);
     size_t token_length;
@@ -639,7 +639,7 @@ static woort_api woort_builtin_take_real(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_create_wchars_from_str(void)
+static woort_api _builtin_create_wchars_from_str(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -670,7 +670,7 @@ static woort_api woort_builtin_create_wchars_from_str(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_create_chars_from_str(void)
+static woort_api _builtin_create_chars_from_str(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -692,7 +692,7 @@ static woort_api woort_builtin_create_chars_from_str(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_get_ascii_val_from_str(void)
+static woort_api _builtin_get_ascii_val_from_str(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -709,7 +709,7 @@ static woort_api woort_builtin_get_ascii_val_from_str(void)
  * String functions
  * ================================================================ */
 
-static woort_api woort_builtin_str_char_len(void)
+static woort_api _builtin_str_char_len(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -717,7 +717,7 @@ static woort_api woort_builtin_str_char_len(void)
     return woort_ret_int((woort_Int)woort_u8strnlen((const char*)raw, len));
 }
 
-static woort_api woort_builtin_str_byte_len(void)
+static woort_api _builtin_str_byte_len(void)
 {
     size_t len = 0;
     (void)woort_buffer(0, &len);
@@ -725,7 +725,7 @@ static woort_api woort_builtin_str_byte_len(void)
     return woort_ret_int((woort_Int)len);
 }
 
-static woort_api woort_builtin_string_sub(void)
+static woort_api _builtin_string_sub(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -737,7 +737,7 @@ static woort_api woort_builtin_string_sub(void)
     return woort_ret_buffer(sub, sub_len);
 }
 
-static woort_api woort_builtin_string_sub_len(void)
+static woort_api _builtin_string_sub_len(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -749,7 +749,7 @@ static woort_api woort_builtin_string_sub_len(void)
     return woort_ret_buffer(sub, sub_len);
 }
 
-static woort_api woort_builtin_string_sub_range(void)
+static woort_api _builtin_string_sub_range(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -761,7 +761,7 @@ static woort_api woort_builtin_string_sub_range(void)
     return woort_ret_buffer(sub, sub_len);
 }
 
-static woort_api woort_builtin_string_toupper(void)
+static woort_api _builtin_string_toupper(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -789,7 +789,7 @@ static woort_api woort_builtin_string_toupper(void)
     return r;
 }
 
-static woort_api woort_builtin_string_tolower(void)
+static woort_api _builtin_string_tolower(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -817,7 +817,7 @@ static woort_api woort_builtin_string_tolower(void)
     return r;
 }
 
-static woort_api woort_builtin_string_isspace(void)
+static woort_api _builtin_string_isspace(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -843,7 +843,7 @@ static woort_api woort_builtin_string_isspace(void)
     return woort_ret_bool(true);
 }
 
-static woort_api woort_builtin_string_isalpha(void)
+static woort_api _builtin_string_isalpha(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -869,7 +869,7 @@ static woort_api woort_builtin_string_isalpha(void)
     return woort_ret_bool(true);
 }
 
-static woort_api woort_builtin_string_isalnum(void)
+static woort_api _builtin_string_isalnum(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -895,7 +895,7 @@ static woort_api woort_builtin_string_isalnum(void)
     return woort_ret_bool(true);
 }
 
-static woort_api woort_builtin_string_isnumber(void)
+static woort_api _builtin_string_isnumber(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -921,7 +921,7 @@ static woort_api woort_builtin_string_isnumber(void)
     return woort_ret_bool(true);
 }
 
-static woort_api woort_builtin_string_ishex(void)
+static woort_api _builtin_string_ishex(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -947,7 +947,7 @@ static woort_api woort_builtin_string_ishex(void)
     return woort_ret_bool(true);
 }
 
-static woort_api woort_builtin_string_isoct(void)
+static woort_api _builtin_string_isoct(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -973,7 +973,7 @@ static woort_api woort_builtin_string_isoct(void)
     return woort_ret_bool(true);
 }
 
-static woort_api woort_builtin_string_enstring(void)
+static woort_api _builtin_string_enstring(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -987,7 +987,7 @@ static woort_api woort_builtin_string_enstring(void)
     return r;
 }
 
-static woort_api woort_builtin_string_destring(void)
+static woort_api _builtin_string_destring(void)
 {
     const char* enstr = woort_string(0);
 
@@ -1001,7 +1001,7 @@ static woort_api woort_builtin_string_destring(void)
     return r;
 }
 
-static woort_api woort_builtin_string_beginwith(void)
+static woort_api _builtin_string_beginwith(void)
 {
     size_t aim_len = 0;
     const void* aim_raw = woort_buffer(0, &aim_len);
@@ -1023,7 +1023,7 @@ static woort_api woort_builtin_string_beginwith(void)
     return woort_ret_bool(true);
 }
 
-static woort_api woort_builtin_string_endwith(void)
+static woort_api _builtin_string_endwith(void)
 {
     size_t aim_len = 0;
     const void* aim_raw = woort_buffer(0, &aim_len);
@@ -1045,7 +1045,7 @@ static woort_api woort_builtin_string_endwith(void)
     return woort_ret_bool(true);
 }
 
-static woort_api woort_builtin_string_replace(void)
+static woort_api _builtin_string_replace(void)
 {
     size_t aim_len = 0;
     const void* aim_raw = woort_buffer(0, &aim_len);
@@ -1124,7 +1124,7 @@ static woort_api woort_builtin_string_replace(void)
     return r;
 }
 
-static woort_api woort_builtin_string_find(void)
+static woort_api _builtin_string_find(void)
 {
     size_t aim_len = 0;
     const void* aim_raw = woort_buffer(0, &aim_len);
@@ -1179,7 +1179,7 @@ static woort_api woort_builtin_string_find(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_string_find_from(void)
+static woort_api _builtin_string_find_from(void)
 {
     size_t aim_len = 0;
     const void* aim_raw = woort_buffer(0, &aim_len);
@@ -1235,7 +1235,7 @@ static woort_api woort_builtin_string_find_from(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_string_rfind(void)
+static woort_api _builtin_string_rfind(void)
 {
     size_t aim_len = 0;
     const void* aim_raw = woort_buffer(0, &aim_len);
@@ -1292,7 +1292,7 @@ static woort_api woort_builtin_string_rfind(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_string_rfind_from(void)
+static woort_api _builtin_string_rfind_from(void)
 {
     size_t aim_len = 0;
     const void* aim_raw = woort_buffer(0, &aim_len);
@@ -1348,7 +1348,7 @@ static woort_api woort_builtin_string_rfind_from(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_string_trim(void)
+static woort_api _builtin_string_trim(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -1416,7 +1416,7 @@ typedef struct string_split_iter_t
     size_t m_split_from;
 } string_split_iter_t;
 
-static woort_api woort_builtin_string_split(void)
+static woort_api _builtin_string_split(void)
 {
     string_split_iter_t* const iter = malloc(sizeof(string_split_iter_t));
     if (iter == NULL)
@@ -1430,7 +1430,7 @@ static woort_api woort_builtin_string_split(void)
         WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-static woort_api woort_builtin_string_split_iter(void)
+static woort_api _builtin_string_split_iter(void)
 {
     void* ptr = woort_gcpointer(0);
     string_split_iter_t* iter = (string_split_iter_t*)ptr;
@@ -1496,7 +1496,7 @@ static woort_api woort_builtin_string_split_iter(void)
     }
 }
 
-static woort_api woort_builtin_string_append_char(void)
+static woort_api _builtin_string_append_char(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -1519,7 +1519,7 @@ static woort_api woort_builtin_string_append_char(void)
     return r;
 }
 
-static woort_api woort_builtin_string_append_cchar(void)
+static woort_api _builtin_string_append_cchar(void)
 {
     size_t len = 0;
     const void* raw = woort_buffer(0, &len);
@@ -1541,19 +1541,19 @@ static woort_api woort_builtin_string_append_cchar(void)
  * Array / Vec operations
  * ================================================================ */
 
-static woort_api woort_builtin_array_len(void)
+static woort_api _builtin_array_len(void)
 {
     size_t len = woort_vec_len(0);
     return woort_ret_int((woort_Int)len);
 }
 
-static woort_api woort_builtin_array_empty(void)
+static woort_api _builtin_array_empty(void)
 {
     size_t len = woort_vec_len(0);
     return woort_ret_bool(len == 0);
 }
 
-WOORT_NODISCARD static size_t _woort_builtin_array_create()
+WOORT_NODISCARD static size_t _builtin_array_create()
 {
     woort_set_vec(WOORT_RETURN_SLOT);
 
@@ -1563,9 +1563,9 @@ WOORT_NODISCARD static size_t _woort_builtin_array_create()
     return arrsz;
 }
 
-static woort_api woort_builtin_array_create_i(void)
+static woort_api _builtin_array_create_i(void)
 {
-    const size_t arrsz = _woort_builtin_array_create();
+    const size_t arrsz = _builtin_array_create();
 
     woort_StackValue box;
     if (!woort_push_reserve(1, &box))
@@ -1579,9 +1579,9 @@ static woort_api woort_builtin_array_create_i(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_create_r(void)
+static woort_api _builtin_array_create_r(void)
 {
-    const size_t arrsz = _woort_builtin_array_create();
+    const size_t arrsz = _builtin_array_create();
 
     woort_StackValue box;
     if (!woort_push_reserve(1, &box))
@@ -1595,9 +1595,9 @@ static woort_api woort_builtin_array_create_r(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_create_b(void)
+static woort_api _builtin_array_create_b(void)
 {
-    const size_t arrsz = _woort_builtin_array_create();
+    const size_t arrsz = _builtin_array_create();
 
     woort_StackValue box;
     if (!woort_push_reserve(1, &box))
@@ -1611,9 +1611,9 @@ static woort_api woort_builtin_array_create_b(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_create_x(void)
+static woort_api _builtin_array_create_x(void)
 {
-    const size_t arrsz = _woort_builtin_array_create();
+    const size_t arrsz = _builtin_array_create();
 
     for (size_t i = 0; i < arrsz; i++)
         (void)woort_vec_set(WOORT_RETURN_SLOT, i, 1);
@@ -1621,7 +1621,7 @@ static woort_api woort_builtin_array_create_x(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_serialize_array(void)
+static woort_api _builtin_serialize_array(void)
 {
     char* const result = woort_serialize_vec(0, WOORT_SERIALIZE_FLAG_STRICT);
     if (result != NULL)
@@ -1633,7 +1633,7 @@ static woort_api woort_builtin_serialize_array(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_deserialize_array(void)
+static woort_api _builtin_deserialize_array(void)
 {
     if (woort_deserialize_vec(WOORT_RETURN_SLOT, woort_string(0)))
         return woort_ret_option_value(WOORT_RETURN_SLOT);
@@ -1641,7 +1641,7 @@ static woort_api woort_builtin_deserialize_array(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_create_str_by_wchar(void)
+static woort_api _builtin_create_str_by_wchar(void)
 {
     const woort_GCVec* const vec = woort_internal_value(0)->m_vec;
     size_t len = vec->m_length;
@@ -1675,7 +1675,7 @@ static woort_api woort_builtin_create_str_by_wchar(void)
     return r;
 }
 
-static woort_api woort_builtin_create_str_by_ascii(void)
+static woort_api _builtin_create_str_by_ascii(void)
 {
     const woort_GCVec* const vec = woort_internal_value(0)->m_vec;
     size_t len = vec->m_length;
@@ -1702,7 +1702,7 @@ static woort_api woort_builtin_create_str_by_ascii(void)
     return r;
 }
 
-static woort_api woort_builtin_array_get_u(void)
+static woort_api _builtin_array_get_u(void)
 {
     woort_Int idx = woort_int(1);
     size_t len = woort_vec_len(0);
@@ -1716,7 +1716,7 @@ static woort_api woort_builtin_array_get_u(void)
 
     return woort_ret_option_none();
 }
-static woort_api woort_builtin_array_get_r(void)
+static woort_api _builtin_array_get_r(void)
 {
     woort_Int idx = woort_int(1);
     size_t len = woort_vec_len(0);
@@ -1729,7 +1729,7 @@ static woort_api woort_builtin_array_get_r(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_array_get_or_default_u(void)
+static woort_api _builtin_array_get_or_default_u(void)
 {
     woort_Int idx = woort_int(1);
     size_t len = woort_vec_len(0);
@@ -1742,7 +1742,7 @@ static woort_api woort_builtin_array_get_or_default_u(void)
 
     return woort_ret_value(2);
 }
-static woort_api woort_builtin_array_get_or_default_r(void)
+static woort_api _builtin_array_get_or_default_r(void)
 {
     woort_Int idx = woort_int(1);
     size_t len = woort_vec_len(0);
@@ -1755,7 +1755,7 @@ static woort_api woort_builtin_array_get_or_default_r(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_array_find_i(void)
+static woort_api _builtin_array_find_i(void)
 {
     woort_Int key = woort_int(1);
     size_t len = woort_vec_len(0);
@@ -1764,7 +1764,7 @@ static woort_api woort_builtin_array_find_i(void)
     {
         (void)woort_vec_get(WOORT_RETURN_SLOT, 0, i);
 
-        if (woort_DynBox_equal_int(
+        if (_woort_DynBox_equal_int(
             woort_internal_value(WOORT_RETURN_SLOT)->m_dynamic, key))
         {
             return woort_ret_option_int((woort_Int)i);
@@ -1773,7 +1773,7 @@ static woort_api woort_builtin_array_find_i(void)
 
     return woort_ret_option_none();
 }
-static woort_api woort_builtin_array_find_r(void)
+static woort_api _builtin_array_find_r(void)
 {
     woort_Real key = woort_real(1);
     size_t len = woort_vec_len(0);
@@ -1782,7 +1782,7 @@ static woort_api woort_builtin_array_find_r(void)
     {
         (void)woort_vec_get(WOORT_RETURN_SLOT, 0, i);
 
-        if (woort_DynBox_equal_real(
+        if (_woort_DynBox_equal_real(
             woort_internal_value(WOORT_RETURN_SLOT)->m_dynamic, key))
         {
             return woort_ret_option_int((woort_Int)i);
@@ -1791,7 +1791,7 @@ static woort_api woort_builtin_array_find_r(void)
 
     return woort_ret_option_none();
 }
-static woort_api woort_builtin_array_find_b(void)
+static woort_api _builtin_array_find_b(void)
 {
     bool key = woort_bool(1);
     size_t len = woort_vec_len(0);
@@ -1800,7 +1800,7 @@ static woort_api woort_builtin_array_find_b(void)
     {
         (void)woort_vec_get(WOORT_RETURN_SLOT, 0, i);
 
-        if (woort_DynBox_equal_bool(
+        if (_woort_DynBox_equal_bool(
             woort_internal_value(WOORT_RETURN_SLOT)->m_dynamic, key))
         {
             return woort_ret_option_int((woort_Int)i);
@@ -1809,7 +1809,7 @@ static woort_api woort_builtin_array_find_b(void)
 
     return woort_ret_option_none();
 }
-static woort_api woort_builtin_array_find_x(void)
+static woort_api _builtin_array_find_x(void)
 {
     woort_DynBox key = woort_internal_value(1)->m_dynamic;
     size_t len = woort_vec_len(0);
@@ -1818,7 +1818,7 @@ static woort_api woort_builtin_array_find_x(void)
     {
         (void)woort_vec_get(WOORT_RETURN_SLOT, 0, i);
 
-        if (woort_DynBox_equal(
+        if (_woort_DynBox_equal(
             woort_internal_value(WOORT_RETURN_SLOT)->m_dynamic, key))
         {
             return woort_ret_option_int((woort_Int)i);
@@ -1835,7 +1835,7 @@ typedef struct array_iter_t
 
 } array_iter_t;
 
-static woort_api woort_builtin_array_iter(void)
+static woort_api _builtin_array_iter(void)
 {
     array_iter_t* iter = (array_iter_t*)malloc(sizeof(array_iter_t));
     if (iter == NULL)
@@ -1847,14 +1847,14 @@ static woort_api woort_builtin_array_iter(void)
     return woort_ret_gchandle(iter, 0, free, NULL);
 }
 
-static woort_api woort_builtin_array_iter_next_u(void)
+static woort_api _builtin_array_iter_next_u(void)
 {
     void* ptr = woort_gcpointer(0);
     array_iter_t* iter = (array_iter_t*)ptr;
 
     woort_Value* dst = woort_internal_value(WOORT_RETURN_SLOT);
 
-    if (woort_GCVec_get(iter->m_vec, iter->m_index, &dst->m_dynamic))
+    if (_woort_GCVec_get(iter->m_vec, iter->m_index, &dst->m_dynamic))
     {
         iter->m_index++;
 
@@ -1863,14 +1863,14 @@ static woort_api woort_builtin_array_iter_next_u(void)
     }
     return woort_ret_option_none();
 }
-static woort_api woort_builtin_array_iter_next_r(void)
+static woort_api _builtin_array_iter_next_r(void)
 {
     void* ptr = woort_gcpointer(0);
     array_iter_t* iter = (array_iter_t*)ptr;
 
     woort_Value* dst = woort_internal_value(WOORT_RETURN_SLOT);
 
-    if (woort_GCVec_get(iter->m_vec, iter->m_index, &dst->m_dynamic))
+    if (_woort_GCVec_get(iter->m_vec, iter->m_index, &dst->m_dynamic))
     {
         iter->m_index++;
         return woort_ret_option_value(WOORT_RETURN_SLOT);
@@ -1878,7 +1878,7 @@ static woort_api woort_builtin_array_iter_next_r(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_array_connect(void)
+static woort_api _builtin_array_connect(void)
 {
     woort_StackValue temp;
     if (!woort_push_reserve(1, &temp))
@@ -1905,7 +1905,7 @@ static woort_api woort_builtin_array_connect(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_sub(void)
+static woort_api _builtin_array_sub(void)
 {
     woort_StackValue temp;
     if (!woort_push_reserve(1, &temp))
@@ -1931,7 +1931,7 @@ static woort_api woort_builtin_array_sub(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_sub_to(void)
+static woort_api _builtin_array_sub_to(void)
 {
     woort_StackValue temp;
     if (!woort_push_reserve(1, &temp))
@@ -1956,7 +1956,7 @@ static woort_api woort_builtin_array_sub_to(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_sub_range(void)
+static woort_api _builtin_array_sub_range(void)
 {
     woort_StackValue temp;
     if (!woort_push_reserve(1, &temp))
@@ -1988,7 +1988,7 @@ static woort_api woort_builtin_array_sub_range(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_front_u(void)
+static woort_api _builtin_array_front_u(void)
 {
     if (woort_vec_get(WOORT_RETURN_SLOT, 0, 0))
     {
@@ -1998,7 +1998,7 @@ static woort_api woort_builtin_array_front_u(void)
 
     return woort_ret_option_none();
 }
-static woort_api woort_builtin_array_front_r(void)
+static woort_api _builtin_array_front_r(void)
 {
     if (woort_vec_get(WOORT_RETURN_SLOT, 0, 0))
         return woort_ret_option_value(WOORT_RETURN_SLOT);
@@ -2006,7 +2006,7 @@ static woort_api woort_builtin_array_front_r(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_array_back_u(void)
+static woort_api _builtin_array_back_u(void)
 {
     size_t len = woort_vec_len(0);
     if (len == 0)
@@ -2016,7 +2016,7 @@ static woort_api woort_builtin_array_back_u(void)
     (void)woort_unbox(WOORT_RETURN_SLOT, WOORT_RETURN_SLOT);
     return woort_ret_option_value(WOORT_RETURN_SLOT);
 }
-static woort_api woort_builtin_array_back_r(void)
+static woort_api _builtin_array_back_r(void)
 {
     size_t len = woort_vec_len(0);
     if (len == 0)
@@ -2026,7 +2026,7 @@ static woort_api woort_builtin_array_back_r(void)
     return woort_ret_option_value(WOORT_RETURN_SLOT);
 }
 
-static woort_api woort_builtin_array_front_val_u(void)
+static woort_api _builtin_array_front_val_u(void)
 {
     if (woort_vec_get(WOORT_RETURN_SLOT, 0, 0))
     {
@@ -2035,7 +2035,7 @@ static woort_api woort_builtin_array_front_val_u(void)
     }
     return woort_ret_panic("Index out of range.");
 }
-static woort_api woort_builtin_array_front_val_r(void)
+static woort_api _builtin_array_front_val_r(void)
 {
     if (woort_vec_get(WOORT_RETURN_SLOT, 0, 0))
         return woort_ret();
@@ -2043,7 +2043,7 @@ static woort_api woort_builtin_array_front_val_r(void)
     return woort_ret_panic("Index out of range.");
 }
 
-static woort_api woort_builtin_array_back_val_u(void)
+static woort_api _builtin_array_back_val_u(void)
 {
     size_t len = woort_vec_len(0);
     if (len == 0)
@@ -2053,7 +2053,7 @@ static woort_api woort_builtin_array_back_val_u(void)
     (void)woort_unbox(WOORT_RETURN_SLOT, WOORT_RETURN_SLOT);
     return woort_ret();
 }
-static woort_api woort_builtin_array_back_val_r(void)
+static woort_api _builtin_array_back_val_r(void)
 {
     size_t len = woort_vec_len(0);
     if (len == 0)
@@ -2063,7 +2063,7 @@ static woort_api woort_builtin_array_back_val_r(void)
     return woort_ret();
 }
 
-WOORT_NODISCARD static size_t _woort_builtin_array_resize(void)
+WOORT_NODISCARD static size_t _builtin_array_resize(void)
 {
     const size_t cur_len = woort_vec_len(0);
     const size_t new_len = (size_t)woort_int(1);
@@ -2073,9 +2073,9 @@ WOORT_NODISCARD static size_t _woort_builtin_array_resize(void)
     return new_len > cur_len ? new_len - cur_len : 0;
 }
 
-static woort_api woort_builtin_array_resize_i(void)
+static woort_api _builtin_array_resize_i(void)
 {
-    const size_t fill_count = _woort_builtin_array_resize();
+    const size_t fill_count = _builtin_array_resize();
 
     if (fill_count > 0)
     {
@@ -2094,9 +2094,9 @@ static woort_api woort_builtin_array_resize_i(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_resize_r(void)
+static woort_api _builtin_array_resize_r(void)
 {
-    const size_t fill_count = _woort_builtin_array_resize();
+    const size_t fill_count = _builtin_array_resize();
 
     if (fill_count > 0)
     {
@@ -2115,9 +2115,9 @@ static woort_api woort_builtin_array_resize_r(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_resize_b(void)
+static woort_api _builtin_array_resize_b(void)
 {
-    const size_t fill_count = _woort_builtin_array_resize();
+    const size_t fill_count = _builtin_array_resize();
 
     if (fill_count > 0)
     {
@@ -2136,9 +2136,9 @@ static woort_api woort_builtin_array_resize_b(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_resize_x(void)
+static woort_api _builtin_array_resize_x(void)
 {
-    const size_t fill_count = _woort_builtin_array_resize();
+    const size_t fill_count = _builtin_array_resize();
 
     if (fill_count > 0)
     {
@@ -2151,14 +2151,14 @@ static woort_api woort_builtin_array_resize_x(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_shrink(void)
+static woort_api _builtin_array_shrink(void)
 {
     const size_t newsz = (size_t)woort_int(1);
 
     return woort_ret_bool(woort_vec_shrink(0, newsz));
 }
 
-static woort_api woort_builtin_array_insert_i(void)
+static woort_api _builtin_array_insert_i(void)
 {
     woort_set_box_int(WOORT_RETURN_SLOT, woort_int(2));
     if (!woort_vec_insert(0, (size_t)woort_int(1), WOORT_RETURN_SLOT))
@@ -2166,7 +2166,7 @@ static woort_api woort_builtin_array_insert_i(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_insert_r(void)
+static woort_api _builtin_array_insert_r(void)
 {
     woort_set_box_real(WOORT_RETURN_SLOT, woort_real(2));
     if (!woort_vec_insert(0, (size_t)woort_int(1), WOORT_RETURN_SLOT))
@@ -2174,7 +2174,7 @@ static woort_api woort_builtin_array_insert_r(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_insert_b(void)
+static woort_api _builtin_array_insert_b(void)
 {
     woort_set_box_bool(WOORT_RETURN_SLOT, woort_bool(2));
     if (!woort_vec_insert(0, (size_t)woort_int(1), WOORT_RETURN_SLOT))
@@ -2182,26 +2182,26 @@ static woort_api woort_builtin_array_insert_b(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_insert_x(void)
+static woort_api _builtin_array_insert_x(void)
 {
     if (!woort_vec_insert(0, (size_t)woort_int(1), 2))
         return woort_ret_panic("Index out of range.");
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_swap(void)
+static woort_api _builtin_array_swap(void)
 {
     woort_vec_swap(0, 1);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_copy(void)
+static woort_api _builtin_array_copy(void)
 {
     woort_vec_copy(0, 1);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_add_i(void)
+static woort_api _builtin_array_add_i(void)
 {
     woort_set_box_int(WOORT_RETURN_SLOT, woort_int(1));
     woort_vec_push(0, WOORT_RETURN_SLOT);
@@ -2209,7 +2209,7 @@ static woort_api woort_builtin_array_add_i(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_add_r(void)
+static woort_api _builtin_array_add_r(void)
 {
     woort_set_box_real(WOORT_RETURN_SLOT, woort_real(1));
     woort_vec_push(0, WOORT_RETURN_SLOT);
@@ -2217,7 +2217,7 @@ static woort_api woort_builtin_array_add_r(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_add_b(void)
+static woort_api _builtin_array_add_b(void)
 {
     woort_set_box_bool(WOORT_RETURN_SLOT, woort_bool(1));
     woort_vec_push(0, WOORT_RETURN_SLOT);
@@ -2225,13 +2225,13 @@ static woort_api woort_builtin_array_add_b(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_add_x(void)
+static woort_api _builtin_array_add_x(void)
 {
     woort_vec_push(0, 1);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_array_pop_u(void)
+static woort_api _builtin_array_pop_u(void)
 {
     size_t len = woort_vec_len(0);
     if (len == 0)
@@ -2244,7 +2244,7 @@ static woort_api woort_builtin_array_pop_u(void)
     return woort_ret_option_value(WOORT_RETURN_SLOT);
 }
 
-static woort_api woort_builtin_array_pop_r(void)
+static woort_api _builtin_array_pop_r(void)
 {
     size_t len = woort_vec_len(0);
     if (len == 0)
@@ -2256,7 +2256,7 @@ static woort_api woort_builtin_array_pop_r(void)
     return woort_ret_option_value(WOORT_RETURN_SLOT);
 }
 
-static woort_api woort_builtin_array_dequeue_u(void)
+static woort_api _builtin_array_dequeue_u(void)
 {
     if (woort_vec_get(WOORT_RETURN_SLOT, 0, 0))
     {
@@ -2268,7 +2268,7 @@ static woort_api woort_builtin_array_dequeue_u(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_array_dequeue_r(void)
+static woort_api _builtin_array_dequeue_r(void)
 {
     if (woort_vec_get(WOORT_RETURN_SLOT, 0, 0))
     {
@@ -2278,7 +2278,7 @@ static woort_api woort_builtin_array_dequeue_r(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_array_pop_val_u(void)
+static woort_api _builtin_array_pop_val_u(void)
 {
     size_t len = woort_vec_len(0);
     if (len == 0)
@@ -2291,7 +2291,7 @@ static woort_api woort_builtin_array_pop_val_u(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_pop_val_r(void)
+static woort_api _builtin_array_pop_val_r(void)
 {
     size_t len = woort_vec_len(0);
     if (len == 0)
@@ -2303,7 +2303,7 @@ static woort_api woort_builtin_array_pop_val_r(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_dequeue_val_u(void)
+static woort_api _builtin_array_dequeue_val_u(void)
 {
     if (!woort_vec_get(WOORT_RETURN_SLOT, 0, 0))
         return woort_ret_panic("Index out of range.");
@@ -2314,7 +2314,7 @@ static woort_api woort_builtin_array_dequeue_val_u(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_dequeue_val_r(void)
+static woort_api _builtin_array_dequeue_val_r(void)
 {
     if (!woort_vec_get(WOORT_RETURN_SLOT, 0, 0))
         return woort_ret_panic("Index out of range.");
@@ -2324,7 +2324,7 @@ static woort_api woort_builtin_array_dequeue_val_r(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_array_remove(void)
+static woort_api _builtin_array_remove(void)
 {
     size_t idx = (size_t)woort_int(1);
     size_t len = woort_vec_len(0);
@@ -2332,7 +2332,7 @@ static woort_api woort_builtin_array_remove(void)
     return woort_ret_bool(woort_vec_erase(0, idx));
 }
 
-static woort_api woort_builtin_array_clear(void)
+static woort_api _builtin_array_clear(void)
 {
     woort_vec_clear(0);
     return woort_ret_void();
@@ -2342,7 +2342,7 @@ static woort_api woort_builtin_array_clear(void)
  * Map / Dict operations
  * ================================================================ */
 
-static woort_api woort_builtin_serialize_map(void)
+static woort_api _builtin_serialize_map(void)
 {
     char* const result = woort_serialize_map(0, WOORT_SERIALIZE_FLAG_STRICT);
     if (result != NULL)
@@ -2354,7 +2354,7 @@ static woort_api woort_builtin_serialize_map(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_deserialize_map(void)
+static woort_api _builtin_deserialize_map(void)
 {
     if (woort_deserialize_map(WOORT_RETURN_SLOT, woort_string(0)))
         return woort_ret_option_value(WOORT_RETURN_SLOT);
@@ -2362,7 +2362,7 @@ static woort_api woort_builtin_deserialize_map(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_create(void)
+static woort_api _builtin_map_create(void)
 {
     woort_set_map(WOORT_RETURN_SLOT);
     woort_map_reserve(WOORT_RETURN_SLOT, (size_t)woort_int(0));
@@ -2370,13 +2370,13 @@ static woort_api woort_builtin_map_create(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_map_reserve(void)
+static woort_api _builtin_map_reserve(void)
 {
     woort_map_reserve(0, (size_t)woort_int(1));
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_ii(void)
+static woort_api _builtin_map_set_ii(void)
 {
     woort_Int key = woort_int(1);
     woort_set_box_int(WOORT_RETURN_SLOT, woort_int(2));
@@ -2384,7 +2384,7 @@ static woort_api woort_builtin_map_set_ii(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_ir(void)
+static woort_api _builtin_map_set_ir(void)
 {
     woort_Int key = woort_int(1);
     woort_set_box_real(WOORT_RETURN_SLOT, woort_real(2));
@@ -2392,7 +2392,7 @@ static woort_api woort_builtin_map_set_ir(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_ib(void)
+static woort_api _builtin_map_set_ib(void)
 {
     woort_Int key = woort_int(1);
     woort_set_box_bool(WOORT_RETURN_SLOT, woort_bool(2));
@@ -2400,14 +2400,14 @@ static woort_api woort_builtin_map_set_ib(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_ix(void)
+static woort_api _builtin_map_set_ix(void)
 {
     woort_Int key = woort_int(1);
     (void)woort_map_set_by_int(0, key, 2);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_ri(void)
+static woort_api _builtin_map_set_ri(void)
 {
     woort_Real key = woort_real(1);
     woort_set_box_int(WOORT_RETURN_SLOT, woort_int(2));
@@ -2415,7 +2415,7 @@ static woort_api woort_builtin_map_set_ri(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_rr(void)
+static woort_api _builtin_map_set_rr(void)
 {
     woort_Real key = woort_real(1);
     woort_set_box_real(WOORT_RETURN_SLOT, woort_real(2));
@@ -2423,7 +2423,7 @@ static woort_api woort_builtin_map_set_rr(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_rb(void)
+static woort_api _builtin_map_set_rb(void)
 {
     woort_Real key = woort_real(1);
     woort_set_box_bool(WOORT_RETURN_SLOT, woort_bool(2));
@@ -2431,14 +2431,14 @@ static woort_api woort_builtin_map_set_rb(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_rx(void)
+static woort_api _builtin_map_set_rx(void)
 {
     woort_Real key = woort_real(1);
     (void)woort_map_set_by_real(0, key, 2);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_bi(void)
+static woort_api _builtin_map_set_bi(void)
 {
     bool key = woort_bool(1);
     woort_set_box_int(WOORT_RETURN_SLOT, woort_int(2));
@@ -2446,7 +2446,7 @@ static woort_api woort_builtin_map_set_bi(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_br(void)
+static woort_api _builtin_map_set_br(void)
 {
     bool key = woort_bool(1);
     woort_set_box_real(WOORT_RETURN_SLOT, woort_real(2));
@@ -2454,7 +2454,7 @@ static woort_api woort_builtin_map_set_br(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_bb(void)
+static woort_api _builtin_map_set_bb(void)
 {
     bool key = woort_bool(1);
     woort_set_box_bool(WOORT_RETURN_SLOT, woort_bool(2));
@@ -2462,41 +2462,41 @@ static woort_api woort_builtin_map_set_bb(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_bx(void)
+static woort_api _builtin_map_set_bx(void)
 {
     bool key = woort_bool(1);
     (void)woort_map_set_by_bool(0, key, 2);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_xi(void)
+static woort_api _builtin_map_set_xi(void)
 {
     woort_set_box_int(WOORT_RETURN_SLOT, woort_int(2));
     (void)woort_map_set(0, 1, WOORT_RETURN_SLOT);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_xr(void)
+static woort_api _builtin_map_set_xr(void)
 {
     woort_set_box_real(WOORT_RETURN_SLOT, woort_real(2));
     (void)woort_map_set(0, 1, WOORT_RETURN_SLOT);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_xb(void)
+static woort_api _builtin_map_set_xb(void)
 {
     woort_set_box_bool(WOORT_RETURN_SLOT, woort_bool(2));
     (void)woort_map_set(0, 1, WOORT_RETURN_SLOT);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_set_xx(void)
+static woort_api _builtin_map_set_xx(void)
 {
     (void)woort_map_set(0, 1, 2);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_insert_ii(void)
+static woort_api _builtin_map_insert_ii(void)
 {
     woort_Int key = woort_int(1);
     woort_set_box_int(WOORT_RETURN_SLOT, woort_int(2));
@@ -2504,7 +2504,7 @@ static woort_api woort_builtin_map_insert_ii(void)
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_ir(void)
+static woort_api _builtin_map_insert_ir(void)
 {
     woort_Int key = woort_int(1);
     woort_set_box_real(WOORT_RETURN_SLOT, woort_real(2));
@@ -2512,7 +2512,7 @@ static woort_api woort_builtin_map_insert_ir(void)
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_ib(void)
+static woort_api _builtin_map_insert_ib(void)
 {
     woort_Int key = woort_int(1);
     woort_set_box_bool(WOORT_RETURN_SLOT, woort_bool(2));
@@ -2520,14 +2520,14 @@ static woort_api woort_builtin_map_insert_ib(void)
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_ix(void)
+static woort_api _builtin_map_insert_ix(void)
 {
     woort_Int key = woort_int(1);
     bool inserted = woort_map_insert_by_int(0, key, 2);
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_ri(void)
+static woort_api _builtin_map_insert_ri(void)
 {
     woort_Real key = woort_real(1);
     woort_set_box_int(WOORT_RETURN_SLOT, woort_int(2));
@@ -2535,7 +2535,7 @@ static woort_api woort_builtin_map_insert_ri(void)
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_rr(void)
+static woort_api _builtin_map_insert_rr(void)
 {
     woort_Real key = woort_real(1);
     woort_set_box_real(WOORT_RETURN_SLOT, woort_real(2));
@@ -2543,7 +2543,7 @@ static woort_api woort_builtin_map_insert_rr(void)
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_rb(void)
+static woort_api _builtin_map_insert_rb(void)
 {
     woort_Real key = woort_real(1);
     woort_set_box_bool(WOORT_RETURN_SLOT, woort_bool(2));
@@ -2551,14 +2551,14 @@ static woort_api woort_builtin_map_insert_rb(void)
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_rx(void)
+static woort_api _builtin_map_insert_rx(void)
 {
     woort_Real key = woort_real(1);
     bool inserted = woort_map_insert_by_real(0, key, 2);
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_bi(void)
+static woort_api _builtin_map_insert_bi(void)
 {
     bool key = woort_bool(1);
     woort_set_box_int(WOORT_RETURN_SLOT, woort_int(2));
@@ -2566,7 +2566,7 @@ static woort_api woort_builtin_map_insert_bi(void)
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_br(void)
+static woort_api _builtin_map_insert_br(void)
 {
     bool key = woort_bool(1);
     woort_set_box_real(WOORT_RETURN_SLOT, woort_real(2));
@@ -2574,7 +2574,7 @@ static woort_api woort_builtin_map_insert_br(void)
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_bb(void)
+static woort_api _builtin_map_insert_bb(void)
 {
     bool key = woort_bool(1);
     woort_set_box_bool(WOORT_RETURN_SLOT, woort_bool(2));
@@ -2582,47 +2582,47 @@ static woort_api woort_builtin_map_insert_bb(void)
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_bx(void)
+static woort_api _builtin_map_insert_bx(void)
 {
     bool key = woort_bool(1);
     bool inserted = woort_map_insert_by_bool(0, key, 2);
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_xi(void)
+static woort_api _builtin_map_insert_xi(void)
 {
     woort_set_box_int(WOORT_RETURN_SLOT, woort_int(2));
     bool inserted = woort_map_insert(0, 1, WOORT_RETURN_SLOT);
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_xr(void)
+static woort_api _builtin_map_insert_xr(void)
 {
     woort_set_box_real(WOORT_RETURN_SLOT, woort_real(2));
     bool inserted = woort_map_insert(0, 1, WOORT_RETURN_SLOT);
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_xb(void)
+static woort_api _builtin_map_insert_xb(void)
 {
     woort_set_box_bool(WOORT_RETURN_SLOT, woort_bool(2));
     bool inserted = woort_map_insert(0, 1, WOORT_RETURN_SLOT);
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_insert_xx(void)
+static woort_api _builtin_map_insert_xx(void)
 {
     bool inserted = woort_map_insert(0, 1, 2);
     return woort_ret_bool(inserted);
 }
 
-static woort_api woort_builtin_map_len(void)
+static woort_api _builtin_map_len(void)
 {
     size_t len = woort_map_len(0);
     return woort_ret_int((woort_Int)len);
 }
 
-static woort_api woort_builtin_map_only_get_iu(void)
+static woort_api _builtin_map_only_get_iu(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -2633,7 +2633,7 @@ static woort_api woort_builtin_map_only_get_iu(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_only_get_ir(void)
+static woort_api _builtin_map_only_get_ir(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -2641,7 +2641,7 @@ static woort_api woort_builtin_map_only_get_ir(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_only_get_ru(void)
+static woort_api _builtin_map_only_get_ru(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -2652,7 +2652,7 @@ static woort_api woort_builtin_map_only_get_ru(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_only_get_rr(void)
+static woort_api _builtin_map_only_get_rr(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -2660,7 +2660,7 @@ static woort_api woort_builtin_map_only_get_rr(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_only_get_bu(void)
+static woort_api _builtin_map_only_get_bu(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -2671,7 +2671,7 @@ static woort_api woort_builtin_map_only_get_bu(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_only_get_br(void)
+static woort_api _builtin_map_only_get_br(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -2679,7 +2679,7 @@ static woort_api woort_builtin_map_only_get_br(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_only_get_xu(void)
+static woort_api _builtin_map_only_get_xu(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
     {
@@ -2689,41 +2689,41 @@ static woort_api woort_builtin_map_only_get_xu(void)
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_only_get_xr(void)
+static woort_api _builtin_map_only_get_xr(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
         return woort_ret_option_value(WOORT_RETURN_SLOT);
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_find_i(void)
+static woort_api _builtin_map_find_i(void)
 {
     woort_Int key = woort_int(1);
     bool found = woort_map_contains_int(0, key);
     return woort_ret_bool(found);
 }
 
-static woort_api woort_builtin_map_find_r(void)
+static woort_api _builtin_map_find_r(void)
 {
     woort_Real key = woort_real(1);
     bool found = woort_map_contains_real(0, key);
     return woort_ret_bool(found);
 }
 
-static woort_api woort_builtin_map_find_b(void)
+static woort_api _builtin_map_find_b(void)
 {
     bool key = woort_bool(1);
     bool found = woort_map_contains_bool(0, key);
     return woort_ret_bool(found);
 }
 
-static woort_api woort_builtin_map_find_x(void)
+static woort_api _builtin_map_find_x(void)
 {
     bool found = woort_map_contains(0, 1);
     return woort_ret_bool(found);
 }
 
-static woort_api woort_builtin_map_get_or_default_iu(void)
+static woort_api _builtin_map_get_or_default_iu(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -2734,7 +2734,7 @@ static woort_api woort_builtin_map_get_or_default_iu(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_default_ir(void)
+static woort_api _builtin_map_get_or_default_ir(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -2742,7 +2742,7 @@ static woort_api woort_builtin_map_get_or_default_ir(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_default_ru(void)
+static woort_api _builtin_map_get_or_default_ru(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -2753,7 +2753,7 @@ static woort_api woort_builtin_map_get_or_default_ru(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_default_rr(void)
+static woort_api _builtin_map_get_or_default_rr(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -2761,7 +2761,7 @@ static woort_api woort_builtin_map_get_or_default_rr(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_default_bu(void)
+static woort_api _builtin_map_get_or_default_bu(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -2772,7 +2772,7 @@ static woort_api woort_builtin_map_get_or_default_bu(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_default_br(void)
+static woort_api _builtin_map_get_or_default_br(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -2780,7 +2780,7 @@ static woort_api woort_builtin_map_get_or_default_br(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_default_xu(void)
+static woort_api _builtin_map_get_or_default_xu(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
     {
@@ -2790,14 +2790,14 @@ static woort_api woort_builtin_map_get_or_default_xu(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_default_xr(void)
+static woort_api _builtin_map_get_or_default_xr(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
         return woort_ret();
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_ii(void)
+static woort_api _builtin_map_get_or_set_default_ii(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -2810,7 +2810,7 @@ static woort_api woort_builtin_map_get_or_set_default_ii(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_ir(void)
+static woort_api _builtin_map_get_or_set_default_ir(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -2823,7 +2823,7 @@ static woort_api woort_builtin_map_get_or_set_default_ir(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_ib(void)
+static woort_api _builtin_map_get_or_set_default_ib(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -2836,7 +2836,7 @@ static woort_api woort_builtin_map_get_or_set_default_ib(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_ix(void)
+static woort_api _builtin_map_get_or_set_default_ix(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -2845,7 +2845,7 @@ static woort_api woort_builtin_map_get_or_set_default_ix(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_ri(void)
+static woort_api _builtin_map_get_or_set_default_ri(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -2858,7 +2858,7 @@ static woort_api woort_builtin_map_get_or_set_default_ri(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_rr(void)
+static woort_api _builtin_map_get_or_set_default_rr(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -2871,7 +2871,7 @@ static woort_api woort_builtin_map_get_or_set_default_rr(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_rb(void)
+static woort_api _builtin_map_get_or_set_default_rb(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -2884,7 +2884,7 @@ static woort_api woort_builtin_map_get_or_set_default_rb(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_rx(void)
+static woort_api _builtin_map_get_or_set_default_rx(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -2893,7 +2893,7 @@ static woort_api woort_builtin_map_get_or_set_default_rx(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_bi(void)
+static woort_api _builtin_map_get_or_set_default_bi(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -2906,7 +2906,7 @@ static woort_api woort_builtin_map_get_or_set_default_bi(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_br(void)
+static woort_api _builtin_map_get_or_set_default_br(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -2919,7 +2919,7 @@ static woort_api woort_builtin_map_get_or_set_default_br(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_bb(void)
+static woort_api _builtin_map_get_or_set_default_bb(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -2932,7 +2932,7 @@ static woort_api woort_builtin_map_get_or_set_default_bb(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_bx(void)
+static woort_api _builtin_map_get_or_set_default_bx(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -2941,7 +2941,7 @@ static woort_api woort_builtin_map_get_or_set_default_bx(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_xi(void)
+static woort_api _builtin_map_get_or_set_default_xi(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
     {
@@ -2953,7 +2953,7 @@ static woort_api woort_builtin_map_get_or_set_default_xi(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_xr(void)
+static woort_api _builtin_map_get_or_set_default_xr(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
     {
@@ -2965,7 +2965,7 @@ static woort_api woort_builtin_map_get_or_set_default_xr(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_xb(void)
+static woort_api _builtin_map_get_or_set_default_xb(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
     {
@@ -2977,7 +2977,7 @@ static woort_api woort_builtin_map_get_or_set_default_xb(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_xx(void)
+static woort_api _builtin_map_get_or_set_default_xx(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
         return woort_ret();
@@ -2985,7 +2985,7 @@ static woort_api woort_builtin_map_get_or_set_default_xx(void)
     return woort_ret_value(2);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_ii(void)
+static woort_api _builtin_map_get_or_set_default_do_ii(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -3001,7 +3001,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_ii(void)
     return woort_ret_int(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_ir(void)
+static woort_api _builtin_map_get_or_set_default_do_ir(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -3017,7 +3017,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_ir(void)
     return woort_ret_real(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_ib(void)
+static woort_api _builtin_map_get_or_set_default_do_ib(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -3033,7 +3033,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_ib(void)
     return woort_ret_bool(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_ix(void)
+static woort_api _builtin_map_get_or_set_default_do_ix(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -3044,7 +3044,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_ix(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_ri(void)
+static woort_api _builtin_map_get_or_set_default_do_ri(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -3060,7 +3060,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_ri(void)
     return woort_ret_int(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_rr(void)
+static woort_api _builtin_map_get_or_set_default_do_rr(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -3076,7 +3076,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_rr(void)
     return woort_ret_real(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_rb(void)
+static woort_api _builtin_map_get_or_set_default_do_rb(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -3092,7 +3092,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_rb(void)
     return woort_ret_bool(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_rx(void)
+static woort_api _builtin_map_get_or_set_default_do_rx(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -3103,7 +3103,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_rx(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_bi(void)
+static woort_api _builtin_map_get_or_set_default_do_bi(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -3119,7 +3119,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_bi(void)
     return woort_ret_int(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_br(void)
+static woort_api _builtin_map_get_or_set_default_do_br(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -3135,7 +3135,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_br(void)
     return woort_ret_real(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_bb(void)
+static woort_api _builtin_map_get_or_set_default_do_bb(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -3151,7 +3151,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_bb(void)
     return woort_ret_bool(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_bx(void)
+static woort_api _builtin_map_get_or_set_default_do_bx(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -3162,7 +3162,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_bx(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_xi(void)
+static woort_api _builtin_map_get_or_set_default_do_xi(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
     {
@@ -3177,7 +3177,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_xi(void)
     return woort_ret_int(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_xr(void)
+static woort_api _builtin_map_get_or_set_default_do_xr(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
     {
@@ -3192,7 +3192,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_xr(void)
     return woort_ret_real(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_xb(void)
+static woort_api _builtin_map_get_or_set_default_do_xb(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
     {
@@ -3207,7 +3207,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_xb(void)
     return woort_ret_bool(val);
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_xx(void)
+static woort_api _builtin_map_get_or_set_default_do_xx(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
         return woort_ret();
@@ -3217,7 +3217,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_xx(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_iv(void)
+static woort_api _builtin_map_get_or_set_default_do_iv(void)
 {
     woort_Int key = woort_int(1);
     if (woort_map_get_by_int(WOORT_RETURN_SLOT, 0, key))
@@ -3233,7 +3233,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_iv(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_rv(void)
+static woort_api _builtin_map_get_or_set_default_do_rv(void)
 {
     woort_Real key = woort_real(1);
     if (woort_map_get_by_real(WOORT_RETURN_SLOT, 0, key))
@@ -3249,7 +3249,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_rv(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_bv(void)
+static woort_api _builtin_map_get_or_set_default_do_bv(void)
 {
     bool key = woort_bool(1);
     if (woort_map_get_by_bool(WOORT_RETURN_SLOT, 0, key))
@@ -3265,7 +3265,7 @@ static woort_api woort_builtin_map_get_or_set_default_do_bv(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_get_or_set_default_do_xv(void)
+static woort_api _builtin_map_get_or_set_default_do_xv(void)
 {
     if (woort_map_get(WOORT_RETURN_SLOT, 0, 1))
     {
@@ -3280,19 +3280,19 @@ static woort_api woort_builtin_map_get_or_set_default_do_xv(void)
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_swap(void)
+static woort_api _builtin_map_swap(void)
 {
     woort_map_swap(0, 1);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_copy(void)
+static woort_api _builtin_map_copy(void)
 {
     woort_map_copy(0, 1);
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_map_keys(void)
+static woort_api _builtin_map_keys(void)
 {
     woort_StackValue key_slot;
     if (!woort_push_reserve(1, &key_slot))
@@ -3311,7 +3311,7 @@ static woort_api woort_builtin_map_keys(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_map_vals(void)
+static woort_api _builtin_map_vals(void)
 {
     woort_StackValue val_slot;
     if (!woort_push_reserve(1, &val_slot))
@@ -3330,34 +3330,34 @@ static woort_api woort_builtin_map_vals(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_map_empty(void)
+static woort_api _builtin_map_empty(void)
 {
     size_t len = woort_map_len(0);
     return woort_ret_bool(len == 0);
 }
 
-static woort_api woort_builtin_map_remove_i(void)
+static woort_api _builtin_map_remove_i(void)
 {
     bool removed = woort_map_erase_by_int(0, woort_int(1));
     return woort_ret_bool(removed);
 }
-static woort_api woort_builtin_map_remove_r(void)
+static woort_api _builtin_map_remove_r(void)
 {
     bool removed = woort_map_erase_by_real(0, woort_real(1));
     return woort_ret_bool(removed);
 }
-static woort_api woort_builtin_map_remove_b(void)
+static woort_api _builtin_map_remove_b(void)
 {
     bool removed = woort_map_erase_by_bool(0, woort_bool(1));
     return woort_ret_bool(removed);
 }
-static woort_api woort_builtin_map_remove_x(void)
+static woort_api _builtin_map_remove_x(void)
 {
     bool removed = woort_map_erase(0, 1);
     return woort_ret_bool(removed);
 }
 
-static woort_api woort_builtin_map_clear(void)
+static woort_api _builtin_map_clear(void)
 {
     woort_map_clear(0);
     return woort_ret_void();
@@ -3369,12 +3369,12 @@ typedef struct map_iter_t
     size_t m_index;
 } map_iter_t;
 
-static void map_iter_destroy(void* p)
+static void _map_iter_destroy(void* p)
 {
     free(p);
 }
 
-static woort_api woort_builtin_map_iter(void)
+static woort_api _builtin_map_iter(void)
 {
     map_iter_t* const iter = malloc(sizeof(map_iter_t));
     if (iter == NULL)
@@ -3383,18 +3383,18 @@ static woort_api woort_builtin_map_iter(void)
     iter->m_map = woort_internal_value(0)->m_map;
     iter->m_index = 0;
 
-    return woort_set_gchandle(-1, iter, 0, map_iter_destroy, NULL),
+    return woort_set_gchandle(-1, iter, 0, _map_iter_destroy, NULL),
         WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-static woort_api woort_builtin_map_iter_next_uu(void)
+static woort_api _builtin_map_iter_next_uu(void)
 {
     void* ptr = woort_gcpointer(0);
     map_iter_t* iter = (map_iter_t*)ptr;
 
     woort_DynBox key, val;
 
-    if (woort_GCMap_get_key_value_by_index(iter->m_map, iter->m_index, &key, &val))
+    if (_woort_GCMap_get_key_value_by_index(iter->m_map, iter->m_index, &key, &val))
     {
         ++iter->m_index;
 
@@ -3404,25 +3404,25 @@ static woort_api woort_builtin_map_iter_next_uu(void)
 
         woort_Value temp;
 
-        woort_DynBox_unbox_no_check(key, &temp);
-        woort_GC_init_write_barrier_value(&result->m_datas[0], temp);
+        _woort_DynBox_unbox_no_check(key, &temp);
+        _woort_GC_init_write_barrier_value(&result->m_datas[0], temp);
 
-        woort_DynBox_unbox_no_check(val, &temp);
-        woort_GC_init_write_barrier_value(&result->m_datas[1], temp);
+        _woort_DynBox_unbox_no_check(val, &temp);
+        _woort_GC_init_write_barrier_value(&result->m_datas[1], temp);
 
         return woort_ret_option_value(WOORT_RETURN_SLOT);
     }
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_iter_next_ur(void)
+static woort_api _builtin_map_iter_next_ur(void)
 {
     void* ptr = woort_gcpointer(0);
     map_iter_t* iter = (map_iter_t*)ptr;
 
     woort_DynBox key, val;
 
-    if (woort_GCMap_get_key_value_by_index(iter->m_map, iter->m_index, &key, &val))
+    if (_woort_GCMap_get_key_value_by_index(iter->m_map, iter->m_index, &key, &val))
     {
         ++iter->m_index;
 
@@ -3432,24 +3432,24 @@ static woort_api woort_builtin_map_iter_next_ur(void)
 
         woort_Value temp;
 
-        woort_DynBox_unbox_no_check(key, &temp);
-        woort_GC_init_write_barrier_value(&result->m_datas[0], temp);
+        _woort_DynBox_unbox_no_check(key, &temp);
+        _woort_GC_init_write_barrier_value(&result->m_datas[0], temp);
 
-        woort_GC_init_write_barrier_dynbox(&result->m_datas[1].m_dynamic, val);
+        _woort_GC_init_write_barrier_dynbox(&result->m_datas[1].m_dynamic, val);
 
         return woort_ret_option_value(WOORT_RETURN_SLOT);
     }
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_iter_next_ru(void)
+static woort_api _builtin_map_iter_next_ru(void)
 {
     void* ptr = woort_gcpointer(0);
     map_iter_t* iter = (map_iter_t*)ptr;
 
     woort_DynBox key, val;
 
-    if (woort_GCMap_get_key_value_by_index(iter->m_map, iter->m_index, &key, &val))
+    if (_woort_GCMap_get_key_value_by_index(iter->m_map, iter->m_index, &key, &val))
     {
         ++iter->m_index;
 
@@ -3459,24 +3459,24 @@ static woort_api woort_builtin_map_iter_next_ru(void)
 
         woort_Value temp;
 
-        woort_GC_init_write_barrier_dynbox(&result->m_datas[0].m_dynamic, key);
+        _woort_GC_init_write_barrier_dynbox(&result->m_datas[0].m_dynamic, key);
 
-        woort_DynBox_unbox_no_check(val, &temp);
-        woort_GC_init_write_barrier_value(&result->m_datas[1], temp);
+        _woort_DynBox_unbox_no_check(val, &temp);
+        _woort_GC_init_write_barrier_value(&result->m_datas[1], temp);
 
         return woort_ret_option_value(WOORT_RETURN_SLOT);
     }
     return woort_ret_option_none();
 }
 
-static woort_api woort_builtin_map_iter_next_rr(void)
+static woort_api _builtin_map_iter_next_rr(void)
 {
     void* ptr = woort_gcpointer(0);
     map_iter_t* iter = (map_iter_t*)ptr;
 
     woort_DynBox key, val;
 
-    if (woort_GCMap_get_key_value_by_index(iter->m_map, iter->m_index, &key, &val))
+    if (_woort_GCMap_get_key_value_by_index(iter->m_map, iter->m_index, &key, &val))
     {
         ++iter->m_index;
 
@@ -3484,8 +3484,8 @@ static woort_api woort_builtin_map_iter_next_rr(void)
 
         woort_GCStruct* result = woort_internal_value(WOORT_RETURN_SLOT)->m_struct;
 
-        woort_GC_init_write_barrier_dynbox(&result->m_datas[0].m_dynamic, key);
-        woort_GC_init_write_barrier_dynbox(&result->m_datas[1].m_dynamic, val);
+        _woort_GC_init_write_barrier_dynbox(&result->m_datas[0].m_dynamic, key);
+        _woort_GC_init_write_barrier_dynbox(&result->m_datas[1].m_dynamic, val);
 
         return woort_ret_option_value(WOORT_RETURN_SLOT);
     }
@@ -3496,7 +3496,7 @@ static woort_api woort_builtin_map_iter_next_rr(void)
  * Integer / bitwise operations
  * ================================================================ */
 
-static woort_api woort_builtin_int_to_hex(void)
+static woort_api _builtin_int_to_hex(void)
 {
     char result[18];
     woort_Int val = woort_int(0);
@@ -3513,7 +3513,7 @@ static woort_api woort_builtin_int_to_hex(void)
     return woort_ret_string(result);
 }
 
-static woort_api woort_builtin_int_to_oct(void)
+static woort_api _builtin_int_to_oct(void)
 {
     char result[24];
     woort_Int val = woort_int(0);
@@ -3530,44 +3530,44 @@ static woort_api woort_builtin_int_to_oct(void)
     return woort_ret_string(result);
 }
 
-static woort_api woort_builtin_bit_or(void)
+static woort_api _builtin_bit_or(void)
 {
     woort_Int result = woort_int(0) | woort_int(1);
     return woort_ret_int(result);
 }
 
-static woort_api woort_builtin_bit_and(void)
+static woort_api _builtin_bit_and(void)
 {
     woort_Int result = woort_int(0) & woort_int(1);
     return woort_ret_int(result);
 }
 
-static woort_api woort_builtin_bit_xor(void)
+static woort_api _builtin_bit_xor(void)
 {
     woort_Int result = woort_int(0) ^ woort_int(1);
     return woort_ret_int(result);
 }
 
-static woort_api woort_builtin_bit_not(void)
+static woort_api _builtin_bit_not(void)
 {
     woort_Int result = ~woort_int(0);
     return woort_ret_int(result);
 }
 
-static woort_api woort_builtin_bit_shl(void)
+static woort_api _builtin_bit_shl(void)
 {
     woort_Int result = woort_int(0) << woort_int(1);
     return woort_ret_int(result);
 }
 
-static woort_api woort_builtin_bit_shr(void)
+static woort_api _builtin_bit_shr(void)
 {
     woort_Handle result =
         (woort_Handle)woort_int(0) >> (woort_Handle)woort_int(1);
     return woort_ret_int((woort_Int)result);
 }
 
-static woort_api woort_builtin_bit_ashr(void)
+static woort_api _builtin_bit_ashr(void)
 {
     woort_Int result = woort_int(0) >> woort_int(1);
     return woort_ret_int(result);
@@ -3577,19 +3577,19 @@ static woort_api woort_builtin_bit_ashr(void)
  * GCHandle close
  * ================================================================ */
 
-static woort_api woort_builtin_gchandle_close(void)
+static woort_api _builtin_gchandle_close(void)
 {
     woort_GCHandle* handle =
         (woort_GCHandle*)woort_internal_value(0)->m_gcinstance;
 
-    return woort_ret_bool(woort_GCHandle_close(handle));
+    return woort_ret_bool(_woort_GCHandle_close(handle));
 }
 
 /* ================================================================
  * Tuple operations
  * ================================================================ */
 
-static woort_api woort_builtin_tuple_nthcdr(void)
+static woort_api _builtin_tuple_nthcdr(void)
 {
     woort_StackValue elem;
     if (!woort_push_reserve(1, &elem))
@@ -3611,7 +3611,7 @@ static woort_api woort_builtin_tuple_nthcdr(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_tuple_cdr(void)
+static woort_api _builtin_tuple_cdr(void)
 {
     woort_StackValue elem;
     if (!woort_push_reserve(1, &elem))
@@ -3631,7 +3631,7 @@ static woort_api woort_builtin_tuple_cdr(void)
     return woort_ret();
 }
 
-static woort_api woort_builtin_debug_trace_callstack(void)
+static woort_api _builtin_debug_trace_callstack(void)
 {
     const woort_Int layer_count = woort_int(0);
     woort_vm* this_vm = woort_VMRuntime_current();
@@ -3719,7 +3719,7 @@ static woort_api woort_builtin_debug_trace_callstack(void)
     return woort_ret_value(temp_result);
 }
 
-static woort_api woort_builtin_debug_runtime_version(void)
+static woort_api _builtin_debug_runtime_version(void)
 {
 #define WOORT_VERSION_WRAP(A, B, C, D) {A, B, C, D}
     const woort_Int version[] = WOORT_VERSION;
@@ -3735,7 +3735,7 @@ static woort_api woort_builtin_debug_runtime_version(void)
     return woort_ret();
 }
 
-WOORT_NODISCARD static bool woort_builtin_debug_print_impl(void)
+WOORT_NODISCARD static bool _builtin_debug_print_impl(void)
 {
     const woort_Int argn = woort_int(0);
     for (woort_Int i = 1; i <= argn; ++i)
@@ -3757,16 +3757,16 @@ WOORT_NODISCARD static bool woort_builtin_debug_print_impl(void)
     return true;
 }
 
-static woort_api woort_builtin_debug_print(void)
+static woort_api _builtin_debug_print(void)
 {
-    if (!woort_builtin_debug_print_impl())
+    if (!_builtin_debug_print_impl())
         return woort_ret_panic("Out of memory.");
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_debug_println(void)
+static woort_api _builtin_debug_println(void)
 {
-    if (!woort_builtin_debug_print_impl())
+    if (!_builtin_debug_print_impl())
         return woort_ret_panic("Out of memory.");
 
     putchar('\n');
@@ -3777,7 +3777,7 @@ static woort_api woort_builtin_debug_println(void)
 * REPL Printer
 */
 
-static woort_api woort_builtin_repl_print_normal(void)
+static woort_api _builtin_repl_print_normal(void)
 {
     const woort_Int argn = woort_int(0);
 
@@ -3787,23 +3787,23 @@ static woort_api woort_builtin_repl_print_normal(void)
         for (woort_Int i = 2; i <= argn; ++i)
         {
             if (i != 2)
-                (void)woort_REPLPrinter_print_string(repl_printer, " ");
+                (void)_woort_REPLPrinter_print_string(repl_printer, " ");
 
             if (woort_unbox_type((woort_StackValue)i)
                 == WOORT_BOX_VALUE_TYPE_STRING)
             {
-                (void)woort_REPLPrinter_print_string(
+                (void)_woort_REPLPrinter_print_string(
                     repl_printer, woort_string((woort_StackValue)i));
             }
             else
-                (void)woort_REPLPrinter_print_mixed(
+                (void)_woort_REPLPrinter_print_mixed(
                     repl_printer, woort_internal_value((woort_StackValue)i)->m_dynamic);
         }
     }
     return woort_ret_void();
 }
 
-static woort_api woort_builtin_repl_print_debug(void)
+static woort_api _builtin_repl_print_debug(void)
 {
     const woort_Int argn = woort_int(0);
 
@@ -3813,9 +3813,9 @@ static woort_api woort_builtin_repl_print_debug(void)
         for (woort_Int i = 2; i <= argn; ++i)
         {
             if (i != 2)
-                (void)woort_REPLPrinter_print_string(repl_printer, " ");
+                (void)_woort_REPLPrinter_print_string(repl_printer, " ");
 
-            (void)woort_REPLPrinter_print_debug(
+            (void)_woort_REPLPrinter_print_debug(
                 repl_printer, woort_internal_value((woort_StackValue)i)->m_dynamic);
         }
     }
@@ -3827,7 +3827,7 @@ static woort_api woort_builtin_repl_print_debug(void)
  * ================================================================ */
 
 #define WOORT_BUILTIN_FUNC(name) \
-    {"woostd_" #name, (void*)&woort_builtin_##name}
+    {"woostd_" #name, (void*)&_builtin_##name}
 
 static const woort_ExternLibFunc g_woolang_funcs[] = {
     WOORT_BUILTIN_FUNC(return_it_self),

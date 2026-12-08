@@ -23,10 +23,10 @@ void _woort_IRBlock_init(woort_IRBlock* block)
     block->m_begin = 0;
     block->m_end = 0;
 
-    woort_vector_init(&block->m_successors, sizeof(uint32_t));
-    woort_vector_init(&block->m_predecessors, sizeof(uint32_t));
+    _woort_vector_init(&block->m_successors, sizeof(uint32_t));
+    _woort_vector_init(&block->m_predecessors, sizeof(uint32_t));
 
-    /* Bitset 零初始化，finish 阶段按需 woort_bitset_init */
+    /* Bitset 零初始化，finish 阶段按需 _woort_bitset_init */
     memset(&block->m_use, 0, sizeof(woort_Bitset));
     memset(&block->m_def, 0, sizeof(woort_Bitset));
     memset(&block->m_live_in, 0, sizeof(woort_Bitset));
@@ -38,22 +38,22 @@ void _woort_IRBlock_init(woort_IRBlock* block)
     block->m_is_in_loop = false;
     block->m_loop_header = -1;
 
-    woort_vector_init(&block->m_const_loads, sizeof(_woort_ConstLoadInfo));
-    woort_vector_init(&block->m_bytecodes, sizeof(uint32_t));
+    _woort_vector_init(&block->m_const_loads, sizeof(_woort_ConstLoadInfo));
+    _woort_vector_init(&block->m_bytecodes, sizeof(uint32_t));
 }
 
 void _woort_IRBlock_deinit(woort_IRBlock* block)
 {
-    woort_vector_deinit(&block->m_successors);
-    woort_vector_deinit(&block->m_predecessors);
+    _woort_vector_deinit(&block->m_successors);
+    _woort_vector_deinit(&block->m_predecessors);
 
-    woort_bitset_deinit(&block->m_use);
-    woort_bitset_deinit(&block->m_def);
-    woort_bitset_deinit(&block->m_live_in);
-    woort_bitset_deinit(&block->m_live_out);
+    _woort_bitset_deinit(&block->m_use);
+    _woort_bitset_deinit(&block->m_def);
+    _woort_bitset_deinit(&block->m_live_in);
+    _woort_bitset_deinit(&block->m_live_out);
 
-    woort_vector_deinit(&block->m_const_loads);
-    woort_vector_deinit(&block->m_bytecodes);
+    _woort_vector_deinit(&block->m_const_loads);
+    _woort_vector_deinit(&block->m_bytecodes);
 }
 
 /* ========== 内部辅助宏 ========== */
@@ -67,7 +67,7 @@ void _woort_IRBlock_deinit(woort_IRBlock* block)
     woort_IROp* op_;                                                            \
     {                                                                           \
         void* _storage_;                                                        \
-        if (!woort_vector_emplace_back(&(f)->m_instructions, 1, &_storage_))    \
+        if (!_woort_vector_emplace_back(&(f)->m_instructions, 1, &_storage_))    \
             return false;                                                       \
         op_ = (woort_IROp*)_storage_;                                           \
         memset(op_, 0, sizeof(woort_IROp));                                     \
@@ -733,7 +733,7 @@ WOORT_NODISCARD bool woort_IR_bind(
 {
     /* 记录绑定位置（当前指令列表的末尾就是即将插入的位置） */
     label->m_bound = true;
-    label->m_bind_index = (uint32_t)woort_vector_size(&f->m_instructions);
+    label->m_bind_index = (uint32_t)_woort_vector_size(&f->m_instructions);
 
     _EMIT_BEGIN(f, WOORT_IROP_KIND_LABEL);
     op_->m_label = label;

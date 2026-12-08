@@ -99,7 +99,7 @@ static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, _Fn*
         g_text_length = 0;
         g_text[0] = '\0';
 
-        const woort_Bytecode* const next = woort_disassembly(p, &_text_callback);
+        const woort_Bytecode* const next = _woort_disassembly(p, &_text_callback);
 
         /* 反汇编文本带着行尾的换行，去掉 */
         if (g_text_length > 0 && g_text[g_text_length - 1] == '\n')
@@ -140,7 +140,7 @@ static void _compile(_Build build, _Module* m)
         return;
     }
 
-    for (size_t i = 0; i < woort_vector_size(&m->m_compiler->m_functions); ++i)
+    for (size_t i = 0; i < _woort_vector_size(&m->m_compiler->m_functions); ++i)
     {
         if (m->m_count == MAX_FUNCTIONS)
         {
@@ -156,7 +156,7 @@ static void _compile(_Build build, _Module* m)
             break;
         }
 
-        _decode(m->m_cenv, *(const woort_IRv2Function* const*)woort_vector_at(&m->m_compiler->m_functions, i), fn);
+        _decode(m->m_cenv, *(const woort_IRv2Function* const*)_woort_vector_at(&m->m_compiler->m_functions, i), fn);
 
         if (fn->m_count == MAX_INSTRUCTIONS)
             _fail("function %s has more than %d instructions",

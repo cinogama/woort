@@ -75,8 +75,8 @@ struct woort_IRValue
 
 };
 
-void woort_IRValue_init_vreg(woort_IRValue* v, uint32_t id);
-void woort_IRValue_init_argument(woort_IRValue* v, uint32_t id, uint32_t argument_idx);
-void woort_IRValue_init_captured(woort_IRValue* v, uint32_t id, uint32_t captured_idx);
-void woort_IRValue_init_const(woort_IRValue* v, uint32_t id, woort_IRConstantIndex const_idx);
-void woort_IRValue_init_slot(woort_IRValue* v, uint32_t id, uint32_t slot_index);
+void _woort_IRValue_init_vreg(woort_IRValue* v, uint32_t id);
+void _woort_IRValue_init_argument(woort_IRValue* v, uint32_t id, uint32_t argument_idx);
+void _woort_IRValue_init_captured(woort_IRValue* v, uint32_t id, uint32_t captured_idx);
+void _woort_IRValue_init_const(woort_IRValue* v, uint32_t id, woort_IRConstantIndex const_idx);
+void _woort_IRValue_init_slot(woort_IRValue* v, uint32_t id, uint32_t slot_index);

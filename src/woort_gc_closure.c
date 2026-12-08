@@ -14,9 +14,9 @@ const woort_GCUnitProxy WOORT_GCCLOSURE_UNIT_PROXY = {
     .m_marker = NULL,
 };
 
-WOORT_NODISCARD static woort_GCClosure* _woort_GCClosure_new(size_t captured_count)
+WOORT_NODISCARD static woort_GCClosure* _GCClosure_new(size_t captured_count)
 {
-    woort_GCClosure* const gcclosure = woort_GCUnit_alloc_delay_init(
+    woort_GCClosure* const gcclosure = _woort_GCUnit_alloc_delay_init(
         sizeof(woort_GCClosure)
         + captured_count * sizeof(woort_Value));
 
@@ -29,20 +29,20 @@ WOORT_NODISCARD static woort_GCClosure* _woort_GCClosure_new(size_t captured_cou
     return gcclosure;
 }
 
-WOORT_NODISCARD woort_GCClosure* woort_GCClosure_new_script_func(
+WOORT_NODISCARD woort_GCClosure* _woort_GCClosure_new_script_func(
     const woort_Bytecode* func)
 {
-    woort_GCClosure* const gcclosure = _woort_GCClosure_new(0);
+    woort_GCClosure* const gcclosure = _GCClosure_new(0);
 
     gcclosure->m_script_function = func;
     gcclosure->m_jit_function = NULL;
 
     return gcclosure;
 }
-WOORT_NODISCARD woort_GCClosure* woort_GCClosure_new_native_func(
+WOORT_NODISCARD woort_GCClosure* _woort_GCClosure_new_native_func(
     woort_NativeFunction func)
 {
-    woort_GCClosure* const gcclosure = _woort_GCClosure_new(0);
+    woort_GCClosure* const gcclosure = _GCClosure_new(0);
 
     gcclosure->m_script_function = NULL;
     gcclosure->m_native_function = func;
@@ -50,10 +50,10 @@ WOORT_NODISCARD woort_GCClosure* woort_GCClosure_new_native_func(
     return gcclosure;
 }
 
-WOORT_NODISCARD woort_GCClosure* woort_GCClosure_new(
+WOORT_NODISCARD woort_GCClosure* _woort_GCClosure_new(
     const woort_GCClosure* func, size_t captured_count)
 {
-    woort_GCClosure* const gcclosure = _woort_GCClosure_new(captured_count);
+    woort_GCClosure* const gcclosure = _GCClosure_new(captured_count);
 
     gcclosure->m_script_function = func->m_script_function;
     gcclosure->m_jit_function = func->m_jit_function;

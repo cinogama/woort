@@ -8,14 +8,14 @@
 #include <memory.h>
 #include <assert.h>
 
-void woort_linklist_init(woort_LinkList* list, size_t storage_size)
+void _woort_linklist_init(woort_LinkList* list, size_t storage_size)
 {
     list->m_head = NULL;
     list->m_tail = NULL;
 
     list->m_element_size = storage_size;
 }
-void woort_linklist_deinit(const woort_LinkList* list)
+void _woort_linklist_deinit(const woort_LinkList* list)
 {
     woort_LinkList_Node* node = list->m_head;
     while (node)
@@ -26,7 +26,7 @@ void woort_linklist_deinit(const woort_LinkList* list)
     }
 }
 
-WOORT_NODISCARD bool woort_linklist_emplace_back(woort_LinkList* list, void** out_storage)
+WOORT_NODISCARD bool _woort_linklist_emplace_back(woort_LinkList* list, void** out_storage)
 {
     woort_LinkList_Node* new_node =
         malloc(sizeof(woort_LinkList_Node) + list->m_element_size);
@@ -59,17 +59,17 @@ WOORT_NODISCARD bool woort_linklist_emplace_back(woort_LinkList* list, void** ou
     return true;
 }
 
-WOORT_NODISCARD bool woort_linklist_push_back(woort_LinkList* list, const void* data)
+WOORT_NODISCARD bool _woort_linklist_push_back(woort_LinkList* list, const void* data)
 {
     void* storage;
-    if (!woort_linklist_emplace_back(list, &storage))
+    if (!_woort_linklist_emplace_back(list, &storage))
         return false;
 
     memcpy(storage, data, list->m_element_size);
     return true;
 }
 
-WOORT_NODISCARD bool woort_linklist_emplace_front(woort_LinkList* list, void** out_storage)
+WOORT_NODISCARD bool _woort_linklist_emplace_front(woort_LinkList* list, void** out_storage)
 {
     woort_LinkList_Node* new_node =
         malloc(sizeof(woort_LinkList_Node) + list->m_element_size);
@@ -101,23 +101,23 @@ WOORT_NODISCARD bool woort_linklist_emplace_front(woort_LinkList* list, void** o
     *out_storage = new_node->m_storage;
     return true;
 }
-WOORT_NODISCARD bool woort_linklist_push_front(woort_LinkList* list, const void* data)
+WOORT_NODISCARD bool _woort_linklist_push_front(woort_LinkList* list, const void* data)
 {
     void* storage;
-    if (!woort_linklist_emplace_front(list, &storage))
+    if (!_woort_linklist_emplace_front(list, &storage))
         return false;
 
     memcpy(storage, data, list->m_element_size);
     return true;
 }
 
-void woort_linklist_clear(woort_LinkList* list)
+void _woort_linklist_clear(woort_LinkList* list)
 {
-    woort_linklist_deinit(list);
+    _woort_linklist_deinit(list);
     list->m_head = NULL;
     list->m_tail = NULL;
 }
-WOORT_NODISCARD bool woort_linklist_index(const woort_LinkList* list, size_t index, void** out_storage)
+WOORT_NODISCARD bool _woort_linklist_index(const woort_LinkList* list, size_t index, void** out_storage)
 {
     woort_LinkList_Node* current = list->m_head;
     while (index--)
@@ -137,7 +137,7 @@ WOORT_NODISCARD bool woort_linklist_index(const woort_LinkList* list, size_t ind
     return true;
 }
 
-void woort_linklist_erase(woort_LinkList* list, void* storage)
+void _woort_linklist_erase(woort_LinkList* list, void* storage)
 {
     const woort_LinkList_Node* const erasing_node = 
         (const woort_LinkList_Node*)(
@@ -164,14 +164,14 @@ void woort_linklist_erase(woort_LinkList* list, void* storage)
     free((void*)erasing_node);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ void* woort_linklist_iter(const woort_LinkList* list)
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_linklist_iter(const woort_LinkList* list)
 {
     if (list->m_head == NULL)
         return NULL;
 
     return list->m_head->m_storage;
 }
-WOORT_NODISCARD /* OPTIONAL */ void* woort_linklist_next(void* iterator)
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_linklist_next(void* iterator)
 {
     woort_LinkList_Node* const current_node =
         (woort_LinkList_Node*)(
@@ -182,7 +182,7 @@ WOORT_NODISCARD /* OPTIONAL */ void* woort_linklist_next(void* iterator)
     return current_node->m_next->m_storage;
 }
 
-WOORT_NODISCARD bool woort_linklist_front(woort_LinkList* list, void** out_storage)
+WOORT_NODISCARD bool _woort_linklist_front(woort_LinkList* list, void** out_storage)
 {
     if (list->m_head == NULL)
         return false;
@@ -190,7 +190,7 @@ WOORT_NODISCARD bool woort_linklist_front(woort_LinkList* list, void** out_stora
     *out_storage = list->m_head->m_storage;
     return true;
 }
-WOORT_NODISCARD bool woort_linklist_back(woort_LinkList* list, void** out_storage)
+WOORT_NODISCARD bool _woort_linklist_back(woort_LinkList* list, void** out_storage)
 {
     if (list->m_tail == NULL)
         return false;
@@ -199,7 +199,7 @@ WOORT_NODISCARD bool woort_linklist_back(woort_LinkList* list, void** out_storag
     return true;
 }
 
-WOORT_NODISCARD bool woort_linklist_pop_front(woort_LinkList* list)
+WOORT_NODISCARD bool _woort_linklist_pop_front(woort_LinkList* list)
 {
     /* OPTIONAL */ woort_LinkList_Node* const head = list->m_head;
     if (head == NULL)
@@ -217,7 +217,7 @@ WOORT_NODISCARD bool woort_linklist_pop_front(woort_LinkList* list)
     free(head);
     return true;
 }
-WOORT_NODISCARD bool woort_linklist_pop_back(woort_LinkList* list)
+WOORT_NODISCARD bool _woort_linklist_pop_back(woort_LinkList* list)
 {
     /* OPTIONAL */ woort_LinkList_Node* const tail = list->m_tail;
     if (tail == NULL)

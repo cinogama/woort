@@ -98,10 +98,10 @@ WOORT_NODISCARD static bool _hoist_group(
         const woort_IRv2Value* const value = copies[i].m_src;
         bool owned = false;
 
-        for (size_t k = 0; k < woort_vector_size(&target->m_params); ++k)
+        for (size_t k = 0; k < _woort_vector_size(&target->m_params); ++k)
         {
             const woort_IRv2Value* const param =
-                *(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, k);
+                *(const woort_IRv2Value* const*)_woort_vector_at(&target->m_params, k);
             if (param->m_use_count == 0)
                 continue;
 
@@ -134,10 +134,10 @@ WOORT_NODISCARD static bool _same_expectation(
 {
     const woort_IRv2Block* const target = first->m_target;
 
-    for (size_t k = 0; k < woort_vector_size(&target->m_params); ++k)
+    for (size_t k = 0; k < _woort_vector_size(&target->m_params); ++k)
     {
         const woort_IRv2Value* const param =
-            *(const woort_IRv2Value* const*)woort_vector_at(&target->m_params, k);
+            *(const woort_IRv2Value* const*)_woort_vector_at(&target->m_params, k);
 
         if (param->m_use_count != 0 && param->m_live == copy->m_param->m_live &&
             _woort_IRv2_edge_arg(first, (uint32_t)k) != copy->m_src)
@@ -162,21 +162,21 @@ WOORT_NODISCARD static bool _straight_after(
         return false;
 
     const _woort_IRv2PredRef* const pred =
-        (const _woort_IRv2PredRef*)woort_vector_at(&info->m_preds, 0);
+        (const _woort_IRv2PredRef*)_woort_vector_at(&info->m_preds, 0);
     /* m_edge 是实际前驱的出边下标，先确认它就是 from。 */
     if (pred->m_block != from->m_index)
         return false;
 
     const _woort_IRv2BlockInfo* const pred_info = _woort_IRv2_info(L, from);
     const _woort_IRv2Edge* const in =
-        (const _woort_IRv2Edge*)woort_vector_at(&pred_info->m_edges, pred->m_edge);
+        (const _woort_IRv2Edge*)_woort_vector_at(&pred_info->m_edges, pred->m_edge);
 
     if (in->m_position != UINT32_MAX)
         return false;
 
-    for (size_t k = 0; k < woort_vector_size(&info->m_edges); ++k)
+    for (size_t k = 0; k < _woort_vector_size(&info->m_edges); ++k)
     {
-        if (((const _woort_IRv2Edge*)woort_vector_at(&info->m_edges, k))->m_position != UINT32_MAX)
+        if (((const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, k))->m_position != UINT32_MAX)
             return false;
     }
 
@@ -299,13 +299,13 @@ WOORT_NODISCARD bool _woort_IRv2_hoist_begin(_woort_IRv2LowerFunc* L)
     L->m_hoisted_count = 0;
 
     if (L->m_hoisted_block != NULL && L->m_hoisted_block == L->m_emitted &&
-        woort_vector_size(&b->m_params) == 0 &&
+        _woort_vector_size(&b->m_params) == 0 &&
         _straight_after(L, _woort_IRv2_info(L, b), L->m_hoisted_block))
     {
         const woort_IRv2Value** const pairs = (const woort_IRv2Value**)L->m_hoisted_pairs.m_data;
-        const size_t count = woort_vector_size(&L->m_hoisted_pairs);
+        const size_t count = _woort_vector_size(&L->m_hoisted_pairs);
         const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
-        const size_t op_count = woort_vector_size(&b->m_ops);
+        const size_t op_count = _woort_vector_size(&b->m_ops);
         size_t kept = 0;
 
         for (size_t i = 0; i < count; i += 2)

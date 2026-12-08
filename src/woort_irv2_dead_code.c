@@ -54,9 +54,9 @@ WOORT_NODISCARD static bool _remove_dead(
     woort_Vector* operands)
 {
     const woort_IRv2Block* const b = L->m_block;
-    for (size_t i = woort_vector_size(&b->m_ops); i-- > 0;)
+    for (size_t i = _woort_vector_size(&b->m_ops); i-- > 0;)
     {
-        const woort_IRv2Op* const op = (const woort_IRv2Op*)woort_vector_at(&b->m_ops, i);
+        const woort_IRv2Op* const op = (const woort_IRv2Op*)_woort_vector_at(&b->m_ops, i);
 
         if (L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL ||
             op->m_result == NULL || op->m_result->m_use_count != 0 || !_is_removable(op))
@@ -66,13 +66,13 @@ WOORT_NODISCARD static bool _remove_dead(
 
         L->m_op_state[i] = WOORT_IRV2_OP_STATE_DEAD;
 
-        woort_vector_clear(operands);
+        _woort_vector_clear(operands);
         if (!_woort_IRv2_operands(op, WOORT_IRv2_TERM_NONE, operands))
             return false;
 
-        for (size_t k = 0; k < woort_vector_size(operands); ++k)
+        for (size_t k = 0; k < _woort_vector_size(operands); ++k)
         {
-            const woort_IRv2Value* const val = *(const woort_IRv2Value* const*)woort_vector_at(operands, k);
+            const woort_IRv2Value* const val = *(const woort_IRv2Value* const*)_woort_vector_at(operands, k);
             assert(val->m_use_count != 0);
             --((woort_IRv2Value*)val)->m_use_count;
         }
@@ -84,10 +84,10 @@ WOORT_NODISCARD static bool _remove_dead(
 WOORT_NODISCARD bool _woort_IRv2_dead_code(_woort_IRv2LowerFunc* L)
 {
     woort_Vector operands;
-    woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
+    _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     const bool ok = _remove_dead(L, &operands);
 
-    woort_vector_deinit(&operands);
+    _woort_vector_deinit(&operands);
     return ok;
 }

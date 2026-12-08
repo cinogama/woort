@@ -16,9 +16,9 @@ const woort_GCUnitProxy WOORT_GCVEC_UNIT_PROXY = {
     .m_marker = NULL,
 };
 
-WOORT_NODISCARD woort_GCVec* woort_GCVec_new(void)
+WOORT_NODISCARD woort_GCVec* _woort_GCVec_new(void)
 {
-    woort_GCVec* const gcvec = woort_GCUnit_alloc_delay_init(sizeof(woort_GCVec));
+    woort_GCVec* const gcvec = _woort_GCUnit_alloc_delay_init(sizeof(woort_GCVec));
     gcvec->m_gc_unit.m_proxy = &WOORT_GCVEC_UNIT_PROXY;
     gcvec->m_space = 0;
     gcvec->m_length = 0;
@@ -29,9 +29,9 @@ WOORT_NODISCARD woort_GCVec* woort_GCVec_new(void)
     return gcvec;
 }
 
-WOORT_NODISCARD woort_GCVec* woort_GCVec_new_sized_for_vm(size_t size)
+WOORT_NODISCARD woort_GCVec* _woort_GCVec_new_sized_for_vm(size_t size)
 {
-    woort_GCVec* const gcvec = woort_GCUnit_alloc_delay_init(sizeof(woort_GCVec));
+    woort_GCVec* const gcvec = _woort_GCUnit_alloc_delay_init(sizeof(woort_GCVec));
     gcvec->m_gc_unit.m_proxy = &WOORT_GCVEC_UNIT_PROXY;
 
     woort_DynBox* datas = NULL;
@@ -39,7 +39,7 @@ WOORT_NODISCARD woort_GCVec* woort_GCVec_new_sized_for_vm(size_t size)
     {
         // NOTE: 此处分配可能发生失败而让出 GC 作用域，此情况是安全的，
         //      因为我们尚未给 VEC 实例分配属性，GC 不会将其回收。
-        datas = woort_GCUnit_alloc_delay_init(
+        datas = _woort_GCUnit_alloc_delay_init(
             size * sizeof(woort_DynBox));
         woort_GCUnit_init_delay_alloc(A, datas);
     }
@@ -53,25 +53,25 @@ WOORT_NODISCARD woort_GCVec* woort_GCVec_new_sized_for_vm(size_t size)
 }
 
 /* 把 src 的元素逐个写进 dst；dst 至少有 src->m_length 个元素的空间，内容尚未初始化。不分配 */
-static void _woort_GCVec_copy_elements(woort_GCVec* dst, const woort_GCVec* src)
+static void _GCVec_copy_elements(woort_GCVec* dst, const woort_GCVec* src)
 {
     for (size_t i = 0; i < src->m_length; ++i)
     {
-        woort_GC_init_write_barrier_dynbox(
+        _woort_GC_init_write_barrier_dynbox(
             &dst->m_datas[i], src->m_datas[i]);
     }
 }
 
-WOORT_NODISCARD woort_GCVec* woort_GCVec_new_with_copy_for_vm(const woort_GCVec* src)
+WOORT_NODISCARD woort_GCVec* _woort_GCVec_new_with_copy_for_vm(const woort_GCVec* src)
 {
-    woort_GCVec* const dst = woort_GCVec_new_sized_for_vm(src->m_length);
+    woort_GCVec* const dst = _woort_GCVec_new_sized_for_vm(src->m_length);
 
-    _woort_GCVec_copy_elements(dst, src);
+    _GCVec_copy_elements(dst, src);
 
     return dst;
 }
 
-static void _woort_GCVec_assure_vec_space(woort_GCVec* vec, size_t size)
+static void _GCVec_assure_vec_space(woort_GCVec* vec, size_t size)
 {
     if (vec->m_space >= size)
         return;
@@ -84,15 +84,15 @@ static void _woort_GCVec_assure_vec_space(woort_GCVec* vec, size_t size)
     if (vec->m_datas == NULL)
     {
         /* 此处假定分配必然成功，我们会在之后再处理其他情况 */
-        new_datas = woort_GCUnit_alloc_delay_init(
+        new_datas = _woort_GCUnit_alloc_delay_init(
             new_space * sizeof(woort_DynBox));
         woort_GCUnit_init_delay_alloc(A, new_datas);
     }
     else
-        new_datas = woort_GCUnit_realloc(
+        new_datas = _woort_GCUnit_realloc(
             vec->m_datas, new_space * sizeof(woort_DynBox));
 
-    woort_GC_mixed_write_barrier_gcunit((void**)&vec->m_datas, new_datas);
+    _woort_GC_mixed_write_barrier_gcunit((void**)&vec->m_datas, new_datas);
     vec->m_space = new_space;
 }
 
@@ -100,26 +100,26 @@ void _woort_GCVec_extern(woort_GCVec* vec, size_t size)
 {
     assert(vec->m_length <= size);
 
-    _woort_GCVec_assure_vec_space(vec, size);
+    _GCVec_assure_vec_space(vec, size);
     vec->m_length = size;
 }
-void woort_GCVec_resize_without_init(woort_GCVec* vec, size_t size)
+void _woort_GCVec_resize_without_init(woort_GCVec* vec, size_t size)
 {
     const size_t origin_size = vec->m_length;
     if(size < origin_size)
     {
         for (size_t i = size; i < origin_size; i++)
         {
-            woort_GC_delete_barrier_dynbox(vec->m_datas[i]);
+            _woort_GC_delete_barrier_dynbox(vec->m_datas[i]);
         }
         vec->m_datas[size].m_boxed = 0;
     }
 
-    _woort_GCVec_assure_vec_space(vec, size);
+    _GCVec_assure_vec_space(vec, size);
     vec->m_length = size;
 }
 
-void woort_GCVec_resize_with(woort_GCVec* vec, size_t size, woort_DynBox init_val)
+void _woort_GCVec_resize_with(woort_GCVec* vec, size_t size, woort_DynBox init_val)
 {
     const size_t origin_size = vec->m_length;
 
@@ -127,18 +127,18 @@ void woort_GCVec_resize_with(woort_GCVec* vec, size_t size, woort_DynBox init_va
     {
         for (size_t i = size; i < origin_size; i++)
         {
-            woort_GC_delete_barrier_dynbox(vec->m_datas[i]);
+            _woort_GC_delete_barrier_dynbox(vec->m_datas[i]);
         }
         vec->m_datas[size].m_boxed = 0;
     }
 
-    _woort_GCVec_assure_vec_space(vec, size);
+    _GCVec_assure_vec_space(vec, size);
 
     if (size > origin_size)
     {
         for (size_t i = origin_size; i < size; i++)
         {
-            woort_GC_init_write_barrier_dynbox(
+            _woort_GC_init_write_barrier_dynbox(
                 &vec->m_datas[i], init_val);
         }
     }
@@ -146,29 +146,29 @@ void woort_GCVec_resize_with(woort_GCVec* vec, size_t size, woort_DynBox init_va
     vec->m_length = size;
 }
 
-WOORT_NODISCARD bool woort_GCVec_shrink(woort_GCVec* vec, size_t new_size)
+WOORT_NODISCARD bool _woort_GCVec_shrink(woort_GCVec* vec, size_t new_size)
 {
     if (new_size > vec->m_length)
         return false;
 
     for (size_t i = new_size; i < vec->m_length; i++)
     {
-        woort_GC_delete_barrier_dynbox(vec->m_datas[i]);
+        _woort_GC_delete_barrier_dynbox(vec->m_datas[i]);
     }
 
     vec->m_length = new_size;
 
     if (new_size == 0 && vec->m_datas != NULL)
     {
-        woort_GC_delete_barrier_gcunit(vec->m_datas);
+        _woort_GC_delete_barrier_gcunit(vec->m_datas);
         vec->m_datas = NULL;
         vec->m_space = 0;
     }
     else if (new_size > 0 && new_size < vec->m_space / 4)
     {
-        woort_DynBox* new_datas = woort_GCUnit_realloc(
+        woort_DynBox* new_datas = _woort_GCUnit_realloc(
             vec->m_datas, new_size * sizeof(woort_DynBox));
-        woort_GC_mixed_write_barrier_gcunit(
+        _woort_GC_mixed_write_barrier_gcunit(
             (void**)&vec->m_datas, new_datas);
         vec->m_space = new_size;
     }
@@ -176,17 +176,17 @@ WOORT_NODISCARD bool woort_GCVec_shrink(woort_GCVec* vec, size_t new_size)
     return true;
 }
 
-void woort_GCVec_push_back(woort_GCVec* vec, woort_DynBox boxed_value)
+void _woort_GCVec_push_back(woort_GCVec* vec, woort_DynBox boxed_value)
 {
-    _woort_GCVec_assure_vec_space(vec, vec->m_length + 1);
+    _GCVec_assure_vec_space(vec, vec->m_length + 1);
 
-    woort_GC_init_write_barrier_dynbox(
+    _woort_GC_init_write_barrier_dynbox(
         &vec->m_datas[vec->m_length++], boxed_value);
 }
 
-WOORT_NODISCARD woort_DynBox* woort_GCVec_emplace_back(woort_GCVec* vec, size_t count)
+WOORT_NODISCARD woort_DynBox* _woort_GCVec_emplace_back(woort_GCVec* vec, size_t count)
 {
-    _woort_GCVec_assure_vec_space(vec, vec->m_length + count);
+    _GCVec_assure_vec_space(vec, vec->m_length + count);
 
     woort_DynBox* const result = &vec->m_datas[vec->m_length];
     vec->m_length += count;
@@ -194,7 +194,7 @@ WOORT_NODISCARD woort_DynBox* woort_GCVec_emplace_back(woort_GCVec* vec, size_t 
     return result;
 }
 
-WOORT_NODISCARD bool woort_GCVec_get(const woort_GCVec* vec, size_t index, woort_DynBox* out_boxval)
+WOORT_NODISCARD bool _woort_GCVec_get(const woort_GCVec* vec, size_t index, woort_DynBox* out_boxval)
 {
     if (index >= vec->m_length)
         return false;
@@ -203,57 +203,57 @@ WOORT_NODISCARD bool woort_GCVec_get(const woort_GCVec* vec, size_t index, woort
     return true;
 }
 
-WOORT_NODISCARD bool woort_GCVec_set(woort_GCVec* vec, size_t index, woort_DynBox boxed_value)
+WOORT_NODISCARD bool _woort_GCVec_set(woort_GCVec* vec, size_t index, woort_DynBox boxed_value)
 {
     if (index >= vec->m_length)
         return false;
 
-    woort_GC_mixed_write_barrier_dynbox(
+    _woort_GC_mixed_write_barrier_dynbox(
         &vec->m_datas[index], boxed_value);
     return true;
 }
 
-WOORT_NODISCARD bool woort_GCVec_pop_back(woort_GCVec* vec)
+WOORT_NODISCARD bool _woort_GCVec_pop_back(woort_GCVec* vec)
 {
     if (vec->m_length == 0)
         return false;
 
-    woort_GC_delete_barrier_dynbox(
+    _woort_GC_delete_barrier_dynbox(
         vec->m_datas[vec->m_length - 1]);
     vec->m_length--;
     return true;
 }
 
-WOORT_NODISCARD bool woort_GCVec_insert(woort_GCVec* vec, size_t index, woort_DynBox boxed_value)
+WOORT_NODISCARD bool _woort_GCVec_insert(woort_GCVec* vec, size_t index, woort_DynBox boxed_value)
 {
     if (index > vec->m_length)
         return false;
 
-    _woort_GCVec_assure_vec_space(vec, vec->m_length + 1);
+    _GCVec_assure_vec_space(vec, vec->m_length + 1);
 
     for (size_t i = vec->m_length; i > index; i--)
     {
-        woort_GC_mixed_write_barrier_dynbox(
+        _woort_GC_mixed_write_barrier_dynbox(
             &vec->m_datas[i], vec->m_datas[i - 1]);
     }
 
-    woort_GC_mixed_write_barrier_dynbox(
+    _woort_GC_mixed_write_barrier_dynbox(
         &vec->m_datas[index], boxed_value);
     vec->m_length++;
     return true;
 }
 
-WOORT_NODISCARD bool woort_GCVec_erase(woort_GCVec* vec, size_t index)
+WOORT_NODISCARD bool _woort_GCVec_erase(woort_GCVec* vec, size_t index)
 {
     if (index >= vec->m_length)
         return false;
 
-    woort_GC_delete_barrier_dynbox(
+    _woort_GC_delete_barrier_dynbox(
         vec->m_datas[index]);
 
     for (size_t i = index; i < vec->m_length - 1; i++)
     {
-        woort_GC_mixed_write_barrier_dynbox(
+        _woort_GC_mixed_write_barrier_dynbox(
             &vec->m_datas[i], vec->m_datas[i + 1]);
     }
 
@@ -262,42 +262,42 @@ WOORT_NODISCARD bool woort_GCVec_erase(woort_GCVec* vec, size_t index)
     return true;
 }
 
-void woort_GCVec_clear(woort_GCVec* vec)
+void _woort_GCVec_clear(woort_GCVec* vec)
 {
     for (size_t i = 0; i < vec->m_length; i++)
     {
-        woort_GC_delete_barrier_dynbox(vec->m_datas[i]);
+        _woort_GC_delete_barrier_dynbox(vec->m_datas[i]);
         vec->m_datas[i].m_boxed = 0;
     }
 
     vec->m_length = 0;
 }
 
-void woort_GCVec_copy(woort_GCVec* dst, const woort_GCVec* src)
+void _woort_GCVec_copy(woort_GCVec* dst, const woort_GCVec* src)
 {
     if (dst == src)
         return;
 
-    woort_GCVec_clear(dst);
+    _woort_GCVec_clear(dst);
     _woort_GCVec_extern(dst, src->m_length);
 
-    _woort_GCVec_copy_elements(dst, src);
+    _GCVec_copy_elements(dst, src);
 }
 
-void woort_GCVec_swap(woort_GCVec* a, woort_GCVec* b)
+void _woort_GCVec_swap(woort_GCVec* a, woort_GCVec* b)
 {
     size_t tmp_space = a->m_space;
     size_t tmp_length = a->m_length;
     woort_DynBox* tmp_datas = a->m_datas;
-    woort_GC_delete_barrier_gcunit(a->m_datas);
+    _woort_GC_delete_barrier_gcunit(a->m_datas);
 
     a->m_space = b->m_space;
     a->m_length = b->m_length;
-    woort_GC_mixed_write_barrier_gcunit((void**)&a->m_datas, b->m_datas);
+    _woort_GC_mixed_write_barrier_gcunit((void**)&a->m_datas, b->m_datas);
 
     b->m_space = tmp_space;
     b->m_length = tmp_length;
-    woort_GC_mixed_write_barrier_gcunit((void**)&b->m_datas, tmp_datas);
+    _woort_GC_mixed_write_barrier_gcunit((void**)&b->m_datas, tmp_datas);
 }
 
 
