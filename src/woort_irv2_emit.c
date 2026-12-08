@@ -802,11 +802,6 @@ static bool _emit_cast(
  * 消费者：调用与构造
  * ======================================================================== */
 
-static bool _emit_def(
-    _woort_IRv2LowerFunc* L,
-    const woort_IRv2Op* op,
-    /* OPTIONAL */ woort_IRValue* into);
-
 /* 展开出来的一个元素 / 字段直接读进 dst */
 static bool _emit_spread_item(
     const _woort_IRv2LowerFunc* L,
@@ -2215,9 +2210,6 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
         L->m_op_capacity = count;
     }
 
-    woort_Vector operands;
-    woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
-
     bool ok = false;
 
     do
@@ -2290,6 +2282,5 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
     if (ok)
         L->m_emitted = b;
 
-    woort_vector_deinit(&operands);
     return ok;
 }

@@ -490,7 +490,7 @@ static bool _resolve_reads(_woort_IRv2LowerFunc* L)
 
         ok = ok && woort_vector_size(&pending) == 0;
 
-        if (ok && resolved.m_size != 0)
+        if (ok && !woort_hashmap_is_empty(&resolved))
         {
             _woort_IRv2_rewrite_uses(f, &resolved);
 

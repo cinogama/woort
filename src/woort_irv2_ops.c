@@ -327,29 +327,29 @@ static void _check_arith(woort_IRv2OpKind kind, const woort_IRv2Value* a, const 
 
 #define _DEFINE_UNARY(name, kind, check)                                          \
     WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* name(          \
-        woort_IRv2Block* b, const woort_IRv2Value* a)                             \
+        woort_IRv2Block* b, const woort_IRv2Value* value)                         \
     {                                                                             \
-        assert(b != NULL && a != NULL);                                           \
+        assert(b != NULL && value != NULL);                                       \
         check;                                                                    \
-        _woort_IRv2_use(b->m_function, a);                                        \
+        _woort_IRv2_use(b->m_function, value);                                    \
         woort_IRv2Op* const op =                                                  \
             _woort_IRv2_emit_result(b, kind, WOORT_IRv2_VALUE_RESULT,             \
-                a->m_type);                                                       \
+                value->m_type);                                                   \
         if (op == NULL)                                                           \
             return NULL;                                                          \
-        op->m_a = a;                                                              \
+        op->m_a = value;                                                          \
         return op->m_result;                                                      \
     }
 
-#define _CHECK_NUMERIC(a)                                                        \
-    assert(_type_of(a) == WOORT_IRv2_TYPE_INT || _type_of(a) == WOORT_IRv2_TYPE_REAL)
+#define _CHECK_NUMERIC(value)                                                     \
+    assert(_type_of(value) == WOORT_IRv2_TYPE_INT || _type_of(value) == WOORT_IRv2_TYPE_REAL)
 
 _DEFINE_BINARY(woort_IRv2_add, WOORT_IRV2_OP_ADD)
 _DEFINE_BINARY(woort_IRv2_sub, WOORT_IRV2_OP_SUB)
 _DEFINE_BINARY(woort_IRv2_mul, WOORT_IRV2_OP_MUL)
 _DEFINE_BINARY(woort_IRv2_div, WOORT_IRV2_OP_DIV)
 _DEFINE_BINARY(woort_IRv2_mod, WOORT_IRV2_OP_MOD)
-_DEFINE_UNARY(woort_IRv2_neg, WOORT_IRV2_OP_NEG, _CHECK_NUMERIC(a))
+_DEFINE_UNARY(woort_IRv2_neg, WOORT_IRV2_OP_NEG, _CHECK_NUMERIC(value))
 
 /* ========================================================================
  * 比较与逻辑
@@ -433,12 +433,12 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
     woort_IRv2Block* b,
-    const woort_IRv2Value* a)
+    const woort_IRv2Value* value)
 {
-    assert(b != NULL && a != NULL);
-    assert(_type_of(a) == WOORT_IRv2_TYPE_BOOL);
+    assert(b != NULL && value != NULL);
+    assert(_type_of(value) == WOORT_IRv2_TYPE_BOOL);
 
-    _woort_IRv2_use(b->m_function, a);
+    _woort_IRv2_use(b->m_function, value);
 
     woort_IRv2Op* const op =
         _woort_IRv2_emit_result(b, WOORT_IRV2_OP_NOT, WOORT_IRv2_VALUE_RESULT,
@@ -446,7 +446,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
     if (op == NULL)
         return NULL;
 
-    op->m_a = a;
+    op->m_a = value;
     return op->m_result;
 }
 

@@ -193,7 +193,7 @@ WOORT_NODISCARD bool _woort_IRv2_prune_params(_woort_IRv2LowerFunc* L)
         }
     }
 
-    if (ok && replace.m_size != 0)
+    if (ok && !woort_hashmap_is_empty(&replace))
         _woort_IRv2_rewrite_uses(L->m_f, &replace);
 
     woort_hashmap_deinit(&replace);

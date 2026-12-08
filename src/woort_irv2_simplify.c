@@ -445,7 +445,7 @@ static bool _fold_constants(woort_IRv2Function* f, const bool* reach, woort_Vect
         free(dead);
     }
 
-    if (ok && replace->m_size != 0)
+    if (ok && !woort_hashmap_is_empty(replace))
     {
         _woort_IRv2_rewrite_uses(f, replace);
         woort_hashmap_clear(replace);
@@ -689,7 +689,7 @@ static bool _prune_params(
         }
     }
 
-    if (ok && replace->m_size != 0)
+    if (ok && !woort_hashmap_is_empty(replace))
     {
         _woort_IRv2_rewrite_uses(f, replace);
         woort_hashmap_clear(replace);

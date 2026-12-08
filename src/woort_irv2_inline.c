@@ -819,9 +819,8 @@ static /* OPTIONAL */ const woort_IRv2Value* _map_never_read(
  * 照原样换算（见 _map_read）。返回 NULL 表示 OOM。
  */
 static /* OPTIONAL */ const woort_IRv2Value* _mapped(
-    _Clone* k, const woort_IRv2Value* value, const woort_IRv2Block* into)
+    _Clone* k, const woort_IRv2Value* value)
 {
-    (void)into;
 
     switch (value->m_kind)
     {
@@ -1103,7 +1102,7 @@ static bool _clone_ops(_Clone* k, const woort_IRv2Block* source, uint32_t begin,
                     assert(spread != NULL);
 
                     /* 展开的容器；运行期展开的定义点是这条指令 */
-                    spread->m_a = _mapped(k, value->m_a, to);
+                    spread->m_a = _mapped(k, value->m_a);
                     if (spread->m_a == NULL)
                     {
                         _woort_IRv2_free_array(copy.m_args);
@@ -1127,7 +1126,7 @@ static bool _clone_ops(_Clone* k, const woort_IRv2Block* source, uint32_t begin,
                 }
                 else
                 {
-                    args[a] = _mapped(k, value, to);
+                    args[a] = _mapped(k, value);
                     if (args[a] == NULL)
                     {
                         _woort_IRv2_free_array(copy.m_args);
@@ -1140,7 +1139,7 @@ static bool _clone_ops(_Clone* k, const woort_IRv2Block* source, uint32_t begin,
         /* 单个操作数 */
         if (op->m_a != NULL)
         {
-            copy.m_a = _mapped(k, op->m_a, to);
+            copy.m_a = _mapped(k, op->m_a);
             if (copy.m_a == NULL)
                 {
                     _woort_IRv2_free_array(copy.m_args);
@@ -1150,7 +1149,7 @@ static bool _clone_ops(_Clone* k, const woort_IRv2Block* source, uint32_t begin,
 
         if (op->m_b != NULL)
         {
-            copy.m_b = _mapped(k, op->m_b, to);
+            copy.m_b = _mapped(k, op->m_b);
             if (copy.m_b == NULL)
                 {
                     _woort_IRv2_free_array(copy.m_args);
@@ -1160,7 +1159,7 @@ static bool _clone_ops(_Clone* k, const woort_IRv2Block* source, uint32_t begin,
 
         if (op->m_c != NULL)
         {
-            copy.m_c = _mapped(k, op->m_c, to);
+            copy.m_c = _mapped(k, op->m_c);
             if (copy.m_c == NULL)
                 {
                     _woort_IRv2_free_array(copy.m_args);
@@ -1211,7 +1210,6 @@ static bool _mapped_args(
     _Clone* k,
     /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* args,
     uint32_t count,
-    woort_IRv2Block* into,
     const woort_IRv2Value* const** out)
 {
     *out = NULL;
@@ -1224,7 +1222,7 @@ static bool _mapped_args(
 
     for (uint32_t i = 0; i < count; ++i)
     {
-        copy[i] = _mapped(k, args[i], into);
+        copy[i] = _mapped(k, args[i]);
         if (copy[i] == NULL)
         {
             free(copy);
@@ -1248,7 +1246,7 @@ static bool _clone_terminator(_Clone* k, const woort_IRv2Block* source, woort_IR
     {
         if (k->m_return != NULL)
         {
-            const woort_IRv2Value* const value = _mapped(k, term->m_a, to);
+            const woort_IRv2Value* const value = _mapped(k, term->m_a);
             if (value != NULL && woort_IRv2_br(to, k->m_continue, &value, 1))
             {
                 to->m_term.m_srcloc = _map_srcloc(k, term->m_srcloc);
@@ -1269,7 +1267,7 @@ static bool _clone_terminator(_Clone* k, const woort_IRv2Block* source, woort_IR
 
     const woort_IRv2Value* const* true_args = NULL;
     const woort_IRv2Value* const* false_args = NULL;
-    if (!_mapped_args(k, term->m_args, term->m_argc, to, &true_args))
+    if (!_mapped_args(k, term->m_args, term->m_argc, &true_args))
         return false;
 
     bool ok = false;
@@ -1281,12 +1279,12 @@ static bool _clone_terminator(_Clone* k, const woort_IRv2Block* source, woort_IR
     else
     {
 
-        if (_mapped_args(k, term->m_args2, term->m_argc2, to, &false_args))
+        if (_mapped_args(k, term->m_args2, term->m_argc2, &false_args))
         {
             woort_IRv2Block* const if_true = k->m_blocks[term->m_if_true->m_index];
             woort_IRv2Block* const if_false = k->m_blocks[term->m_if_false->m_index];
 
-            const woort_IRv2Value* const cond = _mapped(k, term->m_a, to);
+            const woort_IRv2Value* const cond = _mapped(k, term->m_a);
             ok = cond != NULL && woort_IRv2_cond_br(to, cond, if_true, true_args, term->m_argc,
                 if_false, false_args, term->m_argc2);
         }
@@ -1486,7 +1484,7 @@ static bool _inline_call(
      */
     if (ok && single && returns)
     {
-        const woort_IRv2Value* const value = _mapped(&k, entry->m_term.m_a, call_block);
+        const woort_IRv2Value* const value = _mapped(&k, entry->m_term.m_a);
         woort_IRv2Op* const copy_op = value != NULL ? _woort_IRv2_emit(call_block, WOORT_IRV2_OP_COPY) : NULL;
         ok = copy_op != NULL;
 

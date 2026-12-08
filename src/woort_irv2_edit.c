@@ -548,7 +548,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* _woort_IRv2_replace_resolv
     const woort_HashMap* map,
     /* OPTIONAL */ const woort_IRv2Value* v)
 {
-    if (v == NULL || map->m_size == 0)
+    if (v == NULL || woort_hashmap_is_empty(map))
         return v;
 
     for (;;)
@@ -600,7 +600,7 @@ void _woort_IRv2_rewrite_uses(
     woort_IRv2Function* f,
     const woort_HashMap* map)
 {
-    if (map->m_size == 0)
+    if (woort_hashmap_is_empty(map))
         return;
 
     const uint32_t blocks = (uint32_t)woort_vector_size(&f->m_blocks);
