@@ -19,7 +19,7 @@
  * LDIDSTBOX{I,R,B}。读取会移到 cast 的位置，不能跨过写入、调用或其它屏障。
  * 返回那条 get；没有这样的 get 时返回 NULL。
  */
-static const woort_IRv2Op* _fused_field_box(
+static /* OPTIONAL */ const woort_IRv2Op* _fused_field_box(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* cast)
 {

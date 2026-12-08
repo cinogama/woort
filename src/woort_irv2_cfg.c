@@ -21,7 +21,7 @@
  * 出边
  * ======================================================================== */
 
-WOORT_NODISCARD const woort_IRv2Block* _woort_IRv2_successor(
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Block* _woort_IRv2_successor(
     const woort_IRv2Block* b,
     uint32_t n)
 {
@@ -375,8 +375,8 @@ bool _woort_IRv2_cfg_ensure(
     _woort_IRv2Cfg* cfg,
     uint32_t analyses)
 {
-    if (cfg->m_f == NULL)
-        return false;
+    /* 没有先 _woort_IRv2_cfg_reset 指向函数就来要分析：调用方的错 */
+    assert(cfg->m_f != NULL);
 
     if ((analyses & _WOORT_IRV2_ANALYSIS_REACH) != 0 && (cfg->m_valid & _WOORT_IRV2_ANALYSIS_REACH) == 0)
     {
@@ -423,7 +423,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_dominates(
  * 函数 f 的可达块里，从（块下标 *block、指令下标 *op）起第一条直接调用：返回被调函数，
  * 游标移到它的下一条指令。没有了返回 NULL。调用之间 *block 只会前进。
  */
-static const woort_IRv2Function* _next_callee(
+static /* OPTIONAL */ const woort_IRv2Function* _next_callee(
     const woort_IRv2Function* f,
     const bool* reach,
     uint32_t* block,

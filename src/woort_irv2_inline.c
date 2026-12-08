@@ -114,7 +114,8 @@ static bool _map_put(woort_HashMap* map, const void* key, const void* value)
 }
 
 /* key 对应的值；没有则 NULL（值不会是 NULL） */
-static const void* _map_get(const woort_HashMap* map, const void* key)
+static /* OPTIONAL */ const void* _map_get(
+    const woort_HashMap* map, const void* key)
 {
     void* slot;
     return woort_hashmap_find(map, &key, &slot) ? *(const void* const*)slot : NULL;
@@ -442,12 +443,13 @@ static bool _estimate(
 typedef struct _woort_IRv2Chain
 {
     const woort_IRv2Function* m_function;
-    const struct _woort_IRv2Chain* m_parent;
-    struct _woort_IRv2Chain* m_next;
+    /* OPTIONAL */ const struct _woort_IRv2Chain* m_parent;
+    /* OPTIONAL */ struct _woort_IRv2Chain* m_next;
 
 } _woort_IRv2Chain;
 
-static bool _chain_contains(const _woort_IRv2Chain* chain, const woort_IRv2Function* f)
+static bool _chain_contains(
+    /* OPTIONAL */ const _woort_IRv2Chain* chain, const woort_IRv2Function* f)
 {
     for (; chain != NULL; chain = chain->m_parent)
     {
@@ -469,8 +471,8 @@ static bool _inlining_self(const _woort_IRv2Inline* g, const woort_IRv2Function*
         _chain_contains((const _woort_IRv2Chain*)_map_get(&g->m_call_chains, call->m_result), callee);
 }
 
-static const _woort_IRv2Chain* _chain_push(_woort_IRv2Inline* g, const woort_IRv2Function* f,
-    const _woort_IRv2Chain* parent)
+static /* OPTIONAL */ const _woort_IRv2Chain* _chain_push(_woort_IRv2Inline* g,
+    const woort_IRv2Function* f, /* OPTIONAL */ const _woort_IRv2Chain* parent)
 {
     _woort_IRv2Chain* const chain = (_woort_IRv2Chain*)malloc(sizeof(_woort_IRv2Chain));
     if (chain == NULL)
@@ -488,7 +490,7 @@ static const _woort_IRv2Chain* _chain_push(_woort_IRv2Inline* g, const woort_IRv
  * 两条链都不改动；有外层链时共享它，只补上源链里不重复的函数。OOM 返回 false。
  */
 static bool _extend_chain(_woort_IRv2Inline* g, const woort_IRv2Op* source_call, const woort_IRv2Function* inlined,
-    const _woort_IRv2Chain* outer, const woort_IRv2Value* result)
+    /* OPTIONAL */ const _woort_IRv2Chain* outer, const woort_IRv2Value* result)
 {
     const _woort_IRv2Chain* const source = (const _woort_IRv2Chain*)_map_get(&g->m_call_chains, source_call->m_result);
     const _woort_IRv2Chain* chain = outer != NULL ? outer : source;
@@ -697,15 +699,15 @@ typedef struct _Clone
 
     /* 内联链：克隆出来的调用要继承被替换调用点的链 */
     _woort_IRv2Inline* m_graph;
-    const _woort_IRv2Chain* m_outer_chain;
+    /* OPTIONAL */ const _woort_IRv2Chain* m_outer_chain;
 
     /* 调用点的实参：被调方的函数参数换成它们 */
-    const woort_IRv2Value* const* m_args;
+    /* OPTIONAL: 调用没有实参时 */ const woort_IRv2Value* const* m_args;
 
     /* 被调方的块 → 调用方里的克隆块（入口块是调用块自己） */
     woort_IRv2Block** m_blocks;
     /* 被调方的变量 → 调用方里的克隆变量 */
-    woort_IRv2Variable** m_variables;
+    /* OPTIONAL: 被调方没有变量时 */ woort_IRv2Variable** m_variables;
     /* 被调方的源码位置下标 → 调用方里的下标 */
     uint32_t* m_srclocs;
 
@@ -713,8 +715,8 @@ typedef struct _Clone
     woort_HashMap m_values;
 
     /* 多块时的接续块：被调方的返回值经它的第一个参数流到调用点之后 */
-    woort_IRv2Block* m_continue;
-    const woort_IRv2Value* m_return;     /* OPTIONAL：接续块的返回值参数 */
+    /* OPTIONAL: 单块的被调方 */ woort_IRv2Block* m_continue;
+    /* OPTIONAL: 被调方不返回值，或者是单块的被调方 */ const woort_IRv2Value* m_return;
 
     /* 被调方入口块的指令拼进调用块时整体后移的量（调用点的位置） */
     uint32_t m_entry_offset;
@@ -722,7 +724,8 @@ typedef struct _Clone
 } _Clone;
 
 /* 块参数的类型：types 是块参数个数大小的缓冲区 */
-static void _param_types(const woort_IRv2Block* b, woort_IRv2Type* types)
+static void _param_types(
+    const woort_IRv2Block* b, /* OPTIONAL: 块没有参数时 */ woort_IRv2Type* types)
 {
     for (size_t i = 0; i < woort_vector_size(&b->m_params); ++i)
         types[i] = (*(const woort_IRv2Value* const*)woort_vector_at(&b->m_params, i))->m_type;
@@ -769,7 +772,7 @@ static uint32_t _map_srcloc(_Clone* k, uint32_t index)
  * 读取时刻不能改成「使用它的那条指令」：前端常常先把几个变量都读出来再交叉写回，
  * 读取时刻一变，后面的写就成了读到的新值。
  */
-static const woort_IRv2Value* _map_read(_Clone* k, const woort_IRv2Value* read)
+static /* OPTIONAL */ const woort_IRv2Value* _map_read(_Clone* k, const woort_IRv2Value* read)
 {
     const woort_IRv2Value* mapped = (const woort_IRv2Value*)_map_get(&k->m_values, read);
     if (mapped != NULL)
@@ -796,7 +799,8 @@ static const woort_IRv2Value* _map_read(_Clone* k, const woort_IRv2Value* read)
  * 被调方的一个不会被读到的值在调用方里对应的值：值属于函数，带不过来，调用方给自己的、
  * 同一个类型的这样一个值。同一个值只建一次。
  */
-static const woort_IRv2Value* _map_never_read(_Clone* k, const woort_IRv2Value* value)
+static /* OPTIONAL */ const woort_IRv2Value* _map_never_read(
+    _Clone* k, const woort_IRv2Value* value)
 {
     const woort_IRv2Value* mapped = (const woort_IRv2Value*)_map_get(&k->m_values, value);
     if (mapped != NULL)
@@ -814,7 +818,8 @@ static const woort_IRv2Value* _map_never_read(_Clone* k, const woort_IRv2Value* 
  * 自己的；指令的结果、块参数、展开值查表；变量读取换成对克隆变量的另一次读取，读取的时刻
  * 照原样换算（见 _map_read）。返回 NULL 表示 OOM。
  */
-static const woort_IRv2Value* _mapped(_Clone* k, const woort_IRv2Value* value, const woort_IRv2Block* into)
+static /* OPTIONAL */ const woort_IRv2Value* _mapped(
+    _Clone* k, const woort_IRv2Value* value, const woort_IRv2Block* into)
 {
     (void)into;
 
@@ -1204,7 +1209,7 @@ static bool _clone_ops(_Clone* k, const woort_IRv2Block* source, uint32_t begin,
 /* 映射实参数组（count 为 0 时 *out 为 NULL） */
 static bool _mapped_args(
     _Clone* k,
-    const woort_IRv2Value* const* args,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* args,
     uint32_t count,
     woort_IRv2Block* into,
     const woort_IRv2Value* const** out)
@@ -1409,7 +1414,7 @@ static bool _inline_call(
      *   - 单块：后半段先放进临时数组，入口块的指令克隆进来（有返回值时再接一条 COPY）之后再接回去。
      * 调用块先去掉终结指令，克隆入口块的指令时才能在里面重新读变量。
      */
-    woort_IRv2Op* saved_tail = NULL;    /* OPTIONAL：单块时后半段的临时数组 */
+    woort_IRv2Op* saved_tail = NULL;    /* OPTIONAL: 单块时后半段的临时数组 */
     const int32_t single_shift = (int32_t)entry_ops + (returns ? 1 : 0) - 1;
 
     if (ok && !single)

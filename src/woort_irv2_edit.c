@@ -12,6 +12,7 @@
 #include "woort_irv2_edit.h"
 #include "woort_util.h"
 
+#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -26,8 +27,8 @@ void _woort_IRv2_reindex_blocks(const woort_IRv2Function* f)
         (*(woort_IRv2Block* const*)woort_vector_at(&f->m_blocks, i))->m_index = (uint32_t)i;
 }
 
-/* 放掉一个数组（它的元素带 const） */
-void _woort_IRv2_free_array(const void* array)
+/* 放掉一个数组（它的元素带 const）；可以为 NULL */
+void _woort_IRv2_free_array(/* OPTIONAL */ const void* array)
 {
     free((void*)array);
 }
@@ -557,7 +558,10 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* _woort_IRv2_replace_resolv
             break;
 
         const woort_IRv2Value* const next = *(const woort_IRv2Value* const*)slot;
-        if (next == NULL || next == v)
+
+        /* 表里不存 NULL：映射到的值总是在的 */
+        assert(next != NULL);
+        if (next == v)
             break;
 
         v = next;

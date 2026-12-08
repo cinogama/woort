@@ -21,9 +21,9 @@
 void _woort_IRv2_reindex_blocks(
     const woort_IRv2Function* f);
 
-/* 放掉一个数组（它的元素带 const） */
+/* 放掉一个数组（它的元素带 const）；可以为 NULL */
 void _woort_IRv2_free_array(
-    const void* array);
+    /* OPTIONAL */ const void* array);
 
 /*
  * 把函数里「定义在 from 块、下标不小于 first」的值的定义点改到 to 块、下标加上 delta

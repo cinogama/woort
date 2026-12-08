@@ -32,8 +32,9 @@
  *    on out-of-memory. An instruction without a result returns bool. A call
  *    returns bool and hands its result over through an out-parameter, because
  *    its callee may return nothing (see Calls and Closures).
- *  - An array parameter marked OPTIONAL may be NULL exactly when the count
- *    that follows it is zero.
+ *  - A parameter marked OPTIONAL may be NULL. A bare OPTIONAL means it may
+ *    always be NULL; "OPTIONAL: condition" states when, for example
+ *    "OPTIONAL: count == 0" on an array parameter.
  *  - Misuse is a programming error and is reported by assert() in debug
  *    builds. Release builds do not check.
  *  - A compiler is used from one thread.
@@ -289,7 +290,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_string(
     woort_IRv2Compiler* c,
-    /* OPTIONAL */ const void* utf8,
+    /* OPTIONAL: byte_length == 0 */ const void* utf8,
     size_t byte_length);
 
 /**
@@ -324,7 +325,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_struct(
     woort_IRv2Compiler* c,
-    /* OPTIONAL */ const woort_IRv2Value* const* fields,
+    /* OPTIONAL: field_count == 0 */ const woort_IRv2Value* const* fields,
     uint32_t field_count);
 
 /**
@@ -486,10 +487,10 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_store(
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
     woort_IRv2Compiler* c,
     /* OPTIONAL */ const char* name,
-    /* OPTIONAL */ const woort_IRv2Type* param_types,
+    /* OPTIONAL: param_count == 0 */ const woort_IRv2Type* param_types,
     uint32_t param_count,
     bool variadic,
-    /* OPTIONAL */ const woort_IRv2Type* captured_types,
+    /* OPTIONAL: captured_count == 0 */ const woort_IRv2Type* captured_types,
     uint32_t captured_count,
     /* OPTIONAL */ const woort_IRv2Type* return_type,
     woort_IRv2Block** out_entry_block);
@@ -689,7 +690,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_store_var(
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Block* woort_IRv2_block(
     woort_IRv2Function* f,
-    /* OPTIONAL */ const woort_IRv2Type* param_types,
+    /* OPTIONAL: param_count == 0 */ const woort_IRv2Type* param_types,
     uint32_t param_count,
     /* OPTIONAL */ woort_IRv2Block* insert_before);
 
@@ -718,7 +719,7 @@ WOORT_NODISCARD WOORT_LIB_API const woort_IRv2Value* woort_IRv2_block_param(
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_br(
     woort_IRv2Block* b,
     woort_IRv2Block* target,
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: arg_count == 0 */ const woort_IRv2Value* const* args,
     uint32_t arg_count);
 
 /**
@@ -743,10 +744,10 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_cond_br(
     woort_IRv2Block* b,
     const woort_IRv2Value* cond,
     woort_IRv2Block* if_true,
-    /* OPTIONAL */ const woort_IRv2Value* const* true_args,
+    /* OPTIONAL: true_arg_count == 0 */ const woort_IRv2Value* const* true_args,
     uint32_t true_arg_count,
     woort_IRv2Block* if_false,
-    /* OPTIONAL */ const woort_IRv2Value* const* false_args,
+    /* OPTIONAL: false_arg_count == 0 */ const woort_IRv2Value* const* false_args,
     uint32_t false_arg_count);
 
 /**
@@ -761,7 +762,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_cond_br(
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_ret(
     woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* value);
+    /* OPTIONAL: the function returns nothing */ const woort_IRv2Value* value);
 
 /* ========== Memory ========== */
 
@@ -1183,7 +1184,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_struct(
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_vec(
     woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* const* elements,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* elements,
     uint32_t count);
 
 /**
@@ -1201,7 +1202,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_vec(
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_map(
     woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* const* items,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* items,
     uint32_t count);
 
 /**
@@ -1216,7 +1217,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_map(
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_struct(
     woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* const* fields,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* fields,
     uint32_t count);
 
 /**
@@ -1265,9 +1266,9 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_unio
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_call(
     woort_IRv2Block* b,
     const woort_IRv2Function* callee,
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: arg_count == 0 */ const woort_IRv2Value* const* args,
     uint32_t arg_count,
-    /* OPTIONAL */ woort_IRv2Value** out_result);
+    /* OPTIONAL: the callee returns nothing */ woort_IRv2Value** out_result);
 
 /**
  * @brief Call a closure.
@@ -1291,10 +1292,10 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_call(
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_call_value(
     woort_IRv2Block* b,
     const woort_IRv2Value* callee,
-    /* OPTIONAL */ const woort_IRv2Type* result_type,
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: the closure returns nothing */ const woort_IRv2Type* result_type,
+    /* OPTIONAL: arg_count == 0 */ const woort_IRv2Value* const* args,
     uint32_t arg_count,
-    /* OPTIONAL */ woort_IRv2Value** out_result);
+    /* OPTIONAL: result_type == NULL */ woort_IRv2Value** out_result);
 
 /**
  * @brief Call a native function.
@@ -1313,9 +1314,9 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_call_value(
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_call_native(
     woort_IRv2Block* b,
     const woort_IRv2Native* callee,
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: arg_count == 0 */ const woort_IRv2Value* const* args,
     uint32_t arg_count,
-    /* OPTIONAL */ woort_IRv2Value** out_result);
+    /* OPTIONAL: the callee returns nothing */ woort_IRv2Value** out_result);
 
 /**
  * @brief Create a closure of @p function.
@@ -1334,7 +1335,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_call_native(
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_closure(
     woort_IRv2Block* b,
     const woort_IRv2Function* function,
-    /* OPTIONAL */ const woort_IRv2Value* const* captures,
+    /* OPTIONAL: capture_count == 0 */ const woort_IRv2Value* const* captures,
     uint32_t capture_count);
 
 /**
@@ -1435,7 +1436,7 @@ typedef enum woort_IRv2SpreadFieldMode
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_struct(
     woort_IRv2Block* b,
     const woort_IRv2Value* structure,
-    /* OPTIONAL */ const woort_IRv2SpreadFieldMode* field_modes,
+    /* OPTIONAL: field_count == 0 */ const woort_IRv2SpreadFieldMode* field_modes,
     uint32_t field_count);
 
 /**

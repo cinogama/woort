@@ -21,17 +21,20 @@
 #include <assert.h>
 
 /*
- * 一组搬运里与另一组完全相同的（同一个寄存器、同一个来源）是多余的，去掉，返回剩下的条数。
+ * 一组搬运里与另一组完全相同的（同一个寄存器、同一个来源）是多余的，去掉，
+ * 剩下的条数写进 *out_kept。
  * 条件跳转的两条边指向同一个块时，同一个参数在两条边上的实参常常相同：提前到分支之前的那条
  * 两条路都会执行，落在分支之后的那条就不用再发了。两个目标块里共用寄存器的参数（出 SSA 让
  * 互不干扰的参数共用寄存器）也是同一个寄存器。
+ * 返回 false 表示 OOM。
  */
-static size_t _drop_redundant(
+static bool _drop_redundant(
     _woort_IRv2LowerFunc* L,
     size_t begin,
     size_t count,
     size_t other_begin,
-    size_t other_count)
+    size_t other_count,
+    size_t* out_kept)
 {
     _woort_IRv2Copy* const copies = (_woort_IRv2Copy*)L->m_copies.m_data;
     size_t kept = 0;
@@ -47,16 +50,26 @@ static size_t _drop_redundant(
                 continue;
 
             if (other->m_src->m_kind == WOORT_IRv2_VALUE_CONST)
+            {
                 same = copies[begin + i].m_src == other->m_src;
-            else
-                same = _woort_IRv2_lir(L, copies[begin + i].m_src) == _woort_IRv2_lir(L, other->m_src);
+                continue;
+            }
+
+            /* 实参的寄存器可能到这里才第一次分配：分配失败时不能拿两个 NULL 去比 */
+            const woort_IRValue* const from = _woort_IRv2_lir(L, copies[begin + i].m_src);
+            const woort_IRValue* const other_from = _woort_IRv2_lir(L, other->m_src);
+            if (from == NULL || other_from == NULL)
+                return false;
+
+            same = from == other_from;
         }
 
         if (!same)
             copies[begin + kept++] = copies[begin + i];
     }
 
-    return kept;
+    *out_kept = kept;
+    return true;
 }
 
 /*
@@ -248,16 +261,24 @@ WOORT_NODISCARD bool _woort_IRv2_hoist_plan(_woort_IRv2LowerFunc* L)
     size_t split_count_true = true_count;
     size_t split_count_false = false_count;
     if (hoist_true && split_false)
-        split_count_false = _drop_redundant(L, true_count, false_count, 0, true_count);
+    {
+        if (!_drop_redundant(L, true_count, false_count, 0, true_count, &split_count_false))
+            return false;
+    }
     else if (hoist_false && split_true)
-        split_count_true = _drop_redundant(L, 0, true_count, true_count, false_count);
+    {
+        if (!_drop_redundant(L, 0, true_count, true_count, false_count, &split_count_true))
+            return false;
+    }
 
     /* 放在跳转之前的搬运：真边的在前半段，假边的在后半段 */
     const size_t hoisted_true = hoist_true ? true_count : 0;
 
     /* 两组都提前时先后执行：后面那组里与前面那组写同一个寄存器、取同一个来源的是多余的 */
-    const size_t hoisted_false = !hoist_false ? 0 :
-        hoist_true ? _drop_redundant(L, true_count, false_count, 0, true_count) : false_count;
+    size_t hoisted_false = hoist_false ? false_count : 0;
+    if (hoist_true && hoist_false &&
+        !_drop_redundant(L, true_count, false_count, 0, true_count, &hoisted_false))
+        return false;
 
     plan->m_hoist_true = hoist_true;
     plan->m_hoist_false = hoist_false;

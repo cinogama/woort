@@ -1364,8 +1364,7 @@ static bool _emit_copies(
         {
             const woort_IRv2Value* const constant = _woort_IRv2_as_constant(L, copy->m_src);
             assert(constant != NULL);
-            ok = constant != NULL &&
-                _woort_IR_LOADCONST(lf, _woort_IRv2_lir(L, copy->m_param), constant->m_index);
+            ok = _woort_IR_LOADCONST(lf, _woort_IRv2_lir(L, copy->m_param), constant->m_index);
         }
 
         if (!ok)
@@ -1538,14 +1537,12 @@ static bool _emit_def(
          * 先写目的地、后读 desired：直接写进块参数的寄存器时 desired 不能也在这个寄存器里，
          * _param_read_after 不为这样的 CAS 规划直接写。
          */
-        woort_IRValue* const expected =
-            into != NULL ? into : woort_IRFunction_new_vreg(lf);
         const woort_IRValue* const src = _woort_IRv2_lir(L, op->m_a);
         const woort_IRValue* const desired = _woort_IRv2_lir(L, op->m_b);
 
-        return expected != NULL && src != NULL && desired != NULL &&
-            woort_IR_MOV(lf, expected, src) &&
-            woort_IR_CAS(lf, ((const woort_IRv2Global*)op->m_aux)->m_index, expected, desired);
+        return src != NULL && desired != NULL &&
+            woort_IR_MOV(lf, into, src) &&
+            woort_IR_CAS(lf, ((const woort_IRv2Global*)op->m_aux)->m_index, into, desired);
     }
 
     case WOORT_IRV2_OP_MKPVALUE:
@@ -1729,7 +1726,7 @@ static bool _emit_def(
         const woort_IRValue* const src = _woort_IRv2_lir(L, op->m_a);
         const woort_IRv2Variable* const var = (const woort_IRv2Variable*)op->m_aux;
 
-        return src != NULL && var->m_home != NULL && woort_IR_MOV(lf, var->m_home, src);
+        return src != NULL && woort_IR_MOV(lf, var->m_home, src);
     }
     }
 }

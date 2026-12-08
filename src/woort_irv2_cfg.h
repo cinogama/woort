@@ -28,7 +28,7 @@
  * 块 b 的第 n 条出边的目标（n 从 0 起）：先是各条 once 的边（按指令顺序），然后终结指令的边
  * （cond_br 先真后假）。没有第 n 条时返回 NULL。
  */
-WOORT_NODISCARD const woort_IRv2Block* _woort_IRv2_successor(
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Block* _woort_IRv2_successor(
     const woort_IRv2Block* b,
     uint32_t n);
 
@@ -101,7 +101,7 @@ void _woort_IRv2_cfg_invalidate(
     _woort_IRv2Cfg* cfg,
     uint32_t analyses);
 
-/* 把缺的分析补上。返回 false 表示 OOM */
+/* 把缺的分析补上（必须已经用 _woort_IRv2_cfg_reset 指向一个函数）。返回 false 表示 OOM */
 bool _woort_IRv2_cfg_ensure(
     _woort_IRv2Cfg* cfg,
     uint32_t analyses);

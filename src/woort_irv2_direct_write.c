@@ -116,7 +116,7 @@ static uint32_t _chain(
  * 后续删除死代码可能让多用途的值变成单用途。UINT32_MAX 是块尾。
  * 按需计算，每个块至多算一次；NULL 表示 OOM。
  */
-static uint32_t* _latest_emission(
+static /* OPTIONAL */ uint32_t* _latest_emission(
     const _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* b,
     woort_Vector* operands)
@@ -217,6 +217,7 @@ static uint32_t* _latest_emission(
  *   - 定义所在块的块末还活着（链上后面的块读它，或者出了链还读它）；
  *   - 本块里晚于定义发射的指令读它（含下沉和融合）；终结指令与出边上的实参读它；
  *   - 定义自己读 desired：CAS 写目的地在先（见函数里的注释）。
+ * latest 为 NULL 时不查推迟发射（没有下沉、融合这些插槽时指令不会推迟）。
  * 返回 1 表示还会被读，0 表示不会，-1 表示 OOM。
  */
 static int _param_read_after(
@@ -224,7 +225,7 @@ static int _param_read_after(
     const woort_IRv2Block* c,
     uint32_t def_op,
     const woort_IRv2Value* param,
-    uint32_t** latest,
+    /* OPTIONAL: 不查推迟发射时 */ uint32_t** latest,
     woort_Vector* operands)
 {
     const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, c);

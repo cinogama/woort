@@ -63,15 +63,15 @@ typedef struct woort_IRv2Constant
         woort_Real m_real;  /* REAL / BOX_REAL */
         struct
         {
-            /* OPTIONAL if m_length == 0 */ void* m_data;
+            /* OPTIONAL: m_length == 0 */ void* m_data;
             size_t m_length;
         } m_string;
         struct
         {
             uint32_t m_count;
-            /* OPTIONAL if m_count == 0 */ uint32_t* m_members;
+            /* OPTIONAL: m_count == 0 */ uint32_t* m_members;
         } m_struct;
-        const woort_IRv2Function* m_function;
+        const woort_IRv2Function* m_function;                /* FUNCTION / CLOSURE */
         struct
         {
             woort_NativeFunction m_function;            /* NATIVE / EXTERN_CLOSURE */
@@ -81,10 +81,13 @@ typedef struct woort_IRv2Constant
         const woort_Bytecode* m_address;                /* CLOSURE_AT */
     };
 
-    /* 交给调用方的值；常量由编译器独占，在所有函数里通用 */
-    const woort_IRv2Value* m_value;
+    /*
+     * 交给调用方的值；常量由编译器独占，在所有函数里通用。
+     * 近调用的目标常量、闭包常量没有值：闭包的值记在函数的 m_closure_value 上
+     */
+    /* OPTIONAL */ const woort_IRv2Value* m_value;
 
-    /* OPTIONAL：同一个常量的 DYN 视图——装箱就是原件的常量（NIL、STRING、STRUCT、闭包）经 woort_IRv2_const_box
+    /* OPTIONAL: 同一个常量的 DYN 视图——装箱就是原件的常量（NIL、STRING、STRUCT、闭包）经 woort_IRv2_const_box
      * 得到的值：同一个常量池槽，值的类型是 DYN，按需创建 */
     const woort_IRv2Value* m_dyn_value;
 
@@ -147,10 +150,10 @@ struct woort_IRv2Value
     uint32_t m_index;
 
     /* 所属函数；常量为 NULL */
-    woort_IRv2Function* m_function;
+    /* OPTIONAL */ woort_IRv2Function* m_function;
 
     /* RESULT：定义它的指令；BLOCK_PARAM：参数所在的块 */
-    woort_IRv2Block* m_def_block;
+    /* OPTIONAL */ woort_IRv2Block* m_def_block;
     uint32_t m_def_op;
 
     /*
@@ -159,13 +162,13 @@ struct woort_IRv2Value
      * SPREAD_REST：它的元素个数（由消费它的指令定义）；SPREAD_STRUCT：字段展开方式数组；
      * RESULT（DIRECT）：结果直接写进的块参数；其余为 NULL
      */
-    const void* m_extra;
+    /* OPTIONAL */ const void* m_extra;
 
     /* SPREAD*：被展开的向量或结构体 */
-    const woort_IRv2Value* m_a;
+    /* OPTIONAL */ const woort_IRv2Value* m_a;
 
     /* lowering：对应的 LIR 值（寄存器、参数、捕获、常量，或直写的目标） */
-    woort_IRValue* m_lir;
+    /* OPTIONAL */ woort_IRValue* m_lir;
 
     /* lowering：块参数在活性分析里的下标（出 SSA 用），其余的值为 0 */
     uint32_t m_live;
@@ -281,19 +284,20 @@ typedef struct woort_IRv2Op
     /* 展开出的值的总个数；含运行期展开（个数到运行时才知道）时为 UINT32_MAX */
     uint32_t m_static_count;
 
-    woort_IRv2Value* m_result;
-    const woort_IRv2Value* m_a;
-    const woort_IRv2Value* m_b;
-    const woort_IRv2Value* m_c;
+    /* 按指令种类使用（见上），没有的为 NULL */
+    /* OPTIONAL */ woort_IRv2Value* m_result;
+    /* OPTIONAL */ const woort_IRv2Value* m_a;
+    /* OPTIONAL */ const woort_IRv2Value* m_b;
+    /* OPTIONAL */ const woort_IRv2Value* m_c;
 
     /* OPTIONAL */ const void* m_aux;
 
     uint32_t m_immediate;
 
-    /* OPTIONAL if m_argc == 0 */ const woort_IRv2Value* const* m_args;
+    /* OPTIONAL: m_argc == 0 */ const woort_IRv2Value* const* m_args;
     uint32_t m_argc;
 
-    /* OPTIONAL if m_argc2 == 0 */ const woort_IRv2Value* const* m_args2;
+    /* OPTIONAL: m_argc2 == 0 */ const woort_IRv2Value* const* m_args2;
     uint32_t m_argc2;
 
     /* OPTIONAL */ woort_IRv2Block* m_target;      /* ONCE */
@@ -330,7 +334,7 @@ struct woort_IRv2Block
      * 终结指令（不是 m_ops 里的指令）：
      *   BR        m_target，m_args[0..m_argc)
      *   COND_BR   m_a = 条件，m_if_true 与 m_args / m_argc，m_if_false 与 m_args2 / m_argc2
-     *   RET       m_a = 返回值（返回类型为 VOID 时为 NULL）
+     *   RET       m_a = 返回值（函数不返回值时为 NULL）
      */
     woort_IRv2Terminator m_terminator;
     woort_IRv2Op m_term;
@@ -397,10 +401,10 @@ struct woort_IRv2Function
     uint32_t m_index;
 
     /* 参数与捕获值的类型数组（长度分别是 m_param_count、m_captured_count） */
-    /* OPTIONAL */ woort_IRv2Type* m_param_types;
-    /* OPTIONAL */ woort_IRv2Type* m_captured_types;
+    /* OPTIONAL: m_param_count == 0 */ woort_IRv2Type* m_param_types;
+    /* OPTIONAL: m_captured_count == 0 */ woort_IRv2Type* m_captured_types;
 
-    /* OPTIONAL */ const char* m_export_name;
+    /* OPTIONAL: 没有导出时 */ const char* m_export_name;
 
     /* 块，按排布顺序；第一个是入口块 */
     woort_Vector /* woort_IRv2Block* */ m_blocks;
@@ -417,8 +421,8 @@ struct woort_IRv2Function
 
     /* lowering */
     /* OPTIONAL */ woort_IRFunction* m_lir;
-    /* OPTIONAL */ woort_IRv2Value** m_param_values;
-    /* OPTIONAL */ woort_IRv2Value** m_capture_values;
+    /* OPTIONAL: m_param_count == 0 */ woort_IRv2Value** m_param_values;
+    /* OPTIONAL: m_captured_count == 0 */ woort_IRv2Value** m_capture_values;
 
     /*
      * 函数的两种常量，下标都是常量表里的：
@@ -577,14 +581,14 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Op* _woort_IRv2_emit_result(
 /* 创建一个块但不放进函数的块列表；返回 NULL 表示 OOM */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Block* _woort_IRv2_new_block(
     woort_IRv2Function* f,
-    /* OPTIONAL */ const woort_IRv2Type* param_types,
+    /* OPTIONAL: param_count == 0 */ const woort_IRv2Type* param_types,
     uint32_t param_count);
 
 /* 把值列表复制一份留给指令自己持有；count 为 0 时 *out_copy 为 NULL */
 WOORT_NODISCARD bool _woort_IRv2_copy_args(
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* args,
     uint32_t count,
-    /* OPTIONAL */ const woort_IRv2Value* const** out_copy);
+    const woort_IRv2Value* const** out_copy);
 
 /* 当前栈顶源码位置在 f->m_source_locations 里的下标（去重），栈为空时为 WOORT_SRCLOC_INVALID_INDEX */
 WOORT_NODISCARD uint32_t _woort_IRv2_current_srcloc(

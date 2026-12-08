@@ -23,7 +23,7 @@ static void _remove_promoted_param(
     const _woort_IRv2LowerFunc* L,
     woort_IRv2Block* b,
     uint32_t k,
-    /* OPTIONAL */ const woort_IRv2Value* replacement)
+    /* OPTIONAL: 参数没有人读时 */ const woort_IRv2Value* replacement)
 {
     woort_IRv2Function* const f = L->m_f;
     const uint32_t declared = _woort_IRv2_declared_count(L, b);

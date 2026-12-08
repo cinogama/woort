@@ -103,8 +103,7 @@ static bool _mark_sinks(_woort_IRv2LowerFunc* L, woort_Vector* operands)
                 continue;
 
             const woort_IRv2Value* cur = item->m_value;
-            while (cur != NULL &&
-                cur->m_kind == WOORT_IRv2_VALUE_RESULT &&
+            while (cur->m_kind == WOORT_IRv2_VALUE_RESULT &&
                 cur->m_use_count == 1 &&
                 cur->m_cond_use_count == 0 &&
                 cur->m_def_block == b)

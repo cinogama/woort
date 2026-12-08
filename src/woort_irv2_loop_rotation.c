@@ -61,7 +61,7 @@ typedef struct _woort_IRv2Rotation
     const woort_IRv2Block* m_head;          /* 循环头 */
     const woort_IRv2Op* m_back;             /* 回边 latch → head 的终结指令，带着 head 声明的参数的实参 */
     woort_IRv2Block* m_latch;               /* 循环尾：拷贝追加在它后面 */
-    /* OPTIONAL */ const woort_IRv2Value* const* m_copies;   /* head 第 k 条指令的结果在 latch 里的拷贝 */
+    const woort_IRv2Value* const* m_copies;   /* head 第 k 条指令的结果在 latch 里的拷贝 */
 
 } _woort_IRv2Rotation;
 
@@ -70,7 +70,8 @@ typedef struct _woort_IRv2Rotation
  * 变量读取按读取位置区分：在 head 里创建的是每轮进 head 时的重读，换成 latch 末尾的读取；
  * 在别的块（循环之前）创建的读取只发生过一次，照用那个值。
  */
-static const woort_IRv2Value* _at_latch(const _woort_IRv2Rotation* r, const woort_IRv2Value* value)
+static /* OPTIONAL */ const woort_IRv2Value* _at_latch(
+    const _woort_IRv2Rotation* r, const woort_IRv2Value* value)
 {
     switch (value->m_kind)
     {
@@ -97,7 +98,7 @@ static const woort_IRv2Value* _at_latch(const _woort_IRv2Rotation* r, const woor
 }
 
 /* 在 latch 里照 op 的样子再算一遍，操作数已经换好 */
-static const woort_IRv2Value* _copy_op(
+static /* OPTIONAL */ const woort_IRv2Value* _copy_op(
     woort_IRv2Block* latch,
     const woort_IRv2Op* op,
     const woort_IRv2Value* a,

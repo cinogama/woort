@@ -245,7 +245,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_pvalue(
     woort_IRv2Block* b,
     const woort_IRv2Value* value)
 {
-    assert(value != NULL);
+    assert(b != NULL && value != NULL);
     _woort_IRv2_check_type(_type_of(value));
 
     _woort_IRv2_use(b->m_function, value);
@@ -265,7 +265,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_load_pvalue(
     const woort_IRv2Value* ptr,
     woort_IRv2Type type)
 {
-    assert(ptr != NULL);
+    assert(b != NULL && ptr != NULL);
     assert(_type_of(ptr) == WOORT_IRv2_TYPE_PVALUE);
     _woort_IRv2_check_type(type);
 
@@ -277,7 +277,7 @@ WOORT_NODISCARD bool woort_IRv2_store_pvalue(
     const woort_IRv2Value* ptr,
     const woort_IRv2Value* value)
 {
-    assert(ptr != NULL && value != NULL);
+    assert(b != NULL && ptr != NULL && value != NULL);
     assert(_type_of(ptr) == WOORT_IRv2_TYPE_PVALUE);
     _woort_IRv2_check_type(_type_of(value));
 
@@ -311,7 +311,7 @@ static void _check_arith(woort_IRv2OpKind kind, const woort_IRv2Value* a, const 
     WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* name(          \
         woort_IRv2Block* b, const woort_IRv2Value* lhs, const woort_IRv2Value* rhs)\
     {                                                                             \
-        assert(lhs != NULL && rhs != NULL);                                       \
+        assert(b != NULL && lhs != NULL && rhs != NULL);                          \
         _check_arith(kind, lhs, rhs);                                             \
         _woort_IRv2_use(b->m_function, lhs);                                      \
         _woort_IRv2_use(b->m_function, rhs);                                      \
@@ -329,7 +329,7 @@ static void _check_arith(woort_IRv2OpKind kind, const woort_IRv2Value* a, const 
     WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* name(          \
         woort_IRv2Block* b, const woort_IRv2Value* a)                             \
     {                                                                             \
-        assert(a != NULL);                                                        \
+        assert(b != NULL && a != NULL);                                           \
         check;                                                                    \
         _woort_IRv2_use(b->m_function, a);                                        \
         woort_IRv2Op* const op =                                                  \
@@ -361,7 +361,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs)
 {
-    assert(lhs != NULL && rhs != NULL);
+    assert(b != NULL && lhs != NULL && rhs != NULL);
 
     const woort_IRv2Type t = _type_of(lhs);
     assert(_type_of(rhs) == t);
@@ -393,7 +393,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_and(
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs)
 {
-    assert(lhs != NULL && rhs != NULL);
+    assert(b != NULL && lhs != NULL && rhs != NULL);
     assert(_type_of(lhs) == WOORT_IRv2_TYPE_BOOL && _type_of(rhs) == WOORT_IRv2_TYPE_BOOL);
 
     _woort_IRv2_use(b->m_function, lhs);
@@ -415,7 +415,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs)
 {
-    assert(lhs != NULL && rhs != NULL);
+    assert(b != NULL && lhs != NULL && rhs != NULL);
     assert(_type_of(lhs) == WOORT_IRv2_TYPE_BOOL && _type_of(rhs) == WOORT_IRv2_TYPE_BOOL);
 
     _woort_IRv2_use(b->m_function, lhs);
@@ -435,7 +435,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
     woort_IRv2Block* b,
     const woort_IRv2Value* a)
 {
-    assert(a != NULL);
+    assert(b != NULL && a != NULL);
     assert(_type_of(a) == WOORT_IRv2_TYPE_BOOL);
 
     _woort_IRv2_use(b->m_function, a);
@@ -512,6 +512,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_unbox(
     const woort_IRv2Value* value,
     woort_IRv2Type type)
 {
+    assert(b != NULL);
     _check_dyn_type(value, type);
     return _emit_typed(b, WOORT_IRV2_OP_UNBOX, value, type, type);
 }
@@ -521,6 +522,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_check(
     const woort_IRv2Value* value,
     woort_IRv2Type type)
 {
+    assert(b != NULL);
     _check_dyn_type(value, type);
     return _emit_typed(b, WOORT_IRV2_OP_CHECK, value, type, WOORT_IRv2_TYPE_BOOL);
 }
@@ -530,6 +532,7 @@ WOORT_NODISCARD bool woort_IRv2_assert_type(
     const woort_IRv2Value* value,
     woort_IRv2Type type)
 {
+    assert(b != NULL);
     _check_dyn_type(value, type);
 
     _woort_IRv2_use(b->m_function, value);
@@ -571,7 +574,7 @@ static void _check_key(const woort_IRv2Value* v)
 static /* OPTIONAL */ woort_IRv2Value* _emit_get(
     woort_IRv2Block* b,
     const woort_IRv2Value* container,
-    /* OPTIONAL */ const woort_IRv2Value* index,
+    /* OPTIONAL: 读结构体的字段时 */ const woort_IRv2Value* index,
     uint32_t field,
     woort_IRv2Type type)
 {
@@ -646,7 +649,7 @@ static /* OPTIONAL */ woort_IRv2Op* _emit_set(
     woort_IRv2Block* b,
     woort_IRv2OpKind kind,
     const woort_IRv2Value* container,
-    /* OPTIONAL */ const woort_IRv2Value* index,
+    /* OPTIONAL: 写结构体的字段时 */ const woort_IRv2Value* index,
     uint32_t field,
     const woort_IRv2Value* value)
 {
@@ -754,7 +757,7 @@ static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
     woort_IRv2Block* b,
     woort_IRv2OpKind kind,
     bool element_list,
-    const woort_IRv2Value* const* args,
+    /* OPTIONAL: argc == 0 */ const woort_IRv2Value* const* args,
     uint32_t argc,
     /* OPTIONAL */ const woort_IRv2Type* result_type)
 {
@@ -833,11 +836,11 @@ static /* OPTIONAL */ woort_IRv2Op* _emit_consumer(
  * 运行期展开之后的部分到运行时才知道，不计入）。
  */
 static bool _check_list(
-    const woort_IRv2Value* const* args,
+    /* OPTIONAL: argc == 0 */ const woort_IRv2Value* const* args,
     uint32_t argc,
     uint32_t prefix_count,
-    /* OPTIONAL */ const woort_IRv2Type* expected,
-    /* OPTIONAL */ const woort_IRv2Type* extra_type,
+    /* OPTIONAL: prefix_count == 0 */ const woort_IRv2Type* expected,
+    /* OPTIONAL: 没有多余的位置时 */ const woort_IRv2Type* extra_type,
     uint32_t* out_static_count)
 {
     uint32_t static_count = 0;
@@ -875,7 +878,7 @@ static bool _check_list(
 /* 值列表本身：每一项都非空，并且属于本函数（或是常量） */
 static void _check_args(
     const woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: argc == 0 */ const woort_IRv2Value* const* args,
     uint32_t argc)
 {
     assert(args != NULL || argc == 0);
@@ -890,9 +893,9 @@ static void _check_args(
 WOORT_NODISCARD bool woort_IRv2_call(
     woort_IRv2Block* b,
     const woort_IRv2Function* callee,
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: arg_count == 0 */ const woort_IRv2Value* const* args,
     uint32_t arg_count,
-    /* OPTIONAL */ woort_IRv2Value** out_result)
+    /* OPTIONAL: 被调方不返回值 */ woort_IRv2Value** out_result)
 {
     assert(b != NULL && callee != NULL);
     assert(callee->m_compiler == b->m_function->m_compiler);
@@ -939,10 +942,10 @@ WOORT_NODISCARD bool woort_IRv2_call(
 WOORT_NODISCARD bool woort_IRv2_call_value(
     woort_IRv2Block* b,
     const woort_IRv2Value* callee,
-    /* OPTIONAL */ const woort_IRv2Type* result_type,
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: 闭包不返回值 */ const woort_IRv2Type* result_type,
+    /* OPTIONAL: arg_count == 0 */ const woort_IRv2Value* const* args,
     uint32_t arg_count,
-    /* OPTIONAL */ woort_IRv2Value** out_result)
+    /* OPTIONAL: result_type == NULL */ woort_IRv2Value** out_result)
 {
     assert(b != NULL && callee != NULL);
     assert(_type_of(callee) == WOORT_IRv2_TYPE_CLOSURE);
@@ -971,9 +974,9 @@ WOORT_NODISCARD bool woort_IRv2_call_value(
 WOORT_NODISCARD bool woort_IRv2_call_native(
     woort_IRv2Block* b,
     const woort_IRv2Native* callee,
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: arg_count == 0 */ const woort_IRv2Value* const* args,
     uint32_t arg_count,
-    /* OPTIONAL */ woort_IRv2Value** out_result)
+    /* OPTIONAL: 被调方不返回值 */ woort_IRv2Value** out_result)
 {
     assert(b != NULL && callee != NULL);
     assert(callee->m_compiler == b->m_function->m_compiler);
@@ -998,7 +1001,7 @@ WOORT_NODISCARD bool woort_IRv2_call_native(
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_closure(
     woort_IRv2Block* b,
     const woort_IRv2Function* function,
-    /* OPTIONAL */ const woort_IRv2Value* const* captures,
+    /* OPTIONAL: capture_count == 0 */ const woort_IRv2Value* const* captures,
     uint32_t capture_count)
 {
     assert(b != NULL && function != NULL);
@@ -1028,7 +1031,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_closure(
 /* 元素列表里的每一项：能放进容器，运行期展开不允许 */
 static void _check_elements(
     const woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* const* elements,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* elements,
     uint32_t count,
     bool stored_in_container)
 {
@@ -1055,9 +1058,10 @@ static void _check_elements(
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_vec(
     woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* const* elements,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* elements,
     uint32_t count)
 {
+    assert(b != NULL);
     _check_elements(b, elements, count, true);
 
     woort_IRv2Op* const op =
@@ -1067,9 +1071,10 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_vec(
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_map(
     woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* const* items,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* items,
     uint32_t count)
 {
+    assert(b != NULL);
     _check_elements(b, items, count, true);
 
     woort_IRv2Op* const op =
@@ -1082,9 +1087,10 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_map(
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mk_struct(
     woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* const* fields,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* fields,
     uint32_t count)
 {
+    assert(b != NULL);
     _check_elements(b, fields, count, false);
 
     woort_IRv2Op* const op =
@@ -1174,7 +1180,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_rest(
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_spread_struct(
     woort_IRv2Block* b,
     const woort_IRv2Value* structure,
-    /* OPTIONAL */ const woort_IRv2SpreadFieldMode* field_modes,
+    /* OPTIONAL: field_count == 0 */ const woort_IRv2SpreadFieldMode* field_modes,
     uint32_t field_count)
 {
     assert(b != NULL && structure != NULL);
@@ -1352,7 +1358,7 @@ WOORT_NODISCARD bool woort_IRv2_panic(
     woort_IRv2Block* b,
     const woort_IRv2Value* message)
 {
-    assert(message != NULL);
+    assert(b != NULL && message != NULL);
     assert(_type_of(message) == WOORT_IRv2_TYPE_STRING);
 
     _woort_IRv2_use(b->m_function, message);

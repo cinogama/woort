@@ -20,7 +20,7 @@
  * ======================================================================== */
 
 /* FNV-1a：种类加上值的全部字节 */
-static uint64_t _hash_bytes(uint64_t h, const void* data, size_t size)
+static uint64_t _hash_bytes(uint64_t h, /* OPTIONAL: size == 0 */ const void* data, size_t size)
 {
     const uint8_t* p = (const uint8_t*)data;
     for (size_t i = 0; i < size; ++i)
@@ -160,8 +160,9 @@ static bool _grow_const_slots(woort_IRv2Compiler* c)
  * *io_entry 带着种类与值进来；新建时填好 m_pool_index、m_hash、m_value 与 m_type。
  * 只有数据常量走这里；闭包常量（woort_IRv2_const_closure）与近调用的目标常量
  * （lowering 期间按需创建，排在最后）各占各的槽，不查重。
+ * 返回常量的值，NULL 表示内存不足。
  */
-static const woort_IRv2Value* _intern_constant(
+static /* OPTIONAL */ const woort_IRv2Value* _intern_constant(
     woort_IRv2Compiler* c,
     woort_IRv2Constant* io_entry)
 {
@@ -311,7 +312,7 @@ static bool _push_operand(
 
 static bool _push_operands(
     woort_Vector* out,
-    /* OPTIONAL */ const woort_IRv2Value* const* values,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* values,
     uint32_t count)
 {
     for (uint32_t i = 0; i < count; ++i)
@@ -698,7 +699,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_nil(
 
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_string(
     woort_IRv2Compiler* c,
-    /* OPTIONAL */ const void* utf8,
+    /* OPTIONAL: byte_length == 0 */ const void* utf8,
     size_t byte_length)
 {
     assert(c != NULL);
@@ -796,7 +797,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_box(
 
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_struct(
     woort_IRv2Compiler* c,
-    /* OPTIONAL */ const woort_IRv2Value* const* fields,
+    /* OPTIONAL: field_count == 0 */ const woort_IRv2Value* const* fields,
     uint32_t field_count)
 {
     assert(c != NULL);
@@ -876,7 +877,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure(
  * 同一个函数带着同样的库名与符号名只占一个常量池槽；名字进字符串池。
  * 返回常量的值，NULL 表示内存不足。
  */
-static const woort_IRv2Value* _extern_constant(
+static /* OPTIONAL */ const woort_IRv2Value* _extern_constant(
     woort_IRv2Compiler* c,
     woort_IRv2ConstKind kind,
     woort_NativeFunction function,
@@ -1018,7 +1019,7 @@ WOORT_NODISCARD woort_IRStaticIndex woort_IRv2_global_index(
 
 /* 把类型数组复制一份 */
 static /* OPTIONAL */ woort_IRv2Type* _copy_types(
-    const woort_IRv2Type* types,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Type* types,
     uint32_t count)
 {
     if (count == 0)
@@ -1039,8 +1040,8 @@ static bool _new_inputs(
     woort_IRv2Function* f,
     woort_IRv2ValueKind kind,
     uint32_t count,
-    const woort_IRv2Type* types,
-    /* OPTIONAL */ woort_IRv2Value*** out_values)
+    /* OPTIONAL: count == 0 */ const woort_IRv2Type* types,
+    woort_IRv2Value*** out_values)
 {
     *out_values = NULL;
     if (count == 0)
@@ -1070,10 +1071,10 @@ static bool _new_inputs(
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Function* woort_IRv2_function(
     woort_IRv2Compiler* c,
     /* OPTIONAL */ const char* name,
-    /* OPTIONAL */ const woort_IRv2Type* param_types,
+    /* OPTIONAL: param_count == 0 */ const woort_IRv2Type* param_types,
     uint32_t param_count,
     bool variadic,
-    /* OPTIONAL */ const woort_IRv2Type* captured_types,
+    /* OPTIONAL: captured_count == 0 */ const woort_IRv2Type* captured_types,
     uint32_t captured_count,
     /* OPTIONAL */ const woort_IRv2Type* return_type,
     woort_IRv2Block** out_entry_block)
@@ -1226,7 +1227,11 @@ WOORT_NODISCARD const woort_Bytecode* woort_IRv2_function_address(
     assert(f->m_compiler->m_cenv != NULL);
 
     const woort_Bytecode* address = NULL;
-    (void)woort_CodeEnv_query_function(f->m_compiler->m_cenv, f->m_lir, &address);
+
+    /* finish() 时每个函数都进了这个 CodeEnv：查不到是内部错误 */
+    const bool found = woort_CodeEnv_query_function(f->m_compiler->m_cenv, f->m_lir, &address);
+    assert(found);
+    (void)found;
     return address;
 }
 
@@ -1248,7 +1253,7 @@ void woort_IRv2_function_set_inline(
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Block* _woort_IRv2_new_block(
     woort_IRv2Function* f,
-    /* OPTIONAL */ const woort_IRv2Type* param_types,
+    /* OPTIONAL: param_count == 0 */ const woort_IRv2Type* param_types,
     uint32_t param_count)
 {
     assert(f != NULL);
@@ -1287,9 +1292,9 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Block* _woort_IRv2_new_block(
 
 /* 把值列表复制一份留给指令自己持有 */
 WOORT_NODISCARD bool _woort_IRv2_copy_args(
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: count == 0 */ const woort_IRv2Value* const* args,
     uint32_t count,
-    /* OPTIONAL */ const woort_IRv2Value* const** out_copy)
+    const woort_IRv2Value* const** out_copy)
 {
     *out_copy = NULL;
     if (count == 0)
@@ -1307,7 +1312,7 @@ WOORT_NODISCARD bool _woort_IRv2_copy_args(
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Block* woort_IRv2_block(
     woort_IRv2Function* f,
-    /* OPTIONAL */ const woort_IRv2Type* param_types,
+    /* OPTIONAL: param_count == 0 */ const woort_IRv2Type* param_types,
     uint32_t param_count,
     /* OPTIONAL */ woort_IRv2Block* insert_before)
 {
@@ -1374,7 +1379,7 @@ WOORT_NODISCARD const woort_IRv2Value* woort_IRv2_block_param(
 static uint32_t _check_branch(
     const woort_IRv2Block* b,
     const woort_IRv2Block* target,
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: arg_count == 0 */ const woort_IRv2Value* const* args,
     uint32_t arg_count)
 {
     assert(b != NULL && target != NULL);
@@ -1398,7 +1403,7 @@ static uint32_t _check_branch(
 WOORT_NODISCARD bool woort_IRv2_br(
     woort_IRv2Block* b,
     woort_IRv2Block* target,
-    /* OPTIONAL */ const woort_IRv2Value* const* args,
+    /* OPTIONAL: arg_count == 0 */ const woort_IRv2Value* const* args,
     uint32_t arg_count)
 {
     (void)_check_branch(b, target, args, arg_count);
@@ -1419,10 +1424,10 @@ WOORT_NODISCARD bool woort_IRv2_cond_br(
     woort_IRv2Block* b,
     const woort_IRv2Value* cond,
     woort_IRv2Block* if_true,
-    /* OPTIONAL */ const woort_IRv2Value* const* true_args,
+    /* OPTIONAL: true_arg_count == 0 */ const woort_IRv2Value* const* true_args,
     uint32_t true_arg_count,
     woort_IRv2Block* if_false,
-    /* OPTIONAL */ const woort_IRv2Value* const* false_args,
+    /* OPTIONAL: false_arg_count == 0 */ const woort_IRv2Value* const* false_args,
     uint32_t false_arg_count)
 {
     assert(b != NULL && cond != NULL && if_true != NULL && if_false != NULL);
@@ -1464,7 +1469,7 @@ WOORT_NODISCARD bool woort_IRv2_cond_br(
 
 WOORT_NODISCARD bool woort_IRv2_ret(
     woort_IRv2Block* b,
-    /* OPTIONAL */ const woort_IRv2Value* value)
+    /* OPTIONAL: 函数不返回值 */ const woort_IRv2Value* value)
 {
     assert(b != NULL);
     assert(b->m_terminator == WOORT_IRv2_TERM_NONE);

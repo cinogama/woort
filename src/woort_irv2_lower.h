@@ -41,7 +41,7 @@ typedef struct _woort_IRv2Edge
 {
     woort_IRv2Block* m_target;
 
-    /* OPTIONAL if m_explicit_count == 0 */ const woort_IRv2Value* const* m_explicit;
+    /* OPTIONAL: m_explicit_count == 0 */ const woort_IRv2Value* const* m_explicit;
     uint32_t m_explicit_count;   /* 声明的实参个数；ONCE 的边为 0 */
 
     uint32_t m_position;         /* 终结指令的边为 UINT32_MAX */
@@ -99,10 +99,10 @@ typedef struct _woort_IRv2BlockInfo
 /* 一个展开后的值：普通的值，或者静态展开里的一个元素 / 字段 */
 typedef struct _woort_IRv2Item
 {
-    /* OPTIONAL if m_from_spread */ const woort_IRv2Value* m_value;
+    /* OPTIONAL: m_from_spread */ const woort_IRv2Value* m_value;
 
     /* 静态展开：被展开的容器、元素下标、是否装箱、字段类型 */
-    /* OPTIONAL if !m_from_spread */ const woort_IRv2Value* m_container;
+    /* OPTIONAL: !m_from_spread */ const woort_IRv2Value* m_container;
     uint32_t m_element;
     woort_IRv2SpreadFieldMode m_field_mode;
     bool m_from_spread;
@@ -133,7 +133,7 @@ typedef struct _woort_IRv2Copy
 {
     const woort_IRv2Value* m_param;    /* 目标块的参数：搬运的目的地 */
     const woort_IRv2Value* m_src;      /* 边上的实参 */
-    /* OPTIONAL：常量还没有寄存器，直接 LOAD */ woort_IRValue* m_from;
+    /* OPTIONAL: 常量还没有寄存器，直接 LOAD */ woort_IRValue* m_from;
     bool m_done;
 
 } _woort_IRv2Copy;
@@ -254,7 +254,7 @@ typedef struct _woort_IRv2LowerFunc
     /* 当前条件跳转各条边上的搬运的去向（见 _woort_IRv2CondPlan） */
     _woort_IRv2CondPlan m_cond;
 
-    /* OPTIONAL：最近发射完的块 */
+    /* OPTIONAL: 最近发射完的块 */
     const woort_IRv2Block* m_emitted;
 
     /* LIR 当前的源码位置在 m_f->m_source_locations 里的下标；WOORT_SRCLOC_INVALID_INDEX 表示没有压栈 */
@@ -385,7 +385,7 @@ WOORT_NODISCARD uint32_t _woort_IRv2_read_limit(
 WOORT_NODISCARD uint32_t _woort_IRv2_expand_items(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
-    /* OPTIONAL */ uint32_t* out_static_before);
+    uint32_t* out_static_before);
 
 /* 展开后的值列表里第 pos 个 */
 WOORT_NODISCARD const _woort_IRv2Item* _woort_IRv2_item(

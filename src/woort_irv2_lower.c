@@ -184,7 +184,7 @@ static void _destroy_infos(const _woort_IRv2LowerFunc* L)
  * ======================================================================== */
 
 /* 块里 position 之前（不含）对变量 v 的最后一次写；position 为 UINT32_MAX 时扫到块尾 */
-static const woort_IRv2Op* _last_store(
+static /* OPTIONAL */ const woort_IRv2Op* _last_store(
     const woort_IRv2Block* b,
     const woort_IRv2Variable* v,
     uint32_t position)
@@ -224,7 +224,7 @@ static void _scan_stores(
  * 变量在块里 position 处的值（position 为 UINT32_MAX 时是块尾）：
  * 之前有写就是写进去的值，否则是块入口的值。NULL 表示这里没有可用的值。
  */
-static const woort_IRv2Value* _value_at(
+static /* OPTIONAL */ const woort_IRv2Value* _value_at(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Block* b,
     const woort_IRv2Variable* v,
@@ -256,9 +256,9 @@ static const woort_IRv2Value* _value_at(
  * 只有一个前驱（且不是自己）时就是它在前驱末尾的值，沿着单前驱链往前找，
  * 链上经过的块入口值都相同，一并记下；有多个前驱或者自环时给块加一个参数，
  * 再从各个前驱求值。参数先登记再递归，所以回边上的实参就是这个参数本身。
- * NULL 表示有条路径上没有写过。
+ * 返回 NULL 表示 OOM；有条路径上没写过是无效的 IR，断言。
  */
-static const woort_IRv2Value* _value_at_entry(
+static /* OPTIONAL */ const woort_IRv2Value* _value_at_entry(
     _woort_IRv2LowerFunc* L,
     woort_IRv2Block* b,
     const woort_IRv2Variable* v)
@@ -305,6 +305,9 @@ static const woort_IRv2Value* _value_at_entry(
 
     if (value == NULL)
     {
+        /* 到了入口块还是没有值：有路径上没写过，是无效的 IR，不是 OOM */
+        assert(info->m_pred_count != 0 && "a variable is read where no write reaches it");
+
         if (info->m_pred_count == 0)
             return NULL;
 
@@ -366,8 +369,7 @@ static const woort_IRv2Value* _value_at_entry(
 
 /*
  * 解析一次变量读取：记录 read -> 最终值 的映射，并把使用次数转给那个值。
- * 返回 1 表示已解析，0 表示读到的值自己还没解析（有效的 IR 下不会发生），
- * -1 表示没有值可读或 OOM。
+ * 返回 1 表示已解析，0 表示读到的值自己还没解析（有效的 IR 下不会发生），-1 表示 OOM。
  */
 static int _resolve_read(
     _woort_IRv2LowerFunc* L,
@@ -383,11 +385,8 @@ static int _resolve_read(
             ? store->m_a
             : _woort_IRv2_info(L, b)->m_var_in[v->m_index];
 
-    if (raw == NULL)
-    {
-        assert(false && "a variable is read where no write reaches it");
-        return -1;
-    }
+    /* 没有值可读是无效的 IR（有路径上没写过），不是 OOM */
+    assert(raw != NULL && "a variable is read where no write reaches it");
 
     const woort_IRv2Value* const value = _woort_IRv2_replace_resolve(resolved, raw);
     if (value->m_kind == WOORT_IRv2_VALUE_VAR_REF)
@@ -582,11 +581,9 @@ static bool _promote(_woort_IRv2LowerFunc* L)
         if (_last_store(w->m_def_block, v, w->m_def_op) != NULL)
             continue;
 
+        /* 没有值是无效的 IR，_value_at_entry 里断言；这里只剩 OOM */
         if (_value_at_entry(L, w->m_def_block, v) == NULL)
-        {
-            assert(false && "a variable is read where no write reaches it");
             return false;
-        }
     }
 
     return _resolve_reads(L);
@@ -1544,12 +1541,11 @@ static bool _fill_constants(const woort_IRv2Compiler* c, woort_CodeEnv* cenv)
         case WOORT_IRV2_CONST_FUNCTION:
         case WOORT_IRV2_CONST_CLOSURE:
         {
-            const woort_Bytecode* address;
-            if (!woort_CodeEnv_query_function(cenv, e->m_function->m_lir, &address))
-            {
-                ok = false;
-                break;
-            }
+            /* 下降时每个函数都进了这个 CodeEnv：查不到是内部错误 */
+            const woort_Bytecode* address = NULL;
+            const bool found = woort_CodeEnv_query_function(cenv, e->m_function->m_lir, &address);
+            assert(found);
+            (void)found;
 
             if (e->m_kind == WOORT_IRV2_CONST_FUNCTION)
                 woort_CodeEnv_set_const_script_function(cenv, index, address);

@@ -32,7 +32,8 @@
  * ======================================================================== */
 
 /* 块里 position 之前（不含）对变量 v 的最后一次写 */
-static const woort_IRv2Op* _last_store(const woort_IRv2Block* b, const woort_IRv2Variable* v, uint32_t position)
+static /* OPTIONAL */ const woort_IRv2Op* _last_store(
+    const woort_IRv2Block* b, const woort_IRv2Variable* v, uint32_t position)
 {
     const uint32_t end = position < woort_vector_size(&b->m_ops) ? position : (uint32_t)woort_vector_size(&b->m_ops);
 
@@ -145,7 +146,8 @@ static bool _propagate_constants(woort_IRv2Function* f, const bool* reach, woort
 }
 
 /* 值的常量：是常量时返回常量表里的条目；NULL 或者不是常量时返回 NULL */
-static const woort_IRv2Constant* _constant_of(const woort_IRv2Compiler* c, const woort_IRv2Value* v)
+static /* OPTIONAL */ const woort_IRv2Constant* _constant_of(
+    const woort_IRv2Compiler* c, /* OPTIONAL */ const woort_IRv2Value* v)
 {
     if (v == NULL || v->m_kind != WOORT_IRv2_VALUE_CONST)
         return NULL;
@@ -157,18 +159,18 @@ static const woort_IRv2Constant* _constant_of(const woort_IRv2Compiler* c, const
  * 整数常量：INT，以及经 cast(x, INT) 以整数身份出现的 BOOL——BOOL 的 0 / 1 就是整数的 0 / 1。
  * NIL 是独立的类型，不是整数，它的常量不在这里。
  */
-static bool _is_int_constant(const woort_IRv2Constant* e)
+static bool _is_int_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
 {
     return e != NULL && (e->m_kind == WOORT_IRV2_CONST_INT ||
         e->m_kind == WOORT_IRV2_CONST_BOOL);
 }
 
-static bool _is_bool_constant(const woort_IRv2Constant* e)
+static bool _is_bool_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
 {
     return e != NULL && e->m_kind == WOORT_IRV2_CONST_BOOL;
 }
 
-static bool _is_real_constant(const woort_IRv2Constant* e)
+static bool _is_real_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
 {
     return e != NULL && e->m_kind == WOORT_IRV2_CONST_REAL;
 }
@@ -206,7 +208,8 @@ static bool _compare_real(woort_Real a, woort_IRv2Predicate predicate, woort_Rea
  * 整数除法与取余只在除数非 0、且不是 INT64_MIN 除以 -1 时折叠，其余保留运行时的检查。
  * 每种实数运算单独算一次，不与别的运算合并成融合乘加。
  */
-static const woort_IRv2Value* _fold_op(woort_IRv2Compiler* c, const woort_IRv2Op* op, const woort_HashMap* replace)
+static /* OPTIONAL */ const woort_IRv2Value* _fold_op(
+    woort_IRv2Compiler* c, const woort_IRv2Op* op, const woort_HashMap* replace)
 {
     const woort_IRv2OpKind kind = op->m_kind;
 
