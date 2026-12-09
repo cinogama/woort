@@ -1180,7 +1180,7 @@ _label_retry_entry:
             if (_woort_CodeEnv_find(c, &cenv))
             {
                 bc = woort_CodeEnv_raw_trap(cenv, c);
-                if (bc != woort_OpCode_DEBUGTRAP())
+                if (bc != _woort_OpCode_DEBUGTRAP())
                     goto _label_retry_entry;
             }
             DISPATCH(m_DEBUGTRAP);

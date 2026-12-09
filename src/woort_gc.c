@@ -646,9 +646,9 @@ WOORT_NODISCARD void* woort_GC_allocate(size_t sz, int attribute)
     void* const p = _woort_GCUnit_alloc_delay_init(sz);
 
     if (attribute & WOORT_GCALLOCATE_FLAG_AUTO_MARK)
-        woort_GCUnit_init_delay_alloc(A, p);
+        _woort_GCUnit_init_delay_alloc(A, p);
     else
-        woort_GCUnit_init_delay_alloc(O, p);
+        _woort_GCUnit_init_delay_alloc(O, p);
 
     return p;
 }

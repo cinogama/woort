@@ -113,13 +113,13 @@ obj->m_gc_unit.m_proxy = &MY_TYPE_UNIT_PROXY;
 obj->m_field = ...;
 
 /* 阶段 2：向 woort_mem 注册，此刻起对象对 GC 可见 */
-woort_GCUnit_init_delay_alloc(ATTRIB, obj);
+_woort_GCUnit_init_delay_alloc(ATTRIB, obj);
 ```
 
 * `_woort_GCUnit_alloc_delay_init(sz)`：循环调用 `_woort_mem_allocate_begin`，OOM 时触发一次 GC 后重试。返回的内存**尚未注册**。
-* `woort_GCUnit_init_delay_alloc(ATTRIB, PTR)` 宏：展开为 `_woort_mem_allocate_end(PTR, WOORT_MEM_ATTRIB_NEED_SWEEP | ATTRIB)`。这是对象对 GC 可见的时刻。
+* `_woort_GCUnit_init_delay_alloc(ATTRIB, PTR)` 宏：展开为 `_woort_mem_allocate_end(PTR, WOORT_MEM_ATTRIB_NEED_SWEEP | ATTRIB)`。这是对象对 GC 可见的时刻。
 
-> **可能失败的分配**：若需要在分配后、注册前执行可能失败的操作，改用 `_woort_mem_allocate_begin(sz)` 直接分配，失败可中途放弃；成功初始化字段后再 `woort_GCUnit_init_delay_alloc`。
+> **可能失败的分配**：若需要在分配后、注册前执行可能失败的操作，改用 `_woort_mem_allocate_begin(sz)` 直接分配，失败可中途放弃；成功初始化字段后再 `_woort_GCUnit_init_delay_alloc`。
 
 还有 `_woort_GCUnit_realloc(ptr, sz)` 用于原地扩容（调用 `_woort_mem_reallocate`）。
 

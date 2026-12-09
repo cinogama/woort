@@ -142,7 +142,7 @@ WOORT_NODISCARD static bool /* false if break loop. */ _jit_walk_through_functio
             const woort_JIT_CompileFunctionContext* const target_ctx =
                 (const woort_JIT_CompileFunctionContext*)found;
 
-            *(woort_Bytecode*)current_opcode = woort_OpcodeFormal_OP6_MABC26_cons(
+            *(woort_Bytecode*)current_opcode = _woort_OpcodeFormal_OP6_MABC26_cons(
                 WOORT_OPCODE_CALLNJIT,
                 (woort_Opcode_Global)target_ctx->m_index);
         }
@@ -390,7 +390,7 @@ _label_jit_failed:
                 const woort_Opcode_Global cidx =
                     _woort_CodeEnv_cidx_for_script_function(cenv, target_script_function);
 
-                *(woort_Bytecode*)current_opcode = woort_OpcodeFormal_OP6_MABC26_cons(
+                *(woort_Bytecode*)current_opcode = _woort_OpcodeFormal_OP6_MABC26_cons(
                     WOORT_OPCODE_CALLNWO, cidx);
             }
 

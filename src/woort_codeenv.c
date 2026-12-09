@@ -454,8 +454,8 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
     }
 
     /* MF：代码缓冲区被清扫时就从全局表移除这个 CodeEnv（见 _codeenv_gc_destroy_code） */
-    woort_GCUnit_init_delay_alloc(MF, codes);
-    woort_GCUnit_init_delay_alloc(AF, code_env_instance);
+    _woort_GCUnit_init_delay_alloc(MF, codes);
+    _woort_GCUnit_init_delay_alloc(AF, code_env_instance);
 
     if (!succ)
         return false;
@@ -621,7 +621,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_trap(
 {
     assert(code >= env->m_code_begin && code < env->m_code_end);
 
-    if (*code == woort_OpCode_DEBUGTRAP())
+    if (*code == _woort_OpCode_DEBUGTRAP())
         return false;
 
     bool r = false;
@@ -631,7 +631,7 @@ WOORT_NODISCARD bool woort_CodeEnv_set_trap(
         /* 插入前 *code 仍为原始指令，hashmap 会按值拷贝保存 */
         if (WOORT_HASHMAP_RESULT_OK == _woort_hashmap_insert(&env->m_trap_records, &code, code))
         {
-            *code = woort_OpCode_DEBUGTRAP();
+            *code = _woort_OpCode_DEBUGTRAP();
             r = true;
         }
     }
@@ -652,7 +652,7 @@ WOORT_NODISCARD bool woort_CodeEnv_clear_trap(
 {
     assert(code >= env->m_code_begin && code < env->m_code_end);
 
-    if (*code != woort_OpCode_DEBUGTRAP())
+    if (*code != _woort_OpCode_DEBUGTRAP())
         return false;
 
     bool r = false;
@@ -690,17 +690,17 @@ WOORT_NODISCARD woort_Bytecode woort_CodeEnv_raw_trap(
     assert(code >= env->m_code_begin && code < env->m_code_end);
 
     /* 无锁快速路径：不是 DEBUGTRAP 说明没有 trap，直接返回 */
-    if (*code != woort_OpCode_DEBUGTRAP())
+    if (*code != _woort_OpCode_DEBUGTRAP())
         return *code;
 
-    woort_Bytecode r = woort_OpCode_DEBUGTRAP();
+    woort_Bytecode r = _woort_OpCode_DEBUGTRAP();
     _woort_mutex_lock(env->m_trap_mutex);
     {
         /*
          * 若在无锁检查与加锁之间，另一个线程刚好清除了该 trap，
          * 则 *code 已被恢复为原始指令，此时应重新读取 *code。
          */
-        if (*code != woort_OpCode_DEBUGTRAP())
+        if (*code != _woort_OpCode_DEBUGTRAP())
             r = *code;
         else
         {
@@ -1254,7 +1254,7 @@ static void _codeenv_dejit(woort_CodeEnv* cenv)
             const woort_Opcode_Global cidx =
                 _woort_CodeEnv_cidx_for_script_function(cenv, target_script_function);
 
-            *(woort_Bytecode*)current_opcode = woort_OpcodeFormal_OP6_MABC26_cons(
+            *(woort_Bytecode*)current_opcode = _woort_OpcodeFormal_OP6_MABC26_cons(
                 WOORT_OPCODE_CALLNWO, cidx);
         }
 

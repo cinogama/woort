@@ -123,7 +123,7 @@ WOORT_NODISCARD woort_DynBox _woort_DynBox_box_real(woort_Real val)
         ex_box->m_is_int = false;
         ex_box->m_real = val;
 
-        woort_GCUnit_init_delay_alloc(O, ex_box);
+        _woort_GCUnit_init_delay_alloc(O, ex_box);
 
         result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
     }
@@ -142,7 +142,7 @@ WOORT_NODISCARD woort_DynBox _woort_DynBox_box_int(woort_Int val)
         ex_box->m_is_int = true;
         ex_box->m_int = val;
 
-        woort_GCUnit_init_delay_alloc(O, ex_box);
+        _woort_GCUnit_init_delay_alloc(O, ex_box);
 
         result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
     }
@@ -201,7 +201,7 @@ void _woort_DynBox_box_real_with_barrier(woort_DynBox* dst, woort_Real val)
         ex_box->m_is_int = false;
         ex_box->m_real = val;
 
-        woort_GCUnit_init_delay_alloc(O, ex_box);
+        _woort_GCUnit_init_delay_alloc(O, ex_box);
 
         result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
     }
@@ -221,7 +221,7 @@ void _woort_DynBox_box_int_with_barrier(woort_DynBox* dst, woort_Int val)
         ex_box->m_is_int = true;
         ex_box->m_int = val;
 
-        woort_GCUnit_init_delay_alloc(O, ex_box);
+        _woort_GCUnit_init_delay_alloc(O, ex_box);
 
         result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
     }

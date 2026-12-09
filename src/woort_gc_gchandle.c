@@ -63,7 +63,7 @@ WOORT_NODISCARD const woort_GCHandle* _woort_GCHandle_new(
         woort_dylib_keep(dylib);
     gchandle->m_dylib = dylib;
 
-    woort_GCUnit_init_delay_alloc(AF, gchandle);
+    _woort_GCUnit_init_delay_alloc(AF, gchandle);
 
     return gchandle;
 }
@@ -88,7 +88,7 @@ WOORT_NODISCARD const woort_GCHandle* _woort_GCHandle_new_with_marker(
         woort_dylib_keep(dylib);
     gchandle->m_dylib = dylib;
 
-    woort_GCUnit_init_delay_alloc(MF, gchandle);
+    _woort_GCUnit_init_delay_alloc(MF, gchandle);
 
     return gchandle;
 }

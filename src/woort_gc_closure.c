@@ -24,7 +24,7 @@ WOORT_NODISCARD static woort_GCClosure* _gc_closure_new(size_t captured_count)
 
     gcclosure->m_size = captured_count;
 
-    woort_GCUnit_init_delay_alloc(A, gcclosure);
+    _woort_GCUnit_init_delay_alloc(A, gcclosure);
 
     return gcclosure;
 }

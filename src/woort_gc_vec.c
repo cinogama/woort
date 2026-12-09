@@ -24,7 +24,7 @@ WOORT_NODISCARD woort_GCVec* _woort_GCVec_new(void)
     gcvec->m_length = 0;
     gcvec->m_datas = NULL;
 
-    woort_GCUnit_init_delay_alloc(A, gcvec);
+    _woort_GCUnit_init_delay_alloc(A, gcvec);
 
     return gcvec;
 }
@@ -41,13 +41,13 @@ WOORT_NODISCARD woort_GCVec* _woort_GCVec_new_sized_for_vm(size_t size)
         //      因为我们尚未给 VEC 实例分配属性，GC 不会将其回收。
         datas = _woort_GCUnit_alloc_delay_init(
             size * sizeof(woort_DynBox));
-        woort_GCUnit_init_delay_alloc(A, datas);
+        _woort_GCUnit_init_delay_alloc(A, datas);
     }
 
     gcvec->m_datas = datas;
 
     // 完成分配，标注容器实例就绪
-    woort_GCUnit_init_delay_alloc(A, gcvec);
+    _woort_GCUnit_init_delay_alloc(A, gcvec);
 
     return gcvec;
 }
@@ -86,7 +86,7 @@ static void _gc_vec_assure_vec_space(woort_GCVec* vec, size_t size)
         /* 此处假定分配必然成功，我们会在之后再处理其他情况 */
         new_datas = _woort_GCUnit_alloc_delay_init(
             new_space * sizeof(woort_DynBox));
-        woort_GCUnit_init_delay_alloc(A, new_datas);
+        _woort_GCUnit_init_delay_alloc(A, new_datas);
     }
     else
         new_datas = _woort_GCUnit_realloc(

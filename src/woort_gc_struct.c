@@ -18,7 +18,7 @@ WOORT_NODISCARD woort_GCStruct* _woort_GCStruct_new(size_t struct_size)
     gcstruct->m_gc_unit.m_proxy = &WOORT_GCSTRUCT_UNIT_PROXY;
     gcstruct->m_size = struct_size;
 
-    woort_GCUnit_init_delay_alloc(A, gcstruct);
+    _woort_GCUnit_init_delay_alloc(A, gcstruct);
 
     return gcstruct;
 }

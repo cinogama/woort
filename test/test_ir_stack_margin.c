@@ -163,7 +163,7 @@ static int64_t first_pushrchk_operand(
 
     /* 必须是 PUSHRCHK（PUSHCHK 主命令 + mode 0） */
     if (WOORT_BYTECODE(OPM8, bc) !=
-        WOORT_BYTECODE(OPM8, woort_OpCode_PUSHRCHK(0)))
+        WOORT_BYTECODE(OPM8, _woort_OpCode_PUSHRCHK(0)))
         return -1;
 
     return (int64_t)WOORT_BYTECODE(ABC24, bc);

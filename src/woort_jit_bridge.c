@@ -116,7 +116,7 @@ WOORT_NODISCARD woort_Value* _woort_JIT_make_pvalue(woort_Value src)
         _woort_GCUnit_alloc_delay_init(sizeof(woort_Value));
 
     _woort_GC_init_write_barrier_value(vp, src);
-    woort_GCUnit_init_delay_alloc(A, vp);
+    _woort_GCUnit_init_delay_alloc(A, vp);
 
     return vp;
 }
@@ -131,7 +131,7 @@ WOORT_NODISCARD woort_BoxedValue _woort_JIT_box_int_ex(woort_Int val)
     ex_box->m_is_int = true;
     ex_box->m_int = val;
 
-    woort_GCUnit_init_delay_alloc(O, ex_box);
+    _woort_GCUnit_init_delay_alloc(O, ex_box);
 
     return _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
 }
@@ -146,7 +146,7 @@ WOORT_NODISCARD woort_BoxedValue _woort_JIT_box_real_ex(woort_Real val)
     ex_box->m_is_int = false;
     ex_box->m_real = val;
 
-    woort_GCUnit_init_delay_alloc(O, ex_box);
+    _woort_GCUnit_init_delay_alloc(O, ex_box);
 
     return _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
 }

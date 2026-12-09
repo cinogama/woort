@@ -748,7 +748,7 @@ static void run_mode3(void)
             (void)_fail(tag, "disassembly of LDIDSTBOXI: \"%s\"", g_dis_text);
 
         /* 把 mode 改成 3 */
-        *(woort_Bytecode*)target = woort_OpCodeFormal_cons(
+        *(woort_Bytecode*)target = _woort_OpCodeFormal_cons(
             OP6_M2_A8_B8_C8, WOORT_OPCODE_LDIDSTBOX, 3,
             (uint8_t)WOORT_BYTECODE(A8, bc), (uint8_t)WOORT_BYTECODE(B8, bc), (uint8_t)WOORT_BYTECODE(C8, bc));
 

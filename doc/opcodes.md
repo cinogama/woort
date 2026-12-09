@@ -74,7 +74,7 @@ sb + 4  |_____ ARGUMENT 1 ______|
 
 ### 格式构造宏
 
-使用 `woort_OpCodeFormal_cons(FORMAL, ...)` 宏构造字节码（定义见 `woort_opcode_formal.h`）。`FORMAL` 取下列值之一：
+使用 `_woort_OpCodeFormal_cons(FORMAL, ...)` 宏构造字节码（定义见 `woort_opcode_formal.h`）。`FORMAL` 取下列值之一：
 
 | 格式名 | 字段布局 | 典型用途 |
 |--------|----------|----------|
@@ -93,15 +93,15 @@ sb + 4  |_____ ARGUMENT 1 ______|
 示例：
 
 ```c
-woort_OpCodeFormal_cons(OP6, WOORT_OPCODE_NOP)
-woort_OpCodeFormal_cons(OP6_M2, WOORT_OPCODE_RET, 0)              /* RET（无返回值） */
-woort_OpCodeFormal_cons(OP6_MABC26, WOORT_OPCODE_CALLNFP, 4)      /* 调用 G[4] */
-woort_OpCodeFormal_cons(OP6_MAB18_C8, WOORT_OPCODE_LOAD, 0, 0)    /* LOAD G[0] → [SB+0] */
-woort_OpCodeFormal_cons(OP6_M2_ABC24, WOORT_OPCODE_PUSHCHK, 0, 5) /* PUSHRCHK 5 */
-woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /* ADDI */
+_woort_OpCodeFormal_cons(OP6, WOORT_OPCODE_NOP)
+_woort_OpCodeFormal_cons(OP6_M2, WOORT_OPCODE_RET, 0)              /* RET（无返回值） */
+_woort_OpCodeFormal_cons(OP6_MABC26, WOORT_OPCODE_CALLNFP, 4)      /* 调用 G[4] */
+_woort_OpCodeFormal_cons(OP6_MAB18_C8, WOORT_OPCODE_LOAD, 0, 0)    /* LOAD G[0] → [SB+0] */
+_woort_OpCodeFormal_cons(OP6_M2_ABC24, WOORT_OPCODE_PUSHCHK, 0, 5) /* PUSHRCHK 5 */
+_woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /* ADDI */
 ```
 
-> 便捷封装宏（`woort_OpCode_LOAD`、`woort_OpCode_PUSHRCHK` 等）定义在 `src/woort_opcode_builder.h` 中。
+> 便捷封装宏（`_woort_OpCode_LOAD`、`_woort_OpCode_PUSHRCHK` 等）定义在 `src/woort_opcode_builder.h` 中。
 
 ---
 

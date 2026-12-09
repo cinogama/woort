@@ -439,7 +439,7 @@ _label_continue_execution:
     for (;;)
     {
 #define WOORT_VM_CASE_OP6_M2(CODE, MODE)    \
-    (woort_OpcodeFormal_OP6_M2_cons(CODE, MODE) >> 24)
+    (_woort_OpcodeFormal_OP6_M2_cons(CODE, MODE) >> 24)
 #define WOORT_VM_CASE_OP6(CODE)             \
     WOORT_VM_CASE_OP6_M2(CODE, 0):          \
     case WOORT_VM_CASE_OP6_M2(CODE, 1):     \
@@ -2133,7 +2133,7 @@ _label_continue_execution:
             woort_Value* const vp = _woort_GCUnit_alloc_delay_init(sizeof(woort_Value));
 
             _woort_GC_init_write_barrier_value(vp, rt_sb[(int8_t)WOORT_BYTECODE(A8, c)]);
-            woort_GCUnit_init_delay_alloc(A, vp);
+            _woort_GCUnit_init_delay_alloc(A, vp);
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_pvalue = vp;
             break;

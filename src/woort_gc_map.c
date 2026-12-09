@@ -26,7 +26,7 @@ WOORT_NODISCARD woort_GCMap* _woort_GCMap_new(void)
     gcmap->m_mask = 0;
     gcmap->m_size = 0;
 
-    woort_GCUnit_init_delay_alloc(A, gcmap);
+    _woort_GCUnit_init_delay_alloc(A, gcmap);
 
     return gcmap;
 }
@@ -128,7 +128,7 @@ void _woort_GCMap_reserve(woort_GCMap* gcmap, size_t kv_count)
     if (gcmap->m_buckets == NULL)
     {
         new_buckets = _woort_GCUnit_alloc_delay_init(realloc_size);
-        woort_GCUnit_init_delay_alloc(A, new_buckets);
+        _woort_GCUnit_init_delay_alloc(A, new_buckets);
     }
     else
         new_buckets = _woort_GCUnit_realloc(gcmap->m_buckets, realloc_size);
@@ -166,7 +166,7 @@ WOORT_NODISCARD woort_GCMap* _woort_GCMap_new_reserved_for_vm(size_t kv_count)
         //      因为我们尚未给 MAP 实例分配属性，GC 不会将其回收。
         gcmap->m_buckets = _woort_GCUnit_alloc_delay_init(
             capacity * (sizeof(woort_GCMap_Bucket) + sizeof(uint32_t)));
-        woort_GCUnit_init_delay_alloc(A, gcmap->m_buckets);
+        _woort_GCUnit_init_delay_alloc(A, gcmap->m_buckets);
 
         gcmap->m_entries = (uint32_t*)(gcmap->m_buckets + capacity);
         gcmap->m_mask = capacity - 1;
@@ -176,7 +176,7 @@ WOORT_NODISCARD woort_GCMap* _woort_GCMap_new_reserved_for_vm(size_t kv_count)
     }
 
     // 完成分配，标注容器实例就绪
-    woort_GCUnit_init_delay_alloc(A, gcmap);
+    _woort_GCUnit_init_delay_alloc(A, gcmap);
 
     return gcmap;
 }

@@ -58,7 +58,7 @@ WOORT_NODISCARD inline static void* _woort_GCUnit_alloc_delay_init(size_t sz)
     } while (1);
 }
 
-#define woort_GCUnit_init_delay_alloc(ATTRIB, PTR)  \
+#define _woort_GCUnit_init_delay_alloc(ATTRIB, PTR) \
     _woort_mem_allocate_end(                            \
         PTR,                                        \
         WOORT_MEM_ATTRIB_NEED_SWEEP                    \

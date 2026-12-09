@@ -33,7 +33,7 @@ WOORT_NODISCARD const woort_GCString* _woort_GCString_make_string(const char* st
 
     gcstr->m_content[len] = '\0';
 
-    woort_GCUnit_init_delay_alloc(O, gcstr);
+    _woort_GCUnit_init_delay_alloc(O, gcstr);
 
     return gcstr;
 }
@@ -56,7 +56,7 @@ WOORT_NODISCARD const woort_GCString* _woort_GCString_make_format_va(
 
     (void)vsnprintf(gcstr->m_content, (size_t)len + 1, fmt, args);
 
-    woort_GCUnit_init_delay_alloc(O, gcstr);
+    _woort_GCUnit_init_delay_alloc(O, gcstr);
 
     return gcstr;
 }
@@ -73,7 +73,7 @@ WOORT_NODISCARD const woort_GCString* _woort_GCString_add_string(const woort_GCS
     memcpy(gcstr->m_content + a->m_length, b->m_content, b->m_length);
     gcstr->m_content[a->m_length + b->m_length] = '\0';
 
-    woort_GCUnit_init_delay_alloc(O, gcstr);
+    _woort_GCUnit_init_delay_alloc(O, gcstr);
 
     return gcstr;
 }

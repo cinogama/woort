@@ -81,7 +81,7 @@ WOORT_NODISCARD woort_GCPin* woort_GCPin_create(size_t count)
     }
     _woort_spinlock_unlock(&g_gcpin_chain_mx);
 
-    woort_GCUnit_init_delay_alloc(AM, p);
+    _woort_GCUnit_init_delay_alloc(AM, p);
 
     return p;
 }

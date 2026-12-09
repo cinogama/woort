@@ -122,13 +122,13 @@ static void _ex(Code* c, uint32_t ex)
 /* LOAD [SB + slot] = G[k] */
 static void _load(Code* c, woort_IRConstantIndex k, int slot)
 {
-    _w(c, woort_OpCode_LOAD((uint32_t)k, (int8_t)slot));
+    _w(c, _woort_OpCode_LOAD((uint32_t)k, (int8_t)slot));
 }
 
 /* 返回 [SB + slot] */
 static void _ret_slot(Code* c, int slot)
 {
-    _w(c, woort_OpCode_RETVS((int16_t)slot));
+    _w(c, _woort_OpCode_RETVS((int16_t)slot));
 }
 
 /*
@@ -154,18 +154,18 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
         const woort_IRConstantIndex* const elem = is_vec ? c_box : (c_int + 1);
         const int dst = -1 - p;
 
-        _w(c, woort_OpCode_PUSHRCHK(4));
+        _w(c, _woort_OpCode_PUSHRCHK(4));
         for (int e = 0; e < 3; ++e)
             _load(c, elem[e], -1 - e);
 
         switch (kind)
         {
-        case K_MKVEC:      _w(c, woort_OpCode_MKVEC(3, (int16_t)dst)); break;
-        case K_MKVECEXT:   _w(c, woort_OpCode_MKVECEXT((int16_t)dst)); _ex(c, 3); break;
-        case K_MKVECNP:    _w(c, woort_OpCode_MKVECNP(3, (int16_t)dst)); break;
-        case K_MKSTRUCT:   _w(c, woort_OpCode_MKSTRUCT(3, (int16_t)dst)); break;
-        case K_MKSTRUCTEXT:_w(c, woort_OpCode_MKSTRUCTEXT((int16_t)dst)); _ex(c, 3); break;
-        default:           _w(c, woort_OpCode_MKSTRUCTNP(3, (int16_t)dst)); break;
+        case K_MKVEC:      _w(c, _woort_OpCode_MKVEC(3, (int16_t)dst)); break;
+        case K_MKVECEXT:   _w(c, _woort_OpCode_MKVECEXT((int16_t)dst)); _ex(c, 3); break;
+        case K_MKVECNP:    _w(c, _woort_OpCode_MKVECNP(3, (int16_t)dst)); break;
+        case K_MKSTRUCT:   _w(c, _woort_OpCode_MKSTRUCT(3, (int16_t)dst)); break;
+        case K_MKSTRUCTEXT:_w(c, _woort_OpCode_MKSTRUCTEXT((int16_t)dst)); _ex(c, 3); break;
+        default:           _w(c, _woort_OpCode_MKSTRUCTNP(3, (int16_t)dst)); break;
         }
 
         _ret_slot(c, dst);
@@ -181,21 +181,21 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
          */
         const int dst = -4 + p;
 
-        _w(c, woort_OpCode_PUSHRCHK(5));
+        _w(c, _woort_OpCode_PUSHRCHK(5));
         _load(c, c_box[0], -4);
         _load(c, c_box[3], -3);
         _load(c, c_box[1], -2);
         _load(c, c_box[4], -1);
 
         if (kind == K_MKMAP)
-            _w(c, woort_OpCode_MKMAP(2, (int16_t)dst));
+            _w(c, _woort_OpCode_MKMAP(2, (int16_t)dst));
         else if (kind == K_MKMAPEXT)
         {
-            _w(c, woort_OpCode_MKMAPEXT((int16_t)dst));
+            _w(c, _woort_OpCode_MKMAPEXT((int16_t)dst));
             _ex(c, 2);
         }
         else
-            _w(c, woort_OpCode_MKMAPNP(2, (int16_t)dst));
+            _w(c, _woort_OpCode_MKMAPNP(2, (int16_t)dst));
 
         _ret_slot(c, dst);
         break;
@@ -209,13 +209,13 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
          */
         const int dst = -3 + p;
 
-        _w(c, woort_OpCode_PUSHRCHK(4));
+        _w(c, _woort_OpCode_PUSHRCHK(4));
         for (int k = 0; k < 3; ++k)
             _load(c, c_int[1 + k], -3 + k);
 
         _w(c, kind == K_MKCLOSURE
-            ? woort_OpCode_MKCLOSURE(3, (int16_t)dst)
-            : woort_OpCode_MKCLOSURENP(3, (int16_t)dst));
+            ? _woort_OpCode_MKCLOSURE(3, (int16_t)dst)
+            : _woort_OpCode_MKCLOSURENP(3, (int16_t)dst));
         _ex(c, (uint32_t)c_callee);
 
         _ret_slot(c, dst);
@@ -224,15 +224,15 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
     case K_MKUNION:
     case K_MKUNIONEXT:
     {
-        _w(c, woort_OpCode_PUSHRCHK(2));
+        _w(c, _woort_OpCode_PUSHRCHK(2));
         _load(c, c_int[UNION_PAYLOAD], -1);
 
         /* 负载槽就是目的槽 */
         if (kind == K_MKUNION)
-            _w(c, woort_OpCode_MKUNION(UNION_ID, -1, -1));
+            _w(c, _woort_OpCode_MKUNION(UNION_ID, -1, -1));
         else
         {
-            _w(c, woort_OpCode_MKUNIONEXT(-1, -1));
+            _w(c, _woort_OpCode_MKUNIONEXT(-1, -1));
             _ex(c, UNION_ID);
         }
 
@@ -247,7 +247,7 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
          */
         const int total = skip + PACK_REST_COUNT;
 
-        _w(c, woort_OpCode_PUSHRCHK((uint32_t)(total + 2)));
+        _w(c, _woort_OpCode_PUSHRCHK((uint32_t)(total + 2)));
         _load(c, c_int[total], -(total + 1));
         for (int a = 0; a < total; ++a)
         {
@@ -257,9 +257,9 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
             else
                 _load(c, c_box[a - skip], -total + a);
         }
-        _w(c, woort_OpCode_CALLC((uint32_t)c_callee));
-        _w(c, woort_OpCode_RESULTNP(2)); /* 被调函数的结果直接写进 main 的返回值槽 */
-        _w(c, woort_OpCode_RET());
+        _w(c, _woort_OpCode_CALLC((uint32_t)c_callee));
+        _w(c, _woort_OpCode_RESULTNP(2)); /* 被调函数的结果直接写进 main 的返回值槽 */
+        _w(c, _woort_OpCode_RET());
         break;
     }
     default:
@@ -272,7 +272,7 @@ static void _build_callee(Code* c, int skip, int j)
 {
     const int slot = 4 + skip + j;
 
-    _w(c, woort_OpCode_PACKARG((uint16_t)skip, (int16_t)slot));
+    _w(c, _woort_OpCode_PACKARG((uint16_t)skip, (int16_t)slot));
     _ret_slot(c, slot);
 }
 
@@ -505,7 +505,7 @@ static void _run_case(Kind kind, int p, int skip, int jit)
     if (kind == K_PACKARG)
         _build_callee(&callee_code, skip, p);
     else
-        _w(&callee_code, woort_OpCode_RET());
+        _w(&callee_code, _woort_OpCode_RET());
 
     _install(ctx.m_cenv, ctx.m_main, &main_code);
     _install(ctx.m_cenv, ctx.m_callee, &callee_code);

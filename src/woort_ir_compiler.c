@@ -127,13 +127,13 @@ WOORT_NODISCARD static bool _load_to_s8(
     /* 需要搬运到临时槽 */
     if (fact >= INT16_MIN && fact <= INT16_MAX)
     {
-        if (!_emit_bc(blk, woort_OpCode_MOVLD(temp_slot, (int16_t)fact)))
+        if (!_emit_bc(blk, _woort_OpCode_MOVLD(temp_slot, (int16_t)fact)))
             return false;
     }
     else
     {
         if (!_emit_bc_ex32(blk,
-            woort_OpCode_MOVLDEXT(temp_slot),
+            _woort_OpCode_MOVLDEXT(temp_slot),
             (uint32_t)fact))
             return false;
     }
@@ -162,7 +162,7 @@ WOORT_NODISCARD static bool _load_to_s16(
     }
 
     if (!_emit_bc_ex32(blk,
-        woort_OpCode_MOVLDEXT(temp_slot),
+        _woort_OpCode_MOVLDEXT(temp_slot),
         (uint32_t)fact))
         return false;
     *out_s16 = temp_slot;
@@ -220,12 +220,12 @@ WOORT_NODISCARD static bool _apply_store(
     if (fact >= INT16_MIN && fact <= INT16_MAX)
     {
         return _emit_bc(blk,
-            woort_OpCode_MOVST((int8_t)storage, (int16_t)fact));
+            _woort_OpCode_MOVST((int8_t)storage, (int16_t)fact));
     }
     else
     {
         return _emit_bc_ex32(blk,
-            woort_OpCode_MOVSTEXT((int16_t)storage),
+            _woort_OpCode_MOVSTEXT((int16_t)storage),
             (uint32_t)fact);
     }
 }
@@ -243,26 +243,26 @@ WOORT_NODISCARD static bool _emit_const_load(
 
     if ((fact >= INT8_MIN && fact <= INT8_MAX) && const_index <= WOORT_UINT18_MAX_VAL)
     {
-        return _emit_bc(blk, woort_OpCode_LOAD(const_index, (int8_t)fact));
+        return _emit_bc(blk, _woort_OpCode_LOAD(const_index, (int8_t)fact));
     }
     else if (fact >= INT16_MIN && fact <= INT16_MAX)
     {
         return _emit_bc_ex32(blk,
-            woort_OpCode_LOADEX((int16_t)fact), const_index);
+            _woort_OpCode_LOADEX((int16_t)fact), const_index);
     }
     else if (const_index <= WOORT_UINT18_MAX_VAL)
     {
-        if (!_emit_bc(blk, woort_OpCode_LOAD(const_index, -128)))
+        if (!_emit_bc(blk, _woort_OpCode_LOAD(const_index, -128)))
             return false;
         return _emit_bc_ex32(blk,
-            woort_OpCode_MOVSTEXT(-128), (uint32_t)fact);
+            _woort_OpCode_MOVSTEXT(-128), (uint32_t)fact);
     }
     else
     {
-        if (!_emit_bc_ex32(blk, woort_OpCode_LOADEX(-128), const_index))
+        if (!_emit_bc_ex32(blk, _woort_OpCode_LOADEX(-128), const_index))
             return false;
         return _emit_bc_ex32(blk,
-            woort_OpCode_MOVSTEXT(-128), (uint32_t)fact);
+            _woort_OpCode_MOVSTEXT(-128), (uint32_t)fact);
     }
 }
 
@@ -279,26 +279,26 @@ WOORT_NODISCARD static bool _emit_static_store(
 
     if ((fact >= INT8_MIN && fact <= INT8_MAX) && storage_place <= WOORT_UINT18_MAX_VAL)
     {
-        return _emit_bc(blk, woort_OpCode_STORE(storage_place, (int8_t)fact));
+        return _emit_bc(blk, _woort_OpCode_STORE(storage_place, (int8_t)fact));
     }
     else if (fact >= INT16_MIN && fact <= INT16_MAX)
     {
         return _emit_bc_ex32(blk,
-            woort_OpCode_STOREEX((int16_t)fact), storage_place);
+            _woort_OpCode_STOREEX((int16_t)fact), storage_place);
     }
     else if (storage_place <= WOORT_UINT18_MAX_VAL)
     {
         if (!_emit_bc_ex32(blk,
-            woort_OpCode_MOVLDEXT(-128), (uint32_t)fact))
+            _woort_OpCode_MOVLDEXT(-128), (uint32_t)fact))
             return false;
-        return _emit_bc(blk, woort_OpCode_STORE(storage_place, -128));
+        return _emit_bc(blk, _woort_OpCode_STORE(storage_place, -128));
     }
     else
     {
         if (!_emit_bc_ex32(blk,
-            woort_OpCode_MOVLDEXT(-128), (uint32_t)fact))
+            _woort_OpCode_MOVLDEXT(-128), (uint32_t)fact))
             return false;
-        return _emit_bc_ex32(blk, woort_OpCode_STOREEX(-128), storage_place);
+        return _emit_bc_ex32(blk, _woort_OpCode_STOREEX(-128), storage_place);
     }
 }
 
@@ -480,7 +480,7 @@ WOORT_NODISCARD static bool _emit_op(
     case WOORT_IROP_KIND_NOP:
     {
         (void)c;
-        return _emit_bc(blk, woort_OpCode_NOP());
+        return _emit_bc(blk, _woort_OpCode_NOP());
     }
 
     /* ============ MOV ============ */
@@ -502,28 +502,28 @@ WOORT_NODISCARD static bool _emit_op(
         /* MOVLD: [SB + a8] = [SB + bc16]  (a8=dst, bc16=src) */
         if (dst_f >= INT8_MIN && dst_f <= INT8_MAX && src_f >= INT16_MIN && src_f <= INT16_MAX)
         {
-            return _emit_bc(blk, woort_OpCode_MOVLD((int8_t)dst_f, (int16_t)src_f));
+            return _emit_bc(blk, _woort_OpCode_MOVLD((int8_t)dst_f, (int16_t)src_f));
         }
         /* MOVST: [SB + bc16] = [SB + a8]  (a8=src, bc16=dst) */
         if (src_f >= INT8_MIN && src_f <= INT8_MAX && dst_f >= INT16_MIN && dst_f <= INT16_MAX)
         {
-            return _emit_bc(blk, woort_OpCode_MOVST((int8_t)src_f, (int16_t)dst_f));
+            return _emit_bc(blk, _woort_OpCode_MOVST((int8_t)src_f, (int16_t)dst_f));
         }
         /* 两者都不在范围内，通过临时槽中转 */
         if (src_f >= INT16_MIN && src_f <= INT16_MAX)
         {
-            if (!_emit_bc(blk, woort_OpCode_MOVLD(-128, (int16_t)src_f)))
+            if (!_emit_bc(blk, _woort_OpCode_MOVLD(-128, (int16_t)src_f)))
                 return false;
             if (dst_f >= INT16_MIN && dst_f <= INT16_MAX)
-                return _emit_bc(blk, woort_OpCode_MOVST(-128, (int16_t)dst_f));
-            return _emit_bc_ex32(blk, woort_OpCode_MOVSTEXT(-128), (uint32_t)dst_f);
+                return _emit_bc(blk, _woort_OpCode_MOVST(-128, (int16_t)dst_f));
+            return _emit_bc_ex32(blk, _woort_OpCode_MOVSTEXT(-128), (uint32_t)dst_f);
         }
         /* src 超出 S16 */
-        if (!_emit_bc_ex32(blk, woort_OpCode_MOVLDEXT(-128), (uint32_t)src_f))
+        if (!_emit_bc_ex32(blk, _woort_OpCode_MOVLDEXT(-128), (uint32_t)src_f))
             return false;
         if (dst_f >= INT16_MIN && dst_f <= INT16_MAX)
-            return _emit_bc(blk, woort_OpCode_MOVST(-128, (int16_t)dst_f));
-        return _emit_bc_ex32(blk, woort_OpCode_MOVSTEXT(-128), (uint32_t)dst_f);
+            return _emit_bc(blk, _woort_OpCode_MOVST(-128, (int16_t)dst_f));
+        return _emit_bc_ex32(blk, _woort_OpCode_MOVSTEXT(-128), (uint32_t)dst_f);
     }
 
     /* ============ LOAD (静态存储) ============ */
@@ -560,7 +560,7 @@ WOORT_NODISCARD static bool _emit_op(
         if (!_load_to_s16(blk, op->m_src[0], -128, &ptr))
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_LOADPVALUE(w, ptr)))
+        if (!_emit_bc(blk, _woort_OpCode_LOADPVALUE(w, ptr)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -575,7 +575,7 @@ WOORT_NODISCARD static bool _emit_op(
         int16_t ptr;
         if (!_load_to_s16(blk, op->m_src[0], -127, &ptr))
             return false;
-        return _emit_bc(blk, woort_OpCode_STOREPVALUE(val, ptr));
+        return _emit_bc(blk, _woort_OpCode_STOREPVALUE(val, ptr));
     }
 
     /* ============ MKPVALUE (装箱为 pvalue 指针) ============ */
@@ -586,7 +586,7 @@ WOORT_NODISCARD static bool _emit_op(
         if (!_load_to_s8(blk, op->m_src[0], -128, &val))
             return false;
         const int16_t w = _get_store_s16(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_MKPVALUE(val, w)))
+        if (!_emit_bc(blk, _woort_OpCode_MKPVALUE(val, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -601,14 +601,14 @@ WOORT_NODISCARD static bool _emit_op(
         {
             uint32_t cidx = op->m_src[0]->m_const_idx;
             if (cidx <= WOORT_UINT24_MAX_VAL)
-                return _emit_bc(blk, woort_OpCode_PUSHCCHK(cidx));
-            return _emit_bc_ex32(blk, woort_OpCode_PUSHCCHKEXT(), cidx);
+                return _emit_bc(blk, _woort_OpCode_PUSHCCHK(cidx));
+            return _emit_bc_ex32(blk, _woort_OpCode_PUSHCCHKEXT(), cidx);
         }
 
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_PUSHSCHK(r));
+        return _emit_bc(blk, _woort_OpCode_PUSHSCHK(r));
     }
 
     /* ============ PUSHSTATICCHK ============ */
@@ -616,8 +616,8 @@ WOORT_NODISCARD static bool _emit_op(
     {
         const uint32_t storage = op->m_static_index + c->m_constant_alloc_count;
         if (storage <= WOORT_UINT24_MAX_VAL)
-            return _emit_bc(blk, woort_OpCode_PUSHCCHK(storage));
-        return _emit_bc_ex32(blk, woort_OpCode_PUSHCCHKEXT(), storage);
+            return _emit_bc(blk, _woort_OpCode_PUSHCCHK(storage));
+        return _emit_bc_ex32(blk, _woort_OpCode_PUSHCCHKEXT(), storage);
     }
 
     /* ============ POP ============ */
@@ -625,7 +625,7 @@ WOORT_NODISCARD static bool _emit_op(
     {
         assert(op->m_dst != NULL);
         const int16_t w = _get_store_s16(op->m_dst, -128);
-        if (!_emit_bc(blk, woort_OpCode_POPS(w)))
+        if (!_emit_bc(blk, _woort_OpCode_POPS(w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -637,7 +637,7 @@ WOORT_NODISCARD static bool _emit_op(
             return true;
 
         assert(op->m_pop_count <= WOORT_UINT24_MAX_VAL);
-        return _emit_bc(blk, woort_OpCode_POPR(op->m_pop_count));
+        return _emit_bc(blk, _woort_OpCode_POPR(op->m_pop_count));
     }
 
     /* ============ POPRS ============ */
@@ -647,21 +647,21 @@ WOORT_NODISCARD static bool _emit_op(
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_POPRS(r));
+        return _emit_bc(blk, _woort_OpCode_POPRS(r));
     }
 
     /* ============ 类型转换 ============ */
     case WOORT_IROP_KIND_ITOR:
-        _EMIT_CAST_BODY(blk, op, c, woort_OpCode_ITORST, woort_OpCode_ITORLD);
+        _EMIT_CAST_BODY(blk, op, c, _woort_OpCode_ITORST, _woort_OpCode_ITORLD);
 
     case WOORT_IROP_KIND_ITOS:
-        _EMIT_CAST_BODY(blk, op, c, woort_OpCode_ITOSST, woort_OpCode_ITOSLD);
+        _EMIT_CAST_BODY(blk, op, c, _woort_OpCode_ITOSST, _woort_OpCode_ITOSLD);
 
     case WOORT_IROP_KIND_RTOI:
-        _EMIT_CAST_BODY(blk, op, c, woort_OpCode_RTOIST, woort_OpCode_RTOILD);
+        _EMIT_CAST_BODY(blk, op, c, _woort_OpCode_RTOIST, _woort_OpCode_RTOILD);
 
     case WOORT_IROP_KIND_RTOS:
-        _EMIT_CAST_BODY(blk, op, c, woort_OpCode_RTOSST, woort_OpCode_RTOSLD);
+        _EMIT_CAST_BODY(blk, op, c, _woort_OpCode_RTOSST, _woort_OpCode_RTOSLD);
 
         /* ============ 函数调用 ============ */
     case WOORT_IROP_KIND_CALLNWO:
@@ -669,7 +669,7 @@ WOORT_NODISCARD static bool _emit_op(
         (void)c;
         const uint32_t target = op->m_calln_target;
         assert(target <= WOORT_UINT26_MAX_VAL);
-        if (!_emit_bc(blk, woort_OpCode_CALLNWO(target)))
+        if (!_emit_bc(blk, _woort_OpCode_CALLNWO(target)))
             return false;
         goto _handle_call_result;
     }
@@ -678,7 +678,7 @@ WOORT_NODISCARD static bool _emit_op(
         (void)c;
         const uint32_t target = op->m_calln_target;
         assert(target <= WOORT_UINT26_MAX_VAL);
-        if (!_emit_bc(blk, woort_OpCode_CALLNFP(target)))
+        if (!_emit_bc(blk, _woort_OpCode_CALLNFP(target)))
             return false;
         goto _handle_call_result;
     }
@@ -687,7 +687,7 @@ WOORT_NODISCARD static bool _emit_op(
         (void)c;
         const uint32_t target = op->m_calln_target;
         assert(target <= WOORT_UINT26_MAX_VAL);
-        if (!_emit_bc(blk, woort_OpCode_CALLNJIT(target)))
+        if (!_emit_bc(blk, _woort_OpCode_CALLNJIT(target)))
             return false;
         goto _handle_call_result;
     }
@@ -700,7 +700,7 @@ _handle_call_result:
             if (op->m_argument_count != 0
                 && op->m_argument_count <= WOORT_UINT8_MAX_VAL)
             {
-                if (!_emit_bc(blk, woort_OpCode_RESULT(op->m_argument_count, w16)))
+                if (!_emit_bc(blk, _woort_OpCode_RESULT(op->m_argument_count, w16)))
                     return false;
             }
             else
@@ -710,10 +710,10 @@ _handle_call_result:
                  * 后者再用 POPR 弹出实参。
                  */
                 assert(op->m_argument_count <= WOORT_UINT24_MAX_VAL);
-                if (!_emit_bc(blk, woort_OpCode_RESULTNP(w16)))
+                if (!_emit_bc(blk, _woort_OpCode_RESULTNP(w16)))
                     return false;
                 if (op->m_argument_count != 0
-                    && !_emit_bc(blk, woort_OpCode_POPR(op->m_argument_count)))
+                    && !_emit_bc(blk, _woort_OpCode_POPR(op->m_argument_count)))
                     return false;
             }
             return _apply_store(blk, op->m_dst, w16);
@@ -722,7 +722,7 @@ _handle_call_result:
         {
             assert(op->m_argument_count <= WOORT_UINT24_MAX_VAL);
             return op->m_argument_count == 0 ||
-                _emit_bc(blk, woort_OpCode_POPR(op->m_argument_count));
+                _emit_bc(blk, _woort_OpCode_POPR(op->m_argument_count));
         }
     }
 
@@ -737,7 +737,7 @@ _handle_call_result:
         {
             const uint32_t cidx = op->m_src[0]->m_const_idx;
             assert(cidx <= WOORT_UINT24_MAX_VAL); /* CALLC 操作数为 C24 */
-            if (!_emit_bc(blk, woort_OpCode_CALLC(cidx)))
+            if (!_emit_bc(blk, _woort_OpCode_CALLC(cidx)))
                 return false;
         }
         else
@@ -745,7 +745,7 @@ _handle_call_result:
             int16_t f16;
             if (!_load_to_s16(blk, op->m_src[0], -128, &f16))
                 return false;
-            if (!_emit_bc(blk, woort_OpCode_CALLS(f16)))
+            if (!_emit_bc(blk, _woort_OpCode_CALLS(f16)))
                 return false;
         }
 
@@ -755,7 +755,7 @@ _handle_call_result:
             if (op->m_call_argument_count != 0
                 && op->m_call_argument_count <= WOORT_UINT8_MAX_VAL)
             {
-                if (!_emit_bc(blk, woort_OpCode_RESULT(op->m_call_argument_count, w16)))
+                if (!_emit_bc(blk, _woort_OpCode_RESULT(op->m_call_argument_count, w16)))
                     return false;
             }
             else
@@ -765,10 +765,10 @@ _handle_call_result:
                  * 后者再用 POPR 弹出实参。
                  */
                 assert(op->m_call_argument_count <= WOORT_UINT24_MAX_VAL);
-                if (!_emit_bc(blk, woort_OpCode_RESULTNP(w16)))
+                if (!_emit_bc(blk, _woort_OpCode_RESULTNP(w16)))
                     return false;
                 if (op->m_call_argument_count != 0
-                    && !_emit_bc(blk, woort_OpCode_POPR(op->m_call_argument_count)))
+                    && !_emit_bc(blk, _woort_OpCode_POPR(op->m_call_argument_count)))
                     return false;
             }
             return _apply_store(blk, op->m_dst, w16);
@@ -777,7 +777,7 @@ _handle_call_result:
         {
             assert(op->m_call_argument_count <= WOORT_UINT24_MAX_VAL);
             return op->m_call_argument_count == 0 ||
-                _emit_bc(blk, woort_OpCode_POPR(op->m_call_argument_count));
+                _emit_bc(blk, _woort_OpCode_POPR(op->m_call_argument_count));
         }
     }
 
@@ -792,7 +792,7 @@ _handle_call_result:
         const uint32_t target = op->m_calln_target;
 
         if (!_emit_bc_ex32(blk,
-            woort_OpCode_MKCLOSURE(op->m_argument_count, w16), target))
+            _woort_OpCode_MKCLOSURE(op->m_argument_count, w16), target))
             return false;
         return _apply_store(blk, op->m_dst, w16);
     }
@@ -805,12 +805,12 @@ _handle_call_result:
         const int16_t w16 = _get_store_s16(op->m_dst, -128);
         if (op->m_count <= WOORT_UINT8_MAX_VAL)
         {
-            if (!_emit_bc(blk, woort_OpCode_MKVEC(op->m_count, w16)))
+            if (!_emit_bc(blk, _woort_OpCode_MKVEC(op->m_count, w16)))
                 return false;
         }
         else
         {
-            if (!_emit_bc_ex32(blk, woort_OpCode_MKVECEXT(w16), op->m_count))
+            if (!_emit_bc_ex32(blk, _woort_OpCode_MKVECEXT(w16), op->m_count))
                 return false;
         }
         return _apply_store(blk, op->m_dst, w16);
@@ -824,12 +824,12 @@ _handle_call_result:
         const int16_t w16 = _get_store_s16(op->m_dst, -128);
         if (op->m_count <= WOORT_UINT8_MAX_VAL)
         {
-            if (!_emit_bc(blk, woort_OpCode_MKMAP(op->m_count, w16)))
+            if (!_emit_bc(blk, _woort_OpCode_MKMAP(op->m_count, w16)))
                 return false;
         }
         else
         {
-            if (!_emit_bc_ex32(blk, woort_OpCode_MKMAPEXT(w16), op->m_count))
+            if (!_emit_bc_ex32(blk, _woort_OpCode_MKMAPEXT(w16), op->m_count))
                 return false;
         }
         return _apply_store(blk, op->m_dst, w16);
@@ -843,12 +843,12 @@ _handle_call_result:
         const int16_t w16 = _get_store_s16(op->m_dst, -128);
         if (op->m_count <= WOORT_UINT8_MAX_VAL)
         {
-            if (!_emit_bc(blk, woort_OpCode_MKSTRUCT(op->m_count, w16)))
+            if (!_emit_bc(blk, _woort_OpCode_MKSTRUCT(op->m_count, w16)))
                 return false;
         }
         else
         {
-            if (!_emit_bc_ex32(blk, woort_OpCode_MKSTRUCTEXT(w16), op->m_count))
+            if (!_emit_bc_ex32(blk, _woort_OpCode_MKSTRUCTEXT(w16), op->m_count))
                 return false;
         }
         return _apply_store(blk, op->m_dst, w16);
@@ -866,10 +866,10 @@ _handle_call_result:
         const int16_t w16 = _get_store_s16(op->m_dst, -128);
         const woort_Bytecode bc =
             op->m_op == WOORT_IROP_KIND_MKVECNP
-                ? woort_OpCode_MKVECNP((uint8_t)op->m_count, w16)
+                ? _woort_OpCode_MKVECNP((uint8_t)op->m_count, w16)
             : op->m_op == WOORT_IROP_KIND_MKMAPNP
-                ? woort_OpCode_MKMAPNP((uint8_t)op->m_count, w16)
-                : woort_OpCode_MKSTRUCTNP((uint8_t)op->m_count, w16);
+                ? _woort_OpCode_MKMAPNP((uint8_t)op->m_count, w16)
+                : _woort_OpCode_MKSTRUCTNP((uint8_t)op->m_count, w16);
 
         if (!_emit_bc(blk, bc))
             return false;
@@ -885,7 +885,7 @@ _handle_call_result:
         const int16_t w16 = _get_store_s16(op->m_dst, -128);
         if (!_emit_bc_ex32(
                 blk,
-                woort_OpCode_MKCLOSURENP((uint8_t)op->m_argument_count, w16),
+                _woort_OpCode_MKCLOSURENP((uint8_t)op->m_argument_count, w16),
                 op->m_calln_target))
             return false;
         return _apply_store(blk, op->m_dst, w16);
@@ -905,14 +905,14 @@ _handle_call_result:
         if (op->m_index <= WOORT_UINT8_MAX_VAL)
         {
             const int8_t w = _get_store_s8(op->m_dst, -127);
-            if (!_emit_bc(blk, woort_OpCode_MKUNION(op->m_index, r, w)))
+            if (!_emit_bc(blk, _woort_OpCode_MKUNION(op->m_index, r, w)))
                 return false;
             return _apply_store(blk, op->m_dst, w);
         }
         else
         {
             const int16_t w16 = _get_store_s16(op->m_dst, -127);
-            if (!_emit_bc_ex32(blk, woort_OpCode_MKUNIONEXT(r, w16), op->m_index))
+            if (!_emit_bc_ex32(blk, _woort_OpCode_MKUNIONEXT(r, w16), op->m_index))
                 return false;
             return _apply_store(blk, op->m_dst, w16);
         }
@@ -926,7 +926,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -128, &r))
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_BOXDYN(op->m_type, r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_BOXDYN(op->m_type, r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -937,7 +937,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -128, &r))
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_UNBOXDYN(op->m_type, r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_UNBOXDYN(op->m_type, r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -948,7 +948,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -128, &r))
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_CHECKDYN(op->m_type, r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_CHECKDYN(op->m_type, r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -958,7 +958,7 @@ _handle_call_result:
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_PUSHBOXDYN(op->m_type, r));
+        return _emit_bc(blk, _woort_OpCode_PUSHBOXDYN(op->m_type, r));
     }
 
     /* ============ 字符串/BOXED 转换 ============ */
@@ -969,7 +969,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -128, &r))
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_CASTSTO(op->m_type, r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_CASTSTO(op->m_type, r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -980,7 +980,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -128, &r))
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_CASTSFROM(op->m_type, r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_CASTSFROM(op->m_type, r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -991,7 +991,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -128, &r))
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_CASTDYN(op->m_type, r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_CASTDYN(op->m_type, r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -1001,24 +1001,24 @@ _handle_call_result:
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_ASSERTDYN(op->m_type, r));
+        return _emit_bc(blk, _woort_OpCode_ASSERTDYN(op->m_type, r));
     }
 
     /* ============ 整数算术 ============ */
     case WOORT_IROP_KIND_ADDI:
-        _EMIT_BINOP_COMMUTATIVE(blk, op, c, woort_OpCode_ADDI, woort_OpCode_CADDI);
+        _EMIT_BINOP_COMMUTATIVE(blk, op, c, _woort_OpCode_ADDI, _woort_OpCode_CADDI);
 
     case WOORT_IROP_KIND_SUBI:
-        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, woort_OpCode_SUBI, woort_OpCode_CSUBI);
+        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, _woort_OpCode_SUBI, _woort_OpCode_CSUBI);
 
     case WOORT_IROP_KIND_MULI:
-        _EMIT_BINOP_COMMUTATIVE(blk, op, c, woort_OpCode_MULI, woort_OpCode_CMULI);
+        _EMIT_BINOP_COMMUTATIVE(blk, op, c, _woort_OpCode_MULI, _woort_OpCode_CMULI);
 
     case WOORT_IROP_KIND_DIVI:
-        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, woort_OpCode_DIVI, woort_OpCode_CDIVI);
+        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, _woort_OpCode_DIVI, _woort_OpCode_CDIVI);
 
     case WOORT_IROP_KIND_MODI:
-        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, woort_OpCode_MODI, woort_OpCode_CMODI);
+        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, _woort_OpCode_MODI, _woort_OpCode_CMODI);
 
     case WOORT_IROP_KIND_NEGI:
     {
@@ -1027,7 +1027,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -128, &r))
             return false;
         const int16_t w = _get_store_s16(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_NEGI(r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_NEGI(r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -1039,7 +1039,7 @@ _handle_call_result:
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_CHKDIVIL(r));
+        return _emit_bc(blk, _woort_OpCode_CHKDIVIL(r));
     }
     case WOORT_IROP_KIND_CHKDIVIR:
     {
@@ -1047,7 +1047,7 @@ _handle_call_result:
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_CHKDIVIR(r));
+        return _emit_bc(blk, _woort_OpCode_CHKDIVIR(r));
     }
     case WOORT_IROP_KIND_CHKDIVIRZ:
     {
@@ -1055,7 +1055,7 @@ _handle_call_result:
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_CHKDIVIRZ(r));
+        return _emit_bc(blk, _woort_OpCode_CHKDIVIRZ(r));
     }
     case WOORT_IROP_KIND_CHKDIVILR:
     {
@@ -1066,43 +1066,43 @@ _handle_call_result:
         int16_t r2;
         if (!_load_to_s16(blk, op->m_src[1], -127, &r2))
             return false;
-        return _emit_bc(blk, woort_OpCode_CHKDIVILR(r1, r2));
+        return _emit_bc(blk, _woort_OpCode_CHKDIVILR(r1, r2));
     }
 
     /* ============ 整数比较 ============ */
     case WOORT_IROP_KIND_LTI:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LTI);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LTI);
 
     case WOORT_IROP_KIND_GTI:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_GTI);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_GTI);
 
     case WOORT_IROP_KIND_LEI:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LEI);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LEI);
 
     case WOORT_IROP_KIND_GEI:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_GEI);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_GEI);
 
     case WOORT_IROP_KIND_EQI:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_EQI);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_EQI);
 
     case WOORT_IROP_KIND_NEI:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_NEI);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_NEI);
 
         /* ============ 实数算术 ============ */
     case WOORT_IROP_KIND_ADDR:
-        _EMIT_BINOP_COMMUTATIVE(blk, op, c, woort_OpCode_ADDR, woort_OpCode_CADDR);
+        _EMIT_BINOP_COMMUTATIVE(blk, op, c, _woort_OpCode_ADDR, _woort_OpCode_CADDR);
 
     case WOORT_IROP_KIND_SUBR:
-        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, woort_OpCode_SUBR, woort_OpCode_CSUBR);
+        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, _woort_OpCode_SUBR, _woort_OpCode_CSUBR);
 
     case WOORT_IROP_KIND_MULR:
-        _EMIT_BINOP_COMMUTATIVE(blk, op, c, woort_OpCode_MULR, woort_OpCode_CMULR);
+        _EMIT_BINOP_COMMUTATIVE(blk, op, c, _woort_OpCode_MULR, _woort_OpCode_CMULR);
 
     case WOORT_IROP_KIND_DIVR:
-        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, woort_OpCode_DIVR, woort_OpCode_CDIVR);
+        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, _woort_OpCode_DIVR, _woort_OpCode_CDIVR);
 
     case WOORT_IROP_KIND_MODR:
-        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, woort_OpCode_MODR, woort_OpCode_CMODR);
+        _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, _woort_OpCode_MODR, _woort_OpCode_CMODR);
 
     case WOORT_IROP_KIND_NEGR:
     {
@@ -1111,24 +1111,24 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -128, &r))
             return false;
         const int16_t w = _get_store_s16(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_NEGR(r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_NEGR(r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
 
     /* ============ 实数比较 ============ */
     case WOORT_IROP_KIND_LTR:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LTR);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LTR);
     case WOORT_IROP_KIND_GTR:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_GTR);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_GTR);
     case WOORT_IROP_KIND_LER:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LER);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LER);
     case WOORT_IROP_KIND_GER:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_GER);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_GER);
     case WOORT_IROP_KIND_EQR:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_EQR);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_EQR);
     case WOORT_IROP_KIND_NER:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_NER);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_NER);
 
         /* ============ 字符串 ============ */
     case WOORT_IROP_KIND_ADDS:
@@ -1149,14 +1149,14 @@ _handle_call_result:
                 int8_t r;
                 if (!_load_to_s8(blk, op->m_src[1], -128, &r))
                     return false;
-                return _emit_bc(blk, woort_OpCode_CADDS(r, (int16_t)wf));
+                return _emit_bc(blk, _woort_OpCode_CADDS(r, (int16_t)wf));
             }
             else if (op->m_dst->m_assigned_stack_offset == op->m_src[1]->m_assigned_stack_offset)
             {
                 int8_t r;
                 if (!_load_to_s8(blk, op->m_src[0], -128, &r))
                     return false;
-                return _emit_bc(blk, woort_OpCode_CVADDS(r, (int16_t)wf));
+                return _emit_bc(blk, _woort_OpCode_CVADDS(r, (int16_t)wf));
             }
         }
         int8_t r1, r2;
@@ -1165,30 +1165,30 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[1], -127, &r2))
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -126);
-        if (!_emit_bc(blk, woort_OpCode_ADDS(r1, r2, w)))
+        if (!_emit_bc(blk, _woort_OpCode_ADDS(r1, r2, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
 
     case WOORT_IROP_KIND_LTS:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LTS);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LTS);
     case WOORT_IROP_KIND_GTS:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_GTS);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_GTS);
     case WOORT_IROP_KIND_LES:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LES);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LES);
     case WOORT_IROP_KIND_GES:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_GES);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_GES);
     case WOORT_IROP_KIND_EQS:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_EQS);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_EQS);
     case WOORT_IROP_KIND_NES:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_NES);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_NES);
 
         /* ============ 逻辑运算 ============ */
     case WOORT_IROP_KIND_LAND:
-        _EMIT_BINOP_COMMUTATIVE(blk, op, c, woort_OpCode_LAND, woort_OpCode_CLAND);
+        _EMIT_BINOP_COMMUTATIVE(blk, op, c, _woort_OpCode_LAND, _woort_OpCode_CLAND);
 
     case WOORT_IROP_KIND_LOR:
-        _EMIT_BINOP_COMMUTATIVE(blk, op, c, woort_OpCode_LOR, woort_OpCode_CLOR);
+        _EMIT_BINOP_COMMUTATIVE(blk, op, c, _woort_OpCode_LOR, _woort_OpCode_CLOR);
 
     case WOORT_IROP_KIND_LNOT:
     {
@@ -1197,23 +1197,23 @@ _handle_call_result:
         if (wf >= INT16_MIN && wf <= INT16_MAX &&
             op->m_dst->m_assigned_stack_offset == op->m_src[0]->m_assigned_stack_offset)
         {
-            return _emit_bc(blk, woort_OpCode_CLNOT((int16_t)wf));
+            return _emit_bc(blk, _woort_OpCode_CLNOT((int16_t)wf));
         }
         int8_t r;
         if (!_load_to_s8(blk, op->m_src[0], -128, &r))
             return false;
         const int16_t w = _get_store_s16(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_LNOT(r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_LNOT(r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
 
     /* ============ 索引加载 ============ */
     case WOORT_IROP_KIND_LDIDVEC:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDVEC);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDVEC);
 
     case WOORT_IROP_KIND_LDIDVECX:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDVECX);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDVECX);
 
     case WOORT_IROP_KIND_LDIDSTRUCT:
     {
@@ -1224,7 +1224,7 @@ _handle_call_result:
             if (!_load_to_s8(blk, op->m_src[0], -128, &r))
                 return false;
             const int8_t w = _get_store_s8(op->m_dst, -127);
-            if (!_emit_bc(blk, woort_OpCode_LDIDSTRUCT((uint8_t)op->m_index, r, w)))
+            if (!_emit_bc(blk, _woort_OpCode_LDIDSTRUCT((uint8_t)op->m_index, r, w)))
                 return false;
             return _apply_store(blk, op->m_dst, w);
         }
@@ -1235,7 +1235,7 @@ _handle_call_result:
             return false;
         const int16_t w = _get_store_s16(op->m_dst, -127);
         const uint32_t slots = ((uint32_t)(uint16_t)r << 16) | (uint16_t)w;
-        if (!_emit_bc_ex32(blk, woort_OpCode_LDIDSTRUCTEXT(op->m_index), slots))
+        if (!_emit_bc_ex32(blk, _woort_OpCode_LDIDSTRUCTEXT(op->m_index), slots))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -1249,7 +1249,7 @@ _handle_call_result:
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -127);
         assert(op->m_index <= WOORT_UINT8_MAX_VAL);
-        if (!_emit_bc(blk, woort_OpCode_LDIDSTBOXI((uint8_t)op->m_index, r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_LDIDSTBOXI((uint8_t)op->m_index, r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -1262,7 +1262,7 @@ _handle_call_result:
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -127);
         assert(op->m_index <= WOORT_UINT8_MAX_VAL);
-        if (!_emit_bc(blk, woort_OpCode_LDIDSTBOXR((uint8_t)op->m_index, r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_LDIDSTBOXR((uint8_t)op->m_index, r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -1275,120 +1275,120 @@ _handle_call_result:
             return false;
         const int8_t w = _get_store_s8(op->m_dst, -127);
         assert(op->m_index <= WOORT_UINT8_MAX_VAL);
-        if (!_emit_bc(blk, woort_OpCode_LDIDSTBOXB((uint8_t)op->m_index, r, w)))
+        if (!_emit_bc(blk, _woort_OpCode_LDIDSTBOXB((uint8_t)op->m_index, r, w)))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
 
     case WOORT_IROP_KIND_LDIDSTRING:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDSTRING);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDSTRING);
 
     case WOORT_IROP_KIND_LDIDDICTI:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDDICTI);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDDICTI);
     case WOORT_IROP_KIND_LDIDDICTR:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDDICTR);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDDICTR);
     case WOORT_IROP_KIND_LDIDDICTB:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDDICTB);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDDICTB);
     case WOORT_IROP_KIND_LDIDDICTX:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDDICTX);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDDICTX);
     case WOORT_IROP_KIND_LDIDDICTIX:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDDICTIX);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDDICTIX);
     case WOORT_IROP_KIND_LDIDDICTRX:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDDICTRX);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDDICTRX);
     case WOORT_IROP_KIND_LDIDDICTBX:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDDICTBX);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDDICTBX);
     case WOORT_IROP_KIND_LDIDDICTXX:
-        _EMIT_BINOP_NO_COMPOUND(blk, op, c, woort_OpCode_LDIDDICTXX);
+        _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDDICTXX);
 
         /* ============ 索引存储 - vec ============ */
     case WOORT_IROP_KIND_SDIDVECI:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDVEC_I);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDVEC_I);
     case WOORT_IROP_KIND_SDIDVECR:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDVEC_R);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDVEC_R);
     case WOORT_IROP_KIND_SDIDVECB:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDVEC_B);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDVEC_B);
     case WOORT_IROP_KIND_SDIDVECX:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDVEC_X);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDVEC_X);
 
         /* ============ 索引存储 - dict (int key) ============ */
     case WOORT_IROP_KIND_SDIDDICTII:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTII);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTII);
     case WOORT_IROP_KIND_SDIDDICTIR:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTIR);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTIR);
     case WOORT_IROP_KIND_SDIDDICTIB:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTIB);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTIB);
     case WOORT_IROP_KIND_SDIDDICTIX:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTIX);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTIX);
 
         /* ============ 索引存储 - dict (real key) ============ */
     case WOORT_IROP_KIND_SDIDDICTRI:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTRI);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTRI);
     case WOORT_IROP_KIND_SDIDDICTRR:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTRR);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTRR);
     case WOORT_IROP_KIND_SDIDDICTRB:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTRB);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTRB);
     case WOORT_IROP_KIND_SDIDDICTRX:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTRX);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTRX);
 
         /* ============ 索引存储 - dict (bool key) ============ */
     case WOORT_IROP_KIND_SDIDDICTBI:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTBI);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTBI);
     case WOORT_IROP_KIND_SDIDDICTBR:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTBR);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTBR);
     case WOORT_IROP_KIND_SDIDDICTBB:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTBB);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTBB);
     case WOORT_IROP_KIND_SDIDDICTBX:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTBX);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTBX);
 
         /* ============ 索引存储 - dict (dynamic key) ============ */
     case WOORT_IROP_KIND_SDIDDICTXI:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTXI);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTXI);
     case WOORT_IROP_KIND_SDIDDICTXR:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTXR);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTXR);
     case WOORT_IROP_KIND_SDIDDICTXB:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTXB);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTXB);
     case WOORT_IROP_KIND_SDIDDICTXX:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDDICTXX);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDDICTXX);
 
         /* ============ 索引存储 - map (int key) ============ */
     case WOORT_IROP_KIND_SDIDMAPII:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPII);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPII);
     case WOORT_IROP_KIND_SDIDMAPIR:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPIR);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPIR);
     case WOORT_IROP_KIND_SDIDMAPIB:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPIB);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPIB);
     case WOORT_IROP_KIND_SDIDMAPIX:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPIX);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPIX);
 
         /* ============ 索引存储 - map (real key) ============ */
     case WOORT_IROP_KIND_SDIDMAPRI:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPRI);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPRI);
     case WOORT_IROP_KIND_SDIDMAPRR:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPRR);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPRR);
     case WOORT_IROP_KIND_SDIDMAPRB:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPRB);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPRB);
     case WOORT_IROP_KIND_SDIDMAPRX:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPRX);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPRX);
 
         /* ============ 索引存储 - map (bool key) ============ */
     case WOORT_IROP_KIND_SDIDMAPBI:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPBI);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPBI);
     case WOORT_IROP_KIND_SDIDMAPBR:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPBR);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPBR);
     case WOORT_IROP_KIND_SDIDMAPBB:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPBB);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPBB);
     case WOORT_IROP_KIND_SDIDMAPBX:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPBX);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPBX);
 
         /* ============ 索引存储 - map (dynamic key) ============ */
     case WOORT_IROP_KIND_SDIDMAPXI:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPXI);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPXI);
     case WOORT_IROP_KIND_SDIDMAPXR:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPXR);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPXR);
     case WOORT_IROP_KIND_SDIDMAPXB:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPXB);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPXB);
     case WOORT_IROP_KIND_SDIDMAPXX:
-        _EMIT_STORE_ID_3SRC_VM(blk, op, c, woort_OpCode_STIDMAPXX);
+        _EMIT_STORE_ID_3SRC_VM(blk, op, c, _woort_OpCode_STIDMAPXX);
 
         /* ============ 索引存储 - struct ============ */
     case WOORT_IROP_KIND_SDIDSTRUCT:
@@ -1400,7 +1400,7 @@ _handle_call_result:
             if (!_load_to_s8(blk, op->m_src[0], -128, &r1) ||
                 !_load_to_s8(blk, op->m_src[1], -127, &r2))
                 return false;
-            return _emit_bc(blk, woort_OpCode_STIDSTRUCT((uint16_t)op->m_index, r1, r2));
+            return _emit_bc(blk, _woort_OpCode_STIDSTRUCT((uint16_t)op->m_index, r1, r2));
         }
 
         assert(op->m_index <= WOORT_UINT24_MAX_VAL);
@@ -1409,7 +1409,7 @@ _handle_call_result:
             !_load_to_s16(blk, op->m_src[1], -127, &r2))
             return false;
         const uint32_t slots = ((uint32_t)(uint16_t)r1 << 16) | (uint16_t)r2;
-        return _emit_bc_ex32(blk, woort_OpCode_STIDSTRUCTEXT(op->m_index), slots);
+        return _emit_bc_ex32(blk, _woort_OpCode_STIDSTRUCTEXT(op->m_index), slots);
     }
 
     /* ============ 解包 ============ */
@@ -1420,7 +1420,7 @@ _handle_call_result:
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_UNPACKVEC((uint8_t)op->m_count, r));
+        return _emit_bc(blk, _woort_OpCode_UNPACKVEC((uint8_t)op->m_count, r));
     }
 
     case WOORT_IROP_KIND_UNPACKVECX:
@@ -1430,7 +1430,7 @@ _handle_call_result:
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_UNPACKVECX((uint8_t)op->m_count, r));
+        return _emit_bc(blk, _woort_OpCode_UNPACKVECX((uint8_t)op->m_count, r));
     }
 
     case WOORT_IROP_KIND_UNPACKVECALL:
@@ -1442,7 +1442,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -128, &vec_r))
             return false;
         const int8_t dst_r = _get_store_s8(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_UNPACKVECALL((uint8_t)op->m_count, vec_r, dst_r)))
+        if (!_emit_bc(blk, _woort_OpCode_UNPACKVECALL((uint8_t)op->m_count, vec_r, dst_r)))
             return false;
         return _apply_store(blk, op->m_dst, dst_r);
     }
@@ -1456,7 +1456,7 @@ _handle_call_result:
         if (!_load_to_s8(blk, op->m_src[0], -128, &vec_r))
             return false;
         const int8_t dst_r = _get_store_s8(op->m_dst, -127);
-        if (!_emit_bc(blk, woort_OpCode_UNPACKVECXALL((uint8_t)op->m_count, vec_r, dst_r)))
+        if (!_emit_bc(blk, _woort_OpCode_UNPACKVECXALL((uint8_t)op->m_count, vec_r, dst_r)))
             return false;
         return _apply_store(blk, op->m_dst, dst_r);
     }
@@ -1469,7 +1469,7 @@ _handle_call_result:
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
         assert(op->m_index <= WOORT_UINT8_MAX_VAL);
-        return _emit_bc(blk, woort_OpCode_PUSHIDSTRUCT((uint8_t)op->m_index, r));
+        return _emit_bc(blk, _woort_OpCode_PUSHIDSTRUCT((uint8_t)op->m_index, r));
     }
 
     case WOORT_IROP_KIND_PUSHIDSTBOXI:
@@ -1479,7 +1479,7 @@ _handle_call_result:
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
         assert(op->m_index <= WOORT_UINT8_MAX_VAL);
-        return _emit_bc(blk, woort_OpCode_PUSHIDSTBOXI((uint8_t)op->m_index, r));
+        return _emit_bc(blk, _woort_OpCode_PUSHIDSTBOXI((uint8_t)op->m_index, r));
     }
     case WOORT_IROP_KIND_PUSHIDSTBOXR:
     {
@@ -1488,7 +1488,7 @@ _handle_call_result:
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
         assert(op->m_index <= WOORT_UINT8_MAX_VAL);
-        return _emit_bc(blk, woort_OpCode_PUSHIDSTBOXR((uint8_t)op->m_index, r));
+        return _emit_bc(blk, _woort_OpCode_PUSHIDSTBOXR((uint8_t)op->m_index, r));
     }
     case WOORT_IROP_KIND_PUSHIDSTBOXB:
     {
@@ -1497,7 +1497,7 @@ _handle_call_result:
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
         assert(op->m_index <= WOORT_UINT8_MAX_VAL);
-        return _emit_bc(blk, woort_OpCode_PUSHIDSTBOXB((uint8_t)op->m_index, r));
+        return _emit_bc(blk, _woort_OpCode_PUSHIDSTBOXB((uint8_t)op->m_index, r));
     }
 
     /* ============ 返回 ============ */
@@ -1513,27 +1513,27 @@ _handle_call_result:
         {
             uint32_t cidx = op->m_src[0]->m_const_idx;
             if (cidx <= WOORT_UINT24_MAX_VAL)
-                return _emit_bc(blk, woort_OpCode_RETVC(cidx));
+                return _emit_bc(blk, _woort_OpCode_RETVC(cidx));
 
             /*
              * 超出 24-bit 范围，回退到 RETVS。
              * 注意：Phase 3b 对 RET 类指令做了 cidx <= U24 的门控，
              * 正常不会走到此处，保留作为防御性回退。
              */
-            if (!_emit_bc_ex32(blk, woort_OpCode_LOADEX(-128), cidx))
+            if (!_emit_bc_ex32(blk, _woort_OpCode_LOADEX(-128), cidx))
                 return false;
 
             r = -128;
         }
         else if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_RETVS(r));
+        return _emit_bc(blk, _woort_OpCode_RETVS(r));
     }
 
     case WOORT_IROP_KIND_RET_VOID:
     {
         (void)c;
-        return _emit_bc(blk, woort_OpCode_RET());
+        return _emit_bc(blk, _woort_OpCode_RET());
     }
 
     /* ============ 原子操作 ============ */
@@ -1545,7 +1545,7 @@ _handle_call_result:
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc_ex32(blk, woort_OpCode_ASTORE(r), storage);
+        return _emit_bc_ex32(blk, _woort_OpCode_ASTORE(r), storage);
     }
 
     case WOORT_IROP_KIND_ALOAD:
@@ -1554,7 +1554,7 @@ _handle_call_result:
         const uint32_t storage = op->m_static_index + c->m_constant_alloc_count;
 
         const int16_t w = _get_store_s16(op->m_dst, -128);
-        if (!_emit_bc_ex32(blk, woort_OpCode_ALOAD(w), storage))
+        if (!_emit_bc_ex32(blk, _woort_OpCode_ALOAD(w), storage))
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
@@ -1574,7 +1574,7 @@ _handle_call_result:
         int16_t expected;
         if (!_load_to_s16(blk, op->m_dst, -127, &expected))
             return false;
-        if (!_emit_bc_ex32(blk, woort_OpCode_CAS(desired, expected), storage))
+        if (!_emit_bc_ex32(blk, _woort_OpCode_CAS(desired, expected), storage))
             return false;
         return _apply_store(blk, op->m_dst, expected);
     }
@@ -1584,7 +1584,7 @@ _handle_call_result:
     {
         assert(op->m_dst != NULL);
         const int16_t w16 = _get_store_s16(op->m_dst, -128);
-        if (!_emit_bc(blk, woort_OpCode_PACKARG((uint16_t)op->m_packarg_count, (uint16_t)w16)))
+        if (!_emit_bc(blk, _woort_OpCode_PACKARG((uint16_t)op->m_packarg_count, (uint16_t)w16)))
             return false;
         return _apply_store(blk, op->m_dst, w16);
     }
@@ -1600,7 +1600,7 @@ _handle_call_result:
         patch.m_src0_off = 0;
         patch.m_src1_off = 0;
 
-        if (!_emit_bc(blk, woort_OpCode_JFWD(0)))
+        if (!_emit_bc(blk, _woort_OpCode_JFWD(0)))
             return false;
         return _woort_vector_push_back(jump_patches, 1, &patch);
     }
@@ -1620,7 +1620,7 @@ _handle_call_result:
         patch.m_src0_off = cond;
         patch.m_src1_off = 0;
 
-        if (!_emit_bc(blk, woort_OpCode_JFWDNZ(cond, 0)))
+        if (!_emit_bc(blk, _woort_OpCode_JFWDNZ(cond, 0)))
             return false;
         return _woort_vector_push_back(jump_patches, 1, &patch);
     }
@@ -1640,7 +1640,7 @@ _handle_call_result:
         patch.m_src0_off = cond;
         patch.m_src1_off = 0;
 
-        if (!_emit_bc(blk, woort_OpCode_JFWDZ(cond, 0)))
+        if (!_emit_bc(blk, _woort_OpCode_JFWDZ(cond, 0)))
             return false;
         return _woort_vector_push_back(jump_patches, 1, &patch);
     }
@@ -1696,16 +1696,16 @@ _handle_call_result:
         switch (emit_kind)
         {
         case WOORT_IROP_KIND_JCC_LT:
-            placeholder = woort_OpCode_JFWDLT(a, b_val, 0);
+            placeholder = _woort_OpCode_JFWDLT(a, b_val, 0);
             break;
         case WOORT_IROP_KIND_JCC_LE:
-            placeholder = woort_OpCode_JFWDEL(a, b_val, 0);
+            placeholder = _woort_OpCode_JFWDEL(a, b_val, 0);
             break;
         case WOORT_IROP_KIND_JCC_EQ:
-            placeholder = woort_OpCode_JFWDEQ(a, b_val, 0);
+            placeholder = _woort_OpCode_JFWDEQ(a, b_val, 0);
             break;
         case WOORT_IROP_KIND_JCC_NE:
-            placeholder = woort_OpCode_JFWDNEQ(a, b_val, 0);
+            placeholder = _woort_OpCode_JFWDNEQ(a, b_val, 0);
             break;
         default:
             assert(false && "Unreachable");
@@ -1731,7 +1731,7 @@ _handle_call_result:
 
         const uint32_t storage = op->m_jifinited_static + c->m_constant_alloc_count;
 
-        if (!_emit_bc_ex32(blk, woort_OpCode_JIFINITED(0), storage))
+        if (!_emit_bc_ex32(blk, _woort_OpCode_JIFINITED(0), storage))
             return false;
         return _woort_vector_push_back(jump_patches, 1, &patch);
     }
@@ -1740,7 +1740,7 @@ _handle_call_result:
     case WOORT_IROP_KIND_DEBUGTRAP:
     {
         (void)c;
-        return _emit_bc(blk, woort_OpCode_DEBUGTRAP());
+        return _emit_bc(blk, _woort_OpCode_DEBUGTRAP());
     }
 
     case WOORT_IROP_KIND_PANIC:
@@ -1751,7 +1751,7 @@ _handle_call_result:
         {
             uint32_t cidx = op->m_src[0]->m_const_idx;
             if (cidx <= WOORT_UINT24_MAX_VAL)
-                return _emit_bc(blk, woort_OpCode_PANICC(cidx));
+                return _emit_bc(blk, _woort_OpCode_PANICC(cidx));
 
             /*
              * Phase 3b 对 PANIC 类指令做了 cidx <= U24 的门控，
@@ -1763,7 +1763,7 @@ _handle_call_result:
         int16_t r;
         if (!_load_to_s16(blk, op->m_src[0], -128, &r))
             return false;
-        return _emit_bc(blk, woort_OpCode_PANICS(r));
+        return _emit_bc(blk, _woort_OpCode_PANICS(r));
     }
 
     default:
@@ -1927,15 +1927,15 @@ WOORT_NODISCARD static bool _patch_jumps(
                 /* 无条件跳转：绝对地址 */
                 assert(target_addr <= WOORT_UINT26_MAX_VAL);
                 if (target_addr <= source_addr)
-                    *bc_ptr = woort_OpCode_JBCK(target_addr);
+                    *bc_ptr = _woort_OpCode_JBCK(target_addr);
                 else
-                    *bc_ptr = woort_OpCode_JFWD(target_addr);
+                    *bc_ptr = _woort_OpCode_JFWD(target_addr);
             }
             else if (patch->m_kind == WOORT_IROP_KIND_JIFINITED)
             {
                 /* JIFINITED：绝对地址（2 字指令，bc_ptr 指向第一字） */
                 assert(target_addr <= WOORT_UINT26_MAX_VAL);
-                *bc_ptr = woort_OpCode_JIFINITED(target_addr);
+                *bc_ptr = _woort_OpCode_JIFINITED(target_addr);
             }
             else if (patch->m_kind == WOORT_IROP_KIND_JCC ||
                 patch->m_kind == WOORT_IROP_KIND_JCCZ)
@@ -1953,11 +1953,11 @@ WOORT_NODISCARD static bool _patch_jumps(
                      * 反转条件: NZ <-> Z
                      */
                     uint32_t inv_m2 = (patch->m_kind == WOORT_IROP_KIND_JCC) ? 1u : 0u;
-                    *bc_ptr = woort_OpcodeFormal_OP6_M2_A8_BC16_cons(
+                    *bc_ptr = _woort_OpcodeFormal_OP6_M2_A8_BC16_cons(
                         WOORT_OPCODE_JFWDCND, inv_m2, (uint8_t)(int8_t)patch->m_src0_off, 2);
 
                     /* 在 bc_idx + 1 处插入无条件跳转 */
-                    woort_Bytecode uncond = woort_OpCode_JFWD(0);
+                    woort_Bytecode uncond = _woort_OpCode_JFWD(0);
                     size_t insert_pos = patch->m_bc_idx + 1;
 
                     /* 扩容并后移 */
@@ -2003,16 +2003,16 @@ WOORT_NODISCARD static bool _patch_jumps(
                     if (is_forward)
                     {
                         if (patch->m_kind == WOORT_IROP_KIND_JCC)
-                            *bc_ptr = woort_OpCode_JFWDNZ((int8_t)patch->m_src0_off, (uint16_t)rel_offset);
+                            *bc_ptr = _woort_OpCode_JFWDNZ((int8_t)patch->m_src0_off, (uint16_t)rel_offset);
                         else
-                            *bc_ptr = woort_OpCode_JFWDZ((int8_t)patch->m_src0_off, (uint16_t)rel_offset);
+                            *bc_ptr = _woort_OpCode_JFWDZ((int8_t)patch->m_src0_off, (uint16_t)rel_offset);
                     }
                     else
                     {
                         if (patch->m_kind == WOORT_IROP_KIND_JCC)
-                            *bc_ptr = woort_OpCode_JBCKNZ((int8_t)patch->m_src0_off, (uint16_t)rel_offset);
+                            *bc_ptr = _woort_OpCode_JBCKNZ((int8_t)patch->m_src0_off, (uint16_t)rel_offset);
                         else
-                            *bc_ptr = woort_OpCode_JBCKZ((int8_t)patch->m_src0_off, (uint16_t)rel_offset);
+                            *bc_ptr = _woort_OpCode_JBCKZ((int8_t)patch->m_src0_off, (uint16_t)rel_offset);
                     }
                 }
             }
@@ -2039,16 +2039,16 @@ WOORT_NODISCARD static bool _patch_jumps(
                     switch (patch->m_kind)
                     {
                     case WOORT_IROP_KIND_JCC_LT:
-                        inv_code = woort_OpCode_JFWDEG(a_s8, b_s8, 2);
+                        inv_code = _woort_OpCode_JFWDEG(a_s8, b_s8, 2);
                         break;
                     case WOORT_IROP_KIND_JCC_LE:
-                        inv_code = woort_OpCode_JFWDGT(a_s8, b_s8, 2);
+                        inv_code = _woort_OpCode_JFWDGT(a_s8, b_s8, 2);
                         break;
                     case WOORT_IROP_KIND_JCC_EQ:
-                        inv_code = woort_OpCode_JFWDNEQ(a_s8, b_s8, 2);
+                        inv_code = _woort_OpCode_JFWDNEQ(a_s8, b_s8, 2);
                         break;
                     case WOORT_IROP_KIND_JCC_NE:
-                        inv_code = woort_OpCode_JFWDEQ(a_s8, b_s8, 2);
+                        inv_code = _woort_OpCode_JFWDEQ(a_s8, b_s8, 2);
                         break;
                     default:
                         assert(false && "Unreachable comparison kind");
@@ -2059,7 +2059,7 @@ WOORT_NODISCARD static bool _patch_jumps(
                     *bc_ptr = inv_code;
 
                     /* 插入无条件跳转 */
-                    woort_Bytecode uncond = woort_OpCode_JFWD(0);
+                    woort_Bytecode uncond = _woort_OpCode_JFWD(0);
                     size_t insert_pos = patch->m_bc_idx + 1;
 
                     woort_Bytecode placeholder = 0;
@@ -2109,16 +2109,16 @@ WOORT_NODISCARD static bool _patch_jumps(
                         switch (patch->m_kind)
                         {
                         case WOORT_IROP_KIND_JCC_LT:
-                            *bc_ptr = woort_OpCode_JFWDLT(a_s8, b_s8, off8);
+                            *bc_ptr = _woort_OpCode_JFWDLT(a_s8, b_s8, off8);
                             break;
                         case WOORT_IROP_KIND_JCC_LE:
-                            *bc_ptr = woort_OpCode_JFWDEL(a_s8, b_s8, off8);
+                            *bc_ptr = _woort_OpCode_JFWDEL(a_s8, b_s8, off8);
                             break;
                         case WOORT_IROP_KIND_JCC_EQ:
-                            *bc_ptr = woort_OpCode_JFWDEQ(a_s8, b_s8, off8);
+                            *bc_ptr = _woort_OpCode_JFWDEQ(a_s8, b_s8, off8);
                             break;
                         case WOORT_IROP_KIND_JCC_NE:
-                            *bc_ptr = woort_OpCode_JFWDNEQ(a_s8, b_s8, off8);
+                            *bc_ptr = _woort_OpCode_JFWDNEQ(a_s8, b_s8, off8);
                             break;
                         default:
                             assert(false);
@@ -2130,16 +2130,16 @@ WOORT_NODISCARD static bool _patch_jumps(
                         switch (patch->m_kind)
                         {
                         case WOORT_IROP_KIND_JCC_LT:
-                            *bc_ptr = woort_OpCode_JBCKLT(a_s8, b_s8, off8);
+                            *bc_ptr = _woort_OpCode_JBCKLT(a_s8, b_s8, off8);
                             break;
                         case WOORT_IROP_KIND_JCC_LE:
-                            *bc_ptr = woort_OpCode_JBCKEL(a_s8, b_s8, off8);
+                            *bc_ptr = _woort_OpCode_JBCKEL(a_s8, b_s8, off8);
                             break;
                         case WOORT_IROP_KIND_JCC_EQ:
-                            *bc_ptr = woort_OpCode_JBCKEQ(a_s8, b_s8, off8);
+                            *bc_ptr = _woort_OpCode_JBCKEQ(a_s8, b_s8, off8);
                             break;
                         case WOORT_IROP_KIND_JCC_NE:
-                            *bc_ptr = woort_OpCode_JBCKNEQ(a_s8, b_s8, off8);
+                            *bc_ptr = _woort_OpCode_JBCKNEQ(a_s8, b_s8, off8);
                             break;
                         default:
                             assert(false);
@@ -2355,7 +2355,7 @@ WOORT_NODISCARD static bool _compile_function(
          */
         assert(stack_space <= WOORT_UINT24_MAX_VAL);
 
-        woort_Bytecode bc = woort_OpCode_PUSHRCHK((uint32_t)stack_space);
+        woort_Bytecode bc = _woort_OpCode_PUSHRCHK((uint32_t)stack_space);
         if (!_woort_vector_push_back(&c->m_committed_codes, 1, &bc))
             return false;
 
@@ -2400,7 +2400,7 @@ WOORT_NODISCARD static bool _compile_function(
             for (uint32_t j = 0; j < relocate_count; ++j)
             {
                 /* [SB + bc16(尾接槽)] = [SB + a8(窗口槽)] */
-                const woort_Bytecode mv = woort_OpCode_MOVST(
+                const woort_Bytecode mv = _woort_OpCode_MOVST(
                     (int8_t)(-(126 + (int32_t)j)),
                     (int16_t)(tail_base - (int32_t)j));
 
