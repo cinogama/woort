@@ -53,9 +53,59 @@ typedef enum woort_atomic_MemoryOrder
 #elif defined(WOORT_COMPILER_GCC_COMPAT)
     /* GCC or Clang */
 #   define WOORT_ATOMIC_GCC 1
+
+    /*
+     * The _explicit operations hand woort_atomic_MemoryOrder to the __atomic
+     * builtins unchanged, so its values must match the __ATOMIC_* models.
+     * The builtins need the order as a constant expression: GCC treats a
+     * non-constant order as seq_cst, so the order must not be routed through
+     * a conversion function.
+     */
+    _Static_assert(WOORT_ATOMIC_MEMORY_ORDER_RELAXED == __ATOMIC_RELAXED, "memory order mismatch");
+    _Static_assert(WOORT_ATOMIC_MEMORY_ORDER_CONSUME == __ATOMIC_CONSUME, "memory order mismatch");
+    _Static_assert(WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE == __ATOMIC_ACQUIRE, "memory order mismatch");
+    _Static_assert(WOORT_ATOMIC_MEMORY_ORDER_RELEASE == __ATOMIC_RELEASE, "memory order mismatch");
+    _Static_assert(WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL == __ATOMIC_ACQ_REL, "memory order mismatch");
+    _Static_assert(WOORT_ATOMIC_MEMORY_ORDER_SEQ_CST == __ATOMIC_SEQ_CST, "memory order mismatch");
+
+    /*
+     * The _explicit operations call the type-generic __atomic builtins. These
+     * selectors give them the same type check as the _Generic tables of the
+     * plain operations.
+     */
+#   define WOORT_ATOMIC_GCC_SELECT(obj) \
+    _Generic((obj), \
+        woort_AtomicInt8*:    (obj), \
+        woort_AtomicUInt8*:   (obj), \
+        woort_AtomicInt16*:   (obj), \
+        woort_AtomicUInt16*:  (obj), \
+        woort_AtomicInt32*:   (obj), \
+        woort_AtomicUInt32*:  (obj), \
+        woort_AtomicInt64*:   (obj), \
+        woort_AtomicUInt64*:  (obj), \
+        woort_AtomicPtr*:     (obj))
+
+    /* The fetch operations take no pointer. */
+#   define WOORT_ATOMIC_GCC_SELECT_INT(obj) \
+    _Generic((obj), \
+        woort_AtomicInt8*:    (obj), \
+        woort_AtomicUInt8*:   (obj), \
+        woort_AtomicInt16*:   (obj), \
+        woort_AtomicUInt16*:  (obj), \
+        woort_AtomicInt32*:   (obj), \
+        woort_AtomicUInt32*:  (obj), \
+        woort_AtomicInt64*:   (obj), \
+        woort_AtomicUInt64*:  (obj))
 #else
 #   error "Unsupported compiler for atomic operations fallback"
 #endif
+
+/*
+ * Memory orders of the _explicit operations:
+ * - WOORT_ATOMIC_MSVC: ignored, every _explicit operation is its seq_cst
+ *   counterpart.
+ * - WOORT_ATOMIC_GCC: passed to the __atomic builtins as given.
+ */
 
 /* ============================================================================
  * woort_AtomicFlag and related operations
@@ -275,11 +325,16 @@ static inline void _woort_atomic_store_ptr(woort_AtomicPtr* obj, void* value)
     )(obj, value)
 
 /* woort_atomic_store_explicit with memory order (order is currently ignored for MSVC) */
-#define woort_atomic_store_explicit(obj, value, order) \
+#if defined(WOORT_ATOMIC_GCC)
+#   define woort_atomic_store_explicit(obj, value, order) \
+    __atomic_store_n(WOORT_ATOMIC_GCC_SELECT(obj), (value), (order))
+#else
+#   define woort_atomic_store_explicit(obj, value, order) \
     do { \
         woort_atomic_store(obj, value); \
         (void)(order); \
     } while(0)
+#endif
 
 /* ============================================================================
  * woort_atomic_exchange / woort_atomic_exchange_explicit
@@ -416,8 +471,13 @@ static inline void* _woort_atomic_exchange_ptr(woort_AtomicPtr* obj, void* value
     )(obj, value)
 
 /* woort_atomic_exchange_explicit with memory order */
-#define woort_atomic_exchange_explicit(obj, value, order) \
+#if defined(WOORT_ATOMIC_GCC)
+#   define woort_atomic_exchange_explicit(obj, value, order) \
+    __atomic_exchange_n(WOORT_ATOMIC_GCC_SELECT(obj), (value), (order))
+#else
+#   define woort_atomic_exchange_explicit(obj, value, order) \
     (woort_atomic_exchange(obj, value))
+#endif
 
 /* ============================================================================
  * woort_atomic_load / woort_atomic_load_explicit
@@ -531,7 +591,9 @@ static inline void* _woort_atomic_load_ptr(woort_AtomicPtr* obj)
 
 #endif /* WOORT_ATOMIC_MSVC / WOORT_ATOMIC_GCC */
 
-/* Generic macro for woort_atomic_load (without explicit memory order) */
+/* Generic macro for woort_atomic_load (without explicit memory order).
+ * Unlike atomic_load it takes no const pointers: the MSVC loads are
+ * read-modify-write operations that need a writable object. */
 #define woort_atomic_load(obj) \
     _Generic((obj), \
         woort_AtomicInt8*:    _woort_atomic_load_int8, \
@@ -546,8 +608,13 @@ static inline void* _woort_atomic_load_ptr(woort_AtomicPtr* obj)
     )(obj)
 
 /* woort_atomic_load_explicit with memory order */
-#define woort_atomic_load_explicit(obj, order) \
+#if defined(WOORT_ATOMIC_GCC)
+#   define woort_atomic_load_explicit(obj, order) \
+    __atomic_load_n(WOORT_ATOMIC_GCC_SELECT(obj), (order))
+#else
+#   define woort_atomic_load_explicit(obj, order) \
     (woort_atomic_load(obj))
+#endif
 
 /* ============================================================================
  * woort_atomic_fetch_add / woort_atomic_fetch_add_explicit
@@ -673,8 +740,13 @@ static inline uint64_t _woort_atomic_fetch_add_uint64(woort_AtomicUInt64* obj, u
     )(obj, value)
 
 /* woort_atomic_fetch_add_explicit with memory order */
-#define woort_atomic_fetch_add_explicit(obj, value, order) \
+#if defined(WOORT_ATOMIC_GCC)
+#   define woort_atomic_fetch_add_explicit(obj, value, order) \
+    __atomic_fetch_add(WOORT_ATOMIC_GCC_SELECT_INT(obj), (value), (order))
+#else
+#   define woort_atomic_fetch_add_explicit(obj, value, order) \
     (woort_atomic_fetch_add(obj, value))
+#endif
 
 /* ============================================================================
  * woort_atomic_fetch_sub / woort_atomic_fetch_sub_explicit
@@ -800,8 +872,13 @@ static inline uint64_t _woort_atomic_fetch_sub_uint64(woort_AtomicUInt64* obj, u
     )(obj, value)
 
 /* woort_atomic_fetch_sub_explicit with memory order */
-#define woort_atomic_fetch_sub_explicit(obj, value, order) \
+#if defined(WOORT_ATOMIC_GCC)
+#   define woort_atomic_fetch_sub_explicit(obj, value, order) \
+    __atomic_fetch_sub(WOORT_ATOMIC_GCC_SELECT_INT(obj), (value), (order))
+#else
+#   define woort_atomic_fetch_sub_explicit(obj, value, order) \
     (woort_atomic_fetch_sub(obj, value))
+#endif
 
 /* ============================================================================
  * woort_atomic_fetch_or / woort_atomic_fetch_or_explicit
@@ -927,8 +1004,13 @@ static inline uint64_t _woort_atomic_fetch_or_uint64(woort_AtomicUInt64* obj, ui
     )(obj, value)
 
 /* woort_atomic_fetch_or_explicit with memory order */
-#define woort_atomic_fetch_or_explicit(obj, value, order) \
+#if defined(WOORT_ATOMIC_GCC)
+#   define woort_atomic_fetch_or_explicit(obj, value, order) \
+    __atomic_fetch_or(WOORT_ATOMIC_GCC_SELECT_INT(obj), (value), (order))
+#else
+#   define woort_atomic_fetch_or_explicit(obj, value, order) \
     (woort_atomic_fetch_or(obj, value))
+#endif
 
 /* ============================================================================
  * woort_atomic_fetch_xor / woort_atomic_fetch_xor_explicit
@@ -1054,8 +1136,13 @@ static inline uint64_t _woort_atomic_fetch_xor_uint64(woort_AtomicUInt64* obj, u
     )(obj, value)
 
 /* woort_atomic_fetch_xor_explicit with memory order */
-#define woort_atomic_fetch_xor_explicit(obj, value, order) \
+#if defined(WOORT_ATOMIC_GCC)
+#   define woort_atomic_fetch_xor_explicit(obj, value, order) \
+    __atomic_fetch_xor(WOORT_ATOMIC_GCC_SELECT_INT(obj), (value), (order))
+#else
+#   define woort_atomic_fetch_xor_explicit(obj, value, order) \
     (woort_atomic_fetch_xor(obj, value))
+#endif
 
 /* ============================================================================
  * woort_atomic_fetch_and / woort_atomic_fetch_and_explicit
@@ -1181,8 +1268,13 @@ static inline uint64_t _woort_atomic_fetch_and_uint64(woort_AtomicUInt64* obj, u
     )(obj, value)
 
 /* woort_atomic_fetch_and_explicit with memory order */
-#define woort_atomic_fetch_and_explicit(obj, value, order) \
+#if defined(WOORT_ATOMIC_GCC)
+#   define woort_atomic_fetch_and_explicit(obj, value, order) \
+    __atomic_fetch_and(WOORT_ATOMIC_GCC_SELECT_INT(obj), (value), (order))
+#else
+#   define woort_atomic_fetch_and_explicit(obj, value, order) \
     (woort_atomic_fetch_and(obj, value))
+#endif
 
 /* ============================================================================
  * woort_atomic_compare_exchange_strong / weak
@@ -1362,8 +1454,13 @@ static inline int _woort_atomic_compare_exchange_strong_ptr(woort_AtomicPtr* obj
     )(obj, expected, desired)
 
 /* woort_atomic_compare_exchange_strong_explicit with memory order */
-#define woort_atomic_compare_exchange_strong_explicit(obj, expected, desired, success, failure) \
+#if defined(WOORT_ATOMIC_GCC)
+#   define woort_atomic_compare_exchange_strong_explicit(obj, expected, desired, success, failure) \
+    __atomic_compare_exchange_n(WOORT_ATOMIC_GCC_SELECT(obj), (expected), (desired), 0, (success), (failure))
+#else
+#   define woort_atomic_compare_exchange_strong_explicit(obj, expected, desired, success, failure) \
     (woort_atomic_compare_exchange_strong(obj, expected, desired))
+#endif
 
 /* ============================================================================
  * woort_atomic_compare_exchange_weak
@@ -1447,8 +1544,13 @@ static inline int _woort_atomic_compare_exchange_weak_ptr(woort_AtomicPtr* obj, 
     )(obj, expected, desired)
 
 /* woort_atomic_compare_exchange_weak_explicit with memory order */
-#define woort_atomic_compare_exchange_weak_explicit(obj, expected, desired, success, failure) \
+#if defined(WOORT_ATOMIC_GCC)
+#   define woort_atomic_compare_exchange_weak_explicit(obj, expected, desired, success, failure) \
+    __atomic_compare_exchange_n(WOORT_ATOMIC_GCC_SELECT(obj), (expected), (desired), 1, (success), (failure))
+#else
+#   define woort_atomic_compare_exchange_weak_explicit(obj, expected, desired, success, failure) \
     (woort_atomic_compare_exchange_weak(obj, expected, desired))
+#endif
 
 /* ============================================================================
  * _woort_atomic_thread_fence / _woort_atomic_signal_fence

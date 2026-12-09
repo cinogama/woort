@@ -4185,8 +4185,10 @@ WOORT_NODISCARD bool _woort_VMRuntime_request_set(
 WOORT_NODISCARD bool _woort_VMRuntime_request_check(
     const woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
 {
+    /* NOTE: 这里显式去掉 const——atomic 泛型宏对 const 限定的原子指针没有兼容分支，
+       未启用 /experimental:c11atomics 的编译单元（如 IntelliSense）会在此报错。 */
     return 0 != (check_mask & woort_atomic_load_explicit(
-        &vm->m_check_request_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE));
+        (woort_AtomicUInt32*)&vm->m_check_request_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE));
 }
 
 WOORT_NODISCARD bool _woort_VMRuntime_request_accept(
