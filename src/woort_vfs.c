@@ -96,7 +96,7 @@ entry is unreachable and freeing without the lock is safe.
 static void _vfs_entry_unref(woort_VFSEntry* entry)
 {
     assert(entry != NULL);
-    uint64_t old = woort_atomic_fetch_sub(&entry->m_refcount, 1);
+    uint64_t old = _woort_atomic_fetch_sub(&entry->m_refcount, 1);
     if (old == 1)
         _vfs_entry_free(entry);
 }
@@ -166,7 +166,7 @@ WOORT_NODISCARD bool woort_vfs_create(
 
     entry->m_data_length = length;
     entry->m_enable_modify = enable_modify;
-    woort_atomic_init(&entry->m_refcount, 1);   /* registry reference */
+    _woort_atomic_init(&entry->m_refcount, 1);   /* registry reference */
 
     woort_hashmap_Result result = _woort_hashmap_insert(
         &g_vfs_entries, &entry->m_filepath, &entry);
@@ -257,7 +257,7 @@ WOORT_NODISCARD static bool _vfs_open(
     a concurrent woort_vfs_remove / woort_vfs_create cannot free the
     entry between the lookup and the increment.
     */
-    woort_atomic_fetch_add(&entry->m_refcount, 1);
+    _woort_atomic_fetch_add(&entry->m_refcount, 1);
     *out_vfsentry = entry;
 
     _woort_rwspinlock_read_unlock(&g_vfs_lock);

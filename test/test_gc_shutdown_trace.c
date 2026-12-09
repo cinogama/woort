@@ -212,14 +212,14 @@ woort_api park_until_dumped(void)
 {
     woort_VMRuntime* const vm = woort_VMRuntime_current();
 
-    (void)woort_atomic_fetch_add_explicit(
+    (void)_woort_atomic_fetch_add_explicit(
         &g_parked_count, 1, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
 
     bool released = false;
     uint32_t waited_ms = 0;
     while (!released)
     {
-        const uint32_t mask = woort_atomic_load_explicit(
+        const uint32_t mask = _woort_atomic_load_explicit(
             &vm->m_check_request_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
         if ((mask & WOORT_VMRUNTIME_CHECK_REQUEST_GC_MARK_FINISHED) != 0
@@ -238,7 +238,7 @@ woort_api park_until_dumped(void)
         }
 
         if (released
-            || woort_atomic_load_explicit(
+            || _woort_atomic_load_explicit(
                 &g_give_up, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) != 0
             || waited_ms >= WAIT_TIMEOUT_MS)
             break;
@@ -248,7 +248,7 @@ woort_api park_until_dumped(void)
     }
 
     if (!released)
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &g_park_unreleased, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
     return woort_ret_int(0);
@@ -284,7 +284,7 @@ static void vm_thread_entry(void* user_data)
 static uint32_t wait_all_parked(void)
 {
     uint32_t waited_ms = 0;
-    while (woort_atomic_load_explicit(
+    while (_woort_atomic_load_explicit(
                &g_parked_count, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) < VM_COUNT
         && waited_ms < WAIT_TIMEOUT_MS)
     {
@@ -292,7 +292,7 @@ static uint32_t wait_all_parked(void)
         ++waited_ms;
     }
 
-    return (uint32_t)woort_atomic_load_explicit(
+    return (uint32_t)_woort_atomic_load_explicit(
         &g_parked_count, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 }
 
@@ -454,7 +454,7 @@ int main(int argc, char** argv)
     const uint32_t parked = wait_all_parked();
     CHECK(parked == VM_COUNT); /* 清单里的 VM 数、各 VM 的调用栈都以全部停住为准 */
     if (parked != VM_COUNT)
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &g_give_up, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
     /* ===== 关机并捕获标准错误 ===== */
@@ -468,7 +468,7 @@ int main(int argc, char** argv)
         printf("vm %" PRIuPTR ": status=%d\n", i, (int)g_status[i]);
     }
 
-    CHECK(woort_atomic_load_explicit(
+    CHECK(_woort_atomic_load_explicit(
         &g_park_unreleased, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) == 0);
 
     /* 清单原样打印，便于直接运行时查看实际版式 */

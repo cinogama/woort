@@ -83,7 +83,7 @@ WOORT_NODISCARD static bool _mem_shutdown_te_callback(
 
 WOORT_NODISCARD bool _woort_mem_global_context_init(size_t reserved_chunk_size)
 {
-    assert(NULL == woort_atomic_load_explicit(
+    assert(NULL == _woort_atomic_load_explicit(
         &g_woort_mem_global_context.m_all_page_list,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
 
@@ -126,7 +126,7 @@ void _woort_mem_global_context_deinit(void)
     _woort_mem_gpc_deinit(&g_woort_mem_global_context.m_gpc);
     _woort_mem_chunk_deinit(&g_woort_mem_global_context.m_chunk);
 
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &g_woort_mem_global_context.m_all_page_list,
         NULL,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
@@ -140,11 +140,11 @@ void _woort_mem_global_context_deinit(void)
 void _woort_mem_global_context_add_new_page_into_chain(
     woort_mem_PageHead* page)
 {
-    assert(woort_atomic_load_explicit(
+    assert(_woort_atomic_load_explicit(
         &page->m_page_just_allocated,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
 
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &page->m_page_just_allocated,
         false,
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
@@ -155,13 +155,13 @@ void _woort_mem_global_context_add_new_page_into_chain(
 void _woort_mem_global_context_add_page_back_to_into_chain(
     woort_mem_PageHead* page)
 {
-    void* expected = woort_atomic_load_explicit(
+    void* expected = _woort_atomic_load_explicit(
         &g_woort_mem_global_context.m_all_page_list,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
     page->m_next_page = (woort_mem_PageHead*)expected;
 
-    while (!woort_atomic_compare_exchange_weak_explicit(
+    while (!_woort_atomic_compare_exchange_weak_explicit(
         &g_woort_mem_global_context.m_all_page_list,
         &expected,
         page,

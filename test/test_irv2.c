@@ -1042,7 +1042,7 @@ static uint64_t g_gc_cycles_before;
 
 static uint64_t _gc_cycles(void)
 {
-    return woort_atomic_load_explicit(&g_woort_mem_gc->m_gc_cycle_count, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+    return _woort_atomic_load_explicit(&g_woort_mem_gc->m_gc_cycle_count, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 }
 
 /* 原生函数 touch：x 是 10000 的倍数时回收一轮（等到这一轮结束），原样返回 x */

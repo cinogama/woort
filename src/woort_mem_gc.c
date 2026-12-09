@@ -110,7 +110,7 @@ WOORT_NODISCARD static bool _mem_gc_wait_for_worker_launch_or_shutdown(
 {
     _woort_mutex_lock(self->m_gc_worker_threshold_mx);
     while (expected_state != self->m_gc_worker_threshold_launch_state
-        && !woort_atomic_load_explicit(
+        && !_woort_atomic_load_explicit(
             &self->m_worker_shutdown,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
     {
@@ -120,7 +120,7 @@ WOORT_NODISCARD static bool _mem_gc_wait_for_worker_launch_or_shutdown(
     }
     _woort_mutex_unlock(self->m_gc_worker_threshold_mx);
 
-    return !woort_atomic_load_explicit(
+    return !_woort_atomic_load_explicit(
         &self->m_worker_shutdown,
         WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 }
@@ -170,7 +170,7 @@ void _woort_mem_gc_mark_root_unit_to_gray(
     woort_mem_GC* self, woort_mem_UnitHead* unit_head)
 {
     uint8_t expected = WOORT_MEM_UNIT_LIFE_UNMARKED;
-    if (woort_atomic_compare_exchange_strong_explicit(
+    if (_woort_atomic_compare_exchange_strong_explicit(
         &unit_head->m_life, &expected,
         WOORT_MEM_UNIT_LIFE_SELF_MARKED,
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE,
@@ -179,7 +179,7 @@ void _woort_mem_gc_mark_root_unit_to_gray(
         assert(woort_mem_gc_marking_state_flag);
 
         const size_t assigned_worker_id =
-            woort_atomic_fetch_add_explicit(
+            _woort_atomic_fetch_add_explicit(
                 &self->m_gc_assigned_thread_idx,
                 1,
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
@@ -201,7 +201,7 @@ void _woort_mem_gc_mark_root_unit_to_gray(
 WOORT_NODISCARD woort_mem_GCWorker* _woort_mem_gc_fetch_thread_worker(woort_mem_GC* self)
 {
     const size_t assigned_worker_id =
-        woort_atomic_fetch_add_explicit(
+        _woort_atomic_fetch_add_explicit(
             &self->m_gc_assigned_thread_idx,
             1,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
@@ -214,28 +214,28 @@ void _woort_mem_gc_trigger_gc(woort_mem_GC* self, bool async)
 {
     if (async)
     {
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &self->m_force_trigger_gc, true,
             WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
         _woort_condition_variable_signal(self->m_trigger_cv);
     }
     else
     {
-        const size_t prev_count = woort_atomic_load_explicit(
+        const size_t prev_count = _woort_atomic_load_explicit(
             &self->m_gc_cycle_count,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &self->m_force_trigger_gc, true,
             WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
         _woort_condition_variable_signal(self->m_trigger_cv);
 
         _woort_mutex_lock(self->m_trigger_mx);
-        while (woort_atomic_load_explicit(
+        while (_woort_atomic_load_explicit(
             &self->m_gc_cycle_count,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE)
             <= prev_count
-            && !woort_atomic_load_explicit(
+            && !_woort_atomic_load_explicit(
                 &self->m_shutdown,
                 WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
         {
@@ -254,7 +254,7 @@ void _woort_mem_gcworker_mark_unit_to_gray(
     woort_mem_GCWorker* self, woort_mem_UnitHead* unit_head)
 {
     uint8_t expected = WOORT_MEM_UNIT_LIFE_UNMARKED;
-    if (woort_atomic_compare_exchange_strong_explicit(
+    if (_woort_atomic_compare_exchange_strong_explicit(
         &unit_head->m_life, &expected,
         WOORT_MEM_UNIT_LIFE_SELF_MARKED,
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE,
@@ -273,12 +273,12 @@ void _woort_mem_gcworker_mark_unit_to_gray(
             while (!_woort_mem_mpsc_try_enqueue(
                 &self->m_gray_queue, unit_head))
             {
-                if (!woort_atomic_load_explicit(
+                if (!_woort_atomic_load_explicit(
                     &self->m_is_draining,
                     WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
                 {
                     _woort_spinlock_lock(&self->m_local_work_spin_for_root);
-                    if (!woort_atomic_load_explicit(
+                    if (!_woort_atomic_load_explicit(
                         &self->m_is_draining,
                         WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
                     {
@@ -306,7 +306,7 @@ WOORT_NODISCARD static bool _mem_gcworker_check_and_free_unmarked_unit(
     woort_mem_GCWorker* self,
     woort_mem_UnitHead* unit, const woort_mem_PageHead* page_may_null)
 {
-    const uint8_t life = woort_atomic_load_explicit(
+    const uint8_t life = _woort_atomic_load_explicit(
         &unit->m_life, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
     if (life == WOORT_MEM_UNIT_LIFE_RELEASED)
@@ -324,7 +324,7 @@ WOORT_NODISCARD static bool _mem_gcworker_check_and_free_unmarked_unit(
             if (unit->m_attribute & WOORT_MEM_ATTRIB_FREE_CALLBACK)
                 self->m_gc_ctx->m_user_free_callback(unit + 1);
 
-            woort_atomic_store_explicit(
+            _woort_atomic_store_explicit(
                 &unit->m_life,
                 WOORT_MEM_UNIT_LIFE_RELEASED,
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
@@ -344,7 +344,7 @@ WOORT_NODISCARD static bool _mem_gcworker_check_and_free_unmarked_unit(
     if (unit->m_age != 0)
         --unit->m_age;
 
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &unit->m_life,
         WOORT_MEM_UNIT_LIFE_UNMARKED,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
@@ -356,7 +356,7 @@ static void _mem_gcworker_sweep_units_in_page(
     woort_mem_GCWorker* self, woort_mem_PageHead* page)
 {
     bool drop_page = false;
-    assert(!woort_atomic_load_explicit(
+    assert(!_woort_atomic_load_explicit(
         &page->m_page_just_allocated,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
 
@@ -381,7 +381,7 @@ static void _mem_gcworker_sweep_units_in_page(
         bool has_survivor = false, has_free_space = false;
 
         const bool current_running_out =
-            (bool)woort_atomic_load_explicit(
+            (bool)_woort_atomic_load_explicit(
                 &page_alloc_head->m_run_out,
                 WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
@@ -391,7 +391,7 @@ static void _mem_gcworker_sweep_units_in_page(
                 (woort_mem_UnitHead*)(
                     unit_storage + i * unit_size_with_head);
 
-            if (woort_atomic_load_explicit(
+            if (_woort_atomic_load_explicit(
                 &unit->m_life,
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
                 == WOORT_MEM_UNIT_LIFE_RELEASED)
@@ -413,7 +413,7 @@ static void _mem_gcworker_sweep_units_in_page(
                 drop_page = true;
             else
             {
-                woort_atomic_store_explicit(
+                _woort_atomic_store_explicit(
                     &page_alloc_head->m_run_out,
                     0,
                     WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
@@ -484,7 +484,7 @@ static void _mem_gcworker_drain_queue_into_local(
 static void _mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
 {
     _woort_spinlock_lock(&self->m_local_work_spin_for_root);
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &self->m_is_draining, true, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
     _woort_spinlock_unlock(&self->m_local_work_spin_for_root);
 
@@ -495,7 +495,7 @@ static void _mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
 
         if (_woort_vector_size(&self->m_local_work) == 0)
         {
-            woort_atomic_store_explicit(
+            _woort_atomic_store_explicit(
                 &self->m_is_draining,
                 false,
                 WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
@@ -510,7 +510,7 @@ static void _mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
             &self->m_local_work, _woort_vector_size(&self->m_local_work) - 1);
 
         assert(WOORT_MEM_UNIT_LIFE_SELF_MARKED
-            == woort_atomic_load_explicit(
+            == _woort_atomic_load_explicit(
                 &unit->m_life, WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
 
         if (unit->m_attribute & WOORT_MEM_ATTRIB_MARK_CALLBACK)
@@ -527,7 +527,7 @@ static void _mem_gcworker_process_gray_units(woort_mem_GCWorker* self)
                 _woort_mem_mark_fuzzy_unit(p[i]);
         }
 
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &unit->m_life,
             WOORT_MEM_UNIT_LIFE_FULL_MARKED,
             WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
@@ -591,7 +591,7 @@ static void _mem_gcworker_init(
     _woort_mem_mpsc_init(&self->m_gray_queue);
     _woort_spinlock_init(&self->m_local_work_spin_for_root);
     _woort_vector_init(&self->m_local_work, sizeof(woort_mem_UnitHead*));
-    woort_atomic_init(&self->m_is_draining, 0);
+    _woort_atomic_init(&self->m_is_draining, 0);
     (void)_woort_vector_reserve(
         &self->m_local_work, WOORT_MEM_GRAY_QUEUE_CAPACITY);
 
@@ -708,10 +708,10 @@ static void _mem_gc_main_thread_entry(void* user_data)
             {
                 {
                     _woort_mutex_lock(self->m_trigger_mx);
-                    while (!woort_atomic_load_explicit(
+                    while (!_woort_atomic_load_explicit(
                         &self->m_force_trigger_gc,
                         WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
-                        && !woort_atomic_load_explicit(
+                        && !_woort_atomic_load_explicit(
                             &self->m_shutdown,
                             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
                     {
@@ -722,7 +722,7 @@ static void _mem_gc_main_thread_entry(void* user_data)
                     _woort_mutex_unlock(self->m_trigger_mx);
                 }
 
-                if (woort_atomic_load_explicit(
+                if (_woort_atomic_load_explicit(
                     &self->m_shutdown,
                     WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
                     return;
@@ -732,7 +732,7 @@ static void _mem_gc_main_thread_entry(void* user_data)
                 if (elapsed >= 10000)
                     break;
 
-                if (woort_atomic_load_explicit(
+                if (_woort_atomic_load_explicit(
                     &self->m_force_trigger_gc,
                     WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
                     break;
@@ -742,7 +742,7 @@ static void _mem_gc_main_thread_entry(void* user_data)
                         woort_mem_gc_memory_size_after_last_round_sweep,
                         WOORT_MEM_GC_TRIGGER_MIN_EDGE_DEFAULT);
 
-                const size_t new_alloc = (size_t)woort_atomic_load_explicit(
+                const size_t new_alloc = (size_t)_woort_atomic_load_explicit(
                     &self->m_new_allocated_size_since_last_gc,
                     WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
@@ -751,11 +751,11 @@ static void _mem_gc_main_thread_entry(void* user_data)
             }
         }
 
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &self->m_force_trigger_gc,
             false,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &self->m_new_allocated_size_since_last_gc,
             0,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
@@ -799,7 +799,7 @@ static void _mem_gc_main_thread_entry(void* user_data)
 
         /* Step 6: Distribute pages for sweep */
         {
-            void* old = woort_atomic_exchange_explicit(
+            void* old = _woort_atomic_exchange_explicit(
                 &g_woort_mem_global_context.m_all_page_list,
                 NULL,
                 WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
@@ -866,7 +866,7 @@ static void _mem_gc_main_thread_entry(void* user_data)
         self->m_gc_worker_threshold_launch_state =
             WOORT_MEM_WORKER_THRESHOLD_PENDING;
 
-        woort_atomic_fetch_add_explicit(
+        _woort_atomic_fetch_add_explicit(
             &self->m_gc_cycle_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
         _woort_condition_variable_broadcast(self->m_trigger_cv);
 
@@ -896,9 +896,9 @@ WOORT_NODISCARD woort_mem_GC* _woort_mem_gc_create(
         worker_count != 0 ? worker_count
         : _mem_default_gc_worker_count();
 
-    woort_atomic_init(&self->m_gc_assigned_thread_idx, 0);
-    woort_atomic_init(&self->m_shutdown, false);
-    woort_atomic_init(&self->m_worker_shutdown, false);
+    _woort_atomic_init(&self->m_gc_assigned_thread_idx, 0);
+    _woort_atomic_init(&self->m_shutdown, false);
+    _woort_atomic_init(&self->m_worker_shutdown, false);
 
     self->m_gc_callback_at_begin = callback_for_marking_root;
     self->m_gc_callback_at_stop_marking = callback_stop_marking;
@@ -912,9 +912,9 @@ WOORT_NODISCARD woort_mem_GC* _woort_mem_gc_create(
         WOORT_MEM_WORKER_THRESHOLD_PENDING;
     self->m_gc_worker_threshold_finish_counter = 0;
 
-    woort_atomic_init(&self->m_force_trigger_gc, false);
-    woort_atomic_init(&self->m_gc_cycle_count, 0);
-    woort_atomic_init(&self->m_new_allocated_size_since_last_gc, 0);
+    _woort_atomic_init(&self->m_force_trigger_gc, false);
+    _woort_atomic_init(&self->m_gc_cycle_count, 0);
+    _woort_atomic_init(&self->m_new_allocated_size_since_last_gc, 0);
 
     _woort_spinlock_init(&self->m_root_gc_unit_set_mx);
     _woort_hashmap_init(
@@ -983,13 +983,13 @@ WOORT_NODISCARD woort_mem_GC* _woort_mem_gc_create(
 
 void _woort_mem_gc_destroy(woort_mem_GC* self)
 {
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &self->m_shutdown, true, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
     _woort_thread_join(self->m_gc_main_thread);
 
     _woort_mem_global_context_clear_marking_contexts();
 
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &self->m_worker_shutdown, true,
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 

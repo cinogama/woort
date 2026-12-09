@@ -66,7 +66,7 @@ static void _vm_runtime_debugger_release_impl(woort_VMRuntime_Debugger* debugger
 
 static void _vm_runtime_debugger_disref(woort_VMRuntime_Debugger* debugger)
 {
-    if (woort_atomic_fetch_sub_explicit(
+    if (_woort_atomic_fetch_sub_explicit(
         &debugger->m_ref_count,
         1,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED) == 1)
@@ -81,7 +81,7 @@ static void _vm_runtime_debugger_drain_and_release(
     do
     {
         uint32_t expected = 1;
-        if (woort_atomic_compare_exchange_weak_explicit(
+        if (_woort_atomic_compare_exchange_weak_explicit(
             &debugger->m_ref_count,
             &expected,
             0,
@@ -153,7 +153,7 @@ WOORT_NODISCARD woort_DebuggerAttachResult _woort_VMRuntime_Debugger_attach(
     new_debugger->m_break_callback = callback;
     new_debugger->m_debugger_context = context;
     new_debugger->m_context_destroy_callback = destroy_callback;
-    woort_atomic_init(&new_debugger->m_ref_count, 1);
+    _woort_atomic_init(&new_debugger->m_ref_count, 1);
 
     woort_DebuggerAttachResult result;
     _woort_rwspinlock_write_lock(&g_debugger_rwspin);
@@ -187,7 +187,7 @@ WOORT_NODISCARD bool _woort_VMRuntime_Debugger_try_trap(bool breakdown_by_reques
 
         if (current_debugger != NULL)
         {
-            (void)woort_atomic_fetch_add_explicit(
+            (void)_woort_atomic_fetch_add_explicit(
                 &current_debugger->m_ref_count,
                 1,
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED);

@@ -73,7 +73,7 @@ void _woort_spinlock_unlock(woort_Spinlock* lock)
 
 void _woort_rwspinlock_init(woort_RWSpinlock* lock)
 {
-    woort_atomic_init(&lock->m_state, 0);
+    _woort_atomic_init(&lock->m_state, 0);
 }
 void _woort_rwspinlock_deinit(const woort_RWSpinlock* lock)
 {
@@ -87,7 +87,7 @@ void _woort_rwspinlock_read_lock(woort_RWSpinlock* lock)
     do
     {
         /* Load current state */
-        prev = woort_atomic_load_explicit(
+        prev = _woort_atomic_load_explicit(
             &lock->m_state, 
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
         
@@ -96,7 +96,7 @@ void _woort_rwspinlock_read_lock(woort_RWSpinlock* lock)
             /* No write bit, try to increment reader count */
             do
             {
-                if (woort_atomic_compare_exchange_strong_explicit(
+                if (_woort_atomic_compare_exchange_strong_explicit(
                     &lock->m_state,
                     &prev,
                     prev + 1,
@@ -120,7 +120,7 @@ void _woort_rwspinlock_read_lock(woort_RWSpinlock* lock)
 
 WOORT_NODISCARD bool _woort_rwspinlock_try_read_lock(woort_RWSpinlock* lock)
 {
-    uint32_t expected = woort_atomic_load_explicit(
+    uint32_t expected = _woort_atomic_load_explicit(
         &lock->m_state,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
@@ -131,7 +131,7 @@ WOORT_NODISCARD bool _woort_rwspinlock_try_read_lock(woort_RWSpinlock* lock)
     }
 
     /* Try to increment the reader count. */
-    return woort_atomic_compare_exchange_strong_explicit(
+    return _woort_atomic_compare_exchange_strong_explicit(
         &lock->m_state,
         &expected,
         expected + 1,
@@ -141,7 +141,7 @@ WOORT_NODISCARD bool _woort_rwspinlock_try_read_lock(woort_RWSpinlock* lock)
 
 void _woort_rwspinlock_read_unlock(woort_RWSpinlock* lock)
 {
-    woort_atomic_fetch_sub_explicit(&lock->m_state, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+    _woort_atomic_fetch_sub_explicit(&lock->m_state, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 }
 
 void _woort_rwspinlock_write_lock(woort_RWSpinlock* lock)
@@ -150,7 +150,7 @@ void _woort_rwspinlock_write_lock(woort_RWSpinlock* lock)
     {
         /* Phase 1: Set write bit atomically (prevents new readers) */
         uint32_t prev_status =
-            woort_atomic_fetch_or_explicit(
+            _woort_atomic_fetch_or_explicit(
                 &lock->m_state,
                 WOORT_RWSPIN_WRITE_BIT,
                 WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
@@ -165,7 +165,7 @@ void _woort_rwspinlock_write_lock(woort_RWSpinlock* lock)
                 do
                 {
                     _spin_loop_hint();
-                    prev_status = woort_atomic_load_explicit(
+                    prev_status = _woort_atomic_load_explicit(
                         &lock->m_state,
                         WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
@@ -184,7 +184,7 @@ WOORT_NODISCARD bool _woort_rwspinlock_try_write_lock(woort_RWSpinlock* lock)
     uint32_t expected = 0;
 
     /* Try to acquire the write lock (set write bit) only if it's completely free. */
-    return woort_atomic_compare_exchange_strong_explicit(
+    return _woort_atomic_compare_exchange_strong_explicit(
         &lock->m_state,
         &expected,
         WOORT_RWSPIN_WRITE_BIT,
@@ -194,5 +194,5 @@ WOORT_NODISCARD bool _woort_rwspinlock_try_write_lock(woort_RWSpinlock* lock)
 
 void _woort_rwspinlock_write_unlock(woort_RWSpinlock* lock)
 {
-    woort_atomic_store_explicit(&lock->m_state, 0, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+    _woort_atomic_store_explicit(&lock->m_state, 0, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 }

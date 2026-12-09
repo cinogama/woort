@@ -169,7 +169,7 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_mem_PageHead* _mem_chunk_allocate_p
 
         woort_mem_PageHead* const page =
             _mem_chunk_index_to_page(self, idx);
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &page->m_page_just_allocated,
             true,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);

@@ -40,32 +40,32 @@ typedef struct woort_mem_MpscGrayQueue
 static inline void _woort_mem_mpsc_init(woort_mem_MpscGrayQueue* self)
 {
     for (size_t i = 0; i < WOORT_MEM_GRAY_QUEUE_CAPACITY; ++i)
-        woort_atomic_init(&self->m_slots[i].sequence, i);
-    woort_atomic_init(&self->m_enqueue_pos, 0);
-    woort_atomic_init(&self->m_dequeue_pos, 0);
+        _woort_atomic_init(&self->m_slots[i].sequence, i);
+    _woort_atomic_init(&self->m_enqueue_pos, 0);
+    _woort_atomic_init(&self->m_dequeue_pos, 0);
 }
 
 WOORT_NODISCARD static inline bool _woort_mem_mpsc_try_enqueue(
     woort_mem_MpscGrayQueue* self, woort_mem_UnitHead* item)
 {
-    uint64_t pos = woort_atomic_load_explicit(
+    uint64_t pos = _woort_atomic_load_explicit(
         &self->m_enqueue_pos, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     for (;;)
     {
         woort_mem_MpscSlot* slot = &self->m_slots[pos & WOORT_MEM_GRAY_QUEUE_MASK];
 
-        if (woort_atomic_load_explicit(
+        if (_woort_atomic_load_explicit(
                 &slot->sequence, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE)
             < pos)
             return false;
 
-        if (woort_atomic_compare_exchange_weak_explicit(
+        if (_woort_atomic_compare_exchange_weak_explicit(
                 &self->m_enqueue_pos, &pos, pos + 1,
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED,
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
         {
             slot->item = item;
-            woort_atomic_store_explicit(
+            _woort_atomic_store_explicit(
                 &slot->sequence, pos + 1,
                 WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
             return true;
@@ -80,22 +80,22 @@ WOORT_NODISCARD static inline size_t _woort_mem_mpsc_drain(
     size_t count = 0;
     for (; count < max_count; ++count)
     {
-        const uint64_t pos = woort_atomic_load_explicit(
+        const uint64_t pos = _woort_atomic_load_explicit(
             &self->m_dequeue_pos, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
         woort_mem_MpscSlot* slot =
             &self->m_slots[pos & WOORT_MEM_GRAY_QUEUE_MASK];
 
-        if (woort_atomic_load_explicit(
+        if (_woort_atomic_load_explicit(
                 &slot->sequence, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE)
             != pos + 1)
             break;
 
         output[count] = slot->item;
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &slot->sequence, pos + WOORT_MEM_GRAY_QUEUE_CAPACITY,
             WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &self->m_dequeue_pos, pos + 1,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     }
@@ -106,12 +106,12 @@ WOORT_NODISCARD static inline size_t _woort_mem_mpsc_drain(
    任何未启用 /experimental:c11atomics 的编译单元（如测试）包含本头都会失败。 */
 WOORT_NODISCARD static inline bool _woort_mem_mpsc_empty(woort_mem_MpscGrayQueue* self)
 {
-    const uint64_t pos = woort_atomic_load_explicit(
+    const uint64_t pos = _woort_atomic_load_explicit(
         &self->m_dequeue_pos, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
     const woort_mem_MpscSlot* slot =
         &self->m_slots[pos & WOORT_MEM_GRAY_QUEUE_MASK];
 
-    return woort_atomic_load_explicit(
+    return _woort_atomic_load_explicit(
         (woort_AtomicUInt64*)&slot->sequence, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) != pos + 1;
 }

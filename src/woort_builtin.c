@@ -267,11 +267,11 @@ static woort_api _builtin_input_readline(void)
 WOORT_NODISCARD static uint64_t _random_u64(void)
 {
     uint64_t z;
-    uint64_t old = woort_atomic_load(&g_random_state);
+    uint64_t old = _woort_atomic_load(&g_random_state);
     do
     {
         z = old + 0x9E3779B97F4A7C15ULL;
-    } while (!woort_atomic_compare_exchange_weak(&g_random_state, &old, z));
+    } while (!_woort_atomic_compare_exchange_weak(&g_random_state, &old, z));
 
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
     z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
@@ -4117,7 +4117,7 @@ WOORT_NODISCARD bool _woort_builtin_bootup(int argc, char** argv)
         seed = (seed ^ (seed >> 27)) * 0x94D049BB133111EBULL;
         seed = seed ^ (seed >> 31);
 
-        woort_atomic_init(&g_random_state, seed);
+        _woort_atomic_init(&g_random_state, seed);
     }
 
     return true;

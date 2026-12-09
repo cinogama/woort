@@ -360,23 +360,23 @@ static void caf_worker(void* user_data)
             woort_mem_PageHead* p = _woort_mem_chunk_allocate_page(ctx->chunk);
             if (!p)
             {
-                if (woort_atomic_load_explicit(
+                if (_woort_atomic_load_explicit(
                     ctx->done, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
                     return;
                 continue;
             }
-            int slot = (int)woort_atomic_fetch_add_explicit(
+            int slot = (int)_woort_atomic_fetch_add_explicit(
                 ctx->next_idx, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             if (slot >= CAF_K_PAGES)
             {
                 _woort_mem_chunk_free_page(ctx->chunk, p);
-                woort_atomic_store_explicit(
+                _woort_atomic_store_explicit(
                     ctx->done, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
                 return;
             }
-            woort_atomic_store_explicit(
+            _woort_atomic_store_explicit(
                 &ctx->slots[slot], p, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
-            woort_atomic_fetch_add_explicit(
+            _woort_atomic_fetch_add_explicit(
                 ctx->alloc_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         }
     }
@@ -387,22 +387,22 @@ static void caf_worker(void* user_data)
             bool any_freed = false;
             for (int i = 0; i < CAF_K_PAGES; i++)
             {
-                void* old = woort_atomic_exchange_explicit(
+                void* old = _woort_atomic_exchange_explicit(
                     &ctx->slots[i], NULL, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
                 woort_mem_PageHead* p = (woort_mem_PageHead*)old;
                 if (p)
                 {
                     CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, p), p);
                     _woort_mem_chunk_free_page(ctx->chunk, p);
-                    woort_atomic_fetch_add_explicit(
+                    _woort_atomic_fetch_add_explicit(
                         ctx->free_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
                     any_freed = true;
                 }
             }
             if (!any_freed
-                && woort_atomic_load_explicit(
+                && _woort_atomic_load_explicit(
                     ctx->done, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE)
-                && woort_atomic_load_explicit(
+                && _woort_atomic_load_explicit(
                     ctx->alloc_count, WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
                     >= CAF_K_PAGES)
                 return;
@@ -417,14 +417,14 @@ TEST(concurrent_alloc_free_128_pages)
 
     woort_AtomicPtr slots[CAF_K_PAGES];
     for (int i = 0; i < CAF_K_PAGES; i++)
-        woort_atomic_init(&slots[i], NULL);
+        _woort_atomic_init(&slots[i], NULL);
 
     woort_AtomicInt32 next_idx, alloc_count, free_count;
     woort_AtomicUInt8 done;
-    woort_atomic_init(&next_idx, 0);
-    woort_atomic_init(&alloc_count, 0);
-    woort_atomic_init(&free_count, 0);
-    woort_atomic_init(&done, 0);
+    _woort_atomic_init(&next_idx, 0);
+    _woort_atomic_init(&alloc_count, 0);
+    _woort_atomic_init(&free_count, 0);
+    _woort_atomic_init(&done, 0);
 
     CAFCtx ctxs[CAF_K_ALLOC + CAF_K_FREE];
     woort_Thread* threads[CAF_K_ALLOC + CAF_K_FREE];
@@ -454,7 +454,7 @@ TEST(concurrent_alloc_free_128_pages)
     for (int i = 0; i < CAF_K_ALLOC + CAF_K_FREE; i++)
         _woort_thread_join(threads[i]);
 
-    CHECK(woort_atomic_load_explicit(
+    CHECK(_woort_atomic_load_explicit(
         &alloc_count, WOORT_ATOMIC_MEMORY_ORDER_RELAXED) >= CAF_K_PAGES);
 
     _woort_mem_chunk_deinit(&chunk);
@@ -492,7 +492,7 @@ static void cmaf_worker(void* user_data)
 
         _woort_mem_chunk_free_page(ctx->chunk, a);
         _woort_mem_chunk_free_page(ctx->chunk, b);
-        woort_atomic_fetch_add_explicit(
+        _woort_atomic_fetch_add_explicit(
             ctx->ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     }
 }
@@ -503,7 +503,7 @@ TEST(concurrent_mixed_alloc_free)
     CHECK(_woort_mem_chunk_init(&chunk, 2 * 1024 * 1024));
 
     woort_AtomicInt32 ops;
-    woort_atomic_init(&ops, 0);
+    _woort_atomic_init(&ops, 0);
 
     CMAFCtx ctxs[CMAF_K_THREADS];
     woort_Thread* threads[CMAF_K_THREADS];
@@ -516,7 +516,7 @@ TEST(concurrent_mixed_alloc_free)
     for (int i = 0; i < CMAF_K_THREADS; i++)
         _woort_thread_join(threads[i]);
 
-    CHECK(woort_atomic_load_explicit(&ops, WOORT_ATOMIC_MEMORY_ORDER_RELAXED) > 0);
+    CHECK(_woort_atomic_load_explicit(&ops, WOORT_ATOMIC_MEMORY_ORDER_RELAXED) > 0);
 
     _woort_mem_chunk_deinit(&chunk);
 }

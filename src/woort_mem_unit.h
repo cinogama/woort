@@ -212,25 +212,25 @@ _woort_mem_pick_unit_from_page_without_init(const woort_mem_PageHead* page)
                 current_offset;
 
             assert(WOORT_MEM_UNIT_LIFE_RELEASED
-                == woort_atomic_load_explicit(
+                == _woort_atomic_load_explicit(
                     &allocating_unit->m_life,
                     WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
 
-            woort_atomic_store_explicit(
+            _woort_atomic_store_explicit(
                 &allocating_unit->m_life,
                 WOORT_MEM_UNIT_LIFE_PENDING,
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             return allocating_unit;
         }
 
-        current_offset = (uint16_t)woort_atomic_exchange_explicit(
+        current_offset = (uint16_t)_woort_atomic_exchange_explicit(
             &page_alloc_head->m_freed_unit_offset,
             0,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
         if (current_offset == 0)
         {
-            woort_atomic_store_explicit(
+            _woort_atomic_store_explicit(
                 &page_alloc_head->m_run_out,
                 1,
                 WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
@@ -254,14 +254,14 @@ _woort_mem_drop_freed_unit_into_page(
         (char*)unit - (char*)page_alloc_head);
 
     assert(WOORT_MEM_UNIT_LIFE_RELEASED
-        == woort_atomic_load_explicit(
+        == _woort_atomic_load_explicit(
             &unit->m_life, WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
 
-    unit->m_next_free_unit_offset = (uint16_t)woort_atomic_load_explicit(
+    unit->m_next_free_unit_offset = (uint16_t)_woort_atomic_load_explicit(
         &page_alloc_head->m_freed_unit_offset,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-    while (!woort_atomic_compare_exchange_weak_explicit(
+    while (!_woort_atomic_compare_exchange_weak_explicit(
         &page_alloc_head->m_freed_unit_offset,
         &unit->m_next_free_unit_offset,
         unit_offset,

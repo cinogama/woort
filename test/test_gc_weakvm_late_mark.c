@@ -114,7 +114,7 @@ static bool marking_is_on(void)
 
 static bool worker_is_draining(woort_mem_GCWorker* worker)
 {
-    return 0 != woort_atomic_load_explicit(
+    return 0 != _woort_atomic_load_explicit(
         &worker->m_is_draining,
         WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 }
@@ -141,7 +141,7 @@ static bool no_worker_draining(void)
 
 static bool mutator_is_ready(void)
 {
-    return 0 != woort_atomic_load_explicit(
+    return 0 != _woort_atomic_load_explicit(
         &g_mutator_ready, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 }
 
@@ -178,7 +178,7 @@ static void holder_destruct_function(void* user)
 static void blocker_mark_function(void* user)
 {
     (void)user;
-    while (!woort_atomic_load_explicit(
+    while (!_woort_atomic_load_explicit(
         &g_release_blockers, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
     {
         _woort_thread_sleep_ms(1);
@@ -199,7 +199,7 @@ static void mutator_thread_entry(void* user_data)
     /* Fix this thread's TLS-assigned GC worker before the round starts, so
        that nothing shifts the round's root-to-worker assignment. */
     (void)_woort_mem_get_thread_context();
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &g_mutator_ready, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
     /* Wait for the round, then until every worker is inside its drain, each
@@ -217,7 +217,7 @@ static void mutator_thread_entry(void* user_data)
         /* Let the workers finish their drains. No worker can report the end
            of the parallel mark while this thread holds the mutex, so the
            marking flag stays up. */
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &g_release_blockers, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
         if (!wait_until(&no_worker_draining))
@@ -245,7 +245,7 @@ static void mutator_thread_entry(void* user_data)
 
     /* Never leave the round blocked: from here on the blockers return at
        once, whatever happened above. */
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &g_release_blockers, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 }
 
@@ -327,8 +327,8 @@ int main(int argc, char** argv)
 
     (void)woort_vm_swap(NULL);
 
-    woort_atomic_init(&g_release_blockers, 0);
-    woort_atomic_init(&g_mutator_ready, 0);
+    _woort_atomic_init(&g_release_blockers, 0);
+    _woort_atomic_init(&g_mutator_ready, 0);
 
     /* One round is enough: the round waits for the test. */
     woort_Thread* mutator = NULL;

@@ -418,7 +418,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_fake(
         goto _label_fail_name;
     strcpy(dylib->m_path, libname);
 
-    woort_atomic_store_explicit(&dylib->m_use_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+    _woort_atomic_store_explicit(&dylib->m_use_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
     _woort_rwspinlock_init(&dylib->m_resolved_lock);
     _woort_hashmap_init(
@@ -663,7 +663,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_load(
             dylib->m_script_path = NULL;
         }
 
-        woort_atomic_store_explicit(&dylib->m_use_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+        _woort_atomic_store_explicit(&dylib->m_use_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
         _woort_rwspinlock_init(&dylib->m_resolved_lock);
         _woort_hashmap_init(
@@ -746,7 +746,7 @@ void woort_dylib_unload(woort_Dylib* lib, woort_DylibUnloadMethod method)
 
     if ((method & WOORT_DYLIB_UNREF) != 0)
     {
-        if (woort_atomic_fetch_sub_explicit(
+        if (_woort_atomic_fetch_sub_explicit(
             &lib->m_use_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED) == 1)
         {
             should_free = true;
@@ -778,7 +778,7 @@ void woort_dylib_unload(woort_Dylib* lib, woort_DylibUnloadMethod method)
 
 void woort_dylib_keep(woort_Dylib* lib)
 {
-    woort_atomic_fetch_add_explicit(
+    _woort_atomic_fetch_add_explicit(
         &lib->m_use_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 }
 

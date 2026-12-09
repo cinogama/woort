@@ -75,7 +75,7 @@ WOORT_NODISCARD static inline woort_mem_PageHead* _woort_mem_free_page_list_pick
             if (page_alloc_head->m_mark_as_run_out_in_global_pool)
             {
                 page_alloc_head->m_mark_as_run_out_in_global_pool = false;
-                woort_atomic_store_explicit(
+                _woort_atomic_store_explicit(
                     &page_alloc_head->m_run_out,
                     1,
                     WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
@@ -113,7 +113,7 @@ WOORT_NODISCARD static inline woort_mem_PageHead* _woort_mem_gpc_require_normal_
     if (page != NULL)
     {
         assert(page->m_page_count_if_huge == 0
-            && woort_atomic_load_explicit(
+            && _woort_atomic_load_explicit(
                 &((woort_mem_PageUnitAlloc*)(page + 1))->m_run_out,
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED) == false
             && ((woort_mem_PageUnitAlloc*)(page + 1))->m_unit_size_in_page
@@ -160,7 +160,7 @@ static inline void _woort_mem_gpc_remove_marked_run_out_pages(
                     if (alloc_head->m_mark_as_run_out_in_global_pool)
                     {
                         alloc_head->m_mark_as_run_out_in_global_pool = false;
-                        woort_atomic_store_explicit(
+                        _woort_atomic_store_explicit(
                             &alloc_head->m_run_out,
                             1,
                             WOORT_ATOMIC_MEMORY_ORDER_RELEASE);

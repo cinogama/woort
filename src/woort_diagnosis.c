@@ -71,7 +71,7 @@ WOORT_NODISCARD bool _woort_raise_panic_v(
         _woort_dupstr_with_format_v(msgfmt, args);
 
     /* OPTIONAL */ woort_PanicHandlerFunction handler =
-        (woort_PanicHandlerFunction)woort_atomic_load_explicit(
+        (woort_PanicHandlerFunction)_woort_atomic_load_explicit(
             &g_panic_handler_callback,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
@@ -307,7 +307,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_PanicHandlerFunction woort_set_panic_callba
     /* OPTIONAL */ woort_PanicHandlerFunction callback)
 {
     return (woort_PanicHandlerFunction)
-        woort_atomic_exchange_explicit(
+        _woort_atomic_exchange_explicit(
             &g_panic_handler_callback,
             callback,
             WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);

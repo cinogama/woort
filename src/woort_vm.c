@@ -134,7 +134,7 @@ WOORT_NODISCARD bool woort_VMRuntime_create(woort_VMRuntime** out_vm)
     /* Init runtime state. */
     vm->m_ip = NULL;
     vm->m_env = NULL;
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &vm->m_check_request_mask,
         WOORT_VMRUNTIME_CHECK_REQUEST_GC_LEAVE,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
@@ -394,7 +394,7 @@ WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_dispatch(
 
 #define WOORT_VM_CHECKPOINT()                               \
     do {                                                    \
-        if (/* Unlikely */ 0 != woort_atomic_load_explicit( \
+        if (/* Unlikely */ 0 != _woort_atomic_load_explicit( \
             &vm->m_check_request_mask,                      \
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED))             \
         {                                                   \
@@ -3744,7 +3744,7 @@ _label_continue_execution:
             const woort_Int desired =
                 rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_integer;
 
-            woort_atomic_store_explicit(
+            _woort_atomic_store_explicit(
                 (woort_AtomicInt64*)storage,
                 desired,
                 WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
@@ -3759,7 +3759,7 @@ _label_continue_execution:
                 &rt_env_data[rt_ip[1]].m_atomic_i64;
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_integer =
-                woort_atomic_load_explicit(
+                _woort_atomic_load_explicit(
                     (woort_AtomicInt64*)storage,
                     WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
@@ -3778,7 +3778,7 @@ _label_continue_execution:
             woort_Int* const expected =
                 &rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_integer;
 
-            (void)woort_atomic_compare_exchange_strong(
+            (void)_woort_atomic_compare_exchange_strong(
                 (woort_AtomicInt64*)storage, expected, desired);
 
             rt_ip += 2;
@@ -3790,14 +3790,14 @@ _label_continue_execution:
             woort_AtomicInt64* const flag =
                 &rt_env_data[rt_ip[1]].m_atomic_i64;
 
-            int64_t flag_stat = woort_atomic_load_explicit(
+            int64_t flag_stat = _woort_atomic_load_explicit(
                 (woort_AtomicInt64*)flag, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
             if (2 != flag_stat)
             {
                 if (flag_stat == 0)
                 {
-                    if (woort_atomic_compare_exchange_strong_explicit(
+                    if (_woort_atomic_compare_exchange_strong_explicit(
                         (woort_AtomicInt64*)flag,
                         &flag_stat,
                         1,
@@ -3815,7 +3815,7 @@ _label_continue_execution:
                 {
                     WOORT_VM_CHECKPOINT();
 
-                } while (2 != woort_atomic_load_explicit(
+                } while (2 != _woort_atomic_load_explicit(
                     (woort_AtomicInt64*)flag, WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
 
                 _woort_atomic_thread_fence(WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
@@ -3923,7 +3923,7 @@ _label_continue_execution:
 #define WOORT_VM_EXCEPTION_LABEL(NAME) _label_exception_handler_##NAME
     WOORT_VM_EXCEPTION_LABEL(checkpoint) :
     {
-        const uint32_t request_mask = woort_atomic_load_explicit(
+        const uint32_t request_mask = _woort_atomic_load_explicit(
             &vm->m_check_request_mask,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
@@ -4101,7 +4101,7 @@ WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_JIT_request_handler(woort_VM
 {
     for (;;)
     {
-        const uint32_t request_mask = woort_atomic_load_explicit(
+        const uint32_t request_mask = _woort_atomic_load_explicit(
             &vm->m_check_request_mask,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
@@ -4178,7 +4178,7 @@ WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_JIT_stack_overflow_handler(
 WOORT_NODISCARD bool _woort_VMRuntime_request_set(
     woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
 {
-    return 0 == (check_mask & woort_atomic_fetch_or_explicit(
+    return 0 == (check_mask & _woort_atomic_fetch_or_explicit(
         &vm->m_check_request_mask, check_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL));
 }
 
@@ -4187,14 +4187,14 @@ WOORT_NODISCARD bool _woort_VMRuntime_request_check(
 {
     /* NOTE: 这里显式去掉 const——atomic 泛型宏对 const 限定的原子指针没有兼容分支，
        未启用 /experimental:c11atomics 的编译单元（如 IntelliSense）会在此报错。 */
-    return 0 != (check_mask & woort_atomic_load_explicit(
+    return 0 != (check_mask & _woort_atomic_load_explicit(
         (woort_AtomicUInt32*)&vm->m_check_request_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE));
 }
 
 WOORT_NODISCARD bool _woort_VMRuntime_request_accept(
     woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
 {
-    return 0 != (check_mask & woort_atomic_fetch_and_explicit(
+    return 0 != (check_mask & _woort_atomic_fetch_and_explicit(
         &vm->m_check_request_mask, ~check_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL));
 }
 

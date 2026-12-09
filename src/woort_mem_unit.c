@@ -13,12 +13,12 @@ void _woort_mem_init_page_for_unit_allocating(
     woort_mem_PageUnitAlloc* const page_alloc_head =
         (woort_mem_PageUnitAlloc*)(page + 1);
 
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &page_alloc_head->m_run_out,
         0,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     page_alloc_head->m_mark_as_run_out_in_global_pool = false;
-    woort_atomic_store_explicit(
+    _woort_atomic_store_explicit(
         &page_alloc_head->m_freed_unit_offset,
         0,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
@@ -51,7 +51,7 @@ void _woort_mem_init_page_for_unit_allocating(
         current_unit->m_age = 0;
         current_unit->m_timing = 0;
         current_unit->m_attribute = 0;
-        woort_atomic_store_explicit(
+        _woort_atomic_store_explicit(
             &current_unit->m_life,
             WOORT_MEM_UNIT_LIFE_RELEASED,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);

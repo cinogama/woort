@@ -1109,7 +1109,7 @@ WOORT_NODISCARD static bool _waipo_get_next_ip(
     case WOORT_OPCODE_JIFINITED:
     {
         woort_AtomicInt64* const flag = &cenv->m_data_begin[ip[1]].m_atomic_i64;
-        const int64_t flag_stat = woort_atomic_load_explicit(
+        const int64_t flag_stat = _woort_atomic_load_explicit(
             (woort_AtomicInt64*)flag,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
