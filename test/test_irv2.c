@@ -13,6 +13,7 @@
  *   6. increment  —— 循环变量在块参数的寄存器上就地更新：更新之前算出、之后才发射的值
  *                    （下沉的实参表达式、融进 cast 的字段读取）读到的仍是更新之前的值
  *   7. debug      —— 调试模式下的变量：结果与 SSA 模式相同
+ *  7b. debug names —— 取了调试名的参数与捕获值：停在函数入口时，调试器按名字读到的是这次调用的实参与捕获值
  *   8. gc         —— 回收：原生函数在窗口槽已写、调用还没发出时触发回收；
  *                    压栈路径构造的向量只留在一个寄存器里，跨过几十轮回收后仍可用
  *   9. recursion  —— 深层递归：直接递归、互相递归、每层往窗口槽里建闭包、每层走一次压栈路径，
@@ -1002,6 +1003,137 @@ static void _build_debug(woort_IRv2Compiler* c)
 {
     woort_IRv2_set_debug_variables(c, true);
     _build_loops(c);
+}
+
+/* ========== 6b. 调试器读参数与捕获值 ========== */
+
+/*
+ * combine(a: int, k: int [捕获]) -> int：return a + k。
+ * main 用捕获 30 的闭包调它两次，实参 12 与 5。a 与 k 取了调试名，函数入口设断点：
+ * 停在函数的第一条指令上时，调试器按名字读到的就是这次调用的实参与捕获值。
+ * 槽里是未装箱的整数。
+ */
+static const long long g_expected_named[2] = { 42, 35 };
+
+static woort_WAIPO_Debugger* g_named_debugger;
+static size_t g_named_stops; /* 跑这一遍以来停在 combine 入口的次数 */
+static woort_Int g_named_a[2];
+static woort_Int g_named_k[2];
+
+static bool _named_variable(const woort_WAIPO_Debugger_VariableInfo* info, void* userdata)
+{
+    (void)userdata;
+
+    /* 第二次之后再停就记进第二组：停下的次数由跑完之后的检查核对 */
+    const size_t stop = g_named_stops < 2 ? g_named_stops : 1;
+
+    if (strcmp(info->m_name, "a") == 0)
+        g_named_a[stop] = info->m_value->m_integer;
+    else if (strcmp(info->m_name, "k") == 0)
+        g_named_k[stop] = info->m_value->m_integer;
+
+    return true;
+}
+
+static woort_WAIPO_TrapEndBehavior _named_trap(
+    woort_WAIPO_Debugger* debugger,
+    woort_VMRuntime* vm)
+{
+    (void)vm;
+
+    (void)woort_WAIPO_Debugger_do_get_variable_by_name(debugger, "a", &_named_variable, NULL);
+    (void)woort_WAIPO_Debugger_do_get_variable_by_name(debugger, "k", &_named_variable, NULL);
+    ++g_named_stops;
+
+    return WOORT_WAIPO_TRAP_CONTINUE;
+}
+
+static void _build_named(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type captures[1] = { WOORT_IRv2_TYPE_INT };
+
+    woort_IRv2Block* body = NULL;
+    woort_IRv2Function* const combine = woort_IRv2_function(c, "combine", g_one_int, 1, false,
+        captures, 1, &g_type_int, &body);
+    _NOT_NULL(combine);
+
+    if (combine == NULL)
+        return;
+
+    if (!woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 0), "a") ||
+        !woort_IRv2_set_debug_name(combine, woort_IRv2_capture(combine, 0), "k"))
+    {
+        _fail("set_debug_name: out of memory");
+    }
+
+    (void)woort_IRv2_ret(body,
+        _add2(body, woort_IRv2_param(combine, 0), woort_IRv2_capture(combine, 0)));
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+
+    const woort_IRv2Value* const thirty[1] = { _int(c, 30) };
+    const woort_IRv2Value* const closure = woort_IRv2_mk_closure(e, combine, thirty, 1);
+    _NOT_NULL(closure);
+
+    const woort_IRv2Value* const twelve[1] = { _int(c, 12) };
+    const woort_IRv2Value* const five[1] = { _int(c, 5) };
+    const woort_IRv2Value* const results[2] = {
+        _call_value(e, closure, WOORT_IRv2_TYPE_INT, twelve, 1),
+        _call_value(e, closure, WOORT_IRv2_TYPE_INT, five, 1),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
+}
+
+/* 跑之前：在 combine 的入口设断点 */
+static void _set_named_breakpoint(woort_CodeEnv* cenv)
+{
+    (void)cenv;
+
+    g_named_stops = 0;
+
+    woort_WAIPO_Debugger_BreakpointId id = 0;
+    if (!woort_WAIPO_Debugger_set_function_breakpoint(g_named_debugger, "combine", &id))
+        _fail("break at the entry of combine: no such function");
+}
+
+/* 跑之后：摘掉断点，核对入口处读到的两次 */
+static void _check_named(woort_CodeEnv* cenv)
+{
+    (void)cenv;
+
+    woort_WAIPO_Debugger_clear_breakpoint(g_named_debugger);
+
+    _check_int("stops at the entry of combine", (long long)g_named_stops, 2);
+
+    static const woort_Int expected_a[2] = { 12, 5 };
+    static const woort_Int expected_k[2] = { 30, 30 };
+
+    for (size_t i = 0; i < 2; ++i)
+    {
+        char what[32];
+
+        (void)snprintf(what, sizeof(what), "\"a\" at stop %u", (unsigned)i);
+        _check_int(what, (long long)g_named_a[i], (long long)expected_a[i]);
+
+        (void)snprintf(what, sizeof(what), "\"k\" at stop %u", (unsigned)i);
+        _check_int(what, (long long)g_named_k[i], (long long)expected_k[i]);
+    }
+}
+
+static void _test_debug_names(void)
+{
+    if (woort_WAIPO_Debugger_attach(&_named_trap, &g_named_debugger)
+        != WOORT_DEBUGGER_ATTACH_RESULT_SUCCESS)
+    {
+        _fail("debug names: attach: out of memory");
+        return;
+    }
+
+    _run_both("debug names", &_build_named, &_set_named_breakpoint, &_check_named,
+        g_expected_named, 2);
+
+    woort_VMRuntime_Debugger_detach_and_drain();
 }
 
 /* ========== 7. GC ========== */
@@ -3233,6 +3365,7 @@ int main(int argc, char** argv)
     _run_both("calls", _build_calls, NULL, NULL, g_expected_calls, 18);
     _run_both("loops", _build_loops, NULL, NULL, g_expected_loops, 4);
     _run_both("loops(debug variables)", _build_debug, NULL, NULL, g_expected_loops, 4);
+    _test_debug_names();
     _run_both("blocks", _build_ssa, NULL, NULL, g_expected_ssa, 7);
     _run_both("variadic", _build_variadic, NULL, NULL, g_expected_variadic, 11);
     _run_both("closures", _build_closures, NULL, &_check_exported, g_expected_closures, 10);

@@ -903,6 +903,52 @@ WOORT_NODISCARD static bool _create_homes(_woort_IRv2LowerFunc* L)
     return true;
 }
 
+/* ========================================================================
+ * 调试信息里的参数与捕获值
+ * ======================================================================== */
+
+/*
+ * 取了名字的参数与捕获值登记进调试信息，任何模式下都做：它们住在调用方填好的槽里，
+ * 函数里没有指令写这些槽，调试器从函数的第一条指令起就能按名字读到，登记也不多出指令。
+ * 放不下帧窗口、由序言搬走的捕获值不登记：序言执行之前那个槽里还没有值。
+ */
+static void _record_input_names(const _woort_IRv2LowerFunc* L)
+{
+    const woort_IRv2Function* const f = L->m_f;
+
+    for (uint32_t i = 0; i < f->m_param_count; ++i)
+    {
+        const char* const name = f->m_param_values[i]->m_debug_name;
+
+        if (name == NULL)
+            continue;
+
+        /* OPTIONAL */ woort_IRValue* const slot =
+            woort_IRFunction_get_argument(L->m_lir, i + L->m_variadic_shift);
+
+        /* 取不到寄存器是内存不足：调试信息缺失不影响正确性 */
+        if (slot != NULL)
+            woort_IRFunction_record_local_var(L->m_lir, name, slot);
+    }
+
+    /* 被搬走的是下标 126 起的几个，见 _woort_captured_relocate_count */
+    const uint32_t relocated = _woort_captured_relocate_count(f->m_captured_count);
+
+    for (uint32_t i = 0; i < f->m_captured_count; ++i)
+    {
+        const char* const name = f->m_capture_values[i]->m_debug_name;
+
+        if (name == NULL || (i >= 126 && i < 126 + relocated))
+            continue;
+
+        /* OPTIONAL */ woort_IRValue* const slot =
+            woort_IRFunction_get_captured(L->m_lir, i);
+
+        if (slot != NULL)
+            woort_IRFunction_record_local_var(L->m_lir, name, slot);
+    }
+}
+
 /* 块里第 position 条指令起对变量 v 的第一次写；没有则 UINT32_MAX */
 WOORT_NODISCARD static uint32_t _next_store(
     const woort_IRv2Block* b,
@@ -1410,6 +1456,8 @@ WOORT_NODISCARD static bool _lower_all(woort_IRv2Compiler* c)
             f->m_lir = L.m_lir;
             if (f->m_name != NULL)
                 woort_IRFunction_set_name(L.m_lir, f->m_name);
+
+            _record_input_names(&L);
 
             ok = _lower_function(&L);
         }

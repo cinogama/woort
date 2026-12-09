@@ -180,6 +180,34 @@ WOORT_LIB_API void woort_IRv2_set_debug_variables(
     bool enabled);
 
 /**
+ * @brief Name a parameter or a captured value for the debugger.
+ *
+ * The debug information then maps @p name to the frame slot the value
+ * arrives in. The caller fills that slot before the first instruction of the
+ * function and no instruction of the function writes it, so the debugger
+ * reads the value as soon as the function is entered. Naming costs no
+ * instruction and takes effect in every mode; a variable needs
+ * woort_IRv2_set_debug_variables() for the same, because its slot is one the
+ * function writes itself.
+ *
+ * What no longer has a slot of its own is not recorded: after the tail
+ * recursion elimination of a direct self-tail call, the slot of a parameter
+ * holds the argument of the first call only, and a captured value that does
+ * not fit the frame is moved by the prologue.
+ *
+ * @param f      The function. Must not be NULL.
+ * @param value  A value of woort_IRv2_param() or woort_IRv2_capture() of
+ *               @p f. Must not be NULL.
+ * @param name   The name for the debug information. Must not be NULL.
+ * @return true on success, false on out-of-memory.
+ * @note Call it before woort_IRv2_finish().
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_debug_name(
+    woort_IRv2Function* f,
+    const woort_IRv2Value* value,
+    const char* name);
+
+/**
  * @brief Mark the entry function of the compiler.
  *
  * The entry function is published as the extern constant named

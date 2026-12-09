@@ -170,6 +170,9 @@ struct woort_IRv2Value
     /* lowering：对应的 LIR 值（寄存器、参数、捕获、常量，或直写的目标） */
     /* OPTIONAL */ woort_IRValue* m_lir;
 
+    /* PARAM / CAPTURE：调试信息里的名字（woort_IRv2_set_debug_name），其余的值为 NULL */
+    /* OPTIONAL */ const char* m_debug_name;
+
     /* lowering：块参数在活性分析里的下标（出 SSA 用），其余的值为 0 */
     uint32_t m_live;
 

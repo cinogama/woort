@@ -617,6 +617,24 @@ void woort_IRv2_set_debug_variables(
     c->m_debug_variables = enabled;
 }
 
+WOORT_NODISCARD bool woort_IRv2_set_debug_name(
+    woort_IRv2Function* f,
+    const woort_IRv2Value* value,
+    const char* name)
+{
+    assert(f != NULL && value != NULL && name != NULL);
+    assert(!f->m_compiler->m_finished);
+    assert(value->m_function == f);
+    assert(value->m_kind == WOORT_IRv2_VALUE_PARAM || value->m_kind == WOORT_IRv2_VALUE_CAPTURE);
+
+    const char* const interned = _irv2_intern_string(f->m_compiler, name);
+    if (interned == NULL)
+        return false;
+
+    ((woort_IRv2Value*)value)->m_debug_name = interned;
+    return true;
+}
+
 WOORT_NODISCARD bool woort_IRv2_set_entry(
     woort_IRv2Compiler* c,
     woort_IRv2Function* f)

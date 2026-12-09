@@ -19,6 +19,8 @@
  *   4. fusion   —— 比较与条件跳转融合、真目标是下一个块时只发一条跳转、br 到下一个块不发指令
  *   5. debug    —— 调试模式下的变量：登记进调试信息、各占一个槽；读取点先读出来的副本
  *                  不把前面的写并走，槽里始终是变量当前的值
+ *   5b. names   —— 取了调试名的参数与捕获值：登记的是调用方填好的槽，SSA 模式与调试变量模式下
+ *                  相同、不多出指令；尾递归消除后的参数与被序言搬走的捕获值不登记
  *   6. ssa exit —— 出 SSA：循环体与三层循环的循环体里没有搬运，新值就地写进循环体参数的寄存器；
  *                  fannkuch 的两种形状：手写的 fk，与 woolang 生成的 fk2（回边隔着两个空块，fk2 还要运行）；
  *                  CAS 的结果是参数的新值时，desired 就在那个寄存器里的不直接写（回边搬一次），expected 在的照旧直接写
@@ -34,6 +36,7 @@
 #include "woort_irv2_core.h"
 #include "woort_opcode.h"
 #include "woort_opcode_formal.h"
+#include "woort_setting.h"
 
 #include <inttypes.h>
 
@@ -2557,6 +2560,389 @@ static void _check_debug_home(void)
     _run_both("debug home", &_build_debug_home, &_fill_debug_home, NULL, g_expected_debug_home, 2);
 }
 
+/* ========== 5b. 调试信息里的参数与捕获值 ========== */
+
+typedef enum DebugNames
+{
+    DEBUG_NAMES_NONE,       /* 不取名 */
+    DEBUG_NAMES_SET,        /* 取名 */
+    DEBUG_NAMES_SET_DEBUG,  /* 取名，调试变量模式 */
+
+} DebugNames;
+
+static DebugNames g_debug_names;
+
+/*
+ * combine(a: int, b: int, x: int [捕获], k: int [捕获]) -> int：return (a + b) * k - x
+ * a、b、k 取调试名，x 不取。main 用捕获 (11, 3) 的闭包调它：combine(5, 7)，结果放进向量。
+ */
+static void _build_debug_names(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+    static const woort_IRv2Type captures[2] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
+
+    if (g_debug_names == DEBUG_NAMES_SET_DEBUG)
+        woort_IRv2_set_debug_variables(c, true);
+
+    woort_IRv2Block* body = NULL;
+    woort_IRv2Function* const combine = woort_IRv2_function(c, "combine", params, 2, false,
+        captures, 2, &g_type_int, &body);
+    _NOT_NULL(combine);
+
+    if (combine != NULL)
+    {
+        if (g_debug_names != DEBUG_NAMES_NONE &&
+            (!woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 0), "a") ||
+             !woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 1), "b") ||
+             !woort_IRv2_set_debug_name(combine, woort_IRv2_capture(combine, 1), "k")))
+        {
+            _fail("set_debug_name: out of memory");
+        }
+
+        (void)woort_IRv2_ret(body, _sub2(body,
+            _mul2(body,
+                _add2(body, woort_IRv2_param(combine, 0), woort_IRv2_param(combine, 1)),
+                woort_IRv2_capture(combine, 1)),
+            woort_IRv2_capture(combine, 0)));
+    }
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+
+    const woort_IRv2Value* const captured[2] = { _int(c, 11), _int(c, 3) };
+    const woort_IRv2Value* const closure = woort_IRv2_mk_closure(e, combine, captured, 2);
+    _NOT_NULL(closure);
+
+    const woort_IRv2Value* const args[2] = { _int(c, 5), _int(c, 7) };
+    const woort_IRv2Value* const results[1] = {
+        _call_value(e, closure, WOORT_IRv2_TYPE_INT, args, 2)
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
+}
+
+static const long long g_expected_debug_names[1] = { 25 };
+
+/* 函数登记在调试信息里的名字 name 所在的槽；没登记时返回 false */
+static bool _recorded_slot(const Fn* fn, const char* name, int32_t* out_slot)
+{
+    const woort_Vector* const records = &fn->m_function->m_lir->m_local_var_records;
+
+    for (size_t j = 0; j < _woort_vector_size(records); ++j)
+    {
+        const woort_LocalVarRecord* const record =
+            (const woort_LocalVarRecord*)_woort_vector_at(records, j);
+
+        if (strcmp(record->m_name, name) == 0)
+        {
+            *out_slot = record->m_ir_value->m_assigned_stack_offset;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/* 两个函数的指令逐条相同：条数与反汇编文本 */
+static bool _same_code(const Fn* a, const Fn* b)
+{
+    if (a->m_count != b->m_count)
+        return false;
+
+    for (size_t i = 0; i < a->m_count; ++i)
+    {
+        if (strcmp(a->m_ins[i].m_text, b->m_ins[i].m_text) != 0)
+            return false;
+    }
+
+    return true;
+}
+
+/* combine 的调试信息：a、b、k 各登记在调用方填好的槽上，x 没有；CodeEnv 收到的条数与之相同 */
+static void _check_named_records(const Module* m)
+{
+    const Fn* const combine = _decoded(m, "combine");
+    if (combine == NULL)
+    {
+        _fail("combine not decoded");
+        return;
+    }
+
+    static const char* const names[3] = { "a", "b", "k" };
+
+    /* 参数 i 在 [SB 3 + i]，捕获 i 在 [SB -i] */
+    static const int32_t slots[3] = { 3, 4, -1 };
+
+    const woort_Vector* const records = &combine->m_function->m_lir->m_local_var_records;
+
+    if (_woort_vector_size(records) != 3)
+        _fail("debug names(combine): %u names recorded, expected 3 (a, b, k)",
+            (unsigned)_woort_vector_size(records));
+
+    for (size_t i = 0; i < 3; ++i)
+    {
+        int32_t slot = 0;
+
+        if (!_recorded_slot(combine, names[i], &slot))
+            _fail("debug names(combine): \"%s\" is not recorded", names[i]);
+        else if (slot != slots[i])
+            _fail("debug names(combine): \"%s\" is recorded in [SB %d], expected [SB %d]: the slot "
+                "the caller fills", names[i], slot, slots[i]);
+    }
+
+    int32_t slot = 0;
+    if (_recorded_slot(combine, "x", &slot))
+        _fail("debug names(combine): \"x\" has no name, but is recorded in [SB %d]", slot);
+
+    /* CodeEnv 里那份是调试器读的 */
+    const woort_FunctionBoundary* const boundary =
+        _woort_CodeEnv_find_function_boundary_by_offset(
+            m->m_cenv, (uint32_t)combine->m_function->m_lir->m_code_offset);
+
+    /* OPTIONAL */ const woort_Vector* in_cenv = NULL;
+
+    if (boundary == NULL ||
+        !_woort_CodeEnv_find_local_vars_by_boundary(m->m_cenv, boundary, &in_cenv))
+    {
+        _fail("debug names(combine): the CodeEnv has no debug information for the function");
+    }
+    else if (_woort_vector_size(in_cenv) != _woort_vector_size(records))
+        _fail("debug names(combine): the CodeEnv holds %u names, the function recorded %u",
+            (unsigned)_woort_vector_size(in_cenv), (unsigned)_woort_vector_size(records));
+}
+
+/*
+ * 取了调试名的参数与捕获值：登记的是调用方填好的槽，参数 i 在 [SB 3 + i]、捕获 i 在 [SB -i]；
+ * 没取名的不登记。SSA 模式与调试变量模式下相同，取名不多出一条指令。
+ */
+static void _check_debug_names(void)
+{
+    static const DebugNames modes[2] = { DEBUG_NAMES_SET, DEBUG_NAMES_SET_DEBUG };
+
+    g_run_tag = "debug names";
+    const int failures_before = g_failures;
+
+    g_debug_names = DEBUG_NAMES_NONE;
+
+    Module plain;
+    _compile(&_build_debug_names, &plain);
+
+    const Fn* const plain_combine = _decoded(&plain, "combine");
+    const Fn* const plain_main = _decoded(&plain, "main");
+
+    for (size_t i = 0; i < 2; ++i)
+    {
+        g_debug_names = modes[i];
+
+        Module named;
+        _compile(&_build_debug_names, &named);
+
+        _simulate_all(&named);
+        _check_named_records(&named);
+
+        /* 取名不多出指令：两个函数的指令逐条相同 */
+        const Fn* const combine = _decoded(&named, "combine");
+        const Fn* const main = _decoded(&named, "main");
+
+        if (combine == NULL || plain_combine == NULL || !_same_code(combine, plain_combine))
+            _fail("debug names: naming the parameters changes the code of combine");
+        if (main == NULL || plain_main == NULL || !_same_code(main, plain_main))
+            _fail("debug names: naming the parameters changes the code of main");
+
+        _dispose(&named);
+    }
+
+    /* 不取名的函数什么都不登记 */
+    if (plain_combine != NULL &&
+        _woort_vector_size(&plain_combine->m_function->m_lir->m_local_var_records) != 0)
+        _fail("debug names(combine, unnamed): %u names recorded, expected 0",
+            (unsigned)_woort_vector_size(&plain_combine->m_function->m_lir->m_local_var_records));
+
+    _dispose(&plain);
+
+    _report("debug names", failures_before, 0);
+
+    g_debug_names = DEBUG_NAMES_SET;
+    _run_both("debug names", &_build_debug_names, NULL, NULL, g_expected_debug_names, 1);
+
+    g_debug_names = DEBUG_NAMES_SET_DEBUG;
+    _run_both("debug names(debug variables)", &_build_debug_names, NULL, NULL,
+        g_expected_debug_names, 1);
+}
+
+/*
+ * down(n: int) -> int：return n == 0 ? 0 : down(n - 1)，n 取调试名。
+ * 尾递归消除把参数变成循环头的块参数，槽里只剩第一次调用的实参，不再登记；开关关着时照常登记。
+ */
+static void _build_debug_tail(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const down = _function(c, "down", g_one_int, 1, WOORT_IRv2_TYPE_INT, &entry);
+    _NOT_NULL(down);
+
+    if (down == NULL)
+        return;
+
+    if (!woort_IRv2_set_debug_name(down, woort_IRv2_param(down, 0), "n"))
+        _fail("debug tail: set_debug_name: out of memory");
+
+    woort_IRv2Block* const zero = _block(down);
+    woort_IRv2Block* const deeper = _block(down);
+
+    (void)woort_IRv2_cond_br(entry, woort_IRv2_cmp(entry, WOORT_IRv2_PRED_EQ,
+        woort_IRv2_param(down, 0), _int(c, 0)),
+        zero, NULL, 0, deeper, NULL, 0);
+    (void)woort_IRv2_ret(zero, _int(c, 0));
+    (void)woort_IRv2_ret(deeper, _call1(deeper, down, _sub2(deeper, woort_IRv2_param(down, 0), _int(c, 1))));
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+
+    const woort_IRv2Value* const results[1] = { _call1(e, down, _int(c, 4)) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
+}
+
+static void _check_debug_tail(void)
+{
+    g_run_tag = "debug tail";
+    const int failures_before = g_failures;
+
+    const uint32_t passes = _woort_setting_get_optimize_passes();
+    const uint32_t bit = WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION);
+
+    /* 开关关着：参数留在自己的槽里，照常登记 */
+    _woort_setting_set_optimize_passes(passes & ~bit);
+
+    Module kept;
+    _compile(&_build_debug_tail, &kept);
+
+    const Fn* const kept_down = _decoded(&kept, "down");
+    int32_t slot = 0;
+
+    if (kept_down == NULL)
+        _fail("down not decoded");
+    else if (!_recorded_slot(kept_down, "n", &slot))
+        _fail("debug tail: \"n\" is not recorded");
+    else if (slot != 3)
+        _fail("debug tail: \"n\" is recorded in [SB %d], expected [SB 3]", slot);
+
+    _dispose(&kept);
+
+    /* 开关打开：函数成了循环，槽里是第一次调用的实参 */
+    _woort_setting_set_optimize_passes(passes | bit);
+
+    Module looped;
+    _compile(&_build_debug_tail, &looped);
+
+    const Fn* const looped_down = _decoded(&looped, "down");
+
+    if (looped_down == NULL)
+        _fail("down not decoded");
+    else if (_count_op(looped_down, WOORT_OPCODE_JBCK) == 0)
+        _fail("debug tail: down has no backedge, the tail call was not eliminated");
+    else if (_recorded_slot(looped_down, "n", &slot))
+        _fail("debug tail: the parameter of the tail call became a block parameter, but \"n\" is "
+            "still recorded in [SB %d]", slot);
+
+    _dispose(&looped);
+
+    _woort_setting_set_optimize_passes(passes);
+
+    _report("debug tail", failures_before, 0);
+
+    static const long long expected[1] = { 0 };
+
+    _run_both("debug tail", &_build_debug_tail, NULL, NULL, expected, 1);
+}
+
+static char g_wide_names[N130][12];
+
+/*
+ * wide() -> int：130 个捕获，全部取调试名，返回最后一个。main 用 0..129 建闭包并调用。
+ * 放不下帧窗口、由序言搬走的三个（下标 126 起）不登记：序言执行之前那个槽里还没有值。
+ */
+static void _build_debug_wide(woort_IRv2Compiler* c)
+{
+    woort_IRv2Type types[N130];
+    const woort_IRv2Value* captures[N130];
+
+    for (uint32_t k = 0; k < N130; ++k)
+    {
+        types[k] = WOORT_IRv2_TYPE_INT;
+        captures[k] = _int(c, k);
+        (void)snprintf(g_wide_names[k], sizeof(g_wide_names[k]), "c%u", k);
+    }
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const wide = woort_IRv2_function(c, "wide", NULL, 0, false,
+        types, N130, &g_type_int, &entry);
+    _NOT_NULL(wide);
+
+    if (wide == NULL)
+        return;
+
+    for (uint32_t k = 0; k < N130; ++k)
+    {
+        if (!woort_IRv2_set_debug_name(wide, woort_IRv2_capture(wide, k), g_wide_names[k]))
+            _fail("debug wide: set_debug_name: out of memory");
+    }
+
+    (void)woort_IRv2_ret(entry, woort_IRv2_capture(wide, N130 - 1));
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+
+    const woort_IRv2Value* const closure = woort_IRv2_mk_closure(e, wide, captures, N130);
+    _NOT_NULL(closure);
+
+    const woort_IRv2Value* const results[1] = {
+        _call_value(e, closure, WOORT_IRv2_TYPE_INT, NULL, 0)
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
+}
+
+static void _check_debug_wide(void)
+{
+    g_run_tag = "debug wide";
+    const int failures_before = g_failures;
+
+    Module module;
+    _compile(&_build_debug_wide, &module);
+
+    const Fn* const wide = _decoded(&module, "wide");
+    int32_t slot = 0;
+
+    if (wide == NULL)
+        _fail("wide not decoded");
+    else
+    {
+        /* 130 个减去被搬走的 3 个 */
+        if (_woort_vector_size(&wide->m_function->m_lir->m_local_var_records) != N130 - 3)
+            _fail("debug wide: %u names recorded, expected %u (the three the prologue moves are left out)",
+                (unsigned)_woort_vector_size(&wide->m_function->m_lir->m_local_var_records),
+                (unsigned)(N130 - 3));
+
+        if (!_recorded_slot(wide, "c125", &slot) || !_recorded_slot(wide, "c129", &slot))
+            _fail("debug wide: c125 and c129 keep their slots and must be recorded");
+
+        static const char* const moved[3] = { "c126", "c127", "c128" };
+
+        for (size_t i = 0; i < 3; ++i)
+        {
+            if (_recorded_slot(wide, moved[i], &slot))
+                _fail("debug wide: \"%s\" is moved by the prologue, but is recorded in [SB %d]",
+                    moved[i], slot);
+        }
+    }
+
+    _dispose(&module);
+
+    _report("debug wide", failures_before, 0);
+
+    static const long long expected[1] = { 129 };
+
+    _run_both("debug wide", &_build_debug_wide, NULL, NULL, expected, 1);
+}
+
 /* ========== 7. 出 SSA ========== */
 
 /*
@@ -3530,6 +3916,9 @@ int main(int argc, char** argv)
     _check_fusion();
     _check_debug();
     _check_debug_home();
+    _check_debug_names();
+    _check_debug_tail();
+    _check_debug_wide();
     _check_ssa_exit();
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
