@@ -370,7 +370,7 @@ uint64_t    woort_version_int(void); /* 64 位打包版本（每 16 位一个字
 
 ### 设置
 
-`src/woort_setting.h` 提供运行时配置项（内部）。`woort_init(argc, argv)` 可从命令行参数读取配置。
+`src/woort_setting.h` 提供运行时配置项（内部），各项经 `_woort_setting_get_*` / `_woort_setting_set_*` 函数读写，不暴露全局变量。`woort_init(argc, argv)` 可从命令行参数读取配置。
 
 ### 反汇编
 

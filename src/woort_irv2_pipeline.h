@@ -59,7 +59,7 @@ typedef struct _woort_IRv2Inline
 } _woort_IRv2Inline;
 
 /*
- * 模块层：在 lowering 之前调用（woort_IRv2_finish）。按 g_woort_settings 的挡位与开关跑插槽；
+ * 模块层：在 lowering 之前调用（woort_IRv2_finish）。按运行期设置（woort_setting.h）的挡位与开关跑插槽；
  * 调试变量模式不内联、不消除尾递归（化简与循环旋转照跑）。返回 false 表示 OOM。
  */
 WOORT_NODISCARD bool _woort_IRv2_run_module(

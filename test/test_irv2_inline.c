@@ -14,7 +14,7 @@
  *   6. budget   —— 调用方体积预算与栈槽预算：超出的调用点不内联
  *   7. compat   —— srcloc 与 woort_IRv2_function_address()：被调方原样保留
  *
- * 挡位在测试里直接改 g_woort_settings.m_optimize_inline_call（woort_init 只做一次）。
+ * 挡位在测试里经 _woort_setting_set_optimize_inline_call 直接改（woort_init 只做一次）。
  * 「有没有内联」看反汇编出来的指令里有没有 CALL 指令。运行期用例都在解释器与 JIT 下核对结果。
  */
 
@@ -270,15 +270,16 @@ typedef struct Expect
 #define _CALLS_ANY (-1)
 #define _ENDexpect { NULL, 0 }
 
-static void _expect_calls(const char* tag, Build build, Before before, int level, const Expect* expects)
+static void _expect_calls(const char* tag, Build build, Before before, _woort_SettingInlineCall level,
+    const Expect* expects)
 {
     Module m;
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    g_woort_settings.m_optimize_inline_call = level;
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    _woort_setting_set_optimize_inline_call(level);
 
     _compile(build, before, &m);
 
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 
     for (size_t i = 0; expects[i].m_name != NULL; ++i)
     {
@@ -292,7 +293,7 @@ static void _expect_calls(const char* tag, Build build, Before before, int level
         const long long calls = (long long)_calls(fn);
         const long long want = expects[i].m_calls;
         if ((want == _CALLS_ANY && calls == 0) || (want >= 0 && calls != want))
-            _fail("%s: %s at level %d has %lld call(s), expected %s", tag, expects[i].m_name, level, calls,
+            _fail("%s: %s at level %d has %lld call(s), expected %s", tag, expects[i].m_name, (int)level, calls,
                 want == _CALLS_ANY ? "some (not inlined)" : want == 0 ? "none (inlined)" : "exactly that many");
     }
 
@@ -354,15 +355,16 @@ static bool _has_boxed_constant(const Module* m, woort_IRv2ConstKind kind, woort
 }
 
 /* 在给定挡位下编译，返回 name 里第 which 条（从 0 数）直接调用之前最近一次 LOAD 的整型常量 */
-static woort_Int _call_arg_of(const char* name, Build build, Before before, int level, size_t which)
+static woort_Int _call_arg_of(const char* name, Build build, Before before, _woort_SettingInlineCall level,
+    size_t which)
 {
     Module m;
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    g_woort_settings.m_optimize_inline_call = level;
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    _woort_setting_set_optimize_inline_call(level);
 
     _compile(build, before, &m);
 
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 
     woort_Int value = INT64_MIN;
     const Fn* const fn = _decoded(&m, name);
@@ -380,16 +382,16 @@ static woort_Int _call_arg_of(const char* name, Build build, Before before, int 
  * 被调方函数体里那次带运行期展开的调用内联之后落在 main 里；内联前后 main 的调用条数相同
  * （少一次对被调方的调用，多一次它函数体里的调用），所以看这种指令在不在。
  */
-static long long _unpack_count(Build build, Before before, int level)
+static long long _unpack_count(Build build, Before before, _woort_SettingInlineCall level)
 {
     g_run_tag = "unpack count";
     Module m;
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    g_woort_settings.m_optimize_inline_call = level;
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    _woort_setting_set_optimize_inline_call(level);
 
     _compile(build, before, &m);
 
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 
     long long unpacks = -1;
     const Fn* const fn = _decoded(&m, "main");
@@ -415,24 +417,24 @@ static void _build_with_before(woort_IRv2Compiler* c)
 }
 
 /* 在给定挡位下跑解释器与 JIT 两遍，核对单元素结果（公共的 _run_both 会报告 JIT 是否生效） */
-static void _run_at(const char* tag, int level, Build build, Before before, long long expected)
+static void _run_at(const char* tag, _woort_SettingInlineCall level, Build build, Before before, long long expected)
 {
     char run_tag[64];
-    (void)snprintf(run_tag, sizeof(run_tag), "%s(level %d)", tag, level);
+    (void)snprintf(run_tag, sizeof(run_tag), "%s(level %d)", tag, (int)level);
 
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    g_woort_settings.m_optimize_inline_call = level;
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    _woort_setting_set_optimize_inline_call(level);
 
     g_run_build = build;
     g_run_before = before;
     const long long one[1] = { expected };
     _run_both(run_tag, &_build_with_before, NULL, NULL, one, 1);
 
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 }
 
 /* 在给定挡位下跑一个应该 panic 的程序（解释器）：状态是 ABORTED，原因与 reason 相符 */
-static void _expect_panic_at(const char* tag, Build build, Before before, int level, int reason)
+static void _expect_panic_at(const char* tag, Build build, Before before, _woort_SettingInlineCall level, int reason)
 {
     const int failures_before = g_failures;
     g_run_tag = tag;
@@ -441,8 +443,8 @@ static void _expect_panic_at(const char* tag, Build build, Before before, int le
     woort_CodeEnv* cenv = NULL;
     woort_VMRuntime* vm = NULL;
 
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    g_woort_settings.m_optimize_inline_call = level;
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    _woort_setting_set_optimize_inline_call(level);
 
     bool finished = false;
     if (c != NULL)
@@ -453,7 +455,7 @@ static void _expect_panic_at(const char* tag, Build build, Before before, int le
         finished = woort_IRv2_finish(c, &cenv);
     }
 
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 
     if (!finished)
         _fail("finish failed");
@@ -575,50 +577,50 @@ static void _check_levels(void)
     const int failures_before = g_failures;
 
 #ifdef NDEBUG
-    _check_int("default level (release)", g_woort_settings.m_optimize_inline_call, WOORT_SETTING_INLINE_CALL_HEURISTIC);
+    _check_int("default level (release)", _woort_setting_get_optimize_inline_call(), WOORT_SETTING_INLINE_CALL_HEURISTIC);
 #else
-    _check_int("default level (debug)", g_woort_settings.m_optimize_inline_call, WOORT_SETTING_INLINE_CALL_OFF);
+    _check_int("default level (debug)", _woort_setting_get_optimize_inline_call(), WOORT_SETTING_INLINE_CALL_OFF);
 #endif
 
     static const Expect main_call[] = { { "main", _CALLS_ANY }, _ENDexpect };
     static const Expect main_inlined[] = { { "main", 0 }, _ENDexpect };
 
     /* 没有标注：挡位 0、1 不内联，挡位 2 内联 */
-    _expect_calls("default", _build_levels, NULL, 0, main_call);
-    _expect_calls("default", _build_levels, NULL, 1, main_call);
-    _expect_calls("default", _build_levels, NULL, 2, main_inlined);
+    _expect_calls("default", _build_levels, NULL, WOORT_SETTING_INLINE_CALL_OFF, main_call);
+    _expect_calls("default", _build_levels, NULL, WOORT_SETTING_INLINE_CALL_MARKED, main_call);
+    _expect_calls("default", _build_levels, NULL, WOORT_SETTING_INLINE_CALL_HEURISTIC, main_inlined);
 
     /* MARKED：挡位 1、2 内联 */
-    _expect_calls("marked", _build_levels, _before_marked, 0, main_call);
-    _expect_calls("marked", _build_levels, _before_marked, 1, main_inlined);
-    _expect_calls("marked", _build_levels, _before_marked, 2, main_inlined);
+    _expect_calls("marked", _build_levels, _before_marked, WOORT_SETTING_INLINE_CALL_OFF, main_call);
+    _expect_calls("marked", _build_levels, _before_marked, WOORT_SETTING_INLINE_CALL_MARKED, main_inlined);
+    _expect_calls("marked", _build_levels, _before_marked, WOORT_SETTING_INLINE_CALL_HEURISTIC, main_inlined);
 
     /* ALWAYS：任何挡位都内联 */
-    _expect_calls("always", _build_levels, _before_always, 0, main_inlined);
-    _expect_calls("always", _build_levels, _before_always, 1, main_inlined);
-    _expect_calls("always", _build_levels, _before_always, 2, main_inlined);
+    _expect_calls("always", _build_levels, _before_always, WOORT_SETTING_INLINE_CALL_OFF, main_inlined);
+    _expect_calls("always", _build_levels, _before_always, WOORT_SETTING_INLINE_CALL_MARKED, main_inlined);
+    _expect_calls("always", _build_levels, _before_always, WOORT_SETTING_INLINE_CALL_HEURISTIC, main_inlined);
 
     /* NEVER：任何挡位都不内联 */
-    _expect_calls("never", _build_levels, _before_never, 0, main_call);
-    _expect_calls("never", _build_levels, _before_never, 1, main_call);
-    _expect_calls("never", _build_levels, _before_never, 2, main_call);
+    _expect_calls("never", _build_levels, _before_never, WOORT_SETTING_INLINE_CALL_OFF, main_call);
+    _expect_calls("never", _build_levels, _before_never, WOORT_SETTING_INLINE_CALL_MARKED, main_call);
+    _expect_calls("never", _build_levels, _before_never, WOORT_SETTING_INLINE_CALL_HEURISTIC, main_call);
 
     /* 两个被调方各带各的标注：g 标 MARKED 内联，h 标 NEVER 在任何挡位下都留着 */
     static const Expect two[] = { { "main", _CALLS_ANY }, _ENDexpect };
     static const Expect two_inlined[] = { { "main", 0 }, _ENDexpect };
-    _expect_calls("two callees", _build_two, _before_two, 1, two);
-    _expect_calls("two callees", _build_two, _before_two, 2, two);
+    _expect_calls("two callees", _build_two, _before_two, WOORT_SETTING_INLINE_CALL_MARKED, two);
+    _expect_calls("two callees", _build_two, _before_two, WOORT_SETTING_INLINE_CALL_HEURISTIC, two);
 
     /* g 标 ALWAYS、h 标 MARKED：挡位 0 下 g 内联（ALWAYS）、h 不内联（MARKED 要挡位 1）；挡位 1 下都内联 */
-    _expect_calls("always + marked", _build_two, _before_always_marked, 0, two);
-    _expect_calls("always + marked", _build_two, _before_always_marked, 1, two_inlined);
-    _run_at("always + marked", 0, _build_two, _before_always_marked, 43);
-    _run_at("always + marked", 1, _build_two, _before_always_marked, 43);
+    _expect_calls("always + marked", _build_two, _before_always_marked, WOORT_SETTING_INLINE_CALL_OFF, two);
+    _expect_calls("always + marked", _build_two, _before_always_marked, WOORT_SETTING_INLINE_CALL_MARKED, two_inlined);
+    _run_at("always + marked", WOORT_SETTING_INLINE_CALL_OFF, _build_two, _before_always_marked, 43);
+    _run_at("always + marked", WOORT_SETTING_INLINE_CALL_MARKED, _build_two, _before_always_marked, 43);
 
     /* 两个都被内联/保留之后，结果仍然对 */
-    _run_at("levels: g(41)", 2, _build_levels, NULL, 42);
-    _run_at("levels: always", 0, _build_levels, _before_always, 42);
-    _run_at("levels: never", 2, _build_levels, _before_never, 42);
+    _run_at("levels: g(41)", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_levels, NULL, 42);
+    _run_at("levels: always", WOORT_SETTING_INLINE_CALL_OFF, _build_levels, _before_always, 42);
+    _run_at("levels: never", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_levels, _before_never, 42);
 
     _report("levels", failures_before, 0);
 }
@@ -929,27 +931,29 @@ static void _check_shapes(void)
 
     static const Expect main_inlined[] = { { "main", 0 }, _ENDexpect };
 
-    _expect_calls("single", _build_single, _before_mark_all, 1, main_inlined);
-    _expect_calls("multi", _build_multi, _before_mark_all, 1, main_inlined);
-    _expect_calls("join", _build_join, _before_mark_all, 1, main_inlined);
-    _expect_calls("void", _build_void, _before_mark_all, 1, main_inlined);
+    _expect_calls("single", _build_single, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, main_inlined);
+    _expect_calls("multi", _build_multi, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, main_inlined);
+    _expect_calls("join", _build_join, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, main_inlined);
+    _expect_calls("void", _build_void, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, main_inlined);
     /* twice 进了 main，main 里留下它那两条对 put 的调用；put 没有标注，twice 自己不变 */
     static const Expect void_nested[] = { { "main", 2 }, { "twice", 2 }, _ENDexpect };
-    _expect_calls("void nested", _build_void_nested, _before_mark_all, 1, void_nested);
-    _expect_calls("loop", _build_loop, _before_mark_all, 1, main_inlined);
-    _expect_calls("var entry", _build_var_entry, _before_mark_all, 1, main_inlined);
-    _expect_calls("var loop", _build_var_loop, _before_mark_all, 1, main_inlined);
-    _expect_calls("call in loop", _build_call_in_loop, _before_mark_all, 1, main_inlined);
+    _expect_calls("void nested", _build_void_nested, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, void_nested);
+    _expect_calls("loop", _build_loop, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, main_inlined);
+    _expect_calls("var entry", _build_var_entry, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, main_inlined);
+    _expect_calls("var loop", _build_var_loop, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, main_inlined);
+    _expect_calls("call in loop", _build_call_in_loop, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED,
+        main_inlined);
 
-    _run_at("single", 1, _build_single, _before_mark_all, 23);
-    _run_at("multi", 1, _build_multi, _before_mark_all, -7); /* clamp(2) = 1，clamp(-2) = 8 */
-    _run_at("join", 1, _build_join, _before_mark_all, 206);
-    _run_at("void", 1, _build_void, _before_mark_all, 23);
-    _run_at("void nested", 1, _build_void_nested, _before_mark_all, 19);
-    _run_at("loop", 1, _build_loop, _before_mark_all, 110);
-    _run_at("var entry", 1, _build_var_entry, _before_mark_all, 1124);
-    _run_at("var loop", 1, _build_var_loop, _before_mark_all, 1508);
-    _run_at("call in loop", 1, _build_call_in_loop, _before_mark_all, 16);
+    _run_at("single", WOORT_SETTING_INLINE_CALL_MARKED, _build_single, _before_mark_all, 23);
+    _run_at("multi", WOORT_SETTING_INLINE_CALL_MARKED, _build_multi,
+        _before_mark_all, -7); /* clamp(2) = 1，clamp(-2) = 8 */
+    _run_at("join", WOORT_SETTING_INLINE_CALL_MARKED, _build_join, _before_mark_all, 206);
+    _run_at("void", WOORT_SETTING_INLINE_CALL_MARKED, _build_void, _before_mark_all, 23);
+    _run_at("void nested", WOORT_SETTING_INLINE_CALL_MARKED, _build_void_nested, _before_mark_all, 19);
+    _run_at("loop", WOORT_SETTING_INLINE_CALL_MARKED, _build_loop, _before_mark_all, 110);
+    _run_at("var entry", WOORT_SETTING_INLINE_CALL_MARKED, _build_var_entry, _before_mark_all, 1124);
+    _run_at("var loop", WOORT_SETTING_INLINE_CALL_MARKED, _build_var_loop, _before_mark_all, 1508);
+    _run_at("call in loop", WOORT_SETTING_INLINE_CALL_MARKED, _build_call_in_loop, _before_mark_all, 16);
 
     /*
      * 不返回值的调用的结果不是值：没有类型，也没有使用者（_check_values 逐个值查）。
@@ -957,11 +961,11 @@ static void _check_shapes(void)
      */
     {
         Module m;
-        const int saved = g_woort_settings.m_optimize_inline_call;
-        g_woort_settings.m_optimize_inline_call = 1;
+        const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+        _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_MARKED);
         g_run_tag = "void nested: values";
         _compile(&_build_void_nested, &_before_mark_all, &m);
-        g_woort_settings.m_optimize_inline_call = saved;
+        _woort_setting_set_optimize_inline_call(saved);
 
         _check_int("void nested: no-result values in main",
             _count_values(&m, "main", WOORT_IRv2_VALUE_NO_RESULT, 0), 3);
@@ -971,10 +975,11 @@ static void _check_shapes(void)
     /* 没有 RET 的被调方：调用点之后的代码不可达，程序在 panic 处结束 */
     /* panic 之后的 RET 在 IR 里是可达的（panic 不是终结指令）：照常内联，调用点之后的代码仍在 */
     static const Expect noreturn[] = { { "main", 0 }, _ENDexpect };
-    _expect_calls("noreturn", _build_noreturn, _before_mark_all, 1, noreturn);
+    _expect_calls("noreturn", _build_noreturn, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, noreturn);
 
     /* 程序在 panic 处结束 */
-    _expect_panic_at("noreturn(panics)", _build_noreturn, _before_mark_all, 1, WOORT_PANIC_ABORTED);
+    _expect_panic_at("noreturn(panics)", _build_noreturn, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED,
+        WOORT_PANIC_ABORTED);
 
     _report("shapes", failures_before, 0);
 }
@@ -1023,13 +1028,13 @@ static void _check_nested(void)
 
     /* 多层：先内联 leaf 进 mid，再内联 mid（已经含有 leaf 的函数体）进 top，最后进 main */
     static const Expect chain[] = { { "mid", 0 }, { "top", 0 }, { "main", 0 }, { "leaf", 0 }, _ENDexpect };
-    _expect_calls("chain", _build_chain, _before_mark_all, 1, chain);
-    _run_at("chain", 1, _build_chain, _before_mark_all, 6);
+    _expect_calls("chain", _build_chain, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, chain);
+    _run_at("chain", WOORT_SETTING_INLINE_CALL_MARKED, _build_chain, _before_mark_all, 6);
 
     /* 菱形：leaf 分别内联进 left 和 right，再各自内联进 main */
     static const Expect diamond[] = { { "left", 0 }, { "right", 0 }, { "main", 0 }, _ENDexpect };
-    _expect_calls("diamond", _build_diamond, _before_mark_all, 1, diamond);
-    _run_at("diamond", 1, _build_diamond, _before_mark_all, 13);
+    _expect_calls("diamond", _build_diamond, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, diamond);
+    _run_at("diamond", WOORT_SETTING_INLINE_CALL_MARKED, _build_diamond, _before_mark_all, 13);
 
     _report("nested", failures_before, 0);
 }
@@ -1204,19 +1209,19 @@ static void _check_recursive_inline_shape(const Module* m, const char* name, con
         _fail("%s has %zu calls (%zu to %s), expected exactly one to %s", name, calls, to_target, target, target);
 }
 
-static void _check_mutual_heuristic(int level)
+static void _check_mutual_heuristic(_woort_SettingInlineCall level)
 {
     Module m;
-    g_run_tag = level == 0 ? "mutual heuristic(level 0)" : "mutual heuristic(level 2)";
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    g_woort_settings.m_optimize_inline_call = level;
+    g_run_tag = level == WOORT_SETTING_INLINE_CALL_OFF ? "mutual heuristic(level 0)" : "mutual heuristic(level 2)";
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    _woort_setting_set_optimize_inline_call(level);
     _compile(_build_mutual_heuristic, NULL, &m);
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 
     _check_recursive_inline_shape(&m, "x", "a", 1);
     _check_recursive_inline_shape(&m, "a", "x", 1);
     /* 挡位 2 只展开 x、a 各一层，a 里带出来的 x 已在链上；挡位 0 对照不展开。 */
-    _check_recursive_inline_shape(&m, "drive", "x", level == 0 ? 0 : 2);
+    _check_recursive_inline_shape(&m, "drive", "x", level == WOORT_SETTING_INLINE_CALL_OFF ? 0 : 2);
     _dispose(&m);
 }
 
@@ -1224,10 +1229,10 @@ static void _check_recursive_merge_chains(void)
 {
     Module m;
     g_run_tag = "recursive merge chains";
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    g_woort_settings.m_optimize_inline_call = 2;
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_HEURISTIC);
     _compile(_build_recursive_merge_chains, NULL, &m);
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 
     _check_recursive_inline_shape(&m, "mid", "down", 1);
     _check_recursive_inline_shape(&m, "outer", "mid", 0);
@@ -1605,28 +1610,33 @@ static void _check_guards(void)
      * 递归只展开一层：down 自己调自己的那处是正在内联自身，停；main 里的 down 展开一层，
      * 展开出来的 down 里的 down 又是正在内联自身，停——main 里留着恰好一次调用，down 自己原样。
      */
-    _expect_calls("recursive", _build_recursive, _before_always_all, 0, main_one_call);
-    _expect_calls("recursive", _build_recursive, _before_always_all, 2, main_one_call);
-    _expect_calls("recursive", _build_recursive, NULL, 0, main_call);
+    _expect_calls("recursive", _build_recursive, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF, main_one_call);
+    _expect_calls("recursive", _build_recursive, _before_always_all, WOORT_SETTING_INLINE_CALL_HEURISTIC,
+        main_one_call);
+    _expect_calls("recursive", _build_recursive, NULL, WOORT_SETTING_INLINE_CALL_OFF, main_call);
     /*
      * 「恰好一次」分不开「没展开」与「展开一层后停」：看那次调用的实参。down(50) 展开一层之后，
      * main 里剩下的是 down(50 - 1)；标 NEVER 不展开时还是 down(50)。
      */
     _check_int("recursive: main's call is the one expanded out of down(50)",
-        _call_arg_of("main", _build_recursive, _before_always_all, 0, 0), 49);
-    _check_int("recursive: never inlined keeps down(50)", _call_arg_of("main", _build_recursive, _before_never_all, 0, 0), 50);
+        _call_arg_of("main", _build_recursive, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF, 0), 49);
+    _check_int("recursive: never inlined keeps down(50)",
+        _call_arg_of("main", _build_recursive, _before_never_all, WOORT_SETTING_INLINE_CALL_OFF, 0), 50);
 
     /* 挡位 2 下无标注的递归函数（成本模型放行）：同样展开一层后停 */
-    _expect_calls("recursive callee", _build_recursive_small_call, NULL, 2, main_one_call);
-    _expect_calls("recursive callee (always)", _build_recursive_small_call, _before_always_all, 0, main_one_call);
-    _expect_calls("recursive callee (never)", _build_recursive_small_call, _before_never_all, 0, main_call);
+    _expect_calls("recursive callee", _build_recursive_small_call, NULL, WOORT_SETTING_INLINE_CALL_HEURISTIC,
+        main_one_call);
+    _expect_calls("recursive callee (always)", _build_recursive_small_call, _before_always_all,
+        WOORT_SETTING_INLINE_CALL_OFF, main_one_call);
+    _expect_calls("recursive callee (never)", _build_recursive_small_call, _before_never_all,
+        WOORT_SETTING_INLINE_CALL_OFF, main_call);
 
     /* 互递归：even 里的 odd 展开、odd 里的 even 展开，各自展开出来的那个自己不再展开 */
-    _expect_calls("mutual", _build_mutual, _before_always_all, 2, mutual_calls);
-    _expect_calls("mutual", _build_mutual, _before_always_all, 2, main_one_call);
+    _expect_calls("mutual", _build_mutual, _before_always_all, WOORT_SETTING_INLINE_CALL_HEURISTIC, mutual_calls);
+    _expect_calls("mutual", _build_mutual, _before_always_all, WOORT_SETTING_INLINE_CALL_HEURISTIC, main_one_call);
 
-    _check_mutual_heuristic(0);
-    _check_mutual_heuristic(2);
+    _check_mutual_heuristic(WOORT_SETTING_INLINE_CALL_OFF);
+    _check_mutual_heuristic(WOORT_SETTING_INLINE_CALL_HEURISTIC);
     _check_recursive_merge_chains();
 
     /*
@@ -1634,28 +1644,31 @@ static void _check_guards(void)
      * mid 内联 down 一层，留 down(49)；main 内联 mid，带进来的 down(49) 的链是 {down, mid}，被调方 down 在链的深处，停。
      * 链的父指针接错了（只剩最外一节 mid），main 里就会再展开一层，留 down(48)。
      */
-    _expect_calls("recursive nested", _build_recursive_nested, _before_always_all, 0, main_one_call);
+    _expect_calls("recursive nested", _build_recursive_nested, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF,
+        main_one_call);
     _check_int("recursive nested: main's call is still down(49), two levels up",
-        _call_arg_of("main", _build_recursive_nested, _before_always_all, 0, 0), 49);
+        _call_arg_of("main", _build_recursive_nested, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF, 0), 49);
 
     /* 三个函数的环：每个函数各留下有限次调用，不会一直展开 */
     static const Expect cycle3_calls[] = { { "a", 1 }, { "b", 1 }, { "c", 1 }, { "main", 1 }, _ENDexpect };
-    _expect_calls("cycle3", _build_cycle3, _before_always_all, 0, cycle3_calls);
+    _expect_calls("cycle3", _build_cycle3, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF, cycle3_calls);
 
     /* 递归体里的普通叶子照常内联，带进来的 down 调用停：main 里只剩 down(3 - 1) */
-    _expect_calls("recursive mixed", _build_recursive_mixed, _before_always_all, 0, main_one_call);
+    _expect_calls("recursive mixed", _build_recursive_mixed, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF,
+        main_one_call);
     _check_int("recursive mixed: main's call is down(2)",
-        _call_arg_of("main", _build_recursive_mixed, _before_always_all, 0, 0), 2);
+        _call_arg_of("main", _build_recursive_mixed, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF, 0), 2);
 
     /*
      * 斐波那契：fib(10) 展开一层，main 里是 fib(9) + fib(8) 两条调用，链都是 {fib}，都停。
      * 两条调用在指令流里的先后由 lowering 定，只核对两条实参合起来是 {9, 8}。
      */
     static const Expect main_two_calls[] = { { "main", 2 }, _ENDexpect };
-    _expect_calls("fib", _build_fib, _before_always_all, 0, main_two_calls);
+    _expect_calls("fib", _build_fib, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF, main_two_calls);
     {
-        const long long first = _call_arg_of("main", _build_fib, _before_always_all, 0, 0);
-        const long long second = _call_arg_of("main", _build_fib, _before_always_all, 0, 1);
+        const long long first = _call_arg_of("main", _build_fib, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF, 0);
+        const long long second = _call_arg_of("main", _build_fib, _before_always_all,
+            WOORT_SETTING_INLINE_CALL_OFF, 1);
         _check_int("fib: main's two calls are fib(9) + fib(8)", (first == 9 && second == 8) || (first == 8 && second == 9), 1);
     }
 
@@ -1665,73 +1678,86 @@ static void _check_guards(void)
      * 实参是 p、q 自己的参数减一，不是常量，这里只核对调用次数。
      */
     static const Expect two_callers_calls[] = { { "p", 1 }, { "q", 1 }, { "main", 2 }, _ENDexpect };
-    _expect_calls("two callers", _build_two_callers, _before_always_all, 0, two_callers_calls);
+    _expect_calls("two callers", _build_two_callers, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF,
+        two_callers_calls);
 
     /* main 自己写了两次 down：两次都展开，留 down(2) 与 down(4) */
-    _expect_calls("recursive twice", _build_recursive_twice, _before_always_all, 0, main_two_calls);
+    _expect_calls("recursive twice", _build_recursive_twice, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF,
+        main_two_calls);
     {
-        const long long first = _call_arg_of("main", _build_recursive_twice, _before_always_all, 0, 0);
-        const long long second = _call_arg_of("main", _build_recursive_twice, _before_always_all, 0, 1);
+        const long long first = _call_arg_of("main", _build_recursive_twice, _before_always_all,
+            WOORT_SETTING_INLINE_CALL_OFF, 0);
+        const long long second = _call_arg_of("main", _build_recursive_twice, _before_always_all,
+            WOORT_SETTING_INLINE_CALL_OFF, 1);
         _check_int("recursive twice: main's two calls are down(2) + down(4)",
             (first == 2 && second == 4) || (first == 4 && second == 2), 1);
     }
 
     /* 变参、捕获、展开实参：硬门禁 */
-    _expect_calls("variadic", _build_variadic, _before_always_all, 2, main_call);
+    _expect_calls("variadic", _build_variadic, _before_always_all, WOORT_SETTING_INLINE_CALL_HEURISTIC, main_call);
     /* 带捕获的函数只能经闭包调用（call_value），那不是内联的目标：main 里留着 CALLS */
     static const Expect captured_calls[] = { { "main", _CALLS_ANY }, _ENDexpect };
-    _expect_calls("captured", _build_captured, _before_always_all, 2, captured_calls);
+    _expect_calls("captured", _build_captured, _before_always_all, WOORT_SETTING_INLINE_CALL_HEURISTIC,
+        captured_calls);
 
     /* 直接 call 带捕获的函数（硬门禁）：即使标 ALWAYS 也不内联，只看形状 */
-    _expect_calls("captured(direct)", _build_captured_direct, _before_always_all, 2, captured_calls);
-    _expect_calls("spread", _build_spread_call, _before_always_all, 2, main_call);
+    _expect_calls("captured(direct)", _build_captured_direct, _before_always_all, WOORT_SETTING_INLINE_CALL_HEURISTIC,
+        captured_calls);
+    _expect_calls("spread", _build_spread_call, _before_always_all, WOORT_SETTING_INLINE_CALL_HEURISTIC, main_call);
 
     /*
      * 被调方函数体里的运行期展开不在门禁之列：随函数体克隆进调用方，展开的压入指令落在 main 里。
      * wrapper 不问元素个数（计数值按需创建）：克隆出来的展开值没有计数值。
      * 没有标注时挡位 2 下由成本模型选中（Release 的默认挡位）。
      */
-    _check_int("spread body: unpack in main (always)", _unpack_count(_build_spread_body, _before_always_all, 0), 1);
-    _check_int("spread body: unpack in main (heuristic)", _unpack_count(_build_spread_body, NULL, 2), 1);
-    _check_int("spread body: unpack in main (never)", _unpack_count(_build_spread_body, _before_never_all, 2), 0);
+    _check_int("spread body: unpack in main (always)",
+        _unpack_count(_build_spread_body, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF), 1);
+    _check_int("spread body: unpack in main (heuristic)",
+        _unpack_count(_build_spread_body, NULL, WOORT_SETTING_INLINE_CALL_HEURISTIC), 1);
+    _check_int("spread body: unpack in main (never)",
+        _unpack_count(_build_spread_body, _before_never_all, WOORT_SETTING_INLINE_CALL_HEURISTIC), 0);
 
     /* 被调方读了元素个数：计数值随展开值克隆，定义点挪到克隆出来的那次调用上（两条路径各一条） */
     _check_int("spread body count: unpacks in main (always)",
-        _unpack_count(_build_spread_body_count, _before_always_all, 0), 2);
+        _unpack_count(_build_spread_body_count, _before_always_all, WOORT_SETTING_INLINE_CALL_OFF), 2);
     _check_int("spread body count: unpacks in main (never)",
-        _unpack_count(_build_spread_body_count, _before_never_all, 2), 0);
+        _unpack_count(_build_spread_body_count, _before_never_all, WOORT_SETTING_INLINE_CALL_HEURISTIC), 0);
 
     /* once / debug_trap：挡位 2 不内联（策略），标 MARKED 在挡位 1 下照常内联 */
-    _expect_calls("once", _build_once, NULL, 2, main_call);
-    _expect_calls("debug_trap", _build_debugtrap, NULL, 2, main_call);
+    _expect_calls("once", _build_once, NULL, WOORT_SETTING_INLINE_CALL_HEURISTIC, main_call);
+    _expect_calls("debug_trap", _build_debugtrap, NULL, WOORT_SETTING_INLINE_CALL_HEURISTIC, main_call);
     static const Expect main_inlined[] = { { "main", 0 }, _ENDexpect };
-    _expect_calls("once(marked)", _build_once, _before_mark_all, 1, main_inlined);
-    _expect_calls("debug_trap(marked)", _build_debugtrap, _before_mark_all, 1, main_inlined);
+    _expect_calls("once(marked)", _build_once, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED, main_inlined);
+    _expect_calls("debug_trap(marked)", _build_debugtrap, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED,
+        main_inlined);
 
     /* 调试变量模式：整体不内联 */
-    _expect_calls("debug variables", _build_single, _before_debug_variables, 2, main_call);
+    _expect_calls("debug variables", _build_single, _before_debug_variables,
+        WOORT_SETTING_INLINE_CALL_HEURISTIC, main_call);
 
     /* 守卫住的程序照常运行正确 */
-    _run_at("recursive", 2, _build_recursive, _before_always_all, 0);
-    _run_at("mutual", 2, _build_mutual, _before_always_all, 1);
-    _run_at("mutual heuristic", 0, _build_mutual_heuristic, NULL, 17);
-    _run_at("mutual heuristic", 2, _build_mutual_heuristic, NULL, 17);
-    _run_at("recursive merge chains", 2, _build_recursive_merge_chains, NULL, 56);
-    _run_at("recursive nested", 2, _build_recursive_nested, _before_always_all, 0);
-    _run_at("cycle3", 2, _build_cycle3, _before_always_all, 2);
-    _run_at("recursive mixed", 2, _build_recursive_mixed, _before_always_all, 3);
-    _run_at("fib", 2, _build_fib, _before_always_all, 55);
-    _run_at("two callers", 2, _build_two_callers, _before_always_all, 1);
-    _run_at("recursive twice", 2, _build_recursive_twice, _before_always_all, 0);
-    _run_at("variadic", 2, _build_variadic, _before_always_all, 7);
-    _run_at("captured", 2, _build_captured, _before_always_all, 15);
-    _run_at("spread", 2, _build_spread_call, _before_always_all, 7);
-    _run_at("spread body", 2, _build_spread_body, NULL, 350);
-    _run_at("spread body (never)", 2, _build_spread_body, _before_never_all, 350);
-    _run_at("spread body count", 2, _build_spread_body_count, _before_always_all, 351);
-    _run_at("spread body count (never)", 2, _build_spread_body_count, _before_never_all, 351);
-    _run_at("once", 1, _build_once, _before_mark_all, 4);
-    _run_at("debug_trap", 1, _build_debugtrap, _before_mark_all, 5);
+    _run_at("recursive", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_recursive, _before_always_all, 0);
+    _run_at("mutual", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_mutual, _before_always_all, 1);
+    _run_at("mutual heuristic", WOORT_SETTING_INLINE_CALL_OFF, _build_mutual_heuristic, NULL, 17);
+    _run_at("mutual heuristic", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_mutual_heuristic, NULL, 17);
+    _run_at("recursive merge chains", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_recursive_merge_chains, NULL, 56);
+    _run_at("recursive nested", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_recursive_nested, _before_always_all, 0);
+    _run_at("cycle3", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_cycle3, _before_always_all, 2);
+    _run_at("recursive mixed", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_recursive_mixed, _before_always_all, 3);
+    _run_at("fib", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_fib, _before_always_all, 55);
+    _run_at("two callers", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_two_callers, _before_always_all, 1);
+    _run_at("recursive twice", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_recursive_twice, _before_always_all, 0);
+    _run_at("variadic", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_variadic, _before_always_all, 7);
+    _run_at("captured", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_captured, _before_always_all, 15);
+    _run_at("spread", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_spread_call, _before_always_all, 7);
+    _run_at("spread body", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_spread_body, NULL, 350);
+    _run_at("spread body (never)", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_spread_body, _before_never_all, 350);
+    _run_at("spread body count", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_spread_body_count,
+        _before_always_all, 351);
+    _run_at("spread body count (never)", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_spread_body_count,
+        _before_never_all, 351);
+    _run_at("once", WOORT_SETTING_INLINE_CALL_MARKED, _build_once, _before_mark_all, 4);
+    _run_at("debug_trap", WOORT_SETTING_INLINE_CALL_MARKED, _build_debugtrap, _before_mark_all, 5);
 
     _report("guards", failures_before, 0);
 }
@@ -1977,25 +2003,28 @@ static void _build_alias_inline(woort_IRv2Compiler* c)
 static void _check_alias_inline(void)
 {
     static const long long expected[4] = { 1, 1, 5, 1 };
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    for (int level = 0; level <= 1; ++level)
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    for (_woort_SettingInlineCall level = WOORT_SETTING_INLINE_CALL_OFF;
+         level <= WOORT_SETTING_INLINE_CALL_MARKED; ++level)
     {
-        const char* const tag = level == 0 ? "alias mapping: not inlined" : "alias mapping: inlined";
+        const char* const tag = level == WOORT_SETTING_INLINE_CALL_OFF ?
+            "alias mapping: not inlined" : "alias mapping: inlined";
         g_run_tag = tag;
         Module m;
-        g_woort_settings.m_optimize_inline_call = level;
+        _woort_setting_set_optimize_inline_call(level);
         _compile(&_build_alias_inline, &_before_mark_all, &m);
 
         const Fn* const main_fn = _decoded(&m, "main");
-        _check_int("direct calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, level == 0 ? 4 : 0);
+        _check_int("direct calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1,
+            level == WOORT_SETTING_INLINE_CALL_OFF ? 4 : 0);
         _dispose(&m);
 
-        g_woort_settings.m_optimize_inline_call = level;
+        _woort_setting_set_optimize_inline_call(level);
         g_run_build = _build_alias_inline;
         g_run_before = &_before_mark_all;
         _run_both(tag, &_build_with_before, NULL, NULL, expected, 4);
     }
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 }
 
 /*
@@ -2097,14 +2126,14 @@ static void _build_dead_values(woort_IRv2Compiler* c)
 }
 
 /* main 里除 PUSHRCHK / RET* 之外没有别的指令 */
-static void _expect_only_return(const char* tag, Build build, Before before, int level)
+static void _expect_only_return(const char* tag, Build build, Before before, _woort_SettingInlineCall level)
 {
     g_run_tag = tag;
     Module m;
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    g_woort_settings.m_optimize_inline_call = level;
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    _woort_setting_set_optimize_inline_call(level);
     _compile(build, before, &m);
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 
     const Fn* const main_fn = _decoded(&m, "main");
     if (main_fn == NULL)
@@ -2136,14 +2165,14 @@ static void _expect_only_return(const char* tag, Build build, Before before, int
 }
 
 /* main 里跳转指令的条数 */
-static long long _jump_count(Build build, Before before, int level)
+static long long _jump_count(Build build, Before before, _woort_SettingInlineCall level)
 {
     g_run_tag = "jump count";
     Module m;
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    g_woort_settings.m_optimize_inline_call = level;
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    _woort_setting_set_optimize_inline_call(level);
     _compile(build, before, &m);
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 
     long long jumps = -1;
     const Fn* const main_fn = _decoded(&m, "main");
@@ -2168,36 +2197,40 @@ static void _check_simplify(void)
     const int failures_before = g_failures;
 
     /* 全部折叠：main 只剩 PUSHRCHK 与 RETVC */
-    _expect_only_return("fold: main", _build_fold, _before_mark_all, 1);
-    _run_at("fold", 1, _build_fold, _before_mark_all, 11);
+    _expect_only_return("fold: main", _build_fold, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED);
+    _run_at("fold", WOORT_SETTING_INLINE_CALL_MARKED, _build_fold, _before_mark_all, 11);
 
     /* 部分折叠：2 * 3 变成常量 6，运行期加法留下 */
-    _run_at("fold partial", 1, _build_fold_partial, _before_mark_all, 36);
+    _run_at("fold partial", WOORT_SETTING_INLINE_CALL_MARKED, _build_fold_partial, _before_mark_all, 36);
 
     /* 被调方的局部变量在实参为常量时传播并折叠：main 只剩返回 */
-    _expect_only_return("fold vars: main", _build_fold_vars, _before_mark_all, 1);
-    _run_at("fold vars", 1, _build_fold_vars, _before_mark_all, 8);
+    _expect_only_return("fold vars: main", _build_fold_vars, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED);
+    _run_at("fold vars", WOORT_SETTING_INLINE_CALL_MARKED, _build_fold_vars, _before_mark_all, 8);
 
     /* 常量条件：分支剪掉，直线块合并，没有跳转 */
-    _run_at("prune", 1, _build_prune, _before_mark_all, 9);
-    _check_int("prune: jumps in main", _jump_count(_build_prune, _before_mark_all, 1), 0);
-    _expect_only_return("prune: main", _build_prune, _before_mark_all, 1);
+    _run_at("prune", WOORT_SETTING_INLINE_CALL_MARKED, _build_prune, _before_mark_all, 9);
+    _check_int("prune: jumps in main",
+        _jump_count(_build_prune, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED), 0);
+    _expect_only_return("prune: main", _build_prune, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED);
 
     /* 运行期条件：分支留着（一条条件跳转），结果正确 */
-    _run_at("prune runtime", 1, _build_prune_runtime, _before_mark_all, 4);
+    _run_at("prune runtime", WOORT_SETTING_INLINE_CALL_MARKED, _build_prune_runtime, _before_mark_all, 4);
     /* 条件跳转留着；lowering 可能再发一条无条件跳转，但不能再多 */
-    _check_int("prune runtime: jumps in main <= 2", _jump_count(_build_prune_runtime, _before_mark_all, 1) <= 2, 1);
+    _check_int("prune runtime: jumps in main <= 2",
+        _jump_count(_build_prune_runtime, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED) <= 2, 1);
 
     /* 除零与 INT64_MIN / -1：内联之后保留 panic（实参是常量也不折叠） */
-    _expect_panic_at("div by zero", _build_div_zero, _before_mark_all, 1, WOORT_PANIC_INTEGER_DIV_FAIL);
-    _expect_panic_at("INT64_MIN % -1", _build_div_overflow, _before_mark_all, 1, WOORT_PANIC_INTEGER_DIV_FAIL);
+    _expect_panic_at("div by zero", _build_div_zero, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED,
+        WOORT_PANIC_INTEGER_DIV_FAIL);
+    _expect_panic_at("INT64_MIN % -1", _build_div_overflow, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED,
+        WOORT_PANIC_INTEGER_DIV_FAIL);
 
     /* 实数截断与布尔恒等式；BOOL 只判等：实参为常量时 (a == b)、(a != b) 折叠 */
-    _expect_only_return("fold misc: main", _build_fold_misc, _before_mark_all, 1);
-    _run_at("fold misc", 1, _build_fold_misc, _before_mark_all, 6);
+    _expect_only_return("fold misc: main", _build_fold_misc, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED);
+    _run_at("fold misc", WOORT_SETTING_INLINE_CALL_MARKED, _build_fold_misc, _before_mark_all, 6);
 
     /* 不内联：BOOL 的比较留在被调方里运行，结果相同 */
-    _run_at("fold misc: not inlined", 0, _build_fold_misc, _before_mark_all, 6);
+    _run_at("fold misc: not inlined", WOORT_SETTING_INLINE_CALL_OFF, _build_fold_misc, _before_mark_all, 6);
 
     /*
      * 装箱按操作数自己的类型：挡位 0 不内联（MARKED 要到挡位 1），装箱发生在被调方的 BOXDYN 里；
@@ -2205,22 +2238,22 @@ static void _check_simplify(void)
      */
     {
         static const long long expected[2] = { 1, 0 };
-        const int saved = g_woort_settings.m_optimize_inline_call;
+        const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
         g_run_build = _build_fold_box;
         g_run_before = &_before_mark_all;
 
-        g_woort_settings.m_optimize_inline_call = 0;
+        _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_OFF);
         _run_both("fold box: not inlined", &_build_with_before, NULL, NULL, expected, 2);
-        g_woort_settings.m_optimize_inline_call = 1;
+        _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_MARKED);
         _run_both("fold box", &_build_with_before, NULL, NULL, expected, 2);
-        g_woort_settings.m_optimize_inline_call = saved;
+        _woort_setting_set_optimize_inline_call(saved);
 
         /* 内联之后 main 里没有调用；两次 cast(x, DYN) 折叠成装箱的整数常量，不是装箱的 bool */
         g_run_tag = "fold box: constants";
         Module m;
-        g_woort_settings.m_optimize_inline_call = 1;
+        _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_MARKED);
         _compile(&_build_fold_box, &_before_mark_all, &m);
-        g_woort_settings.m_optimize_inline_call = saved;
+        _woort_setting_set_optimize_inline_call(saved);
 
         const Fn* const main_fn = _decoded(&m, "main");
         _check_int("fold box: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
@@ -2238,11 +2271,11 @@ static void _check_simplify(void)
      */
     {
         Module m;
-        const int saved = g_woort_settings.m_optimize_inline_call;
-        g_woort_settings.m_optimize_inline_call = 1;
+        const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+        _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_MARKED);
         g_run_tag = "never read: inlined";
         _compile(&_build_never_read_inline, &_before_mark_all, &m);
-        g_woort_settings.m_optimize_inline_call = saved;
+        _woort_setting_set_optimize_inline_call(saved);
 
         const Fn* const main_fn = _decoded(&m, "main");
         _check_int("never read: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
@@ -2262,11 +2295,11 @@ static void _check_simplify(void)
      */
     {
         Module m;
-        const int saved = g_woort_settings.m_optimize_inline_call;
-        g_woort_settings.m_optimize_inline_call = 1;
+        const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+        _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_MARKED);
         g_run_tag = "dead values";
         _compile(&_build_dead_values, &_before_mark_all, &m);
-        g_woort_settings.m_optimize_inline_call = saved;
+        _woort_setting_set_optimize_inline_call(saved);
 
         const Fn* const main_fn = _decoded(&m, "main");
         _check_int("dead values: calls in main", main_fn != NULL ? (long long)_direct_calls(main_fn) : -1, 0);
@@ -2277,12 +2310,13 @@ static void _check_simplify(void)
         _dispose(&m);
     }
 
-    _run_at("dead values", 1, _build_dead_values, _before_mark_all, 7);
+    _run_at("dead values", WOORT_SETTING_INLINE_CALL_MARKED, _build_dead_values, _before_mark_all, 7);
 
     /* 条件是 INT 转 BOOL 的 cast，实参是常量：cast 折叠成 BOOL 常量，分支剪掉，main 只剩返回 */
-    _run_at("prune cast", 1, _build_prune_cast, _before_mark_all, 71);
-    _check_int("prune cast: jumps in main", _jump_count(_build_prune_cast, _before_mark_all, 1), 0);
-    _expect_only_return("prune cast: main", _build_prune_cast, _before_mark_all, 1);
+    _run_at("prune cast", WOORT_SETTING_INLINE_CALL_MARKED, _build_prune_cast, _before_mark_all, 71);
+    _check_int("prune cast: jumps in main",
+        _jump_count(_build_prune_cast, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED), 0);
+    _expect_only_return("prune cast: main", _build_prune_cast, _before_mark_all, WOORT_SETTING_INLINE_CALL_MARKED);
 
     /*
      * 没内联的函数也化简：挡位 2 下（内联器确实跑起来了）、mix 标 NEVER → main 有调用但一个都没内联。
@@ -2291,10 +2325,10 @@ static void _check_simplify(void)
      */
     {
         Module m;
-        const int saved_level = g_woort_settings.m_optimize_inline_call;
-        g_woort_settings.m_optimize_inline_call = 2;
+        const _woort_SettingInlineCall saved_level = _woort_setting_get_optimize_inline_call();
+        _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_HEURISTIC);
         _compile(&_build_fold_partial, &_before_never_all, &m);
-        g_woort_settings.m_optimize_inline_call = saved_level;
+        _woort_setting_set_optimize_inline_call(saved_level);
         const Fn* const main_fn = _decoded(&m, "main");
         const Fn* const mix = _decoded(&m, "mix");
         if (main_fn == NULL || mix == NULL)
@@ -2310,10 +2344,10 @@ static void _check_simplify(void)
 
         /* 同一个函数内联之后：main 里没有调用，也没有乘法 */
         Module inlined;
-        const int saved = g_woort_settings.m_optimize_inline_call;
-        g_woort_settings.m_optimize_inline_call = 1;
+        const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+        _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_MARKED);
         _compile(&_build_fold_partial, &_before_mark_all, &inlined);
-        g_woort_settings.m_optimize_inline_call = saved;
+        _woort_setting_set_optimize_inline_call(saved);
         const Fn* const main_inlined = _decoded(&inlined, "main");
         if (main_inlined == NULL)
             _fail("inlined: main not decoded");
@@ -2383,28 +2417,28 @@ static void _check_budget(void)
 
     /* 极小叶子（<= 6 条）：内联 */
     g_ops = 6;
-    _expect_calls("tiny leaf", _build_big_leaf, NULL, 2, inlined);
-    _run_at("tiny leaf", 2, _build_big_leaf, NULL, 6);
+    _expect_calls("tiny leaf", _build_big_leaf, NULL, WOORT_SETTING_INLINE_CALL_HEURISTIC, inlined);
+    _run_at("tiny leaf", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_big_leaf, NULL, 6);
 
     /* 单调用点私有函数（<= 48 条）：内联 */
     g_ops = 48;
-    _expect_calls("private 48", _build_big_leaf, NULL, 2, inlined);
-    _run_at("private 48", 2, _build_big_leaf, NULL, 48);
+    _expect_calls("private 48", _build_big_leaf, NULL, WOORT_SETTING_INLINE_CALL_HEURISTIC, inlined);
+    _run_at("private 48", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_big_leaf, NULL, 48);
 
     /* 超过私有函数的上限（49 条）：不内联 */
     g_ops = 49;
-    _expect_calls("private 49", _build_big_leaf, NULL, 2, not_inlined);
-    _run_at("private 49", 2, _build_big_leaf, NULL, 49);
+    _expect_calls("private 49", _build_big_leaf, NULL, WOORT_SETTING_INLINE_CALL_HEURISTIC, not_inlined);
+    _run_at("private 49", WOORT_SETTING_INLINE_CALL_HEURISTIC, _build_big_leaf, NULL, 49);
 
     /* 调用方增长预算：max(原指令数 * 2, 256)。原指令数 1（NOP 加调用）时预算 256，
        被调方 49 条不内联（见上）；调用方有 150 条 NOP 时预算 300，被调方 48 条可以内联；
        调用方有 200 条 NOP 时预算 400，被调方 48 条仍然可以。所以用栈槽预算来测：
        调用方有 120 个同时活着的值时，加上被调方的值会超过 110 个槽的预算。 */
     g_ops = 150;
-    _expect_calls("caller 150 + leaf 1", _build_big_caller, NULL, 2, inlined);
+    _expect_calls("caller 150 + leaf 1", _build_big_caller, NULL, WOORT_SETTING_INLINE_CALL_HEURISTIC, inlined);
 
     g_ops = 400;
-    _expect_calls("caller 400 + leaf 1", _build_big_caller, NULL, 2, inlined);
+    _expect_calls("caller 400 + leaf 1", _build_big_caller, NULL, WOORT_SETTING_INLINE_CALL_HEURISTIC, inlined);
 
     _report("budget", failures_before, 0);
 }
@@ -2458,13 +2492,13 @@ static void _check_compat(void)
     const int failures_before = g_failures;
 
     /* srcloc：被调方的位置合并进 main（指令数不变），结果正确 */
-    _run_at("srcloc", 1, _build_compat, _before_mark_all, 42);
+    _run_at("srcloc", WOORT_SETTING_INLINE_CALL_MARKED, _build_compat, _before_mark_all, 42);
 
     /* 导出的函数被内联进调用方之后，导出符号与地址仍然有效 */
-    const int saved = g_woort_settings.m_optimize_inline_call;
-    g_woort_settings.m_optimize_inline_call = 0;
+    const _woort_SettingInlineCall saved = _woort_setting_get_optimize_inline_call();
+    _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_OFF);
     _run_both("export + address", _build_export, NULL, &_after_compat, (const long long[]){ 2 }, 1);
-    g_woort_settings.m_optimize_inline_call = saved;
+    _woort_setting_set_optimize_inline_call(saved);
 
     _report("compat", failures_before, 0);
 }

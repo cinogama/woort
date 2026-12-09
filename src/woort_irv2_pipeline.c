@@ -13,7 +13,8 @@
  *     发射一个块：承接提前的搬运，删除没人用的结果，字段读取装箱融合，下沉，分支融合，除法检查省略；
  *     发射条件跳转：搬运提前的规划。
  *
- * 插槽按 woort_Settings::m_optimize_passes 逐项开关，内联看 m_optimize_inline_call 的挡位。
+ * 插槽按 _woort_setting_get_optimize_passes() 的掩码逐项开关，
+ * 内联看 _woort_setting_get_optimize_inline_call() 的挡位。
  * 插槽改了 IR 就报告改动：模块层的插槽之后重编下标、分析作废，Debug 构建下再校验一遍；
  * 下降层的插槽不改块的结构，改动的只是块参数与它们的编号，运行器让块参数的活性作废并校验。
  */
@@ -85,7 +86,7 @@ WOORT_NODISCARD bool _woort_IRv2_run_slots(
 WOORT_NODISCARD uint32_t _woort_IRv2_lower_slots(
     const woort_IRv2Compiler* c)
 {
-    uint32_t slots = g_woort_settings.m_optimize_passes;
+    uint32_t slots = _woort_setting_get_optimize_passes();
 
     /* 调试变量模式保留变量独占的帧槽与调用栈帧的结构：出 SSA 的三个插槽不运行 */
     if (c->m_debug_variables)
@@ -111,7 +112,7 @@ WOORT_NODISCARD static bool _run_pass(
     _woort_IRv2Pass pass,
     _woort_IRv2ModuleSlot slot)
 {
-    if ((g_woort_settings.m_optimize_passes & WOORT_IRV2_PASS_BIT(pass)) == 0)
+    if ((_woort_setting_get_optimize_passes() & WOORT_IRV2_PASS_BIT(pass)) == 0)
         return true;
 
     /* 指向这个函数，把分析补齐：新插入的块下标还是 0，先重编 */

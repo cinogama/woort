@@ -25,14 +25,14 @@ static const woort_IRv2Function* g_target;
 /* The tail-recursion pass is one switchable slot: one bit of the pass mask. */
 static bool _tail_enabled(void)
 {
-    return (g_woort_settings.m_optimize_passes & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION)) != 0;
+    return (_woort_setting_get_optimize_passes() & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION)) != 0;
 }
 
 static void _set_tail(bool enabled)
 {
     const uint32_t bit = WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION);
-    g_woort_settings.m_optimize_passes = enabled ? (g_woort_settings.m_optimize_passes | bit)
-                                                 : (g_woort_settings.m_optimize_passes & ~bit);
+    _woort_setting_set_optimize_passes(enabled ? (_woort_setting_get_optimize_passes() | bit)
+                                                : (_woort_setting_get_optimize_passes() & ~bit));
 }
 
 static void _expect_calls_to(const woort_IRv2Function* f, int calls_off, int calls_on,
@@ -344,7 +344,7 @@ static void _build_swap_calls(woort_IRv2Compiler* c, woort_IRv2InlineMode mode, 
 
 static void _build_inlined_swap(woort_IRv2Compiler* c)
 {
-    const int level = g_woort_settings.m_optimize_inline_call;
+    const _woort_SettingInlineCall level = _woort_setting_get_optimize_inline_call();
     _build_swap_calls(c, level == WOORT_SETTING_INLINE_CALL_HEURISTIC ? WOORT_IRv2_INLINE_DEFAULT :
         WOORT_IRv2_INLINE_MARKED, level != WOORT_SETTING_INLINE_CALL_OFF, false);
 }
@@ -366,7 +366,7 @@ static void _build_inlined_cycle(woort_IRv2Compiler* c)
     woort_IRv2Function* const relay = _function(c, "relay", relay_types, 3, WOORT_IRv2_TYPE_INT, &relay_entry);
     woort_IRv2_function_set_inline(f, WOORT_IRv2_INLINE_NEVER);
     woort_IRv2_function_set_inline(relay, WOORT_IRv2_INLINE_MARKED);
-    const bool inlined = g_woort_settings.m_optimize_inline_call != WOORT_SETTING_INLINE_CALL_OFF;
+    const bool inlined = _woort_setting_get_optimize_inline_call() != WOORT_SETTING_INLINE_CALL_OFF;
     _expect_calls_to(f, 1, inlined ? 0 : 1, inlined ? f : relay);
     _expect_calls_to(relay, 1, 1, f);
 
@@ -441,7 +441,7 @@ static void _build_forwarded(woort_IRv2Compiler* c, woort_IRv2InlineMode mode, b
 static void _build_forwarded_returns(woort_IRv2Compiler* c)
 {
     _build_forwarded(c, WOORT_IRv2_INLINE_MARKED,
-        g_woort_settings.m_optimize_inline_call != WOORT_SETTING_INLINE_CALL_OFF);
+        _woort_setting_get_optimize_inline_call() != WOORT_SETTING_INLINE_CALL_OFF);
 }
 
 static void _build_forced_returns(woort_IRv2Compiler* c)
@@ -451,13 +451,14 @@ static void _build_forced_returns(woort_IRv2Compiler* c)
 
 static void _run_inline_matrix(void)
 {
-    for (int level = WOORT_SETTING_INLINE_CALL_OFF; level <= WOORT_SETTING_INLINE_CALL_HEURISTIC; ++level)
+    for (_woort_SettingInlineCall level = WOORT_SETTING_INLINE_CALL_OFF;
+         level <= WOORT_SETTING_INLINE_CALL_HEURISTIC; ++level)
     {
-        g_woort_settings.m_optimize_inline_call = level;
+        _woort_setting_set_optimize_inline_call(level);
         for (int tail = 0; tail <= 1; ++tail)
         {
             _set_tail(tail != 0);
-            (void)printf("\nInlining level %d, tail recursion %s:\n", level, tail ? "on" : "off");
+            (void)printf("\nInlining level %d, tail recursion %s:\n", (int)level, tail ? "on" : "off");
             _run_both("inlined recursive callee", &_build_inlined_swap, &_check_shapes, NULL,
                 (const long long[]){ 32, 56, 49 }, 3);
             _run_both("inlining exposes self recursion", &_build_inlined_cycle, &_check_shapes, NULL,
@@ -492,7 +493,7 @@ int main(int argc, char** argv)
     _check_int("default or runtime override", configured, expected_setting);
 
     /* Isolate the tail pass from the independently configurable inliner. */
-    g_woort_settings.m_optimize_inline_call = WOORT_SETTING_INLINE_CALL_OFF;
+    _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_OFF);
     _run_at(configured);
     _run_at(!configured);
     _run_inline_matrix();

@@ -132,21 +132,21 @@ void woort_init(int argc, char** argv)
         {
             const char* setting = current_arg + 2;
             if (strcmp(setting, "woort-enable-ctrlc-debug") == 0)
-                g_woort_settings.m_hook_ctrl_c_bring_up_debugger = (bool)atoi(argv[++command_idx]);
+                _woort_setting_set_hook_ctrl_c_bring_up_debugger((bool)atoi(argv[++command_idx]));
             else if (strcmp(setting, "woort-enable-jit") == 0)
-                g_woort_settings.m_enable_jit = (bool)atoi(argv[++command_idx]);
+                _woort_setting_set_enable_jit((bool)atoi(argv[++command_idx]));
             else if (strcmp(setting, "woort-gc-max-reserved-memory") == 0)
-                g_woort_settings.m_max_reserved_memory_in_mb = (size_t)atoi(argv[++command_idx]);
+                _woort_setting_set_max_reserved_memory_in_mb((size_t)atoi(argv[++command_idx]));
             else if (strcmp(setting, "woort-halt-panic-vm") == 0)
-                g_woort_settings.m_halt_panic_vm_mode = (_woort_HaltPanicVMMode)atoi(argv[++command_idx]);
+                _woort_setting_set_halt_panic_vm_mode((_woort_HaltPanicVMMode)atoi(argv[++command_idx]));
             else if (strcmp(setting, "woort-optimize-inline-call") == 0)
             {
                 const int level = atoi(argv[++command_idx]);
 
-                g_woort_settings.m_optimize_inline_call =
+                _woort_setting_set_optimize_inline_call(
                     level < WOORT_SETTING_INLINE_CALL_OFF ? WOORT_SETTING_INLINE_CALL_OFF :
                     level > WOORT_SETTING_INLINE_CALL_HEURISTIC ? WOORT_SETTING_INLINE_CALL_HEURISTIC :
-                    level;
+                    (_woort_SettingInlineCall)level);
             }
             else if (strncmp(setting, "woort-optimize-", 15) == 0)
             {
@@ -161,9 +161,9 @@ void woort_init(int argc, char** argv)
                 else
                 {
                     const uint32_t bit = WOORT_IRV2_PASS_BIT(pass);
-                    g_woort_settings.m_optimize_passes = atoi(argv[++command_idx]) != 0
-                        ? (g_woort_settings.m_optimize_passes | bit)
-                        : (g_woort_settings.m_optimize_passes & ~bit);
+                    _woort_setting_set_optimize_passes(atoi(argv[++command_idx]) != 0
+                        ? (_woort_setting_get_optimize_passes() | bit)
+                        : (_woort_setting_get_optimize_passes() & ~bit));
                 }
             }
             else
@@ -171,10 +171,10 @@ void woort_init(int argc, char** argv)
         }
     }
 
-    if (g_woort_settings.m_hook_ctrl_c_bring_up_debugger)
+    if (_woort_setting_get_hook_ctrl_c_bring_up_debugger())
         woort_ctrlc_setup();
 
-    if (!_woort_JIT_bootup(g_woort_settings.m_enable_jit))
+    if (!_woort_JIT_bootup(_woort_setting_get_enable_jit()))
     {
         WOORT_DEBUG("Failed to bootup JIT.");
         abort();
@@ -186,7 +186,7 @@ void woort_init(int argc, char** argv)
         abort();
     }
 
-    if (!_woort_GC_bootup(g_woort_settings.m_max_reserved_memory_in_mb * 1024 * 1024))
+    if (!_woort_GC_bootup(_woort_setting_get_max_reserved_memory_in_mb() * 1024 * 1024))
     {
         WOORT_DEBUG("Failed to bootup gc.");
         abort();
@@ -233,7 +233,7 @@ void woort_print_runtime_help(void)
 }
 void woort_shutdown(woort_ShutdownPostCallback do_after_shutdown, void* custom_data)
 {
-    if (g_woort_settings.m_hook_ctrl_c_bring_up_debugger)
+    if (_woort_setting_get_hook_ctrl_c_bring_up_debugger())
         woort_ctrlc_teardown();
 
     _woort_VMRuntime_Debugger_shutdown();

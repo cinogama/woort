@@ -2,7 +2,7 @@
  * woort_irv2_inline.c
  *
  * IRv2 的一个插槽：函数调用内联（模块层·调用图层）。在 lowering 之前运行，
- * 只处理直接调用（WOORT_IRV2_OP_CALL）。挡位取自 g_woort_settings.m_optimize_inline_call，
+ * 只处理直接调用（WOORT_IRV2_OP_CALL）。挡位取自 _woort_setting_get_optimize_inline_call()，
  * 调试变量模式不内联。调用图与处理顺序——强连通分量的逆拓扑序，先内联被调用的函数、
  * 再内联调用它们的函数，多层内联自然成立——由管线给出（woort_irv2_pipeline.c）。
  *
@@ -600,7 +600,7 @@ WOORT_NODISCARD static bool _decide(
     uint32_t original_ops)
 {
     const uint32_t c = callee->m_index;
-    const int level = g_woort_settings.m_optimize_inline_call;
+    const _woort_SettingInlineCall level = _woort_setting_get_optimize_inline_call();
 
     /*
      * 硬门禁，对任何挡位、任何标注都成立。
@@ -1619,7 +1619,7 @@ WOORT_NODISCARD static bool _inline_calls(
         return false;
     _measure(f, g->m_caller.m_reach, &original);
 
-    const int level = g_woort_settings.m_optimize_inline_call;
+    const _woort_SettingInlineCall level = _woort_setting_get_optimize_inline_call();
     const bool heuristic = level >= WOORT_SETTING_INLINE_CALL_HEURISTIC;
 
     /* 每个被调方的估计按函数下标缓存；调用方一轮一算 */
@@ -1755,7 +1755,7 @@ WOORT_NODISCARD bool _woort_IRv2_inline_begin(
         return true;
 
     /* 挡位 0：只有标注为强制内联的函数才内联 */
-    if (g_woort_settings.m_optimize_inline_call == WOORT_SETTING_INLINE_CALL_OFF)
+    if (_woort_setting_get_optimize_inline_call() == WOORT_SETTING_INLINE_CALL_OFF)
     {
         bool forced = false;
         for (size_t i = 0; i < _woort_vector_size(&c->m_functions) && !forced; ++i)

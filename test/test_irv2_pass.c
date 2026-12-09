@@ -316,14 +316,14 @@ static void _run_case(const Case* const k)
     char tag[64];
     (void)snprintf(tag, sizeof(tag), "%s(shape)", k->m_name);
     g_run_tag = tag;
-    g_woort_settings.m_optimize_inline_call = WOORT_SETTING_INLINE_CALL_OFF;
+    _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_OFF);
 
     Module on;
-    g_woort_settings.m_optimize_passes = all;
+    _woort_setting_set_optimize_passes(all);
     _compile(k->m_build, &on);
 
     Module off;
-    g_woort_settings.m_optimize_passes = all & ~WOORT_IRV2_PASS_BIT(k->m_pass);
+    _woort_setting_set_optimize_passes(all & ~WOORT_IRV2_PASS_BIT(k->m_pass));
     _compile(k->m_build, &off);
 
     const Fn* const fn_on = _decoded(&on, k->m_function);
@@ -348,7 +348,7 @@ static void _run_case(const Case* const k)
         (void)snprintf(run_tag, sizeof(run_tag), "%s(%s)", k->m_name, enabled ? "on" : "off");
         g_run_tag = run_tag;
 
-        g_woort_settings.m_optimize_passes = enabled ? all : all & ~WOORT_IRV2_PASS_BIT(k->m_pass);
+        _woort_setting_set_optimize_passes(enabled ? all : all & ~WOORT_IRV2_PASS_BIT(k->m_pass));
 
         const int run_failures = g_failures;
         int jit_linked = 0;
@@ -890,11 +890,13 @@ static void _run_hoist_conflicts(void)
     {
         for (int hoist = 0; hoist < 2; ++hoist)
         {
-            g_woort_settings.m_optimize_passes = WOORT_IRV2_PASS_ALL;
+            _woort_setting_set_optimize_passes(WOORT_IRV2_PASS_ALL);
             if (!direct)
-                g_woort_settings.m_optimize_passes &= ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DIRECT_WRITE);
+                _woort_setting_set_optimize_passes(
+                    _woort_setting_get_optimize_passes() & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DIRECT_WRITE));
             if (!hoist)
-                g_woort_settings.m_optimize_passes &= ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_COPY_HOISTING);
+                _woort_setting_set_optimize_passes(
+                    _woort_setting_get_optimize_passes() & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_COPY_HOISTING));
 
             for (int use_result = 0; use_result < 2; ++use_result)
             {
@@ -1060,16 +1062,18 @@ static void _build_direct_sinks(woort_IRv2Compiler* c)
 static void _run_direct_sinks(void)
 {
     static const long long expected[DIRECT_SINK_CASES] = { 14, 14, 14, 14 };
-    g_woort_settings.m_optimize_inline_call = WOORT_SETTING_INLINE_CALL_OFF;
+    _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_OFF);
     for (int direct = 0; direct < 2; ++direct)
     {
         for (int sink = 0; sink < 2; ++sink)
         {
-            g_woort_settings.m_optimize_passes = WOORT_IRV2_PASS_ALL & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_COPY_HOISTING);
+            _woort_setting_set_optimize_passes(WOORT_IRV2_PASS_ALL & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_COPY_HOISTING));
             if (!direct)
-                g_woort_settings.m_optimize_passes &= ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DIRECT_WRITE);
+                _woort_setting_set_optimize_passes(
+                    _woort_setting_get_optimize_passes() & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DIRECT_WRITE));
             if (!sink)
-                g_woort_settings.m_optimize_passes &= ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SINKING);
+                _woort_setting_set_optimize_passes(
+                    _woort_setting_get_optimize_passes() & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SINKING));
 
             char tag[80];
             (void)snprintf(tag, sizeof(tag), "direct-sinking (direct=%d, sink=%d)", direct, sink);
@@ -1111,7 +1115,8 @@ int main(int argc, char** argv)
 
     (void)printf("\n=== IRv2 (high-level typed SSA IR): optimization slots, each switched off ===\n\n");
 
-    const woort_Settings saved = g_woort_settings;
+    const _woort_SettingInlineCall saved_inline_call = _woort_setting_get_optimize_inline_call();
+    const uint32_t saved_passes = _woort_setting_get_optimize_passes();
 
     static const Case cases[] =
     {
@@ -1138,7 +1143,8 @@ int main(int argc, char** argv)
     _run_hoist_conflicts();
     _run_direct_sinks();
 
-    g_woort_settings = saved;
+    _woort_setting_set_optimize_inline_call(saved_inline_call);
+    _woort_setting_set_optimize_passes(saved_passes);
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
     woort_shutdown(NULL, NULL);

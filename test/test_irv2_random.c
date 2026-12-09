@@ -2082,16 +2082,17 @@ static bool g_list;    /* 同时打印程序清单 */
 enum { SLOTS_FIRST, SLOTS_ALL_OFF, SLOTS_COUNT };
 
 static uint32_t g_passes_default;      /* woort_init 之后的开关（默认值随构建不同） */
-static int g_inline_default;           /* woort_init 之后的内联挡位 */
+static _woort_SettingInlineCall g_inline_default;   /* woort_init 之后的内联挡位 */
 static uint32_t g_off[SLOTS_COUNT];    /* 各组关掉的插槽 */
 static bool g_off_random;              /* IRV2_RANDOM_OFF=random：第一组的掩码每个种子现抽 */
 static char g_slots_names[SLOTS_COUNT][48];
 
-/* 应用第 slots 组的插槽设置（finish 时读 g_woort_settings） */
+/* 应用第 slots 组的插槽设置（finish 时读运行期设置） */
 static void _apply_slots(int slots)
 {
-    g_woort_settings.m_optimize_passes = g_passes_default & ~g_off[slots];
-    g_woort_settings.m_optimize_inline_call = slots == SLOTS_ALL_OFF ? WOORT_SETTING_INLINE_CALL_OFF : g_inline_default;
+    _woort_setting_set_optimize_passes(g_passes_default & ~g_off[slots]);
+    _woort_setting_set_optimize_inline_call(
+        slots == SLOTS_ALL_OFF ? WOORT_SETTING_INLINE_CALL_OFF : g_inline_default);
 }
 
 static void _name_slots(void)
@@ -2231,8 +2232,8 @@ int main(int argc, char** argv)
     }
 
     /* 插槽配置：默认设置（或 IRV2_RANDOM_OFF 指定的），加上全部关掉 */
-    g_passes_default = g_woort_settings.m_optimize_passes;
-    g_inline_default = g_woort_settings.m_optimize_inline_call;
+    g_passes_default = _woort_setting_get_optimize_passes();
+    g_inline_default = _woort_setting_get_optimize_inline_call();
 
     const char* const off = getenv("IRV2_RANDOM_OFF");
     if (off != NULL && strcmp(off, "random") == 0)

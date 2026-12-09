@@ -167,7 +167,7 @@ WOORT_NODISCARD bool _woort_raise_panic_v(
                 else
                     _woort_log("    No vm running on this thread.\n");
 
-                switch (g_woort_settings.m_halt_panic_vm_mode)
+                switch (_woort_setting_get_halt_panic_vm_mode())
                 {
                 case WOORT_HALT_PANIC_VM_MODE_VM_ITSELF:
                     if (panic_vm != NULL)
@@ -183,7 +183,7 @@ WOORT_NODISCARD bool _woort_raise_panic_v(
                     /* Signal handled? */
                     abort();
                 default:
-                    _woort_log("Unknown panic mode: %d.\n", (int)g_woort_settings.m_halt_panic_vm_mode);
+                    _woort_log("Unknown panic mode: %d.\n", (int)_woort_setting_get_halt_panic_vm_mode());
                     /* fallthrough */
                 case WOORT_HALT_PANIC_VM_MODE_DONOT_HALT:
                     _woort_log("1) Abort process.\n");

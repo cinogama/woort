@@ -3,9 +3,9 @@
 /*
  * woort_irv2_pass.h
  *
- * IRv2 的可选优化（插槽）的编号：woort_Settings::m_optimize_passes 里的一位，命令行开关
+ * IRv2 的可选优化（插槽）的编号：_woort_setting_get_optimize_passes() 的掩码里的一位，命令行开关
  * --woort-optimize-<名字> <0|1> 逐项开关（名字表在 src/woort.c）。
- * 内联不走位：它有挡位（woort_Settings::m_optimize_inline_call）。
+ * 内联不走位：它有挡位（_woort_setting_get_optimize_inline_call()）。
  * 这个文件只有编号，哪一层都可以包含。
  */
 
