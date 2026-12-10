@@ -4417,7 +4417,8 @@ WOORT_NODISCARD static bool _vm_runtime_trace_addr(
     {
         out_result->m_has_location = false;
 
-        (void)_woort_Dylib_get_function_name(out_dylib, (void*)code, &out_result->m_function_name);
+        if (!_woort_Dylib_get_function_name(out_dylib, (void*)code, &out_result->m_function_name))
+            out_result->m_function_name = NULL;
         out_result->m_file_or_lib_name = out_dylib->m_name;
         out_result->m_location_begin[0] = 0;
         out_result->m_location_begin[1] = 0;

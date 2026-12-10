@@ -1233,6 +1233,48 @@ WOORT_NODISCARD static bool _restore_read_str_ref(
     return true;
 }
 
+/*
+ * 加载外部库并挂到 cenv 上，再把 name -> lib 记进 lib_map；可选经 out_lib_slot 返回表槽位。
+ * 无论成功还是中途 OOM，都会把本次 woort_dylib_load 拿到的那份引用卸掉，只留 cenv 持有的那一份。
+ */
+WOORT_NODISCARD static woort_CodeEnv_RestoreResult _restore_attach_extern_lib(
+    woort_CodeEnv* cenv,
+    woort_HashMap* lib_map,
+    const char* lib_name,
+    const char* lib_path,
+    /* OPTIONAL */ const char* lib_script_path,
+    /* OPTIONAL */ woort_Dylib*** out_lib_slot)
+{
+    woort_Dylib* const lib = woort_dylib_load(
+        lib_name, lib_path, lib_script_path, false);
+    if (lib == NULL)
+        return WOORT_CODEENV_RESTORE_FAIL_EXTERN_RESOLVE;
+
+    const bool added = woort_CodeEnv_add_extern_lib(cenv, lib);
+
+    /*
+     * 释放本次 woort_dylib_load 的引用：若已加入 cenv 则 cenv 已 keep 一份；
+     * 若没加进去（OOM），这里直接卸掉不会泄漏引用，也不影响后面再插 lib_map 失败时的清理。
+     */
+    woort_dylib_unload(lib, WOORT_DYLIB_UNREF);
+
+    if (!added)
+        return WOORT_CODEENV_RESTORE_FAIL_ALLOC;
+
+    void* slot = NULL;
+    if (_woort_hashmap_get_or_emplace(lib_map, &lib_name, &slot)
+        == WOORT_HASHMAP_RESULT_OUT_OF_MEMORY)
+    {
+        return WOORT_CODEENV_RESTORE_FAIL_ALLOC;
+    }
+
+    *(woort_Dylib**)slot = lib;
+    if (out_lib_slot != NULL)
+        *out_lib_slot = (woort_Dylib**)slot;
+
+    return WOORT_CODEENV_RESTORE_OK;
+}
+
 /* ================================================================
  * 第九部分：反序列化主函数
  * ================================================================ */
@@ -1416,42 +1458,16 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
                 goto _restore_fail;
             }
 
-            woort_Dylib* const lib = woort_dylib_load(
-                lib_name, lib_path, lib_script_path, false);
-            if (lib == NULL)
+            result = _restore_attach_extern_lib(
+                cenv, &lib_map, lib_name, lib_path, lib_script_path, NULL);
+            if (result != WOORT_CODEENV_RESTORE_OK)
             {
-                WOORT_DEBUG("CodeEnv restore: failed to load extern lib '%s'.", lib_name);
-                result = WOORT_CODEENV_RESTORE_FAIL_EXTERN_RESOLVE;
+                if (result == WOORT_CODEENV_RESTORE_FAIL_EXTERN_RESOLVE)
+                    WOORT_DEBUG("CodeEnv restore: failed to load extern lib '%s'.", lib_name);
+                else
+                    WOORT_DEBUG("CodeEnv restore: failed to associate extern lib '%s' (OOM).", lib_name);
                 goto _restore_fail;
             }
-
-            if (!woort_CodeEnv_add_extern_lib(cenv, lib))
-            {
-                woort_dylib_unload(lib, WOORT_DYLIB_UNREF); /* 释放本次 load 的引用 */
-                WOORT_DEBUG("CodeEnv restore: failed to associate extern lib '%s' (OOM).", lib_name);
-                result = WOORT_CODEENV_RESTORE_FAIL_ALLOC;
-                goto _restore_fail;
-            }
-
-            /*
-             * 登记到 lib_map：name -> lib。
-             * 用 get_or_emplace 处理潜在重复名（同名映射到最新解析结果）。
-             */
-            {
-                void* slot = NULL;
-                const woort_hashmap_Result mr =
-                    _woort_hashmap_get_or_emplace(&lib_map, &lib_name, &slot);
-                if (mr == WOORT_HASHMAP_RESULT_OUT_OF_MEMORY)
-                {
-                    result = WOORT_CODEENV_RESTORE_FAIL_ALLOC;
-                    goto _restore_fail;
-                }
-                /* OK 或 ALREADY_EXIST：写入 lib 指针。 */
-                *(woort_Dylib**)slot = lib;
-            }
-
-            /* 释放本次 woort_dylib_load 的引用；CodeEnv 已 keep 一份。 */
-            woort_dylib_unload(lib, WOORT_DYLIB_UNREF);
         }
     }
 
@@ -1575,34 +1591,16 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
                  * 外部库表里没有这个库：常量自己记着库名（IRv2 编出来的 CodeEnv 只把库名记在常量上，
                  * 外部库表是空的），按库名取。已登记的库直接拿到，没有登记的按库名搜文件。
                  */
-                woort_Dylib* const lib = woort_dylib_load(lib_name, lib_name, NULL, false);
-
-                if (lib == NULL)
+                result = _restore_attach_extern_lib(
+                    cenv, &lib_map, lib_name, lib_name, NULL, &lib_slot);
+                if (result != WOORT_CODEENV_RESTORE_OK)
                 {
-                    WOORT_DEBUG("CodeEnv restore: cannot find lib '%s' for const %zu.", lib_name, i);
-                    result = WOORT_CODEENV_RESTORE_FAIL_EXTERN_RESOLVE;
+                    if (result == WOORT_CODEENV_RESTORE_FAIL_EXTERN_RESOLVE)
+                        WOORT_DEBUG("CodeEnv restore: cannot find lib '%s' for const %zu.", lib_name, i);
+                    else
+                        WOORT_DEBUG("CodeEnv restore: failed to associate extern lib '%s' (OOM).", lib_name);
                     goto _restore_fail;
                 }
-
-                if (!woort_CodeEnv_add_extern_lib(cenv, lib))
-                {
-                    woort_dylib_unload(lib, WOORT_DYLIB_UNREF); /* 释放本次 load 的引用 */
-                    WOORT_DEBUG("CodeEnv restore: failed to associate extern lib '%s' (OOM).", lib_name);
-                    result = WOORT_CODEENV_RESTORE_FAIL_ALLOC;
-                    goto _restore_fail;
-                }
-
-                void* slot = NULL;
-                if (_woort_hashmap_get_or_emplace(&lib_map, &lib_name, &slot)
-                    == WOORT_HASHMAP_RESULT_OUT_OF_MEMORY)
-                {
-                    result = WOORT_CODEENV_RESTORE_FAIL_ALLOC;
-                    goto _restore_fail;
-                }
-
-                *(woort_Dylib**)slot = lib;
-                woort_dylib_unload(lib, WOORT_DYLIB_UNREF); /* CodeEnv 已 keep 一份 */
-                lib_slot = (woort_Dylib**)slot;
             }
 
             woort_NativeFunction nf = (woort_NativeFunction)woort_dylib_load_func(*lib_slot, func_name);
@@ -2039,9 +2037,9 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
     }
 
     /* 成功。 */
+    _woort_hashmap_deinit(&lib_map);
     _rst_strtracker_deinit(&str_tracker);
     free(strpool_buf);
-    _woort_hashmap_deinit(&lib_map);
     if (marking_scope)
         woort_GC_sync_marking_unlock();
     _woort_CodeEnv_unlock_state(cenv);
@@ -2050,9 +2048,9 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
     return WOORT_CODEENV_RESTORE_OK;
 
 _restore_fail:
+    _woort_hashmap_deinit(&lib_map);
     _rst_strtracker_deinit(&str_tracker);
     free(strpool_buf);
-    _woort_hashmap_deinit(&lib_map);
     if (marking_scope)
         woort_GC_sync_marking_unlock();
     _woort_CodeEnv_unlock_state(cenv);
