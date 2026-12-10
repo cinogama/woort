@@ -86,6 +86,11 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_help(
         "return      r                       Return to caller frame.\n"
         "print       p       <varname>       Print variable value by name.\n"
         "global      g       <index>         Print const/static slot value by global index.\n"
+        "stack       st      [offset]        Dump the selected frame's stack slots from\n"
+        "                                    current SP to SB (SP included, stack grows\n"
+        "                                    downwards). With offset, print [SB+offset];\n"
+        "                                    the accessible range is current SP to stack\n"
+        "                                    tail, both SB-relative.\n"
         "vm                  [id]            List all VM(s), or switch to VM by id.\n"
         "\n");
 
@@ -1310,6 +1315,104 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_global(
 }
 
 /* ====================================================================
+ * stack / st command
+ * ==================================================================== */
+
+/*
+ * 解析带符号的十进制偏移：可带前导 '+' 或 '-'，其余必须是数字。
+ * 超出范围的值由 strtoll 饱和，后面的区间检查照样能判出越界。
+ */
+WOORT_NODISCARD static bool _waipo_parse_signed_offset(
+    const char* s, int64_t* out_offset)
+{
+    assert(s != NULL);
+
+    const char* p = s;
+    if (*p == '+' || *p == '-')
+        ++p;
+
+    if (*p == '\0')
+        return false;
+
+    for (; *p != '\0'; ++p)
+    {
+        if (*p < '0' || *p > '9')
+            return false;
+    }
+
+    *out_offset = (int64_t)strtoll(s, NULL, 10);
+    return true;
+}
+
+WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_stack(
+    woort_WAIPO_Debugger* dbg,
+    woort_VMRuntime* vm,
+    char** args,
+    size_t arg_count)
+{
+    woort_VMRuntime_TraceCallstack trace;
+    if (!_woort_WAIPO_trace_to_depth(vm, dbg->m_current_frame_depth, &trace))
+    {
+        (void)printf("No callstack.\n");
+        return WOORT_WAIPO_CMD_REINPUT;
+    }
+
+    woort_Value* const sb = vm->m_stack_end - trace.m_callstack_offset_of_base;
+
+    /*
+     * 栈自高地址向低地址生长：SP 是当前栈顶（最低的可用槽），栈尾是
+     * m_stack_end - 1（最高地址）。这两处之间的槽都可以按 SB 相对偏移访问。
+     */
+    const int64_t sp_offset = (int64_t)(vm->m_sp - sb);
+    const int64_t tail_offset = (int64_t)((vm->m_stack_end - 1) - sb);
+
+    if (arg_count >= 2)
+    {
+        int64_t offset;
+        if (!_waipo_parse_signed_offset(args[1], &offset))
+        {
+            (void)printf("Invalid offset: %s\n", args[1]);
+            return WOORT_WAIPO_CMD_REINPUT;
+        }
+
+        if (offset < sp_offset || offset > tail_offset)
+        {
+            (void)printf(
+                "Offset %+" PRId64 " out of range [%+" PRId64 ", %+" PRId64 "]"
+                " (SB-relative, current SP to stack tail).\n",
+                offset, sp_offset, tail_offset);
+            return WOORT_WAIPO_CMD_REINPUT;
+        }
+
+        (void)printf("[SB%+" PRId64 "] = ", offset);
+        _woort_WAIPO_print_value(sb[offset].m_dynamic, true);
+        (void)printf("\n");
+
+        return WOORT_WAIPO_CMD_REINPUT;
+    }
+
+    /*
+     * 选中帧的全部值：自当前 SP 起到该帧的 SB，含 SP。SP 槽本身是下一个待用槽，
+     * 内容多半是旧值，这里照样输出。
+     */
+    const int64_t begin_offset = sp_offset > 0 ? 0 : sp_offset;
+
+    (void)printf("Frame #%zu (%s): [SB%+" PRId64 "]..[SB+0]\n",
+        trace.m_callstack_depth,
+        trace.m_function_name != NULL ? trace.m_function_name : "<unknown>",
+        begin_offset);
+
+    for (int64_t offset = begin_offset; offset <= 0; ++offset)
+    {
+        (void)printf("[SB%+" PRId64 "] = ", offset);
+        _woort_WAIPO_print_value(sb[offset].m_dynamic, true);
+        (void)printf("\n");
+    }
+
+    return WOORT_WAIPO_CMD_REINPUT;
+}
+
+/* ====================================================================
  * break / b command
  * ==================================================================== */
 
@@ -1587,6 +1690,7 @@ static const woort_WAIPO_CommandEntry _woort_WAIPO_command_table[] = {
     { "return",    "r",    &_waipo_cmd_return },
     { "print",     "p",    &_waipo_cmd_print },
     { "global",    "g",    &_waipo_cmd_global },
+    { "stack",     "st",   &_waipo_cmd_stack },
     { "break",     "b",    &_waipo_cmd_break },
     { "delete",    "d",    &_waipo_cmd_delete },
     { "vm",        NULL,   &_waipo_cmd_vm },

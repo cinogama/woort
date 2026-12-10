@@ -7,11 +7,14 @@
  *   2. frame 按层号选中一帧后，输出同一格式的帧行并展示该帧源码，bt 以 '>' 标出该帧；
  *   3. frame 不带层号时重新显示当前帧；层号越界 / 非数字时给出提示，选中帧不变；
  *   4. bt <depth> 截断调用栈时说明剩余帧数；选中帧被截掉时另行提示；
- *   5. vm 列表里各 VM 的调用栈同样按层号输出（不标记选中帧）。
+ *   5. vm 列表里各 VM 的调用栈同样按层号输出（不标记选中帧）；
+ *   6. stack 输出选中帧自 SP 到 SB 的栈槽（含 SP），带偏移时输出单个 [SB+offset]，
+ *      可访问范围自当前 SP 到栈尾，越界 / 非数字时给出提示，偏移的正负方向按栈的
+ *      生长方向判定。
  *
- * 在陷阱回调里驱动 REPL：把标准输入接到预先写好的命令脚本、标准输出接到临时文件，
- * 会话结束后读回输出按序断言。源码经 VFS 提供（woovf:// 虚拟文件），使 frame 命令
- * 能展示真实的源码行。
+ * 在陷阱回调里驱动 REPL：把标准输入接到按运行期栈位置生成的命令脚本、标准输出接到
+ * 临时文件，会话结束后读回输出按序断言。源码经 VFS 提供（woovf:// 虚拟文件），使
+ * frame 命令能展示真实的源码行。
  *
  * 程序（各函数的全部指令共享该函数的 srcloc，覆盖该行起 200 列，source 命令整行高亮）：
  *   f3  （行 14）  v = ADDI(a, b); ret v
@@ -106,9 +109,24 @@ static const char TEST_SOURCE[] =
  *   f 2            选中 main，展示其源码
  *   bt 1           选中帧被截掉
  *   vm             列表中的调用栈同样带层号
+ *   stack          main 帧：自当前 SP 到它的 SB
+ *   stack 0 / +3 / -1   单个槽
+ *   stack 100000 / -100000  越界
+ *   stack abc / -  非数字
+ *   st 0           别名
+ *   f 0            选中 f3，展示其源码
+ *   stack          f3 帧：自当前 SP 到它的 SB
+ *   stack <sp>     SP 本身（包含 SP）
+ *   stack <sp-1>   SP 之下一格，越界
+ *   stack <tail>   栈尾（最高地址槽）
+ *   stack <tail+1> 栈尾之上一格，越界
+ *   stack 0
  *   c              结束会话
+ *
+ * 四个按运行期栈位置填进去的偏移分别是第 0 帧的 SP、SP-1、栈尾与栈尾+1 的
+ * SB 相对偏移。
  */
-static const char TEST_COMMANDS[] =
+static const char TEST_COMMANDS_FORMAT[] =
     "bt\n"
     "f 1\n"
     "bt\n"
@@ -119,9 +137,31 @@ static const char TEST_COMMANDS[] =
     "f 2\n"
     "bt 1\n"
     "vm\n"
+    "stack\n"
+    "stack 0\n"
+    "stack +3\n"
+    "stack -1\n"
+    "stack 100000\n"
+    "stack -100000\n"
+    "stack abc\n"
+    "stack -\n"
+    "st 0\n"
+    "f 0\n"
+    "stack\n"
+    "stack %lld\n"
+    "stack %lld\n"
+    "stack %lld\n"
+    "stack %lld\n"
+    "stack 0\n"
     "c\n";
 
+static char g_commands[4096];
+
 static char g_output[65536];
+
+/* 会话开始时各帧的 SP / 栈尾相对该帧 SB 的偏移（0..2 层） */
+static long long g_sp_offset[3];
+static long long g_tail_offset[3];
 
 static bool g_session_attempted = false;
 static bool g_session_ok = false;
@@ -179,12 +219,107 @@ static bool expect_source_line(const char** cursor, unsigned line, const char* c
 }
 
 /*
+ * 断言一整行栈槽输出 "[SB<offset>] = <value>\n" 的前缀，*cursor 移到行尾换行之后；
+ * out_value/out_value_len（可为 NULL）取值的文本，用于比对不同命令读到的同一槽。
+ */
+static bool expect_stack_slot(
+    const char** cursor, long long offset,
+    /* OPTIONAL */ const char** out_value,
+    /* OPTIONAL */ size_t* out_value_len)
+{
+    char prefix[64];
+    (void)snprintf(prefix, sizeof(prefix), "[SB%+lld] = ", offset);
+
+    const size_t prefix_len = strlen(prefix);
+    if (strncmp(*cursor, prefix, prefix_len) != 0)
+    {
+        printf("FAIL: expected \"%s\"\n"
+               "     got      \"%.200s\"\n", prefix, *cursor);
+        return false;
+    }
+
+    const char* const value_begin = *cursor + prefix_len;
+    const char* const newline = strchr(value_begin, '\n');
+    if (newline == NULL)
+    {
+        printf("FAIL: no newline after \"%s\"\n", prefix);
+        return false;
+    }
+
+    if (out_value != NULL)
+        *out_value = value_begin;
+    if (out_value_len != NULL)
+        *out_value_len = (size_t)(newline - value_begin);
+
+    *cursor = newline + 1;
+    return true;
+}
+
+/*
+ * 断言 stack 命令输出的一整帧（自 lo 到 0 每个偏移一行），
+ * out_first_* 取 [SB<lo>] 的值文本，out_last_* 取 [SB+0] 的值文本。
+ */
+static bool expect_stack_dump(
+    const char** cursor, long long lo,
+    /* OPTIONAL */ const char** out_first_value,
+    /* OPTIONAL */ size_t* out_first_value_len,
+    /* OPTIONAL */ const char** out_last_value,
+    /* OPTIONAL */ size_t* out_last_value_len)
+{
+    const char* first_value = NULL;
+    size_t first_value_len = 0;
+    const char* last_value = NULL;
+    size_t last_value_len = 0;
+
+    for (long long offset = lo; offset <= 0; ++offset)
+    {
+        const char* value = NULL;
+        size_t value_len = 0;
+
+        if (!expect_stack_slot(cursor, offset, &value, &value_len))
+            return false;
+
+        if (offset == lo)
+        {
+            first_value = value;
+            first_value_len = value_len;
+        }
+        if (offset == 0)
+        {
+            last_value = value;
+            last_value_len = value_len;
+        }
+    }
+
+    if (out_first_value != NULL)
+        *out_first_value = first_value;
+    if (out_first_value_len != NULL)
+        *out_first_value_len = first_value_len;
+    if (out_last_value != NULL)
+        *out_last_value = last_value;
+    if (out_last_value_len != NULL)
+        *out_last_value_len = last_value_len;
+    return true;
+}
+
+/* 断言 stack 命令的帧头（含 REPL 提示符） */
+static bool expect_stack_header(
+    const char** cursor, unsigned frame, const char* func, long long lo)
+{
+    char expected[256];
+    (void)snprintf(expected, sizeof(expected),
+        "> Frame #%u (%s): [SB%+lld]..[SB+0]\n", frame, func, lo);
+    return expect_text(cursor, expected);
+}
+
+/*
  * 把标准输入接到命令脚本、标准输出接到临时文件，驱动一次 REPL 会话。
  * 返回会话的结束行为，会话输出读入 g_output；重定向失败时返回 false。
  */
 static bool run_session(
     woort_WAIPO_Debugger* debugger,
     woort_VMRuntime* vm,
+    const char* commands,
     woort_WAIPO_TrapEndBehavior* out_behavior)
 {
     FILE* const input = tmpfile();
@@ -198,7 +333,7 @@ static bool run_session(
         return false;
     }
 
-    bool ok = fputs(TEST_COMMANDS, input) != EOF
+    bool ok = fputs(commands, input) != EOF
         && fseek(input, 0, SEEK_SET) == 0;
 
     /* 重定向期间不得向 stdout 打印，否则会混入会话输出 */
@@ -251,6 +386,35 @@ static bool run_session(
 
 /* ===================================================================== */
 
+/*
+ * 记录各帧 SB 相对当前 SP 与栈尾的偏移，并据此生成命令脚本：
+ * stack 的边界用例（SP 本身、SP 之下一格、栈尾、栈尾之上一格）需要运行期才知道的偏移。
+ */
+static bool build_commands(woort_VMRuntime* vm)
+{
+    for (size_t depth = 0; depth < 3; ++depth)
+    {
+        woort_VMRuntime_TraceCallstack trace;
+        if (!_woort_WAIPO_trace_to_depth(vm, depth, &trace))
+            return false;
+
+        const woort_Value* const sb =
+            vm->m_stack_end - trace.m_callstack_offset_of_base;
+
+        g_sp_offset[depth] = (long long)(vm->m_sp - sb);
+        g_tail_offset[depth] = (long long)((vm->m_stack_end - 1) - sb);
+    }
+
+    const int written = snprintf(g_commands, sizeof(g_commands),
+        TEST_COMMANDS_FORMAT,
+        g_sp_offset[0],
+        g_sp_offset[0] - 1,
+        g_tail_offset[0],
+        g_tail_offset[0] + 1);
+
+    return written > 0 && (size_t)written < sizeof(g_commands);
+}
+
 /* 只在首次停下（f3 入口）时驱动会话，其后（f3 的 RET 再次命中断点）直接放行 */
 static woort_WAIPO_TrapEndBehavior cmdline_cb(
     woort_WAIPO_Debugger* debugger, woort_VMRuntime* vm)
@@ -259,7 +423,8 @@ static woort_WAIPO_TrapEndBehavior cmdline_cb(
         return WOORT_WAIPO_TRAP_CONTINUE;
 
     g_session_attempted = true;
-    g_session_ok = run_session(debugger, vm, &g_session_behavior);
+    g_session_ok = build_commands(vm)
+        && run_session(debugger, vm, g_commands, &g_session_behavior);
     return g_session_ok ? g_session_behavior : WOORT_WAIPO_TRAP_CONTINUE;
 }
 
@@ -360,6 +525,143 @@ static void check_session_output(void)
     CHECK(expect_frame(&p, false, "1", "f2", LINE_F2 + 1));
     CHECK(expect_frame(&p, false, "2", "main", LINE_MAIN + 1));
 
+    /* ===== 6. stack（选中帧 #2 = main）：自当前 SP 到该帧 SB，含 SP ===== */
+    {
+        const char* first_value = NULL;
+        size_t first_value_len = 0;
+        const char* last_value = NULL;
+        size_t last_value_len = 0;
+
+        CHECK(expect_stack_header(&p, 2, "main", g_sp_offset[2]));
+        CHECK(expect_stack_dump(&p, g_sp_offset[2],
+            &first_value, &first_value_len, &last_value, &last_value_len));
+
+        /* stack 0：与 dump 的最后一行（[SB+0]）同值 */
+        {
+            const char* value = NULL;
+            size_t value_len = 0;
+
+            CHECK(expect_text(&p, "> "));
+            CHECK(expect_stack_slot(&p, 0, &value, &value_len));
+            CHECK(value_len == last_value_len
+                && memcmp(value, last_value, value_len) == 0);
+        }
+
+        /* stack +3：SB 之上（参数方向）的槽照样可读 */
+        {
+            const char* value = NULL;
+            size_t value_len = 0;
+
+            CHECK(expect_text(&p, "> "));
+            CHECK(expect_stack_slot(&p, 3, &value, &value_len));
+            CHECK(value_len > 0);
+        }
+
+        /* stack -1 */
+        CHECK(expect_text(&p, "> "));
+        CHECK(expect_stack_slot(&p, -1, NULL, NULL));
+
+        /* 越界：可访问范围是当前 SP 到栈尾 */
+        {
+            char expected[256];
+
+            CHECK(expect_text(&p, "> "));
+            (void)snprintf(expected, sizeof(expected),
+                "Offset +100000 out of range [%+lld, %+lld]"
+                " (SB-relative, current SP to stack tail).\n",
+                g_sp_offset[2], g_tail_offset[2]);
+            CHECK(expect_text(&p, expected));
+
+            CHECK(expect_text(&p, "> "));
+            (void)snprintf(expected, sizeof(expected),
+                "Offset -100000 out of range [%+lld, %+lld]"
+                " (SB-relative, current SP to stack tail).\n",
+                g_sp_offset[2], g_tail_offset[2]);
+            CHECK(expect_text(&p, expected));
+        }
+
+        /* 非数字、只有符号 */
+        CHECK(expect_text(&p, "> Invalid offset: abc\n"));
+        CHECK(expect_text(&p, "> Invalid offset: -\n"));
+
+        /* st：别名，读同一槽得到同一值 */
+        {
+            const char* value = NULL;
+            size_t value_len = 0;
+
+            CHECK(expect_text(&p, "> "));
+            CHECK(expect_stack_slot(&p, 0, &value, &value_len));
+            CHECK(value_len == last_value_len
+                && memcmp(value, last_value, value_len) == 0);
+        }
+    }
+
+    /* ===== 7. f 0 选中 f3 后，stack 按第 0 帧的 SB 重新取范围 ===== */
+    CHECK(expect_marker(&p, "> Frame #0 (f3): "));
+    {
+        char expected[64];
+        (void)snprintf(expected, sizeof(expected),
+            "[SB%+lld]..[SB+0]\n", g_sp_offset[0]);
+        CHECK(expect_text(&p, expected));
+    }
+    {
+        const char* first_value = NULL;
+        size_t first_value_len = 0;
+        const char* last_value = NULL;
+        size_t last_value_len = 0;
+
+        CHECK(expect_stack_dump(&p, g_sp_offset[0],
+            &first_value, &first_value_len, &last_value, &last_value_len));
+
+        /* SP 本身可读（包含 SP）：与 dump 第一行同值 */
+        {
+            const char* value = NULL;
+            size_t value_len = 0;
+
+            CHECK(expect_text(&p, "> "));
+            CHECK(expect_stack_slot(&p, g_sp_offset[0], &value, &value_len));
+            CHECK(value_len == first_value_len
+                && memcmp(value, first_value, value_len) == 0);
+        }
+
+        /* SP 之下一格越界 */
+        {
+            char expected[256];
+
+            CHECK(expect_text(&p, "> "));
+            (void)snprintf(expected, sizeof(expected),
+                "Offset %+lld out of range [%+lld, %+lld]"
+                " (SB-relative, current SP to stack tail).\n",
+                g_sp_offset[0] - 1, g_sp_offset[0], g_tail_offset[0]);
+            CHECK(expect_text(&p, expected));
+        }
+
+        /* 栈尾（最高地址槽）可读，其上一格越界 */
+        CHECK(expect_text(&p, "> "));
+        CHECK(expect_stack_slot(&p, g_tail_offset[0], NULL, NULL));
+        {
+            char expected[256];
+
+            CHECK(expect_text(&p, "> "));
+            (void)snprintf(expected, sizeof(expected),
+                "Offset %+lld out of range [%+lld, %+lld]"
+                " (SB-relative, current SP to stack tail).\n",
+                g_tail_offset[0] + 1, g_sp_offset[0], g_tail_offset[0]);
+            CHECK(expect_text(&p, expected));
+        }
+
+        /* stack 0 与 dump 的最后一行（[SB+0]）同值 */
+        {
+            const char* value = NULL;
+            size_t value_len = 0;
+
+            CHECK(expect_text(&p, "> "));
+            CHECK(expect_stack_slot(&p, 0, &value, &value_len));
+            CHECK(value_len == last_value_len
+                && memcmp(value, last_value, value_len) == 0);
+        }
+    }
+
     /* c：会话结束 */
     CHECK(expect_text(&p, "> Continue running...\n"));
     CHECK(*p == '\0');
@@ -455,7 +757,7 @@ int main(int argc, char** argv)
 
     CHECK(g_session_ok); /* 在 f3 入口停过一次并驱动了会话 */
     CHECK(g_session_behavior == WOORT_WAIPO_TRAP_CONTINUE); /* 脚本以 c 结束 */
-    CHECK(dbg != NULL && dbg->m_current_frame_depth == 2); /* 最后一条成功的 frame */
+    CHECK(dbg != NULL && dbg->m_current_frame_depth == 0); /* 最后一条成功的 frame */
 
     check_session_output();
 
