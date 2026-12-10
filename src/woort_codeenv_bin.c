@@ -69,7 +69,7 @@
  *      u32 begin / u32 end 停点落在 [begin, end) 里时（函数内的字节码偏移）变量在 location 上；
  *                          两头都是 0 的条目只有名字（变量在整个函数里都没有位置）
  *      u32 location        栈槽的 SB 偏移；flags 的最高位为 1 时是常量池的下标（值不在栈上）
- *      u8  flags           最高位：值是常量；低 7 位：类型标签（woort_IRv2Type 加一），没有类型信息为 0
+ *      u8  flags           最高位：值是常量；其余位为 0
  *                          v9 的条目没有区间，相当于 [0, 函数长度)；v9 及更早的文件不再接受
  *
  *    u64 sv_count          静态变量调试信息条目数
@@ -631,8 +631,7 @@ WOORT_NODISCARD static bool _write_local_var_cb(const void* key, void* value, vo
         *ctx->m_ok = *ctx->m_ok && _bin_write_u32(ctx->m_w,
             info->m_is_constant ? info->m_const_index : (uint32_t)info->m_stack_offset);
 
-        *ctx->m_ok = *ctx->m_ok && _bin_write_u8(ctx->m_w,
-            (uint8_t)((info->m_is_constant ? 0x80u : 0u) | (info->m_type & 0x7Fu)));
+        *ctx->m_ok = *ctx->m_ok && _bin_write_u8(ctx->m_w, info->m_is_constant ? 0x80u : 0u);
     }
 
     return true;  /* 继续遍历；失败由 m_ok 在调用方检查 */
@@ -1907,9 +1906,9 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
                 goto _restore_fail;
             }
 
-            /* 最高位：值在常量池里；低 7 位：类型标签（woort_IRv2Type 加一，0 表示没有类型信息） */
+            /* 最高位：值在常量池里 */
             info.m_is_constant = (flags & 0x80u) != 0;
-            info.m_type = (uint8_t)(flags & 0x7Fu);
+            info.m_from_entry = false;
             info.m_stack_offset = info.m_is_constant ? 0 : (int32_t)location;
             info.m_const_index = info.m_is_constant ? location : 0;
 

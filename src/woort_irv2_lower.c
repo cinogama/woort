@@ -897,7 +897,7 @@ WOORT_NODISCARD static bool _create_homes(_woort_IRv2LowerFunc* L)
             return false;
 
         if (v->m_name != NULL)
-            _woort_IRFunction_record_local_var(L->m_lir, v->m_name, v->m_home, (uint8_t)v->m_type + 1);
+            woort_IRFunction_record_local_var(L->m_lir, v->m_name, v->m_home);
     }
 
     return true;
@@ -910,7 +910,7 @@ WOORT_NODISCARD static bool _create_homes(_woort_IRv2LowerFunc* L)
 /*
  * 取了名字的参数与捕获值登记进调试信息，任何模式下都做：它们住在调用方填好的槽里，
  * 函数里没有指令写这些槽，调试器从函数的第一条指令起就能按名字读到，登记也不多出指令。
- * 槽里是没有装箱的值，登记时带上类型。放不下帧窗口、由序言搬走的捕获值不登记：序言执行之前那个槽里还没有值。
+ * 放不下帧窗口、由序言搬走的捕获值不登记：序言执行之前那个槽里还没有值。
  */
 static void _record_input_names(const _woort_IRv2LowerFunc* L)
 {
@@ -929,7 +929,7 @@ static void _record_input_names(const _woort_IRv2LowerFunc* L)
 
         /* 取不到寄存器是内存不足：调试信息缺失不影响正确性 */
         if (slot != NULL)
-            _woort_IRFunction_record_local_var(L->m_lir, name, slot, (uint8_t)param->m_type + 1);
+            woort_IRFunction_record_local_var(L->m_lir, name, slot);
     }
 
     /* 被搬走的是下标 126 起的几个，见 _woort_captured_relocate_count */
@@ -947,7 +947,7 @@ static void _record_input_names(const _woort_IRv2LowerFunc* L)
             woort_IRFunction_get_captured(L->m_lir, i);
 
         if (slot != NULL)
-            _woort_IRFunction_record_local_var(L->m_lir, name, slot, (uint8_t)capture->m_type + 1);
+            woort_IRFunction_record_local_var(L->m_lir, name, slot);
     }
 }
 

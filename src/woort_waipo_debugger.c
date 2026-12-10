@@ -1,5 +1,4 @@
 #include "woort.h"
-#include "woort_irv2.h"
 #include "woort_waipo_debugger.h"
 #include "woort_vm_debugger_api.h"
 #include "woort_threads.h"
@@ -1743,6 +1742,22 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_query_local(
     return true;
 }
 
+/*
+ * 按名字找的规矩：全名相同，或者是「被调方::名字」。内联进来的函数的变量带着被调方的名字
+ * （woort_irv2_inline.c），用短名字找时一并找出来。
+ */
+WOORT_NODISCARD static bool _waipo_name_matches(const char* location, const char* name)
+{
+    if (strcmp(location, name) == 0)
+        return true;
+
+    const size_t length = strlen(name);
+    const size_t total = strlen(location);
+
+    return total > length + 2 && strcmp(location + (total - length), name) == 0 &&
+        location[total - length - 1] == ':' && location[total - length - 2] == ':';
+}
+
 WOORT_NODISCARD bool woort_WAIPO_Debugger_do_get_variable_by_name(
     woort_WAIPO_Debugger* debugger,
     const char* name,
@@ -1772,7 +1787,7 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_get_variable_by_name(
                 (const woort_VarLocation*)_woort_vector_at(local_vars, i);
 
             /* 这个停点上值已经不在任何位置上的变量不算找到 */
-            if (strcmp(location->m_name, name) != 0 ||
+            if (!_waipo_name_matches(location->m_name, name) ||
                 !_woort_var_location_holds(location, ip_offset))
                 continue;
 
@@ -1827,7 +1842,8 @@ WOORT_NODISCARD bool _woort_WAIPO_Debugger_has_local_name(
 
     for (size_t i = 0; i < _woort_vector_size(local_vars); ++i)
     {
-        if (strcmp(((const woort_VarLocation*)_woort_vector_at(local_vars, i))->m_name, name) == 0)
+        if (_waipo_name_matches(
+                ((const woort_VarLocation*)_woort_vector_at(local_vars, i))->m_name, name))
             return true;
     }
 
@@ -1850,64 +1866,6 @@ WOORT_NODISCARD size_t _woort_WAIPO_Debugger_current_const_count(
     (void)ip_offset;
 
     return _woort_vector_size(&cenv->m_const_records);
-}
-
-WOORT_NODISCARD bool _woort_WAIPO_Debugger_local_scalar_type(
-    woort_WAIPO_Debugger* debugger,
-    const woort_WAIPO_Debugger_VariableInfo* info,
-    woort_BoxValueType* out_type)
-{
-    woort_VMRuntime_TraceCallstack trace;
-    woort_CodeEnv* cenv;
-    const woort_Vector* local_vars;
-    uint32_t ip_offset;
-    if (!_waipo_debugger_get_locals_from_trace_frame(
-            debugger, debugger->m_current_frame_depth, &trace, &cenv, &local_vars, &ip_offset))
-        return false;
-
-    (void)trace;
-    (void)cenv;
-
-    for (size_t i = 0; i < _woort_vector_size(local_vars); ++i)
-    {
-        const woort_VarLocation* const location =
-            (const woort_VarLocation*)_woort_vector_at(local_vars, i);
-
-        /* 就是报出这个 info 的那一条：名字相同、停点在它的区间里、位置相同 */
-        const bool same_place = location->m_is_constant
-            ? !info->m_is_local && location->m_const_index == info->m_location.m_static_constant_index
-            : info->m_is_local && location->m_stack_offset == info->m_location.m_stack_frame_bp_offset;
-
-        if (!same_place ||
-            strcmp(location->m_name, info->m_name) != 0 ||
-            !_woort_var_location_holds(location, ip_offset))
-            continue;
-
-        /* 类型标签是 woort_IRv2Type 加一，0 表示没有类型信息 */
-        switch (location->m_type)
-        {
-        case WOORT_IRv2_TYPE_INT + 1:
-            *out_type = WOORT_BOX_VALUE_TYPE_INT;
-            return true;
-
-        case WOORT_IRv2_TYPE_BOOL + 1:
-            *out_type = WOORT_BOX_VALUE_TYPE_BOOL;
-            return true;
-
-        case WOORT_IRv2_TYPE_NIL + 1:
-            *out_type = WOORT_BOX_VALUE_TYPE_NIL;
-            return true;
-
-        case WOORT_IRv2_TYPE_REAL + 1:
-            *out_type = WOORT_BOX_VALUE_TYPE_REAL;
-            return true;
-
-        default:
-            return false;
-        }
-    }
-
-    return false;
 }
 
 typedef struct _woort_WAIPO_BreakByFileLineContext

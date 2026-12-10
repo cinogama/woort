@@ -124,17 +124,6 @@ WOORT_NODISCARD uint32_t _woort_IRFunction_current_srcloc_index(
     woort_IRFunction* f);
 
 /*
- * 登记一个覆盖整个函数的调试信息里的变量：它的值一直在 v 的栈槽里（调用方填好的参数与捕获值、
- * 调试变量模式下独占寄存器的变量）。type 是值的类型标签（woort_IRv2Type 加一），0 表示没有类型信息；
- * 公开的 woort_IRFunction_record_local_var 登记的没有。
- */
-void _woort_IRFunction_record_local_var(
-    woort_IRFunction* f,
-    const char* name,
-    woort_IRValue* v,
-    uint8_t type);
-
-/*
  * 创建操作数窗口第 slot_index 个槽的值（SOURCE_SLOT）。slot_index 是槽的读序：
  * 0 最靠近 sp，取值 0 .. m_operand_window - 1。放不进窗口的消费者由 IRv2 lowering
  * 改走压栈路径，不用这些槽（见 doc/irv2.md 的「窗口的上限」）。

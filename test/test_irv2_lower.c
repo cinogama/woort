@@ -22,7 +22,7 @@
  *   5b. names   —— 取了调试名的参数与捕获值：登记的是调用方填好的槽，SSA 模式与调试变量模式下
  *                  相同、不多出指令；尾递归消除后的参数与被序言搬走的捕获值不登记
  *   5c. locations —— SSA 模式下的变量位置表：区间在函数里、排好并合并，栈上的位置是有人写的槽，
- *                  没有人读的值没有区间；取名不多出指令
+ *                  没有人读的值没有区间；取名不多出指令；内联进来的函数的变量叫「被调方::原名」
  *   6. ssa exit —— 出 SSA：循环体与三层循环的循环体里没有搬运，新值就地写进循环体参数的寄存器；
  *                  fannkuch 的两种形状：手写的 fk，与 woolang 生成的 fk2（回边隔着两个空块，fk2 还要运行）；
  *                  CAS 的结果是参数的新值时，desired 就在那个寄存器里的不直接写（回边搬一次），expected 在的照旧直接写
@@ -3012,7 +3012,6 @@ static size_t _holds_count(const woort_Vector* table, const char* name, uint32_t
 /*
  * main 的变量位置表。不取名时没有表；取名时：
  *   - 区间都在函数里，按名字、起点排好；同名同位置的相邻区间已经并成一条；
- *   - 类型标签是变量的 IRv2 类型加一；
  *   - 栈上的位置是函数里有指令写的槽；
  *   - 返回值读 acc、i、k 的指令上它们可读；
  *   - dead 的值没有人读：只留一条只有名字的空区间，哪个偏移上都读不到；
@@ -3083,9 +3082,6 @@ static void _check_location_table(const Module* m, bool named)
 
         if (location->m_end > lir->m_code_length)
             _fail("%s: the range leaves the function (%u)", what, (unsigned)lir->m_code_length);
-
-        if (location->m_type != WOORT_IRv2_TYPE_INT + 1)
-            _fail("%s: type tag %u, expected INT + 1", what, (unsigned)location->m_type);
 
         if (j != 0)
         {
@@ -3205,6 +3201,108 @@ static void _check_locations(void)
     static const long long expected[3] = { 45, 10, 7 };
 
     _run_both("locations", &_build_locations, NULL, NULL, expected, 3);
+}
+
+/*
+ * helper(k: int) -> int：h = k + 1；return h
+ * main() { m = helper(5); return [m]; }
+ * helper 标成总是内联。取了名时 helper 的变量进 main 的位置表，叫 helper::h；取名不多出一条指令。
+ */
+static void _build_inlined_locations(woort_IRv2Compiler* c)
+{
+    static const woort_IRv2Type params[1] = { WOORT_IRv2_TYPE_INT };
+
+    woort_IRv2Block* body = NULL;
+    woort_IRv2Function* const helper = _function(c, "helper", params, 1, WOORT_IRv2_TYPE_INT, &body);
+    _NOT_NULL(helper);
+
+    if (helper == NULL || body == NULL)
+        return;
+
+    (void)woort_IRv2_function_set_inline(helper, WOORT_IRv2_INLINE_ALWAYS);
+
+    woort_IRv2Variable* const h = _variable(helper, g_loc_named ? "h" : NULL);
+    _store(body, h, _add2(body, woort_IRv2_param(helper, 0), _int(c, 1)));
+    (void)woort_IRv2_ret(body, _load(body, h));
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+
+    woort_IRv2Variable* const m = _variable(e->m_function, g_loc_named ? "m" : NULL);
+    _store(e, m, _call1(e, helper, _int(c, 5)));
+
+    const woort_IRv2Value* const results[1] = { _load(e, m) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
+}
+
+/* 内联进来的函数的变量：main 的位置表里有 m 与 helper::h，没有 h；取名不多出一条指令 */
+static void _check_inlined_locations(void)
+{
+    g_run_tag = "locations(inlined)";
+    const int failures_before = g_failures;
+
+    g_loc_named = false;
+
+    Module plain;
+    _compile(&_build_inlined_locations, &plain);
+
+    const Fn* const plain_main = _decoded(&plain, "main");
+
+    if (plain_main != NULL && _woort_vector_size(&plain_main->m_function->m_lir->m_var_locations) != 0)
+        _fail("locations(inlined, unnamed): %u ranges, expected 0",
+            (unsigned)_woort_vector_size(&plain_main->m_function->m_lir->m_var_locations));
+
+    g_loc_named = true;
+
+    Module named;
+    _compile(&_build_inlined_locations, &named);
+
+    _simulate_all(&named);
+
+    const Fn* const named_main = _decoded(&named, "main");
+
+    if (plain_main == NULL || named_main == NULL)
+    {
+        _fail("locations(inlined): main not decoded");
+    }
+    else
+    {
+        /* 取名不多出指令：两个函数的指令逐条相同 */
+        if (!_same_code(named_main, plain_main))
+            _fail("locations(inlined): naming the variables changes the code of main");
+
+        const woort_Vector* const table = &named_main->m_function->m_lir->m_var_locations;
+        bool has_m = false;
+        bool has_helper_h = false;
+
+        for (size_t j = 0; j < _woort_vector_size(table); ++j)
+        {
+            const char* const name =
+                ((const woort_VarLocation*)_woort_vector_at(table, j))->m_name;
+
+            if (strcmp(name, "helper::h") == 0)
+                has_helper_h = true;
+            else if (strcmp(name, "m") == 0)
+                has_m = true;
+            else
+                _fail("locations(inlined): main has a range for \"%s\", expected only m and helper::h", name);
+        }
+
+        if (!has_m)
+            _fail("locations(inlined): \"m\" has no range in main");
+
+        if (!has_helper_h)
+            _fail("locations(inlined): the variable of the inlined helper is not named helper::h in main");
+    }
+
+    _dispose(&named);
+    _dispose(&plain);
+
+    _report("locations(inlined)", failures_before, 0);
+
+    static const long long expected[1] = { 6 };
+
+    _run_both("locations(inlined)", &_build_inlined_locations, NULL, NULL, expected, 1);
 }
 
 /* ========== 7. 出 SSA ========== */
@@ -4184,6 +4282,7 @@ int main(int argc, char** argv)
     _check_debug_tail();
     _check_debug_wide();
     _check_locations();
+    _check_inlined_locations();
     _check_ssa_exit();
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);

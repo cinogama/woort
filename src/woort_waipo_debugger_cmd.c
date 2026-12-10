@@ -1116,40 +1116,8 @@ void _woort_WAIPO_print_value(woort_DynBox boxed, bool is_fuzzy)
     _woort_hashmap_deinit(&visited_set);
 }
 
-/* 栈槽里没有装箱的标量，写法与装箱值的序列化相同 */
-static void _waipo_print_scalar(woort_BoxValueType type, const woort_Value* value)
-{
-    switch (type)
-    {
-    case WOORT_BOX_VALUE_TYPE_INT:
-        (void)printf("%" PRId64, value->m_integer);
-        break;
-
-    case WOORT_BOX_VALUE_TYPE_BOOL:
-        (void)fputs(value->m_integer ? "true" : "false", stdout);
-        break;
-
-    case WOORT_BOX_VALUE_TYPE_NIL:
-        (void)fputs("nil", stdout);
-        break;
-
-    case WOORT_BOX_VALUE_TYPE_REAL:
-    {
-        char text[64];
-        const size_t length = _woort_serialize_format_real(text, sizeof(text), value->m_real);
-        (void)printf("%.*s", (int)length, text);
-        break;
-    }
-
-    default:
-        assert(false);
-        break;
-    }
-}
-
 typedef struct _woort_WAIPO_PrintVarContext
 {
-    woort_WAIPO_Debugger* m_debugger;
     size_t m_found_count;
 
     /* 当前 CodeEnv 的常量个数：数据区下标小于它的条目是值在常量池里的局部变量 */
@@ -1188,17 +1156,7 @@ WOORT_NODISCARD static bool _waipo_print_var_callback(
             info->m_location.m_static_constant_index);
     }
 
-    /* 局部变量的整数、布尔、nil、浮点数没有装箱（栈槽里、常量池里都是）：有类型信息时按类型打印，按装箱值去猜会猜错 */
-    woort_BoxValueType type;
-    if ((info->m_is_local || in_pool) &&
-        _woort_WAIPO_Debugger_local_scalar_type(ctx->m_debugger, info, &type))
-    {
-        _waipo_print_scalar(type, info->m_value);
-    }
-    else
-    {
-        _woort_WAIPO_print_value(info->m_value->m_dynamic, true);
-    }
+    _woort_WAIPO_print_value(info->m_value->m_dynamic, true);
 
     printf("\n");
 
@@ -1226,7 +1184,6 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_print(
      * 按名检索当前帧在这个停点上读得到的局部变量，以及当前 CodeEnv 的静态变量。
      */
     _woort_WAIPO_PrintVarContext ctx;
-    ctx.m_debugger = dbg;
     ctx.m_found_count = 0;
     ctx.m_const_count = _woort_WAIPO_Debugger_current_const_count(dbg);
 

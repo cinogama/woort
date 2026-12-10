@@ -2679,11 +2679,10 @@ void woort_IRFunction_set_name(
     f->m_name = name;
 }
 
-void _woort_IRFunction_record_local_var(
+void woort_IRFunction_record_local_var(
     woort_IRFunction* f,
     const char* name,
-    woort_IRValue* v,
-    uint8_t type)
+    woort_IRValue* v)
 {
     assert(f != NULL);
     assert(name != NULL);
@@ -2694,17 +2693,8 @@ void _woort_IRFunction_record_local_var(
     woort_LocalVarRecord record;
     record.m_name = name;
     record.m_ir_value = v;
-    record.m_type = type;
 
     (void)_woort_vector_push_back(&f->m_local_var_records, 1, &record);
-}
-
-void woort_IRFunction_record_local_var(
-    woort_IRFunction* f,
-    const char* name,
-    woort_IRValue* v)
-{
-    _woort_IRFunction_record_local_var(f, name, v, 0);
 }
 
 WOORT_NODISCARD woort_IRConstantIndex woort_IRCompiler_add_constant(woort_IRCompiler* c)

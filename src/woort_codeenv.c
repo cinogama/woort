@@ -895,7 +895,6 @@ void _woort_CodeEnv_set_debug_info(
             location.m_begin = 0;
             location.m_end = (uint32_t)f->m_code_length;
             location.m_is_constant = false;
-            location.m_type = rec->m_type;
             location.m_from_entry = false;
 
             /*

@@ -112,14 +112,3 @@ WOORT_NODISCARD bool _woort_WAIPO_Debugger_has_local_name(
 WOORT_NODISCARD size_t _woort_WAIPO_Debugger_current_const_count(
     woort_WAIPO_Debugger* debugger);
 
-/*
- * 刚由 do_query_local / do_get_variable_by_name 报出来的局部变量 info，值是不是没有装箱的标量
- * （整数、布尔、nil、浮点数；栈槽里和常量池里都不装箱）：是的话经 out_type 给出它的类型并返回 true。
- * 命令行的 p 按类型打印它们，按装箱值去猜会猜错。
- * 返回 false：没有类型信息（调试变量模式登记的变量），或者槽里是指针（照旧按装箱值打印）。
- */
-WOORT_NODISCARD bool _woort_WAIPO_Debugger_local_scalar_type(
-    woort_WAIPO_Debugger* debugger,
-    const woort_WAIPO_Debugger_VariableInfo* info,
-    woort_BoxValueType* out_type);
-

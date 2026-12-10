@@ -94,13 +94,11 @@ WOORT_NODISCARD bool _woort_SourceLocationStack_empty(
 /*
  * 局部变量名 -> IRValue 的编译期记录。
  * finish 阶段解析为栈偏移，转移到 CodeEnv 的 m_pdb.m_local_var_debug_info。
- * m_type 是值的类型标签（woort_IRv2Type 加一），调试器按它读栈槽里没有装箱的值；0 表示没有类型信息。
  */
 typedef struct woort_LocalVarRecord
 {
     /* OPTIONAL */ const char* m_name;
     /* OPTIONAL */ woort_IRValue* m_ir_value;
-    uint8_t m_type;
 
 } woort_LocalVarRecord;
 
@@ -115,8 +113,6 @@ typedef struct woort_LocalVarRecord
  *
  * IRv2 的分析先按 LIR 指令下标给出区间（见 doc/irv2.md 的「调试信息里的变量位置」），
  * 发射之后由 LIR 把两端换成字节码偏移、把栈槽偏移换成运行期的实际偏移。
- * m_type 是值的类型标签：woort_IRv2Type 加一，调试器按它读栈槽里没有装箱的整数和浮点数；
- * 0 表示没有类型信息（LIR 自己的调用方经 record_local_var 登记的变量）。
  *
  * m_from_entry 只在 IRv2 的分析到发射之间有意义（其余地方都是 false）：区间的值是调用方填好的参数槽，
  * 从函数的第一条字节码指令起就在。LIR 的第一条指令之前还有序言和块头的常量加载，
@@ -130,7 +126,6 @@ typedef struct woort_VarLocation
     uint32_t m_begin;
     uint32_t m_end;
     bool m_is_constant;
-    uint8_t m_type;
     bool m_from_entry;
 
 } woort_VarLocation;

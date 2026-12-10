@@ -632,7 +632,6 @@ typedef struct DebugLoc
     size_t m_named_vars;
     size_t m_item_count;
     /* OPTIONAL */ const char** m_names;
-    /* OPTIONAL */ uint8_t* m_types;
     /* OPTIONAL */ uint32_t* m_var_item;      /* 函数变量表下标 -> 对象下标，不是具名变量为 UINT32_MAX */
     /* OPTIONAL */ uint32_t* m_entry_arg;     /* 带调试名的块参数 -> 函数入口带来的实参（值的下标），没有为 UINT32_MAX */
     /* OPTIONAL */ bool* m_from_entry;        /* 带调试名的块参数 -> 入口带来的是不是参数槽里的实参 */
@@ -794,9 +793,8 @@ WOORT_NODISCARD static bool _collect(DebugLoc* d)
         return true;
 
     d->m_names = (const char**)calloc(d->m_item_count, sizeof(const char*));
-    d->m_types = (uint8_t*)calloc(d->m_item_count, sizeof(uint8_t));
     d->m_var_item = (uint32_t*)malloc(f->m_variable_count * sizeof(uint32_t));
-    if (d->m_names == NULL || d->m_types == NULL || d->m_var_item == NULL)
+    if (d->m_names == NULL || d->m_var_item == NULL)
         return false;
 
     for (uint32_t v = 0; v < f->m_variable_count; ++v)
@@ -815,7 +813,6 @@ WOORT_NODISCARD static bool _collect(DebugLoc* d)
                 continue;
 
             d->m_names[k] = v->m_name;
-            d->m_types[k] = (uint8_t)v->m_type;
             d->m_var_item[v->m_index] = (uint32_t)k;
             break;
         }
@@ -857,7 +854,6 @@ WOORT_NODISCARD static bool _collect(DebugLoc* d)
             *(const woort_IRv2Value* const*)_woort_vector_at(&debug->m_named_params, k);
 
         d->m_names[d->m_named_vars + k] = param->m_debug_name;
-        d->m_types[d->m_named_vars + k] = (uint8_t)param->m_type;
 
         uint32_t id;
         if (!_token_of(d, param, true, &id))
@@ -1616,7 +1612,6 @@ static void _close_range(
 
     woort_VarLocation location;
     location.m_name = d->m_names[item];
-    location.m_type = (uint8_t)(d->m_types[item] + 1);
     location.m_is_constant = token->m_is_constant;
     location.m_const_index = token->m_is_constant ? token->m_const_index : 0;
     location.m_stack_offset = token->m_is_constant ? 0 : token->m_slot;
@@ -1917,7 +1912,6 @@ WOORT_NODISCARD static bool _name_only(DebugLoc* d, woort_IRFunction* f)
         location.m_begin = 0;
         location.m_end = 0;
         location.m_is_constant = false;
-        location.m_type = (uint8_t)(d->m_types[item] + 1);
         location.m_from_entry = false;
 
         ok = _woort_vector_push_back(&f->m_var_locations, 1, &location);
@@ -1966,7 +1960,6 @@ void _woort_IRv2_debugloc_analyze(
     _woort_hashmap_deinit(&d.m_group_of);
     _woort_vector_deinit(&d.m_tokens);
     free(d.m_names);
-    free(d.m_types);
     free(d.m_var_item);
     free(d.m_located);
     free(d.m_live_of);

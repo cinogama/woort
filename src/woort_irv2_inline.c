@@ -11,7 +11,7 @@
  *
  * 克隆的规则（_clone_ops / _clone_terminator）：
  *   - 被调方的函数参数换成调用点的实参；捕获值不会出现（带捕获的函数不内联）；
- *   - 被调方的变量在调用方里克隆一份，变量读取的读取时刻照原样换算（_map_read）；
+ *   - 被调方的变量在调用方里克隆一份，名字前面带上被调方的名字；变量读取的读取时刻照原样换算（_map_read）；
  *   - 被调方只有一个可达块时直接拼进调用块：调用点之后的指令往后挪，调用的结果改成指向返回值的别名；
  *   - 多块时调用块在调用点切开，后半段成为接续块（返回值是它的一个块参数），
  *     被调方的每个 RET 改成跳到接续块，其余可达块按原相对顺序排在调用块与接续块之间；
@@ -37,6 +37,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 #include <assert.h>
 
 /* ========================================================================
@@ -731,6 +732,39 @@ static void _param_types(
         types[i] = (*(const woort_IRv2Value* const*)_woort_vector_at(&b->m_params, i))->m_type;
 }
 
+/*
+ * 被调方变量的克隆。名字留着，前面加上被调方的名字（foo::x）：与调用方自己的同名变量分得开，
+ * 调试器按短名字找时带前缀的也算。被调方没有名字时就用原名。多层内联时前缀一路累加：
+ * g 的 x 在 f 里是 g::x，f 再内联进 main 就是 f::g::x。
+ * 名字都在编译器的字符串池里（woort_IRv2_variable 取的名也是），调用方与被调方共用一个池。
+ */
+WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Variable* _clone_variable(
+    woort_IRv2Function* caller,
+    const woort_IRv2Variable* v,
+    const woort_IRv2Function* callee)
+{
+    woort_IRv2Variable* const copy = _woort_IRv2_new_variable(caller, v->m_type);
+    if (copy == NULL || v->m_name == NULL)
+        return copy;
+
+    if (callee->m_name == NULL)
+    {
+        copy->m_name = v->m_name;
+        return copy;
+    }
+
+    const size_t size = strlen(callee->m_name) + strlen(v->m_name) + 3;
+    char* const name = (char*)malloc(size);
+    if (name == NULL)
+        return NULL;
+
+    (void)snprintf(name, size, "%s::%s", callee->m_name, v->m_name);
+    copy->m_name = _woort_StringPool_intern(&caller->m_compiler->m_strings, name);
+    free(name);
+
+    return copy->m_name != NULL ? copy : NULL;
+}
+
 /* 被调方的源码位置在调用方里的下标（去重；没有源码信息时原样） */
 WOORT_NODISCARD static uint32_t _map_srcloc(Clone* k, uint32_t index)
 {
@@ -932,7 +966,7 @@ WOORT_NODISCARD static bool _clone_prepare(
     *out_order = order;
     *out_sources = sources;
 
-    /* 变量：每个克隆一份（不带名字；调试变量模式下不内联） */
+    /* 变量：每个克隆一份，名字带上被调方的名字；调试变量模式下不内联 */
     if (callee->m_variable_count != 0)
     {
         k->m_variables = (woort_IRv2Variable**)calloc(callee->m_variable_count, sizeof(woort_IRv2Variable*));
@@ -942,7 +976,7 @@ WOORT_NODISCARD static bool _clone_prepare(
     for (woort_IRv2Variable* v = (woort_IRv2Variable*)_woort_linklist_iter((woort_LinkList*)&callee->m_variable_pool);
          ok && v != NULL; v = (woort_IRv2Variable*)_woort_linklist_next(v))
     {
-        woort_IRv2Variable* const copy = _woort_IRv2_new_variable(caller, v->m_type);
+        woort_IRv2Variable* const copy = _clone_variable(caller, v, callee);
         if (copy == NULL)
             ok = false;
         else

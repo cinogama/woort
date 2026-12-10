@@ -3153,6 +3153,11 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_WAIPO_Debugger_do_query_local(
  * returning false.  A local of that name that has no location at the stop
  * point (optimized out there) is not reported.
  *
+ * A local matches when its name is @p name or ends in "::" followed by it:
+ * the variables of a function that was inlined into this one are named
+ * after their function ("callee::x"), and a short name finds them too, so
+ * "x" may report both the frame's own x and "callee::x".
+ *
  * @note do_ series: only valid during a debugger-response callback.
  *
  * @param debugger  The debugger session. Must not be NULL.
