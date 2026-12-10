@@ -45,13 +45,6 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
     bool is_fuzzy);
 
 /*
- * 内部辅助：把实数按序列化的写法格式化进 dst（"%.16g"，没有小数点时补 ".0"，非有限值写成
- * nan / inf / -inf），与 _woort_serialize_dynbox_to_buf 输出的实数一致。
- * 返回写入的字符数（不含结尾的 0）；dst 放不下时返回 0。
- */
-WOORT_NODISCARD size_t _woort_serialize_format_real(char* dst, size_t size, woort_Real val);
-
-/*
 内部 impl：将 GCMap 序列化为字符串，写入 *dst。
 src_val->m_map 作为源。
 */

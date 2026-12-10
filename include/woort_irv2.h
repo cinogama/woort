@@ -155,16 +155,17 @@ WOORT_LIB_API void woort_IRv2_close(
  *
  * When disabled (the default), finish() promotes variables to SSA: each write
  * starts a new value and block parameters are created only where a variable
- * is read after a merge. This produces the fewest instructions, but a
- * variable then lives in several frame slots over its lifetime, so the
- * debugger cannot show it reliably.
+ * is read after a merge. Non-NULL named variables are tracked by per-PC
+ * location ranges covering where their live value resides (stack slot or
+ * constant pool), so the debugger can inspect them wherever they remain live,
+ * while values not read again or overwritten are reported as optimized out.
  *
  * When enabled, every variable occupies one frame slot for its whole
  * lifetime, exactly like a low-level virtual register. Reads and writes
  * become direct register accesses and no block parameters are created for
  * variables. The debug information can then map each variable name to its
- * slot. No call is inlined in this mode and a direct self-tail call keeps
- * its frame, so that the stack looks as written.
+ * slot across the entire function. No call is inlined in this mode and a
+ * direct self-tail call keeps its frame, so that the stack looks as written.
  *
  * A read still yields the value at its read point (see
  * woort_IRv2_load_var()). A read is taken by the instruction that uses it,
@@ -186,19 +187,26 @@ WOORT_LIB_API void woort_IRv2_set_debug_variables(
  * arrives in. The caller fills that slot before the first instruction of the
  * function and no instruction of the function writes it, so the debugger
  * reads the value as soon as the function is entered. Naming costs no
- * instruction and takes effect in every mode; a variable needs
- * woort_IRv2_set_debug_variables() for the same, because its slot is one the
- * function writes itself.
+ * instruction and takes effect in every mode; local variables with a
+ * non-NULL name are tracked by per-PC location ranges in SSA mode, and only
+ * need woort_IRv2_set_debug_variables() to pin every variable to a dedicated
+ * frame slot across the entire function.
  *
- * What no longer has a slot of its own is not recorded: after the tail
- * recursion elimination of a direct self-tail call, the slot of a parameter
- * holds the argument of the first call only, and a captured value that does
- * not fit the frame is moved by the prologue.
+ * After the tail recursion elimination of a direct self-tail call, a named
+ * parameter no longer keeps a fixed frame slot across iterations (its entry
+ * slot holds the argument of the first call only), so it is recorded in the
+ * variable location table instead (mapping function entry to the parameter
+ * slot and the loop body to each iteration's slot or constant). A captured
+ * value that does not fit the frame is moved by the prologue and is not
+ * recorded.
  *
  * @param f      The function. Must not be NULL.
  * @param value  A value of woort_IRv2_param() or woort_IRv2_capture() of
  *               @p f. Must not be NULL.
- * @param name   The name for the debug information. Must not be NULL.
+ * @param name   The name for the debug information. Must not be NULL. Copied
+ *               into the compiler's internal string pool; calling again on
+ *               the same @p value overwrites its previous name (the last
+ *               successful call wins).
  * @return true on success, false on out-of-memory.
  * @note Call it before woort_IRv2_finish().
  */
@@ -648,11 +656,15 @@ WOORT_LIB_API void woort_IRv2_function_set_inline(
  * @brief Declare a mutable local variable.
  *
  * A variable is a cell that holds one value of its type. Creating it emits no
- * code.
+ * code. When @p name is non-NULL, default SSA mode records per-PC location
+ * ranges where the variable's live value resides (or an empty range if none),
+ * whereas woort_IRv2_set_debug_variables() assigns a dedicated frame slot for
+ * the entire function.
  *
  * @param f     The function the variable belongs to. Must not be NULL.
  * @param type  The type of the values stored in it.
- * @param name  Variable name for debug information. May be NULL.
+ * @param name  Variable name for debug information. May be NULL. Copied into
+ *              the compiler's internal string pool.
  * @return The variable, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Variable* woort_IRv2_variable(

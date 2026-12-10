@@ -1047,6 +1047,7 @@ static woort_WAIPO_Debugger* g_named_debugger;
 static size_t g_named_stops; /* 跑这一遍以来停在 combine 入口的次数 */
 static woort_Int g_named_a[2];
 static woort_Int g_named_k[2];
+static size_t g_named_stale_hits;
 
 static bool _named_variable(const woort_WAIPO_Debugger_VariableInfo* info, void* userdata)
 {
@@ -1063,6 +1064,15 @@ static bool _named_variable(const woort_WAIPO_Debugger_VariableInfo* info, void*
     return true;
 }
 
+static bool _named_count_hit(const woort_WAIPO_Debugger_VariableInfo* info, void* userdata)
+{
+    (void)info;
+    (void)userdata;
+
+    ++g_named_stale_hits;
+    return true;
+}
+
 static woort_WAIPO_TrapEndBehavior _named_trap(
     woort_WAIPO_Debugger* debugger,
     woort_VMRuntime* vm)
@@ -1071,6 +1081,13 @@ static woort_WAIPO_TrapEndBehavior _named_trap(
 
     (void)woort_WAIPO_Debugger_do_get_variable_by_name(debugger, "a", &_named_variable, NULL);
     (void)woort_WAIPO_Debugger_do_get_variable_by_name(debugger, "k", &_named_variable, NULL);
+    (void)woort_WAIPO_Debugger_do_get_variable_by_name(debugger, "stale_name", &_named_count_hit, NULL);
+    (void)woort_WAIPO_Debugger_do_get_variable_by_name(debugger, "mutated", &_named_count_hit, NULL);
+    if (_woort_WAIPO_Debugger_has_local_name(debugger, "stale_name") ||
+        _woort_WAIPO_Debugger_has_local_name(debugger, "mutated"))
+    {
+        ++g_named_stale_hits;
+    }
     ++g_named_stops;
 
     return WOORT_WAIPO_TRAP_CONTINUE;
@@ -1088,11 +1105,18 @@ static void _build_named(woort_IRv2Compiler* c)
     if (combine == NULL)
         return;
 
-    if (!woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 0), "a") ||
+    /* 重复设置以后一次为准，并且内部会复制名字：调用之后立刻改写原缓冲区不影响调试信息 */
+    char name_buf[16];
+    (void)snprintf(name_buf, sizeof(name_buf), "%s", "stale_name");
+    if (!woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 0), name_buf))
+        _fail("set_debug_name: out of memory");
+    (void)snprintf(name_buf, sizeof(name_buf), "%s", "a");
+    if (!woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 0), name_buf) ||
         !woort_IRv2_set_debug_name(combine, woort_IRv2_capture(combine, 0), "k"))
     {
         _fail("set_debug_name: out of memory");
     }
+    (void)snprintf(name_buf, sizeof(name_buf), "%s", "mutated");
 
     (void)woort_IRv2_ret(body,
         _add2(body, woort_IRv2_param(combine, 0), woort_IRv2_capture(combine, 0)));
@@ -1119,6 +1143,7 @@ static void _set_named_breakpoint(woort_CodeEnv* cenv)
     (void)cenv;
 
     g_named_stops = 0;
+    g_named_stale_hits = 0;
 
     woort_WAIPO_Debugger_BreakpointId id = 0;
     if (!woort_WAIPO_Debugger_set_function_breakpoint(g_named_debugger, "combine", &id))
@@ -1133,6 +1158,7 @@ static void _check_named(woort_CodeEnv* cenv)
     woort_WAIPO_Debugger_clear_breakpoint(g_named_debugger);
 
     _check_int("stops at the entry of combine", (long long)g_named_stops, 2);
+    _check_int("debug names: overwritten or mutated name not matched", (long long)g_named_stale_hits, 0);
 
     static const woort_Int expected_a[2] = { 12, 5 };
     static const woort_Int expected_k[2] = { 30, 30 };
@@ -1335,11 +1361,53 @@ static woort_WAIPO_TrapEndBehavior _loc_trap(
 
     const LocCase* const k = g_loc_case;
 
-    if (g_loc_stops < LOC_MAX_STOPS)
-        g_loc_count[g_loc_stops] = woort_WAIPO_Debugger_do_get_local_count(debugger);
-
     for (size_t n = 0; n < k->m_name_count; ++n)
         (void)woort_WAIPO_Debugger_do_get_variable_by_name(debugger, k->m_names[n], &_loc_variable, NULL);
+
+    if (g_loc_stops < LOC_MAX_STOPS)
+    {
+        const size_t count = woort_WAIPO_Debugger_do_get_local_count(debugger);
+        g_loc_count[g_loc_stops] = count;
+
+        woort_WAIPO_Debugger_VariableInfo info;
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (!woort_WAIPO_Debugger_do_query_local(debugger, i, &info) ||
+                info.m_name == NULL || info.m_value == NULL)
+            {
+                _fail("locations: do_query_local(%u) failed at stop %u",
+                    (unsigned)i, (unsigned)g_loc_stops);
+                break;
+            }
+
+            size_t found = k->m_name_count;
+            for (size_t n = 0; n < k->m_name_count; ++n)
+            {
+                if (strcmp(info.m_name, k->m_names[n]) == 0)
+                {
+                    found = n;
+                    break;
+                }
+            }
+
+            if (found >= k->m_name_count)
+            {
+                _fail("locations: do_query_local(%u) returned unexpected name \"%s\" at stop %u",
+                    (unsigned)i, info.m_name, (unsigned)g_loc_stops);
+            }
+            else if (g_loc_found[g_loc_stops][found] &&
+                ((long long)info.m_value->m_integer != g_loc_value[g_loc_stops][found] ||
+                 !info.m_is_local != g_loc_in_pool[g_loc_stops][found]))
+            {
+                _fail("locations: do_query_local(\"%s\") disagrees with do_get_variable_by_name at stop %u",
+                    info.m_name, (unsigned)g_loc_stops);
+            }
+        }
+
+        if (woort_WAIPO_Debugger_do_query_local(debugger, count, &info))
+            _fail("locations: do_query_local(count) succeeded out of range at stop %u",
+                (unsigned)g_loc_stops);
+    }
 
     ++g_loc_stops;
     return WOORT_WAIPO_TRAP_CONTINUE;
@@ -1823,6 +1891,9 @@ static size_t g_inl_got[INL_STOPS][INL_QUERIES];         /* 每个名字报出�
 static long long g_inl_read[INL_STOPS][INL_QUERIES][2];  /* 依次读到的值 */
 static size_t g_inl_local_got[INL_STOPS];                /* do_get_local_count 的结果 */
 static char g_inl_local_name[INL_STOPS][INL_LOCALS][32]; /* 依次是哪几个 */
+static long long g_inl_local_val[INL_STOPS][INL_LOCALS]; /* do_query_local 依次读到的值 */
+static bool g_inl_local_oob[INL_STOPS];                  /* 越界下标的 do_query_local 是否误返回 true */
+static size_t g_inl_param_hits[INL_STOPS];               /* 被调方参数名不应出现在调用方表里 */
 static bool g_inl_named_got[INL_STOPS][3];               /* has_local_name 的结果 */
 
 static bool _inl_variable(const woort_WAIPO_Debugger_VariableInfo* info, void* userdata)
@@ -1836,6 +1907,14 @@ static bool _inl_variable(const woort_WAIPO_Debugger_VariableInfo* info, void* u
     return true;
 }
 
+static bool _inl_param_hit(const woort_WAIPO_Debugger_VariableInfo* info, void* userdata)
+{
+    (void)info;
+    size_t* const hits = (size_t*)userdata;
+    ++(*hits);
+    return true;
+}
+
 static woort_WAIPO_TrapEndBehavior _inl_trap(
     woort_WAIPO_Debugger* debugger,
     woort_VMRuntime* vm)
@@ -1843,6 +1922,7 @@ static woort_WAIPO_TrapEndBehavior _inl_trap(
     (void)vm;
 
     static const char* const named[3] = { "t", "c", "nosuch" };
+    static const char* const param_names[3] = { "k", "leaf::k", "inner::leaf::k" };
 
     if (g_inl_stops < INL_STOPS)
     {
@@ -1854,9 +1934,20 @@ static woort_WAIPO_TrapEndBehavior _inl_trap(
         {
             woort_WAIPO_Debugger_VariableInfo info;
             g_inl_local_name[stop][i][0] = '\0';
+            g_inl_local_val[stop][i] = 0;
 
             if (woort_WAIPO_Debugger_do_query_local(debugger, i, &info) && info.m_name != NULL)
+            {
                 (void)snprintf(g_inl_local_name[stop][i], sizeof(g_inl_local_name[stop][i]), "%s", info.m_name);
+                if (info.m_value != NULL)
+                    g_inl_local_val[stop][i] = (long long)info.m_value->m_integer;
+            }
+        }
+
+        {
+            woort_WAIPO_Debugger_VariableInfo oob;
+            g_inl_local_oob[stop] = woort_WAIPO_Debugger_do_query_local(
+                debugger, g_inl_local_got[stop], &oob);
         }
 
         for (size_t q = 0; q < INL_QUERIES; ++q)
@@ -1864,6 +1955,15 @@ static woort_WAIPO_TrapEndBehavior _inl_trap(
             g_inl_got[stop][q] = 0;
             (void)woort_WAIPO_Debugger_do_get_variable_by_name(
                 debugger, g_inl_queries[q], &_inl_variable, (void*)(uintptr_t)q);
+        }
+
+        g_inl_param_hits[stop] = 0;
+        for (size_t i = 0; i < 3; ++i)
+        {
+            (void)woort_WAIPO_Debugger_do_get_variable_by_name(
+                debugger, param_names[i], &_inl_param_hit, &g_inl_param_hits[stop]);
+            if (_woort_WAIPO_Debugger_has_local_name(debugger, param_names[i]))
+                ++g_inl_param_hits[stop];
         }
 
         for (size_t i = 0; i < 3; ++i)
@@ -1881,6 +1981,9 @@ static void _build_inlined_names(woort_IRv2Compiler* c)
     g_inl_stops = 0;
     memset(g_inl_got, 0, sizeof(g_inl_got));
     memset(g_inl_read, 0, sizeof(g_inl_read));
+    memset(g_inl_local_val, 0, sizeof(g_inl_local_val));
+    memset(g_inl_local_oob, 0, sizeof(g_inl_local_oob));
+    memset(g_inl_param_hits, 0, sizeof(g_inl_param_hits));
 
     woort_IRv2Block* leaf_body = NULL;
     woort_IRv2Function* const leaf = _function(c, "leaf", params, 1, WOORT_IRv2_TYPE_INT, &leaf_body);
@@ -1906,6 +2009,10 @@ static void _build_inlined_names(woort_IRv2Compiler* c)
 
     (void)woort_IRv2_function_set_inline(leaf, WOORT_IRv2_INLINE_ALWAYS);
     (void)woort_IRv2_function_set_inline(inner, WOORT_IRv2_INLINE_ALWAYS);
+
+    /* 被调方的参数即便取了调试名，内联进调用方时已经换成实参，不进调用方的位置表 */
+    if (!woort_IRv2_set_debug_name(leaf, woort_IRv2_param(leaf, 0), "k"))
+        _fail("debug inlined names: set_debug_name: out of memory");
 
     const woort_IRv2Value* const one = _int(c, 1);
     const woort_IRv2Value* const two = _int(c, 2);
@@ -1960,6 +2067,15 @@ static void _check_inlined_names(woort_CodeEnv* cenv)
 
     _check_int("debug inlined names: stops", (long long)g_inl_stops, INL_STOPS);
 
+    static const long long expected_local_vals[INL_STOPS][INL_LOCALS] = {
+        { 15, 10, 18, 0 },
+        { 15, 10, 19, 0 },
+        { 15, 29,  0, 0 },
+        {  3,  0,  0, 0 },
+        {  0,  0,  3, 0 }, /* 0、1 是两个同名的 leaf::c（3 与 6），下面单独核对 */
+        {  0,  0,  3, 6 },
+    };
+
     for (size_t stop = 0; stop < INL_STOPS && stop < g_inl_stops; ++stop)
     {
         char what[96];
@@ -1967,11 +2083,33 @@ static void _check_inlined_names(woort_CodeEnv* cenv)
         (void)snprintf(what, sizeof(what), "debug inlined names: locals readable at stop %u", (unsigned)stop);
         _check_int(what, (long long)g_inl_local_got[stop], (long long)g_inl_locals[stop]);
 
+        (void)snprintf(what, sizeof(what), "debug inlined names: do_query_local out-of-range at stop %u", (unsigned)stop);
+        _check_int(what, g_inl_local_oob[stop] ? 1 : 0, 0);
+
+        (void)snprintf(what, sizeof(what), "debug inlined names: inlined callee param absent at stop %u", (unsigned)stop);
+        _check_int(what, (long long)g_inl_param_hits[stop], 0);
+
         for (size_t i = 0; i < INL_LOCALS; ++i)
         {
             (void)snprintf(what, sizeof(what), "debug inlined names: local %u at stop %u is \"%s\"",
                 (unsigned)i, (unsigned)stop, g_inl_names[stop][i]);
             _check_int(what, strcmp(g_inl_local_name[stop][i], g_inl_names[stop][i]) == 0 ? 1 : 0, 1);
+
+            if (stop >= INL_S_SECOND_LEAF && i < 2)
+                continue;
+
+            (void)snprintf(what, sizeof(what), "debug inlined names: local %u value at stop %u",
+                (unsigned)i, (unsigned)stop);
+            _check_int(what, g_inl_local_val[stop][i], expected_local_vals[stop][i]);
+        }
+
+        if (stop >= INL_S_SECOND_LEAF)
+        {
+            const long long c0 = g_inl_local_val[stop][0];
+            const long long c1 = g_inl_local_val[stop][1];
+            (void)snprintf(what, sizeof(what),
+                "debug inlined names: do_query_local at stop %u reads both 3 and 6 for leaf::c", (unsigned)stop);
+            _check_int(what, (c0 == 3 && c1 == 6) || (c0 == 6 && c1 == 3) ? 1 : 0, 1);
         }
 
         for (size_t q = 0; q < INL_QUERIES; ++q)
@@ -2169,6 +2307,63 @@ static woort_CodeEnv* _roundtrip(woort_CodeEnv* cenv)
 
             woort_vfile_close(file);
         }
+
+        /* 负例：截断与旧版本存档必须被拒绝 */
+        if (length > 1)
+        {
+            woort_VFile* trunc_file = NULL;
+            woort_CodeEnv* bad = NULL;
+            if (woort_vfile_open_reader(buffer, length - 1, &trunc_file))
+            {
+                const woort_CodeEnv_RestoreResult r = woort_CodeEnv_restore_binary(trunc_file, &bad);
+                _check_int("debug locations(round trip): truncated binary fails",
+                    (long long)r, (long long)WOORT_CODEENV_RESTORE_FAIL_TRUNCATED_DATA);
+                if (bad != NULL)
+                    woort_CodeEnv_drop(bad);
+                woort_vfile_close(trunc_file);
+            }
+        }
+
+        if (length >= 8)
+        {
+            uint8_t* const patched = (uint8_t*)malloc(length);
+            if (patched != NULL)
+            {
+                memcpy(patched, buffer, length);
+                /* header +4..+7 是 little-endian 的 u32 version：把 v10 改回 v9 */
+                patched[4] = 9;
+                patched[5] = 0;
+                patched[6] = 0;
+                patched[7] = 0;
+
+                woort_VFile* v9_file = NULL;
+                woort_CodeEnv* bad = NULL;
+                if (woort_vfile_open_reader(patched, length, &v9_file))
+                {
+                    const woort_CodeEnv_RestoreResult r = woort_CodeEnv_restore_binary(v9_file, &bad);
+                    _check_int("debug locations(round trip): v9 binary rejected",
+                        (long long)r, (long long)WOORT_CODEENV_RESTORE_FAIL_VERSION_DOESNT_MATCH);
+                    if (bad != NULL)
+                        woort_CodeEnv_drop(bad);
+                    woort_vfile_close(v9_file);
+                }
+
+                patched[0] = 'X';
+                woort_VFile* magic_file = NULL;
+                bad = NULL;
+                if (woort_vfile_open_reader(patched, length, &magic_file))
+                {
+                    const woort_CodeEnv_RestoreResult r = woort_CodeEnv_restore_binary(magic_file, &bad);
+                    _check_int("debug locations(round trip): bad magic rejected",
+                        (long long)r, (long long)WOORT_CODEENV_RESTORE_FAIL_MAGIC_DOESNT_MATCH);
+                    if (bad != NULL)
+                        woort_CodeEnv_drop(bad);
+                    woort_vfile_close(magic_file);
+                }
+
+                free(patched);
+            }
+        }
     }
 
     woort_free(buffer);
@@ -2197,10 +2392,11 @@ static void _check_trip_locations(woort_CodeEnv* cenv)
  * 读不到的回答是被优化掉了，不是这个函数的变量回答没有这个名字。
  *
  * func main(): a = add(4, 4)（= 8）；n = add(4, 5)（= 9）；ten = add(5, 5)（= 10）；r = quarter()（= 2.5）；
- *              flag = yes()（= true）；k = 7；half = 0.5；yes = true；dead = add(a, 100)（之后没有人读）；
- *              陷阱；return [a, n, ten, int(r), int(flag), k, int(half), int(yes)]
- * 栈上的值都来自原生调用：折不成常量，也不会被挪到使用它的地方去。
- * 陷阱上 a、n、ten、r、flag 在栈槽里，k、half、yes 在常量池里，dead 哪里都不在。
+ *              flag = yes()（= true）；pair = [a, flag]（= [8, true]）；k = 7；half = 0.5；yes = true；
+ *              msg = "hello"；dead = add(a, 100)（之后没有人读）；
+ *              陷阱；return [a, n, ten, int(r), int(flag), k, int(half), int(yes), msg[0], int(pair[0])]
+ * 栈上的值都来自原生调用或向量构造：折不成常量，也不会被挪到使用它的地方去。
+ * 陷阱上 a、n、ten、r、flag、pair 在栈槽里，k、half、yes、msg 在常量池里，dead 哪里都不在。
  */
 static const char* const g_print_commands =
     "p a\n"
@@ -2208,14 +2404,16 @@ static const char* const g_print_commands =
     "p ten\n"
     "p r\n"
     "p flag\n"
+    "p pair\n"
     "p k\n"
     "p half\n"
     "p yes\n"
+    "p msg\n"
     "p dead\n"
     "p nosuch\n"
     "c\n";
 
-static const long long g_expected_print[8] = { 8, 9, 10, 2, 1, 7, 0, 1 };
+static const long long g_expected_print[10] = { 8, 9, 10, 2, 1, 7, 0, 1, 'h', 8 };
 
 static char g_print_output[8192];
 static bool g_print_done;   /* 这一遍运行里已经驱动过命令行 */
@@ -2344,14 +2542,18 @@ static void _build_print(woort_IRv2Compiler* c)
     woort_IRv2Variable* const vten = _variable(main, "ten");
     woort_IRv2Variable* const vr = woort_IRv2_variable(main, WOORT_IRv2_TYPE_REAL, "r");
     woort_IRv2Variable* const vflag = woort_IRv2_variable(main, WOORT_IRv2_TYPE_BOOL, "flag");
+    woort_IRv2Variable* const vpair = woort_IRv2_variable(main, WOORT_IRv2_TYPE_VEC, "pair");
     woort_IRv2Variable* const vk = _variable(main, "k");
     woort_IRv2Variable* const vhalf = woort_IRv2_variable(main, WOORT_IRv2_TYPE_REAL, "half");
     woort_IRv2Variable* const vyes = woort_IRv2_variable(main, WOORT_IRv2_TYPE_BOOL, "yes");
+    woort_IRv2Variable* const vmsg = woort_IRv2_variable(main, WOORT_IRv2_TYPE_STRING, "msg");
     woort_IRv2Variable* const vdead = _variable(main, "dead");
     _NOT_NULL(vr);
     _NOT_NULL(vflag);
+    _NOT_NULL(vpair);
     _NOT_NULL(vhalf);
     _NOT_NULL(vyes);
+    _NOT_NULL(vmsg);
 
     const woort_IRv2Value* const four = _int(c, 4);
     const woort_IRv2Value* const five = _int(c, 5);
@@ -2366,27 +2568,39 @@ static void _build_print(woort_IRv2Compiler* c)
     _store(e, vten, _call_native(e, add, sum55, 2));
     _store(e, vr, _call_native(e, quarter, NULL, 0));
     _store(e, vflag, _call_native(e, yes, NULL, 0));
+
+    const woort_IRv2Value* const pair_elems[2] = { _load(e, va), _load(e, vflag) };
+    _store(e, vpair, woort_IRv2_mk_vec(e, pair_elems, 2));
+
     _store(e, vk, _int(c, 7));
     _store(e, vhalf, _real(c, 0.5));
     _store(e, vyes, _bool(c, true));
+    _store(e, vmsg, woort_IRv2_const_string(c, "hello", 5));
 
     const woort_IRv2Value* const sum_a100[2] = { _load(e, va), hundred };
     _store(e, vdead, _call_native(e, add, sum_a100, 2));
 
     (void)woort_IRv2_debug_trap(e);
 
-    const woort_IRv2Value* const results[8] = {
+    const woort_IRv2Value* const zero = _int(c, 0);
+    const woort_IRv2Value* const results[10] = {
         _load(e, va), _load(e, vn), _load(e, vten), _to_int(e, _load(e, vr)), _to_int(e, _load(e, vflag)),
         _load(e, vk), _to_int(e, _load(e, vhalf)), _to_int(e, _load(e, vyes)),
+        woort_IRv2_index_string(e, _load(e, vmsg), zero),
+        woort_IRv2_index_vec(e, _load(e, vpair), zero, WOORT_IRv2_TYPE_INT),
     };
-    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 8));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 10));
 }
 
 /*
- * 会话输出里接下去一行是不是 "[local]  <name>@[SB±d] = <value>"（栈上的偏移与值的写法由代码决定，不核对）
- * 或者 "[const]  <name> = <value>"，值不为空。
+ * 会话输出里接下去一行是不是 "[local]  <name>@[SB±d] = <value>"（栈上的偏移由代码决定，不核对）
+ * 或者 "[const]  <name> = <value>"。给出 expected 时核对精确输出，否则核对值非空且不为 "nil"。
  */
-static void _check_printed(const char** cursor, bool local, const char* name)
+static void _check_printed(
+    const char** cursor,
+    bool local,
+    const char* name,
+    /* OPTIONAL */ const char* expected)
 {
     char what[80];
     (void)snprintf(what, sizeof(what), "%s%s", local ? "[local]  " : "[const]  ", name);
@@ -2412,8 +2626,16 @@ static void _check_printed(const char** cursor, bool local, const char* name)
     const char* const eol = strchr(rest, '\n');
     const size_t length = eol != NULL ? (size_t)(eol - rest) : strlen(rest);
 
-    if (length == 0)
-        _fail("debug print: \"%s\" is printed with an empty value", name);
+    if (expected != NULL)
+    {
+        if (length != strlen(expected) || strncmp(rest, expected, length) != 0)
+            _fail("debug print: \"%s\" prints \"%.*s\", expected \"%s\"",
+                name, (int)length, rest, expected);
+    }
+    else if (length == 0 || (length == 3 && strncmp(rest, "nil", 3) == 0))
+    {
+        _fail("debug print: \"%s\" prints \"%.*s\"", name, (int)length, rest);
+    }
 
     *cursor = eol != NULL ? eol + 1 : rest + length;
 }
@@ -2428,21 +2650,23 @@ static void _check_printed_text(const char** cursor, const char* text)
         *cursor = found + strlen(text);
 }
 
-/* 跑之后：命令行的 p 把读得到的八个都打了出来，另外两个照实回答 */
+/* 跑之后：命令行的 p 把读得到的都打了出来，另外两个照实回答 */
 static void _check_print_output(woort_CodeEnv* cenv)
 {
     (void)cenv;
 
     const char* p = g_print_output;
 
-    _check_printed(&p, true, "a");
-    _check_printed(&p, true, "n");
-    _check_printed(&p, true, "ten");
-    _check_printed(&p, true, "r");
-    _check_printed(&p, true, "flag");
-    _check_printed(&p, false, "k");
-    _check_printed(&p, false, "half");
-    _check_printed(&p, false, "yes");
+    _check_printed(&p, true, "a", "8");
+    _check_printed(&p, true, "n", NULL);
+    _check_printed(&p, true, "ten", NULL);
+    _check_printed(&p, true, "r", "2.5");
+    _check_printed(&p, true, "flag", NULL);
+    _check_printed(&p, true, "pair", "[8, true]");
+    _check_printed(&p, false, "k", NULL);
+    _check_printed(&p, false, "half", "0.5");
+    _check_printed(&p, false, "yes", NULL);
+    _check_printed(&p, false, "msg", "\"hello\"");
 
     /* dead 在这个函数里有名字，只是哪里都没有它的值；nosuch 不是这个函数的变量 */
     _check_printed_text(&p,
@@ -2512,7 +2736,7 @@ static void _test_debug_locations(void)
         return;
     }
 
-    _run_both("debug print", &_build_print, NULL, &_check_print_output, g_expected_print, 8);
+    _run_both("debug print", &_build_print, NULL, &_check_print_output, g_expected_print, 10);
 
     woort_VMRuntime_Debugger_detach_and_drain();
 }

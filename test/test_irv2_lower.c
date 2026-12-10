@@ -2593,12 +2593,21 @@ static void _build_debug_names(woort_IRv2Compiler* c)
 
     if (combine != NULL)
     {
-        if (g_debug_names != DEBUG_NAMES_NONE &&
-            (!woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 0), "a") ||
-             !woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 1), "b") ||
-             !woort_IRv2_set_debug_name(combine, woort_IRv2_capture(combine, 1), "k")))
+        if (g_debug_names != DEBUG_NAMES_NONE)
         {
-            _fail("set_debug_name: out of memory");
+            char name_buf[16];
+            (void)snprintf(name_buf, sizeof(name_buf), "%s", "stale");
+            if (!woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 0), name_buf))
+                _fail("set_debug_name: out of memory");
+
+            (void)snprintf(name_buf, sizeof(name_buf), "%s", "a");
+            if (!woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 0), name_buf) ||
+                !woort_IRv2_set_debug_name(combine, woort_IRv2_param(combine, 1), "b") ||
+                !woort_IRv2_set_debug_name(combine, woort_IRv2_capture(combine, 1), "k"))
+            {
+                _fail("set_debug_name: out of memory");
+            }
+            (void)snprintf(name_buf, sizeof(name_buf), "%s", "mutated");
         }
 
         (void)woort_IRv2_ret(body, _sub2(body,
@@ -2842,8 +2851,31 @@ static void _check_debug_tail(void)
     else if (_count_op(looped_down, WOORT_OPCODE_JBCK) == 0)
         _fail("debug tail: down has no backedge, the tail call was not eliminated");
     else if (_recorded_slot(looped_down, "n", &slot))
+    {
         _fail("debug tail: the parameter of the tail call became a block parameter, but \"n\" is "
             "still recorded in [SB %d]", slot);
+    }
+    else
+    {
+        /* 尾递归消除后参数改在位置表里：函数入口（0 起）仍在参数槽 [SB 3] */
+        const woort_Vector* const locs = &looped_down->m_function->m_lir->m_var_locations;
+        bool has_entry = false;
+        for (size_t j = 0; j < _woort_vector_size(locs); ++j)
+        {
+            const woort_VarLocation* const loc =
+                (const woort_VarLocation*)_woort_vector_at(locs, j);
+            if (strcmp(loc->m_name, "n") == 0 && loc->m_begin == 0)
+            {
+                has_entry = true;
+                if (loc->m_is_constant || loc->m_stack_offset != 3 || loc->m_end == 0)
+                    _fail("debug tail: \"n\" entry range is [%u, %u) const=%d slot=%d, expected [0, >0) stack 3",
+                        (unsigned)loc->m_begin, (unsigned)loc->m_end,
+                        loc->m_is_constant ? 1 : 0, (int)loc->m_stack_offset);
+            }
+        }
+        if (!has_entry)
+            _fail("debug tail: \"n\" has no entry range in m_var_locations");
+    }
 
     _dispose(&looped);
 
@@ -3220,6 +3252,9 @@ static void _build_inlined_locations(woort_IRv2Compiler* c)
         return;
 
     (void)woort_IRv2_function_set_inline(helper, WOORT_IRv2_INLINE_ALWAYS);
+
+    if (g_loc_named && !woort_IRv2_set_debug_name(helper, woort_IRv2_param(helper, 0), "k"))
+        _fail("locations(inlined): set_debug_name: out of memory");
 
     woort_IRv2Variable* const h = _variable(helper, g_loc_named ? "h" : NULL);
     _store(body, h, _add2(body, woort_IRv2_param(helper, 0), _int(c, 1)));

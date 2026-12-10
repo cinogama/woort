@@ -2959,10 +2959,10 @@ WOORT_NODISCARD WOORT_LIB_API woort_DebuggerAttachResult woort_WAIPO_Debugger_at
 /**
  * @brief Where a variable's value slot lives.
  *
- * Which member applies depends on VariableInfo.m_is_local: frame locals
- * living on the stack use the stack offset; slots in the CodeEnv data area
- * (statics, and locals whose current value is a constant) use the data-area
- * index.
+ * Which member applies depends on VariableInfo.m_is_local (which selects the
+ * storage area, not variable scope): frame locals living on the stack use the
+ * stack offset; slots in the CodeEnv data area (statics, and locals whose
+ * current value is a constant) use the data-area index.
  */
 typedef union woort_WAIPO_Debugger_VariableLocation
 {
@@ -2977,10 +2977,13 @@ typedef union woort_WAIPO_Debugger_VariableLocation
  * @brief Description of one variable visible to the debugger.
  *
  * Filled by woort_WAIPO_Debugger_do_query_local() and
- * woort_WAIPO_Debugger_do_get_variable_by_name().  m_value points at the
- * live value slot, in the stopped VM's stack (local) or in the CodeEnv's
- * data area (static, or a local whose value is a constant), and stays valid
- * only while the debugger keeps the VM stopped (see the do_ series note).
+ * woort_WAIPO_Debugger_do_get_variable_by_name().  m_value is a borrowed
+ * pointer to the live value slot, in the stopped VM's stack (local on stack)
+ * or in the CodeEnv's data area (static, or a local whose value is a constant),
+ * and stays valid only while the debugger keeps the VM stopped (see the
+ * do_ series note).  When m_is_local is false and the variable is a local
+ * whose value resides in the CodeEnv constant pool, callers must treat
+ * *m_value as a read-only borrow and must not mutate it.
  *
  * A local is reported only where its location covers the stop point: the
  * optimizer reuses stack slots, so a variable whose value is not stored
@@ -2990,12 +2993,12 @@ typedef struct woort_WAIPO_Debugger_VariableInfo
 {
     /** @brief Variable name. */
     const char*     m_name;
-    /** @brief true for a frame local living on the stack, false for a slot in the CodeEnv data area. */
+    /** @brief true when stored in a stack frame slot, false when stored in the CodeEnv data area. */
     bool            m_is_local;
     /** @brief Where the value slot is stored (member selection depends on m_is_local). */
     woort_WAIPO_Debugger_VariableLocation
                     m_location;
-    /** @brief The live value slot; valid only while the VM stays stopped. */
+    /** @brief Borrowed pointer to the live value slot (read-only if in constant pool; valid while stopped). */
     woort_Value*    m_value;
 
 } woort_WAIPO_Debugger_VariableInfo;
