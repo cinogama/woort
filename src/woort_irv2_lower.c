@@ -884,7 +884,11 @@ WOORT_NODISCARD int _woort_IRv2_count_exit_reads(
  * 调试模式的变量
  * ======================================================================== */
 
-/* 调试模式：每个变量独占一个寄存器，有名字的记进调试信息 */
+/*
+ * 调试模式：每个变量独占一个寄存器。有名字的变量是调试变量的寄存器：读它的 MOV 不并进生产者，
+ * 槽里一直是变量当前的值；按名字登记进调试信息要看等级，不到 FULL 不留变量名。
+ * m_is_debug_variable 是登记时置位的，所以等级不到 FULL 时在这里置位，指令不随等级变。
+ */
 WOORT_NODISCARD static bool _create_homes(_woort_IRv2LowerFunc* L)
 {
     for (woort_IRv2Variable* v =
@@ -896,8 +900,13 @@ WOORT_NODISCARD static bool _create_homes(_woort_IRv2LowerFunc* L)
         if (v->m_home == NULL)
             return false;
 
-        if (v->m_name != NULL)
+        if (v->m_name == NULL)
+            continue;
+
+        if (L->m_compiler->m_debug_level == WOORT_IRv2_DEBUG_FULL)
             woort_IRFunction_record_local_var(L->m_lir, v->m_name, v->m_home);
+        else
+            v->m_home->m_is_debug_variable = true;
     }
 
     return true;
@@ -908,13 +917,17 @@ WOORT_NODISCARD static bool _create_homes(_woort_IRv2LowerFunc* L)
  * ======================================================================== */
 
 /*
- * 取了名字的参数与捕获值登记进调试信息，任何模式下都做：它们住在调用方填好的槽里，
+ * 取了名字的参数与捕获值登记进调试信息，调试等级为 FULL 时任何模式下都做：它们住在调用方填好的槽里，
  * 函数里没有指令写这些槽，调试器从函数的第一条指令起就能按名字读到，登记也不多出指令。
  * 放不下帧窗口、由序言搬走的捕获值不登记：序言执行之前那个槽里还没有值。
+ * 等级不到 FULL 时整个不登记；参数与捕获值的寄存器没有生产者，登记与否不改指令。
  */
 static void _record_input_names(const _woort_IRv2LowerFunc* L)
 {
     const woort_IRv2Function* const f = L->m_f;
+
+    if (L->m_compiler->m_debug_level != WOORT_IRv2_DEBUG_FULL)
+        return;
 
     for (uint32_t i = 0; i < f->m_param_count; ++i)
     {
@@ -1464,7 +1477,16 @@ WOORT_NODISCARD static bool _lower_all(woort_IRv2Compiler* c)
         if (ok)
         {
             f->m_lir = L.m_lir;
-            if (f->m_name != NULL)
+
+            /*
+             * 调试等级决定交给 LIR 的调试信息（LIR 的 finish 据此建 CodeEnv 的调试数据库）：
+             *   NONE       函数名、源码位置、变量与静态变量的名字都不交，函数也不进调试信息（没有函数边界）；
+             *   FUNCTIONS  只交函数名；
+             *   FULL       全部交。源码位置在发射时截断（woort_irv2_emit.c 的 _set_srcloc）。
+             */
+            L.m_lir->m_no_debug_info = c->m_debug_level == WOORT_IRv2_DEBUG_NONE;
+
+            if (f->m_name != NULL && !L.m_lir->m_no_debug_info)
                 woort_IRFunction_set_name(L.m_lir, f->m_name);
 
             _record_input_names(&L);
@@ -1508,7 +1530,7 @@ WOORT_NODISCARD static size_t _alloc_constants(const woort_IRv2Compiler* c, size
     return _woort_vector_size(&c->m_constants);
 }
 
-/* 静态存储区：下标同样是创建顺序；有名字的记进调试信息 */
+/* 静态存储区：下标同样是创建顺序；有名字的记进调试信息（调试等级为 FULL 时才记） */
 static void _alloc_statics(const woort_IRv2Compiler* c)
 {
     for (size_t i = 0; i < _woort_vector_size(&c->m_globals); ++i)
@@ -1516,8 +1538,9 @@ static void _alloc_statics(const woort_IRv2Compiler* c)
         const woort_IRv2Global* const g = *(const woort_IRv2Global* const*)_woort_vector_at(&c->m_globals, i);
         const woort_IRStaticIndex index = woort_IRCompiler_add_static(c->m_lir);
         assert(index == g->m_index);
+        (void)index;
 
-        if (g->m_name != NULL)
+        if (g->m_name != NULL && c->m_debug_level == WOORT_IRv2_DEBUG_FULL)
             woort_IRCompiler_record_static_var(c->m_lir, g->m_name, g->m_index);
     }
 }

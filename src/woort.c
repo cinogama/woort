@@ -148,6 +148,16 @@ void woort_init(int argc, char** argv)
                     level > WOORT_SETTING_INLINE_CALL_HEURISTIC ? WOORT_SETTING_INLINE_CALL_HEURISTIC :
                     (_woort_SettingInlineCall)level);
             }
+            else if (strcmp(setting, "woort-debug-level") == 0)
+            {
+                /* --woort-debug-level <0|1|2>：IRv2 的调试等级，越界的值钳位到 [NONE, FULL] */
+                const int level = atoi(argv[++command_idx]);
+
+                _woort_setting_set_debug_level(
+                    level < WOORT_IRv2_DEBUG_NONE ? WOORT_IRv2_DEBUG_NONE :
+                    level > WOORT_IRv2_DEBUG_FULL ? WOORT_IRv2_DEBUG_FULL :
+                    (woort_IRv2DebugLevel)level);
+            }
             else if (strncmp(setting, "woort-optimize-", 15) == 0)
             {
                 /* --woort-optimize-<pass> <0|1>: switch one IRv2 optimization pass (inline-call is handled above) */
@@ -225,6 +235,10 @@ void woort_print_runtime_help(void)
     printf("        IRv2 inlining of direct calls. Default: build-dependent.\n");
     printf("        0 = off, 1 = only functions marked for inlining, 2 = plus heuristics.\n");
     printf("        2 in Release builds (NDEBUG), 0 in Debug builds.\n");
+    printf("    --woort-debug-level <0|1|2>\n");
+    printf("        Debug information IRv2 keeps in the CodeEnv (woort_IRv2_compiler). Default: build-dependent.\n");
+    printf("        0 = none, 1 = function names only, 2 = source locations, function, variable and static names.\n");
+    printf("        2 in Debug builds (NDEBUG undefined), 1 in Release builds (NDEBUG).\n");
     printf("    --woort-optimize-<pass> <0|1>\n");
     printf("        Switch one IRv2 optimization pass. Default: build-dependent.\n");
     printf("        1 in Release builds (NDEBUG); 1 in Debug builds except tail-recursion (0).\n");

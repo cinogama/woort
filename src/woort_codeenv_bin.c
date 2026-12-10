@@ -1571,9 +1571,38 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
             woort_Dylib** lib_slot = NULL;
             if (!_woort_hashmap_find(&lib_map, &lib_name, (void**)&lib_slot))
             {
-                WOORT_DEBUG("CodeEnv restore: cannot find lib '%s' for const %zu.", lib_name, i);
-                result = WOORT_CODEENV_RESTORE_FAIL_EXTERN_RESOLVE;
-                goto _restore_fail;
+                /*
+                 * 外部库表里没有这个库：常量自己记着库名（IRv2 编出来的 CodeEnv 只把库名记在常量上，
+                 * 外部库表是空的），按库名取。已登记的库直接拿到，没有登记的按库名搜文件。
+                 */
+                woort_Dylib* const lib = woort_dylib_load(lib_name, lib_name, NULL, false);
+
+                if (lib == NULL)
+                {
+                    WOORT_DEBUG("CodeEnv restore: cannot find lib '%s' for const %zu.", lib_name, i);
+                    result = WOORT_CODEENV_RESTORE_FAIL_EXTERN_RESOLVE;
+                    goto _restore_fail;
+                }
+
+                if (!woort_CodeEnv_add_extern_lib(cenv, lib))
+                {
+                    woort_dylib_unload(lib, WOORT_DYLIB_UNREF); /* 释放本次 load 的引用 */
+                    WOORT_DEBUG("CodeEnv restore: failed to associate extern lib '%s' (OOM).", lib_name);
+                    result = WOORT_CODEENV_RESTORE_FAIL_ALLOC;
+                    goto _restore_fail;
+                }
+
+                void* slot = NULL;
+                if (_woort_hashmap_get_or_emplace(&lib_map, &lib_name, &slot)
+                    == WOORT_HASHMAP_RESULT_OUT_OF_MEMORY)
+                {
+                    result = WOORT_CODEENV_RESTORE_FAIL_ALLOC;
+                    goto _restore_fail;
+                }
+
+                *(woort_Dylib**)slot = lib;
+                woort_dylib_unload(lib, WOORT_DYLIB_UNREF); /* CodeEnv 已 keep 一份 */
+                lib_slot = (woort_Dylib**)slot;
             }
 
             woort_NativeFunction nf = (woort_NativeFunction)woort_dylib_load_func(*lib_slot, func_name);

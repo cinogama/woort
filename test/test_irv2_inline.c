@@ -188,7 +188,7 @@ static void _compile(Build build, Before before, Module* m)
 {
     memset(m, 0, sizeof(*m));
 
-    m->m_compiler = woort_IRv2_compiler();
+    m->m_compiler = woort_IRv2_compiler(WOORT_IRv2_DEBUG_FULL);
     if (m->m_compiler == NULL)
     {
         _fail("compiler: out of memory");
@@ -439,7 +439,7 @@ static void _expect_panic_at(const char* tag, Build build, Before before, _woort
     const int failures_before = g_failures;
     g_run_tag = tag;
 
-    woort_IRv2Compiler* const c = woort_IRv2_compiler();
+    woort_IRv2Compiler* const c = woort_IRv2_compiler(WOORT_IRv2_DEBUG_FULL);
     woort_CodeEnv* cenv = NULL;
     woort_VMRuntime* vm = NULL;
 
@@ -2521,7 +2521,7 @@ static void _check_const_box(void)
     const int failures_before = g_failures;
     g_run_tag = "const box";
 
-    woort_IRv2Compiler* const c = woort_IRv2_compiler();
+    woort_IRv2Compiler* const c = woort_IRv2_compiler(WOORT_IRv2_DEBUG_FULL);
     if (c == NULL)
     {
         _fail("compiler: out of memory");

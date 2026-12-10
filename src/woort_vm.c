@@ -4380,13 +4380,16 @@ WOORT_NODISCARD static bool _vm_runtime_trace_addr(
 
         /* Found, trace it. */
         const uint32_t code_offset = (uint32_t)((code - cenv->m_code_begin) + code_shift);
+
+        /* 函数名与源码位置各查各的：CodeEnv 只留了函数名时（IRv2 的调试等级），帧照样报得出是哪个函数 */
+        out_result->m_function_name =
+            woort_CodeEnv_find_function_name_by_offset(cenv, code_offset);
+
         if (woort_CodeEnv_find_srcloc_by_offset(
             cenv, code_offset, &src_loc))
         {
             out_result->m_has_location = true;
 
-            out_result->m_function_name =
-                woort_CodeEnv_find_function_name_by_offset(cenv, code_offset);
             out_result->m_file_or_lib_name =
                 src_loc.m_filepath;
             out_result->m_location_begin[0] = src_loc.m_begin_line;
@@ -4396,10 +4399,9 @@ WOORT_NODISCARD static bool _vm_runtime_trace_addr(
         }
         else
         {
-            /* No debug info. */
+            /* 没有源码位置：只报函数名（可能也没有） */
             out_result->m_has_location = false;
 
-            out_result->m_function_name = NULL;
             out_result->m_file_or_lib_name = NULL;
             out_result->m_location_begin[0] = 0;
             out_result->m_location_begin[1] = 0;

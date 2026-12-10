@@ -1187,8 +1187,8 @@ static void _run_address(int jit)
     (void)snprintf(run_tag, sizeof(run_tag), "address(%s)", jit ? "jit" : "interpreter");
     g_run_tag = run_tag;
 
-    woort_IRv2Compiler* const library = woort_IRv2_compiler();
-    woort_IRv2Compiler* const caller = woort_IRv2_compiler();
+    woort_IRv2Compiler* const library = woort_IRv2_compiler(WOORT_IRv2_DEBUG_FULL);
+    woort_IRv2Compiler* const caller = woort_IRv2_compiler(WOORT_IRv2_DEBUG_FULL);
     woort_CodeEnv* library_cenv = NULL;
     woort_CodeEnv* caller_cenv = NULL;
     woort_VMRuntime* vm = NULL;

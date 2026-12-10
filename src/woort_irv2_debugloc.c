@@ -34,8 +34,15 @@
  * 发射时的注记
  * ======================================================================== */
 
+/*
+ * 这个函数要不要出变量位置表：调试等级为 FULL（不到 FULL 不出），SSA 模式下有具名的变量，
+ * 或者有带调试名的块参数
+ */
 WOORT_NODISCARD bool _woort_IRv2_debug_wanted(const woort_IRv2Function* f)
 {
+    if (f->m_compiler->m_debug_level != WOORT_IRv2_DEBUG_FULL)
+        return false;
+
     /* 调试变量模式下变量各占一个寄存器，由 woort_IRFunction_record_local_var 登记 */
     if (f->m_compiler->m_debug_variables)
         return false;

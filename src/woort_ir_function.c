@@ -224,6 +224,7 @@ void _woort_IRFunction_init(
     /* 变量的位置区间 */
     _woort_vector_init(&f->m_var_locations, sizeof(woort_VarLocation));
     f->m_debug_track = NULL;
+    f->m_no_debug_info = false;
 }
 
 void _woort_IRFunction_deinit(woort_IRFunction* f)

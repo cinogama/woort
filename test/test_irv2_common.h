@@ -91,6 +91,12 @@ typedef woort_CodeEnv* (*Refit)(woort_CodeEnv* cenv);
 static Refit g_refit;
 
 /*
+ * 建编译器用的调试等级（woort_IRv2_compiler）。这里的用例核对的都是带完整调试信息的 CodeEnv，
+ * 所以是 FULL；试别的等级的用例在跑之前改它，跑完改回来（test_irv2.c 的调试等级用例）。
+ */
+static woort_IRv2DebugLevel g_debug_level = WOORT_IRv2_DEBUG_FULL;
+
+/*
  * 建程序、finish、跑入口。expected 不为 NULL 时入口返回一个向量，
  * 逐个元素与它比较（都是装箱的整数）。返回是否真的生成了 JIT 代码（jit 为假时恒为假）。
  */
@@ -102,7 +108,7 @@ static int _run_program(
     /* OPTIONAL */ const long long* expected,
     int count)
 {
-    woort_IRv2Compiler* const c = woort_IRv2_compiler();
+    woort_IRv2Compiler* const c = woort_IRv2_compiler(g_debug_level);
     woort_CodeEnv* cenv = NULL;
     woort_VMRuntime* vm = NULL;
     int jit_linked = 0;
@@ -234,7 +240,7 @@ static woort_PanicHandler_Action _catch_panic(
  */
 static void _expect_panic(const char* tag, Build build, int reason)
 {
-    woort_IRv2Compiler* const c = woort_IRv2_compiler();
+    woort_IRv2Compiler* const c = woort_IRv2_compiler(g_debug_level);
     woort_CodeEnv* cenv = NULL;
     woort_VMRuntime* vm = NULL;
 

@@ -80,6 +80,12 @@ struct woort_IRFunction
 
     /* OPTIONAL: 函数里有具名的变量、要出位置表时由 IRv2 lowering 设置 */
     const _woort_IRDebugTrack* m_debug_track;
+
+    /*
+     * 不进调试信息（IRv2 lowering 在调试等级为 NONE 时设置，其余时候为假）：
+     * finish 不为这个函数收集源码映射，也不给它建函数边界。
+     */
+    bool m_no_debug_info;
 };
 
 void _woort_IRFunction_init(

@@ -56,6 +56,7 @@ int main(int argc, char** argv) {
 | `--woort-enable-ctrlc-debug <0\|1>` | | `1` | 挂上 Ctrl+C，按下时进入交互式调试器 |
 | `--woort-enable-jit <0\|1>` | | Release 构建为 `1`，Debug 构建为 `0` | 启用 JIT 编译器 |
 | `--woort-optimize-inline-call <0\|1\|2>` | 越界的值钳位到 `[0, 2]` | Release 构建为 `2`，Debug 构建为 `0` | IRv2 直接调用的内联挡位，见 [irv2.md · 调用内联](./irv2.md#调用内联)：`0` 不内联（强制内联的函数除外），`1` 再加上标注为要内联的函数，`2` 再加上 IRv2 按成本模型选出来的调用 |
+| `--woort-debug-level <0\|1\|2>` | 越界的值钳位到 `[0, 2]` | Release 构建为 `1`，Debug 构建为 `2` | IRv2 的[调试等级](./irv2.md#调试等级)，以 `WOORT_IRv2_DEBUG_DEFAULT` 建立的编译器（`woort_IRv2_compiler`）用它：`0` 不带调试信息，`1` 只带函数名，`2` 带源码位置、函数名、变量与静态变量的名字 |
 | `--woort-optimize-simplify <0\|1>` | `0` 关闭，`1` 开启 | `1` | IRv2 [化简](./irv2.md#化简)：常量折叠、常量分支剪枝、削减平凡的块参数、合并直线块，对每个函数做（插槽见 [irv2.md · 层级框架](./irv2.md#层级框架)） |
 | `--woort-optimize-tail-recursion <0\|1>` | `0` 关闭，`1` 开启 | Release 构建为 `1`，Debug 构建为 `0` | IRv2 [直接自尾递归消除](./irv2.md#尾递归消除)，与内联挡位独立 |
 | `--woort-optimize-loop-rotation <0\|1>` | `0` 关闭，`1` 开启 | `1` | IRv2 [循环旋转](./irv2.md#循环旋转)：回边直接回到循环头条件的两边，条件在循环尾重算 |
@@ -186,7 +187,7 @@ if (locked) woort_GC_sync_marking_unlock();
 
 `woort_CodeEnv_set_static_value()` 的写屏障有同样的要求。JIT（`woort_CodeEnv_jit`）、断点（`woort_CodeEnv_set_trap` / `clear_trap`）和二进制的保存 / 加载由运行时在内部持 CodeEnv 自己的互斥锁，调用方不需要再持任何锁。
 
-extern 函数/闭包的 `lib_name`/`func_name` 参数与 `_woort_CodeEnv_set_const_record()` 对应：两者都提供时，`save_binary` 直接按登记名序列化（restore 时按名从库重解析），不再反查 dylib 运行时表。不需要序列化信息时传 `NULL`。
+extern 函数/闭包的 `lib_name`/`func_name` 参数与 `_woort_CodeEnv_set_const_record()` 对应：两者都提供时，`save_binary` 直接按登记名序列化（restore 时按名从库重解析：库先在存档的外部库表里找，表里没有的按库名取），不再反查 dylib 运行时表。不需要序列化信息时传 `NULL`。
 
 ### 执行入口约定
 
@@ -463,7 +464,7 @@ void woort_VMRuntime_print_backtrace(woort_VMRuntime* vm, size_t max_depth);  /*
 
 * `trace_next` 每调用一次前进一层：第 0 层是 VM 当前所在帧，其后依次向外。第二个参数可传 NULL（只计数，不解析符号）。迭代器以相对 `m_stack_end` 的偏移记录位置，每前进一层都先通过 `STACK_OCCUPYING` 请求与 VM 握手（见 `src/woort_vm.h`）再读栈。
 * 帧的代码地址（`m_code_addr`）：第 0 层取 `m_ip`；其余各层取调用者的恢复地址（被调帧中保存的返回地址）。解析源码位置时回退一条指令，使其落在发起调用的指令上。
-* 符号解析：地址属于某个 CodeEnv 时，查源码映射与函数边界得到函数名、文件和起止行列（`m_has_location = true`；CodeEnv 不带调试信息时只有函数名）；否则按已注册的动态库反查函数名与库名；都查不到则输出 `<unknown>`。
+* 符号解析：地址属于某个 CodeEnv 时，函数名与源码位置各查各的：查到源码映射就给出文件和起止行列（`m_has_location = true`）；没有源码位置时只报函数边界表里的函数名（例如 IRv2 的调试等级为 `FUNCTIONS`，见 [irv2.md · 调试等级](./irv2.md#调试等级)）；函数名也没有时（调试等级为 `NONE`）报 `<unknown>`。地址不属于任何 CodeEnv 时按已注册的动态库反查函数名与库名；都查不到则输出 `<unknown>`。
 * `m_location_begin` / `m_location_end` 是 0 起始的 `[行, 列]`，`woort_VMRuntime_log_trace` 输出时加 1。
 * `m_callstack_offset_of_base` 是该帧基址到 `m_stack_end` 的距离，`vm->m_stack_end - m_callstack_offset_of_base` 即该帧的 `sb`（调试器据此读取指定帧的局部变量）。
 * `m_call_way` 是该帧的进入方式（`woort_CallWay`，定义于 `woort.h`）：`WOORT_CALL_WAY_NEAR` / `WOORT_CALL_WAY_FAR` 表示由脚本调用（同 / 不同代码环境），`WOORT_CALL_WAY_FROM_NATIVE` 表示由 native 函数或宿主进入。离栈顶不足 3 个槽的位置放不下完整的帧（VM 空闲时、宿主调起的顶层帧之外），那里的帧一律报 `WOORT_CALL_WAY_FROM_NATIVE`。

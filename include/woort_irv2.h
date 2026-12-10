@@ -134,10 +134,52 @@ typedef enum woort_IRv2InlineMode
 /* ========== Compiler ========== */
 
 /**
+ * @brief How much debug information the CodeEnv of a compiler carries.
+ * See woort_IRv2_compiler().
+ */
+typedef enum woort_IRv2DebugLevel
+{
+    WOORT_IRv2_DEBUG_NONE,      /**< @brief None. */
+    WOORT_IRv2_DEBUG_FUNCTIONS, /**< @brief Function names. */
+    WOORT_IRv2_DEBUG_FULL,      /**< @brief All: the above, source locations and variable names. */
+    WOORT_IRv2_DEBUG_DEFAULT,   /**< @brief The runtime setting decides. */
+
+} woort_IRv2DebugLevel;
+
+/**
  * @brief Create an IRv2 compiler.
+ *
+ * @p debug_level decides which debug information finish() puts into the
+ * CodeEnv:
+ *
+ * - WOORT_IRv2_DEBUG_NONE: none. The CodeEnv carries no function names, no
+ *   source locations and no variable names; a backtrace reports `<unknown>`
+ *   for script frames.
+ * - WOORT_IRv2_DEBUG_FUNCTIONS: the function names (woort_IRv2_function()).
+ *   A backtrace names the function of every frame, without file and line.
+ * - WOORT_IRv2_DEBUG_FULL: all of the above, the source locations
+ *   (woort_IRv2_push_srcloc()), where named variables, parameters and
+ *   captured values reside (woort_IRv2_variable(), woort_IRv2_set_debug_name())
+ *   and the names of static slots (woort_IRv2_global()).
+ * - WOORT_IRv2_DEBUG_DEFAULT: the runtime setting decides, the command line
+ *   option `--woort-debug-level <0|1|2>` of woort_init(). Its default depends
+ *   on the build: WOORT_IRv2_DEBUG_FULL in Debug builds and
+ *   WOORT_IRv2_DEBUG_FUNCTIONS in Release builds (NDEBUG).
+ *
+ * The level decides only what is recorded. The IR is built the same way at
+ * every level (naming a function, a variable or a parameter stays valid), and
+ * the instructions are the same.
+ *
+ * Native functions are not debug information: the library and symbol names
+ * given to woort_IRv2_native() and woort_IRv2_const_extern_closure() stay with
+ * their constants at every level, so a saved CodeEnv resolves its native
+ * functions when it is loaded whatever the level.
+ *
+ * @param debug_level  The debug level of the compiler.
  * @return The new compiler, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Compiler* woort_IRv2_compiler(void);
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Compiler* woort_IRv2_compiler(
+    woort_IRv2DebugLevel debug_level);
 
 /**
  * @brief Close a compiler and release everything it owns.
@@ -155,7 +197,8 @@ WOORT_LIB_API void woort_IRv2_close(
  *
  * When disabled (the default), finish() promotes variables to SSA: each write
  * starts a new value and block parameters are created only where a variable
- * is read after a merge. Non-NULL named variables are tracked by per-PC
+ * is read after a merge. At the debug level WOORT_IRv2_DEBUG_FULL
+ * (woort_IRv2_compiler()), non-NULL named variables are tracked by per-PC
  * location ranges covering where their live value resides (stack slot or
  * constant pool), so the debugger can inspect them wherever they remain live,
  * while values not read again or overwritten are reported as optimized out.
@@ -164,8 +207,9 @@ WOORT_LIB_API void woort_IRv2_close(
  * lifetime, exactly like a low-level virtual register. Reads and writes
  * become direct register accesses and no block parameters are created for
  * variables. The debug information can then map each variable name to its
- * slot across the entire function. No call is inlined in this mode and a
- * direct self-tail call keeps its frame, so that the stack looks as written.
+ * slot across the entire function, again at WOORT_IRv2_DEBUG_FULL. No call is
+ * inlined in this mode and a direct self-tail call keeps its frame, so that
+ * the stack looks as written.
  *
  * A read still yields the value at its read point (see
  * woort_IRv2_load_var()). A read is taken by the instruction that uses it,
@@ -187,10 +231,11 @@ WOORT_LIB_API void woort_IRv2_set_debug_variables(
  * arrives in. The caller fills that slot before the first instruction of the
  * function and no instruction of the function writes it, so the debugger
  * reads the value as soon as the function is entered. Naming costs no
- * instruction and takes effect in every mode; local variables with a
- * non-NULL name are tracked by per-PC location ranges in SSA mode, and only
- * need woort_IRv2_set_debug_variables() to pin every variable to a dedicated
- * frame slot across the entire function.
+ * instruction and takes effect in every mode; the debug information keeps it
+ * at the debug level WOORT_IRv2_DEBUG_FULL only (woort_IRv2_compiler()).
+ * Local variables with a non-NULL name are tracked by per-PC location ranges
+ * in SSA mode, and only need woort_IRv2_set_debug_variables() to pin every
+ * variable to a dedicated frame slot across the entire function.
  *
  * After the tail recursion elimination of a direct self-tail call, a named
  * parameter no longer keeps a fixed frame slot across iterations (its entry
@@ -386,8 +431,12 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
  * value, see woort_IRv2_const_extern_closure().
  *
  * @p library_name and @p symbol_name are recorded with the constant, so that
- * a saved CodeEnv resolves the function by name again when it is loaded.
- * Pass NULL to omit either.
+ * a saved CodeEnv resolves the function by name again when it is loaded: the
+ * library is looked up among the ones registered under @p library_name
+ * (woort_dylib_load(), woort_dylib_fake()) and, failing that, searched under
+ * that name, and @p symbol_name is looked up in it. The names are not debug
+ * information: the debug level of the compiler (woort_IRv2_compiler()) keeps
+ * them at every level. Pass NULL to omit either.
  *
  * Calls declaring the same function with the same names share one constant
  * pool slot.
@@ -452,7 +501,9 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
  *
  * @param c     The compiler. Must not be NULL.
  * @param type  The type of the value kept in the slot.
- * @param name  Variable name for debug information. May be NULL.
+ * @param name  Variable name, kept in the debug information at the debug
+ *              level WOORT_IRv2_DEBUG_FULL only (woort_IRv2_compiler()).
+ *              May be NULL.
  * @return The slot handle, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Global* woort_IRv2_global(
@@ -506,7 +557,9 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_store(
  * code until instructions are appended to its blocks.
  *
  * @param c                     The compiler. Must not be NULL.
- * @param name                  Function name for debug information. May be NULL.
+ * @param name                  Function name, kept in the debug information
+ *                              at every level except WOORT_IRv2_DEBUG_NONE
+ *                              (woort_IRv2_compiler()). May be NULL.
  * @param param_types           The type of each parameter. May be NULL if
  *                              @p param_count is 0.
  * @param param_count           Number of parameters.
@@ -656,10 +709,11 @@ WOORT_LIB_API void woort_IRv2_function_set_inline(
  * @brief Declare a mutable local variable.
  *
  * A variable is a cell that holds one value of its type. Creating it emits no
- * code. When @p name is non-NULL, default SSA mode records per-PC location
- * ranges where the variable's live value resides (or an empty range if none),
- * whereas woort_IRv2_set_debug_variables() assigns a dedicated frame slot for
- * the entire function.
+ * code. When @p name is non-NULL and the debug level is
+ * WOORT_IRv2_DEBUG_FULL (woort_IRv2_compiler()), default SSA mode records
+ * per-PC location ranges where the variable's live value resides (or an empty
+ * range if none), whereas woort_IRv2_set_debug_variables() assigns a dedicated
+ * frame slot for the entire function.
  *
  * @param f     The function the variable belongs to. Must not be NULL.
  * @param type  The type of the values stored in it.
@@ -1614,7 +1668,8 @@ WOORT_NODISCARD WOORT_LIB_API woort_IRv2Type woort_IRv2_type_of(
  * @brief Push a source location onto the function's source location stack.
  *
  * Instructions appended afterwards to any block of the function are
- * associated with the top of that stack.
+ * associated with the top of that stack. The locations reach the CodeEnv at
+ * the debug level WOORT_IRv2_DEBUG_FULL only (woort_IRv2_compiler()).
  *
  * @param f             The function. Must not be NULL.
  * @param filepath      Path of the source file. May be NULL.

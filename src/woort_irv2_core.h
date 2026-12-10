@@ -446,6 +446,12 @@ struct woort_IRv2Function
 
 struct woort_IRv2Compiler
 {
+    /*
+     * 调试等级（公共接口的 woort_IRv2DebugLevel）：finish 往 CodeEnv 里记多少调试信息。
+     * 构造时就定下来，WOORT_IRv2_DEBUG_DEFAULT 在那里换成运行期设置，之后不再是它。
+     * 只决定记什么：函数名、源码位置、变量位置表、调试名、静态变量名；不改指令。
+     */
+    woort_IRv2DebugLevel m_debug_level;
     bool m_debug_variables;
     bool m_finished;
 

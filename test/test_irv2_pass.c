@@ -125,7 +125,7 @@ static void _compile(Build build, Module* m)
 {
     memset(m, 0, sizeof(*m));
 
-    m->m_compiler = woort_IRv2_compiler();
+    m->m_compiler = woort_IRv2_compiler(WOORT_IRv2_DEBUG_FULL);
     if (m->m_compiler == NULL)
     {
         _fail("compiler: out of memory");

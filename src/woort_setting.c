@@ -4,9 +4,13 @@
 #   define WOORT_SETTING_DEFAULT_ENABLE_JIT true
 #   define WOORT_SETTING_DEFAULT_INLINE_CALL WOORT_SETTING_INLINE_CALL_HEURISTIC
 #   define WOORT_SETTING_DEFAULT_OPTIMIZE_PASSES WOORT_IRV2_PASS_ALL
+/* Release 构建只留函数名：调用栈里报得出是哪个函数，不带源码位置与变量 */
+#   define WOORT_SETTING_DEFAULT_DEBUG_LEVEL WOORT_IRv2_DEBUG_FUNCTIONS
 #else
 #   define WOORT_SETTING_DEFAULT_ENABLE_JIT false
 #   define WOORT_SETTING_DEFAULT_INLINE_CALL WOORT_SETTING_INLINE_CALL_OFF
+/* Debug 构建全部保留 */
+#   define WOORT_SETTING_DEFAULT_DEBUG_LEVEL WOORT_IRv2_DEBUG_FULL
 /* Debug 构建只关掉尾递归消除：调用栈里保留每一层 */
 #   define WOORT_SETTING_DEFAULT_OPTIMIZE_PASSES \
     (WOORT_IRV2_PASS_ALL & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION))
@@ -24,6 +28,7 @@ typedef struct woort_Settings
     size_t                      m_max_reserved_memory_in_mb;
     _woort_SettingInlineCall    m_optimize_inline_call;
     uint32_t                    m_optimize_passes;
+    woort_IRv2DebugLevel        m_debug_level;
 } woort_Settings;
 
 static woort_Settings g_settings = {
@@ -33,6 +38,7 @@ static woort_Settings g_settings = {
     .m_max_reserved_memory_in_mb    = 1024,
     .m_optimize_inline_call         = WOORT_SETTING_DEFAULT_INLINE_CALL,
     .m_optimize_passes              = WOORT_SETTING_DEFAULT_OPTIMIZE_PASSES,
+    .m_debug_level                  = WOORT_SETTING_DEFAULT_DEBUG_LEVEL,
 };
 
 void _woort_setting_reset_to_default(void)
@@ -43,6 +49,7 @@ void _woort_setting_reset_to_default(void)
     g_settings.m_enable_jit = WOORT_SETTING_DEFAULT_ENABLE_JIT;
     g_settings.m_optimize_inline_call = WOORT_SETTING_DEFAULT_INLINE_CALL;
     g_settings.m_optimize_passes = WOORT_SETTING_DEFAULT_OPTIMIZE_PASSES;
+    g_settings.m_debug_level = WOORT_SETTING_DEFAULT_DEBUG_LEVEL;
 }
 
 WOORT_NODISCARD bool _woort_setting_get_enable_jit(void)
@@ -103,4 +110,14 @@ WOORT_NODISCARD uint32_t _woort_setting_get_optimize_passes(void)
 void _woort_setting_set_optimize_passes(uint32_t passes)
 {
     g_settings.m_optimize_passes = passes;
+}
+
+WOORT_NODISCARD woort_IRv2DebugLevel _woort_setting_get_debug_level(void)
+{
+    return g_settings.m_debug_level;
+}
+
+void _woort_setting_set_debug_level(woort_IRv2DebugLevel level)
+{
+    g_settings.m_debug_level = level;
 }

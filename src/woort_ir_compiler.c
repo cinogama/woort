@@ -2760,6 +2760,16 @@ WOORT_NODISCARD bool woort_IRCompiler_finish(woort_IRCompiler* c, woort_CodeEnv*
             }
 
             /*
+             * 不进调试信息的函数（m_no_debug_info）：它没有源码映射，也不建函数边界。
+             * 源码映射与边界表都以 function_source_map 为准，这里不追加，CodeEnv 里就没有它。
+             */
+            if (f->m_no_debug_info)
+            {
+                _woort_vector_deinit(&fsm.m_entries);
+                continue;
+            }
+
+            /*
              * _compile_function 完成后，该函数的 m_code_offset 已确定。
              * 映射条目中的偏移量已包含 PUSHRCHK 占位（若有），
              * 是相对于函数起始位置的偏移，需要加上全局偏移。
