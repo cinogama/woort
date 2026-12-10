@@ -71,6 +71,15 @@ struct woort_IRFunction
 
     /* 局部变量记录（编译期记录，finish 阶段转移到 CodeEnv） */
     woort_Vector /* woort_LocalVarRecord */ m_local_var_records;
+
+    /*
+     * 变量的位置区间（woort_VarLocation）：IRv2 的分析在栈槽分配与 MOV 合并之后填，
+     * 两端起初是 LIR 指令下标，发射之后换成字节码偏移；finish 阶段连同局部变量记录转移到 CodeEnv。
+     */
+    woort_Vector /* woort_VarLocation */ m_var_locations;
+
+    /* OPTIONAL: 函数里有具名的变量、要出位置表时由 IRv2 lowering 设置 */
+    const _woort_IRDebugTrack* m_debug_track;
 };
 
 void _woort_IRFunction_init(
@@ -101,12 +110,29 @@ WOORT_NODISCARD uint32_t _woort_captured_relocate_count(uint32_t captured_count)
 WOORT_NODISCARD int32_t _woort_captured_relocate_tail_base(uint32_t captured_count);
 
 /*
+ * LIR 值的栈槽偏移（m_assigned_stack_offset）换成运行期的实际偏移（SB 相对）：<= -126 的槽再往下 3 格，
+ * 给字节码指令里放不下、要经临时槽 -126/-127/-128 中转的值让位。调试信息里记的是实际偏移。
+ */
+WOORT_NODISCARD int32_t _woort_IR_fact_offset(int32_t place);
+
+/*
  * 获取当前栈顶源码位置对应的 m_source_locations 索引。
  * 如果栈为空，返回 WOORT_SRCLOC_INVALID_INDEX。
  * 内部使用：会在 m_source_locations 中去重查找或新增。
  */
 WOORT_NODISCARD uint32_t _woort_IRFunction_current_srcloc_index(
     woort_IRFunction* f);
+
+/*
+ * 登记一个覆盖整个函数的调试信息里的变量：它的值一直在 v 的栈槽里（调用方填好的参数与捕获值、
+ * 调试变量模式下独占寄存器的变量）。type 是值的类型标签（woort_IRv2Type 加一），0 表示没有类型信息；
+ * 公开的 woort_IRFunction_record_local_var 登记的没有。
+ */
+void _woort_IRFunction_record_local_var(
+    woort_IRFunction* f,
+    const char* name,
+    woort_IRValue* v,
+    uint8_t type);
 
 /*
  * 创建操作数窗口第 slot_index 个槽的值（SOURCE_SLOT）。slot_index 是槽的读序：

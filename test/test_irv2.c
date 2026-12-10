@@ -13,7 +13,13 @@
  *   6. increment  —— 循环变量在块参数的寄存器上就地更新：更新之前算出、之后才发射的值
  *                    （下沉的实参表达式、融进 cast 的字段读取）读到的仍是更新之前的值
  *   7. debug      —— 调试模式下的变量：结果与 SSA 模式相同
- *  7b. debug names —— 取了调试名的参数与捕获值：停在函数入口时，调试器按名字读到的是这次调用的实参与捕获值
+ *  7b. debug names —— 取了调试名的参数与捕获值：停在函数入口时，调试器按名字读到的是这次调用的实参与捕获值；
+ *                    登记的是覆盖整个函数、带着类型的区间
+ *  7c. debug locations —— 变量位置表：停在陷阱上时按名字读局部变量，读到的是这个停点上的值；
+ *                    值是常量的在常量池里；没有人再读的值、还没有值的变量读不到；
+ *                    尾递归消除后的参数在循环体里读到的是这一轮的值；程序存档再读回来，读到的相同；
+ *                    帧很深时读的是运行期的实际槽（让开临时槽之后的），调试变量模式下也是；
+ *                    命令行的 p 按类型打印没有装箱的整数、布尔、浮点数（栈槽里与常量池里）
  *   8. gc         —— 回收：原生函数在窗口槽已写、调用还没发出时触发回收；
  *                    压栈路径构造的向量只留在一个寄存器里，跨过几十轮回收后仍可用
  *   9. recursion  —— 深层递归：直接递归、互相递归、每层往窗口槽里建闭包、每层走一次压栈路径，
@@ -34,6 +40,25 @@
 
 #include "woort_mem_gc.h" /* GC 轮数与触发回收：gc 用例 */
 #include "woort_vm.h"     /* 在原生函数里应答 GC 的检查点请求 */
+#include "woort_ir_function.h" /* 函数的位置表与局部变量记录：debug locations 用例 */
+#include "woort_irv2_core.h"
+#include "woort_platform.h"     /* 标准输入输出的重定向：命令行调试器的会话 */
+#include "woort_setting.h"     /* 尾递归消除的开关 */
+#include "woort_waipo_debugger.h" /* 命令行调试器的会话：debug print 用例 */
+
+#ifdef WOORT_PLATFORM_OS_WINDOWS
+#include <io.h>
+#define SESSION_DUP    _dup
+#define SESSION_DUP2   _dup2
+#define SESSION_CLOSE  _close
+#define SESSION_FILENO _fileno
+#else
+#include <unistd.h>
+#define SESSION_DUP    dup
+#define SESSION_DUP2   dup2
+#define SESSION_CLOSE  close
+#define SESSION_FILENO fileno
+#endif
 
 /* ========== 1. 调用 ========== */
 
@@ -1119,6 +1144,44 @@ static void _check_named(woort_CodeEnv* cenv)
         (void)snprintf(what, sizeof(what), "\"k\" at stop %u", (unsigned)i);
         _check_int(what, (long long)g_named_k[i], (long long)expected_k[i]);
     }
+
+    /* 登记的是覆盖整个函数的区间，带着类型：槽里是没有装箱的整数，命令行的 p 按类型打印 */
+    for (size_t i = 0; i < _woort_vector_size(&cenv->m_function_boundaries); ++i)
+    {
+        const woort_FunctionBoundary* const boundary =
+            (const woort_FunctionBoundary*)_woort_vector_at(
+                (woort_Vector*)&cenv->m_function_boundaries, i);
+
+        if (boundary->m_name == NULL || strcmp(boundary->m_name, "combine") != 0)
+            continue;
+
+        const woort_Vector* bucket = NULL;
+        if (!_woort_CodeEnv_find_local_vars_by_boundary(cenv, boundary, &bucket))
+        {
+            _fail("debug names: combine has no local variable table");
+            break;
+        }
+
+        /* 参数在 [SB +3]，第一个捕获值在 [SB +0] */
+        static const struct { const char* m_name; int32_t m_offset; } expected[2] = { { "a", 3 }, { "k", 0 } };
+
+        _check_int("debug names: entries of combine", (long long)_woort_vector_size(bucket), 2);
+
+        for (size_t j = 0; j < _woort_vector_size(bucket) && j < 2; ++j)
+        {
+            const woort_VarLocation* const location =
+                (const woort_VarLocation*)_woort_vector_at((woort_Vector*)bucket, j);
+            char what[64];
+
+            (void)snprintf(what, sizeof(what), "debug names: entry %u of combine", (unsigned)j);
+            _check_int(what, strcmp(location->m_name, expected[j].m_name) == 0 ? 1 : 0, 1);
+            _check_int(what, location->m_is_constant ? 1 : 0, 0);
+            _check_int(what, location->m_type, WOORT_IRv2_TYPE_INT + 1);
+            _check_int(what, location->m_stack_offset, expected[j].m_offset);
+            _check_int(what, location->m_begin, 0);
+            _check_int(what, location->m_end, boundary->m_code_length);
+        }
+    }
 }
 
 static void _test_debug_names(void)
@@ -1132,6 +1195,1030 @@ static void _test_debug_names(void)
 
     _run_both("debug names", &_build_named, &_set_named_breakpoint, &_check_named,
         g_expected_named, 2);
+
+    woort_VMRuntime_Debugger_detach_and_drain();
+}
+
+/* ========== 7c. 调试器读局部变量（变量位置表） ========== */
+
+/*
+ * SSA 模式下变量被提升成值，栈槽随用随弃。位置表记下每个具名变量在哪些停点上值放在哪里
+ * （栈槽，或者常量池）；调试器只在这些停点上按名字读到它。见 doc/irv2.md 的「调试信息里的变量位置」。
+ *
+ * 每个用例是一个 LocCase：程序里放着陷阱，每停一次，调试器按名字读一遍变量，
+ * 读到的值、读得到与读不到逐个停点核对。
+ *
+ * 第一个用例的 main 里依次是（陷阱从 0 数起）：
+ *   a = native(5)（= 10；原生调用折不成常量）；b = a + 1；c = b * 2       —— 0
+ *   dead = a + 100（之后再也不读）                                        —— 1
+ *   c = a + b                                                            —— 2
+ *   k = 7                                                                —— 3（值是常量）
+ *   i = 0; acc = 0; while (i < 3) { acc += i; ++i; 陷阱 }                 —— 4、5、6
+ *                                                                         —— 7（循环之后）
+ *   x = acc                                                              —— 8
+ *   if (a < b) y = 1 else y = 2（合流点上生成的块参数）                   —— 9
+ *
+ * 还没有值的变量读不到；dead 的值没有人用，c 的第一个值（b * 2）还没有人读就被第二次写盖掉了：
+ * 这样的值不产生代码，哪个停点上都读不到。
+ * 最后的返回值用到每一个变量，它们到函数末尾都是活的。
+ */
+#define LOC_MAX_STOPS 10
+#define DEEP_COUNT 130              /* 帧很深的用例里同时活着的变量数 */
+#define LOC_MAX_NAMES DEEP_COUNT
+
+typedef struct LocCase
+{
+    const char* const* m_names;
+    size_t m_name_count;
+    size_t m_stops;
+    const long long* m_expected;   /* 停点 × 名字：各个停点上各个变量的值 */
+    const bool* m_readable;        /* 停点 × 名字：各个停点上哪些变量读得到 */
+
+} LocCase;
+
+#define LOC_TRAPS 10
+#define LOC_NAMES 9
+
+static const char* const g_loc_names[LOC_NAMES] = { "a", "b", "c", "dead", "k", "i", "acc", "x", "y" };
+
+/* 每个停点上各个变量的值 */
+static const long long g_loc_expected[LOC_TRAPS][LOC_NAMES] = {
+    /*  a   b   c  dead   k   i  acc   x   y */
+    { 10, 11,  0,   0,   0,  0,   0,  0,  0 },  /* 0 */
+    { 10, 11,  0,   0,   0,  0,   0,  0,  0 },  /* 1 */
+    { 10, 11, 21,   0,   0,  0,   0,  0,  0 },  /* 2 */
+    { 10, 11, 21,   0,   7,  0,   0,  0,  0 },  /* 3 */
+    { 10, 11, 21,   0,   7,  1,   0,  0,  0 },  /* 4 */
+    { 10, 11, 21,   0,   7,  2,   1,  0,  0 },  /* 5 */
+    { 10, 11, 21,   0,   7,  3,   3,  0,  0 },  /* 6 */
+    { 10, 11, 21,   0,   7,  3,   3,  0,  0 },  /* 7 */
+    { 10, 11, 21,   0,   7,  3,   3,  3,  0 },  /* 8 */
+    { 10, 11, 21,   0,   7,  3,   3,  3,  1 },  /* 9 */
+};
+
+/* 每个停点上哪些变量读得到 */
+static const bool g_loc_readable[LOC_TRAPS][LOC_NAMES] = {
+    { 1, 1, 0, 0, 0, 0, 0, 0, 0 },  /* 0 */
+    { 1, 1, 0, 0, 0, 0, 0, 0, 0 },  /* 1 */
+    { 1, 1, 1, 0, 0, 0, 0, 0, 0 },  /* 2 */
+    { 1, 1, 1, 0, 1, 0, 0, 0, 0 },  /* 3 */
+    { 1, 1, 1, 0, 1, 1, 1, 0, 0 },  /* 4 */
+    { 1, 1, 1, 0, 1, 1, 1, 0, 0 },  /* 5 */
+    { 1, 1, 1, 0, 1, 1, 1, 0, 0 },  /* 6 */
+    { 1, 1, 1, 0, 1, 1, 1, 0, 0 },  /* 7 */
+    { 1, 1, 1, 0, 1, 1, 1, 1, 0 },  /* 8 */
+    { 1, 1, 1, 0, 1, 1, 1, 1, 1 },  /* 9 */
+};
+
+static const long long g_expected_locations[8] = { 10, 11, 21, 3, 3, 1, 7, 3 };
+
+static const LocCase g_loc_main = {
+    g_loc_names, LOC_NAMES, LOC_TRAPS, &g_loc_expected[0][0], &g_loc_readable[0][0],
+};
+
+static woort_WAIPO_Debugger* g_loc_debugger;
+static const LocCase* g_loc_case;                    /* 正在跑的用例 */
+static size_t g_loc_stops;                           /* 这一遍跑来停了几次 */
+static long long g_loc_value[LOC_MAX_STOPS][LOC_MAX_NAMES]; /* 停点上读到的值 */
+static bool g_loc_found[LOC_MAX_STOPS][LOC_MAX_NAMES];      /* 停点上读得到 */
+static bool g_loc_in_pool[LOC_MAX_STOPS][LOC_MAX_NAMES];    /* 读到的值在常量池里（不在栈上） */
+static int32_t g_loc_offset[LOC_MAX_STOPS][LOC_MAX_NAMES];  /* 栈上读到的位置：栈槽偏移 */
+static size_t g_loc_count[LOC_MAX_STOPS];            /* 停点上 do_get_local_count 的结果 */
+
+/* 开始跑一个用例：之前读到的都清掉 */
+static void _loc_reset(const LocCase* k)
+{
+    g_loc_case = k;
+    g_loc_stops = 0;
+    memset(g_loc_value, 0, sizeof(g_loc_value));
+    memset(g_loc_found, 0, sizeof(g_loc_found));
+    memset(g_loc_in_pool, 0, sizeof(g_loc_in_pool));
+    memset(g_loc_offset, 0, sizeof(g_loc_offset));
+}
+
+/* 原生函数：参数的两倍 */
+static woort_api _twice_native(void)
+{
+    return woort_ret_int(woort_int(0) * 2);
+}
+
+static bool _loc_variable(const woort_WAIPO_Debugger_VariableInfo* info, void* userdata)
+{
+    (void)userdata;
+
+    const LocCase* const k = g_loc_case;
+
+    if (g_loc_stops >= LOC_MAX_STOPS)
+        return true;
+
+    for (size_t n = 0; n < k->m_name_count; ++n)
+    {
+        if (strcmp(info->m_name, k->m_names[n]) != 0)
+            continue;
+
+        g_loc_value[g_loc_stops][n] = (long long)info->m_value->m_integer;
+        g_loc_found[g_loc_stops][n] = true;
+        g_loc_in_pool[g_loc_stops][n] = !info->m_is_local;
+        g_loc_offset[g_loc_stops][n] = info->m_location.m_stack_frame_bp_offset;
+    }
+
+    return true;
+}
+
+static woort_WAIPO_TrapEndBehavior _loc_trap(
+    woort_WAIPO_Debugger* debugger,
+    woort_VMRuntime* vm)
+{
+    (void)vm;
+
+    const LocCase* const k = g_loc_case;
+
+    if (g_loc_stops < LOC_MAX_STOPS)
+        g_loc_count[g_loc_stops] = woort_WAIPO_Debugger_do_get_local_count(debugger);
+
+    for (size_t n = 0; n < k->m_name_count; ++n)
+        (void)woort_WAIPO_Debugger_do_get_variable_by_name(debugger, k->m_names[n], &_loc_variable, NULL);
+
+    ++g_loc_stops;
+    return WOORT_WAIPO_TRAP_CONTINUE;
+}
+
+static void _build_locations(woort_IRv2Compiler* c)
+{
+    _loc_reset(&g_loc_main);
+
+    woort_IRv2Native* const native = woort_IRv2_native(c, &_twice_native, &g_type_int, NULL, NULL);
+    _NOT_NULL(native);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (e == NULL || native == NULL)
+        return;
+
+    woort_IRv2Variable* const va = _variable(main, "a");
+    woort_IRv2Variable* const vb = _variable(main, "b");
+    woort_IRv2Variable* const vc = _variable(main, "c");
+    woort_IRv2Variable* const vdead = _variable(main, "dead");
+    woort_IRv2Variable* const vk = _variable(main, "k");
+    woort_IRv2Variable* const vi = _variable(main, "i");
+    woort_IRv2Variable* const vacc = _variable(main, "acc");
+    woort_IRv2Variable* const vx = _variable(main, "x");
+    woort_IRv2Variable* const vy = _variable(main, "y");
+
+    const woort_IRv2Value* const one = _int(c, 1);
+    const woort_IRv2Value* const five = _int(c, 5);
+
+    _store(e, va, _call_native(e, native, &five, 1));
+    _store(e, vb, _add2(e, _load(e, va), one));
+    _store(e, vc, _mul2(e, _load(e, vb), _int(c, 2)));
+    (void)woort_IRv2_debug_trap(e);                                           /* 0 */
+
+    _store(e, vdead, _add2(e, _load(e, va), _int(c, 100)));
+    (void)woort_IRv2_debug_trap(e);                                           /* 1 */
+
+    _store(e, vc, _add2(e, _load(e, va), _load(e, vb)));
+    (void)woort_IRv2_debug_trap(e);                                           /* 2 */
+
+    _store(e, vk, _int(c, 7));
+    (void)woort_IRv2_debug_trap(e);                                           /* 3 */
+
+    _store(e, vi, _int(c, 0));
+    _store(e, vacc, _int(c, 0));
+
+    woort_IRv2Block* const w = _block(main);
+    woort_IRv2Block* const w_body = _block(main);
+    woort_IRv2Block* const w_exit = _block(main);
+
+    (void)woort_IRv2_br(e, w, NULL, 0);
+    (void)woort_IRv2_cond_br(w, _less(w, _load(w, vi), _int(c, 3)), w_body, NULL, 0, w_exit, NULL, 0);
+
+    _store(w_body, vacc, _add2(w_body, _load(w_body, vacc), _load(w_body, vi)));
+    _store(w_body, vi, _add2(w_body, _load(w_body, vi), one));
+    (void)woort_IRv2_debug_trap(w_body);                                      /* 4、5、6 */
+    (void)woort_IRv2_br(w_body, w, NULL, 0);
+
+    (void)woort_IRv2_debug_trap(w_exit);                                      /* 7 */
+
+    _store(w_exit, vx, _load(w_exit, vacc));
+    (void)woort_IRv2_debug_trap(w_exit);                                      /* 8 */
+
+    /* if (a < b) y = 1 else y = 2 */
+    woort_IRv2Block* const yes = _block(main);
+    woort_IRv2Block* const no = _block(main);
+    woort_IRv2Block* const join = _block(main);
+
+    (void)woort_IRv2_cond_br(w_exit, _less(w_exit, _load(w_exit, va), _load(w_exit, vb)),
+        yes, NULL, 0, no, NULL, 0);
+
+    _store(yes, vy, one);
+    (void)woort_IRv2_br(yes, join, NULL, 0);
+
+    _store(no, vy, _int(c, 2));
+    (void)woort_IRv2_br(no, join, NULL, 0);
+
+    (void)woort_IRv2_debug_trap(join);                                        /* 9 */
+
+    const woort_IRv2Value* const results[8] = {
+        _load(join, va), _load(join, vb), _load(join, vc), _load(join, vacc),
+        _load(join, vx), _load(join, vy), _load(join, vk), _load(join, vi),
+    };
+    (void)woort_IRv2_ret(join, woort_IRv2_mk_vec(join, results, 8));
+}
+
+/* 跑之后：逐个停点核对读到的值、读得到与读不到 */
+static void _check_loc_values(void)
+{
+    const LocCase* const k = g_loc_case;
+
+    _check_int("locations: stops", (long long)g_loc_stops, (long long)k->m_stops);
+
+    for (size_t stop = 0; stop < k->m_stops && stop < g_loc_stops; ++stop)
+    {
+        size_t readable = 0;
+
+        for (size_t n = 0; n < k->m_name_count; ++n)
+        {
+            const long long expected = k->m_expected[stop * k->m_name_count + n];
+            char what[64];
+            (void)snprintf(what, sizeof(what), "\"%s\" at trap %u", k->m_names[n], (unsigned)stop);
+
+            if (!k->m_readable[stop * k->m_name_count + n])
+            {
+                if (g_loc_found[stop][n])
+                    _fail("%s: readable (value %lld), expected no location at this point",
+                        what, g_loc_value[stop][n]);
+                continue;
+            }
+
+            ++readable;
+
+            if (!g_loc_found[stop][n])
+                _fail("%s: no location at this point, expected %lld", what, expected);
+            else
+                _check_int(what, g_loc_value[stop][n], expected);
+        }
+
+        char what[64];
+        (void)snprintf(what, sizeof(what), "locals at trap %u", (unsigned)stop);
+        _check_int(what, (long long)g_loc_count[stop], (long long)readable);
+    }
+}
+
+static void _check_locations(woort_CodeEnv* cenv)
+{
+    (void)cenv;
+
+    _check_loc_values();
+
+    /* k 的值是常量池里的常量；其余的都在栈上 */
+    for (size_t stop = 0; stop < LOC_TRAPS && stop < g_loc_stops; ++stop)
+    {
+        for (size_t n = 0; n < LOC_NAMES; ++n)
+        {
+            if (!g_loc_readable[stop][n])
+                continue;
+
+            char what[64];
+            (void)snprintf(what, sizeof(what), "\"%s\" at trap %u: in the constant pool",
+                g_loc_names[n], (unsigned)stop);
+            _check_int(what, g_loc_in_pool[stop][n] ? 1 : 0, strcmp(g_loc_names[n], "k") == 0 ? 1 : 0);
+        }
+    }
+}
+
+/*
+ * 帧很深的函数：130 个变量同时活着，最深的那些栈槽在 LIR 里 <= -126，运行期整体再往下 3 格
+ * （_woort_IR_fact_offset），让出来的 -126/-127/-128 是字节码指令的操作数放不下时中转用的临时槽。
+ * 位置表记的必须是运行期的实际偏移：记成 LIR 的偏移，读到的是别的槽，甚至是临时槽里正在中转的值。
+ *
+ * main 里依次是（陷阱从 0 数起）：
+ *   d_i = native(i)（= 2i），i = 0..129                              —— 0：130 个都读得到
+ *   d_i = d_i + 1                                                    —— 1：130 个都读得到
+ * 最后返回它们的和，所以到函数末尾都是活的。原生调用折不成常量。
+ * 调试变量模式（每个变量各占一个寄存器，整个函数是一个区间）用同一个程序。
+ */
+#define DEEP_TRAPS 2
+
+static const char* g_deep_names[DEEP_COUNT];
+static char g_deep_text[DEEP_COUNT][8];
+static long long g_deep_expected[DEEP_TRAPS][DEEP_COUNT];
+static bool g_deep_readable[DEEP_TRAPS][DEEP_COUNT];
+
+static const LocCase g_loc_deep = {
+    g_deep_names, DEEP_COUNT, DEEP_TRAPS, &g_deep_expected[0][0], &g_deep_readable[0][0],
+};
+
+static const long long g_expected_deep[1] = { 16900 };   /* Σ (2i + 1)，i < 130 */
+
+static void _build_deep_program(woort_IRv2Compiler* c, bool debug_variables)
+{
+    if (debug_variables)
+        woort_IRv2_set_debug_variables(c, true);
+
+    for (uint32_t i = 0; i < DEEP_COUNT; ++i)
+    {
+        (void)snprintf(g_deep_text[i], sizeof(g_deep_text[i]), "d%03u", (unsigned)i);
+        g_deep_names[i] = g_deep_text[i];
+        g_deep_expected[0][i] = 2 * (long long)i;
+        g_deep_expected[1][i] = 2 * (long long)i + 1;
+        g_deep_readable[0][i] = true;
+        g_deep_readable[1][i] = true;
+    }
+
+    _loc_reset(&g_loc_deep);
+
+    woort_IRv2Native* const native = woort_IRv2_native(c, &_twice_native, &g_type_int, NULL, NULL);
+    _NOT_NULL(native);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (e == NULL || native == NULL)
+        return;
+
+    woort_IRv2Variable* vars[DEEP_COUNT];
+
+    for (uint32_t i = 0; i < DEEP_COUNT; ++i)
+    {
+        const woort_IRv2Value* const argument = _int(c, (woort_Int)i);
+        vars[i] = _variable(main, g_deep_names[i]);
+        _store(e, vars[i], _call_native(e, native, &argument, 1));
+    }
+
+    (void)woort_IRv2_debug_trap(e);                                           /* 0 */
+
+    const woort_IRv2Value* const one = _int(c, 1);
+
+    for (uint32_t i = 0; i < DEEP_COUNT; ++i)
+        _store(e, vars[i], _add2(e, _load(e, vars[i]), one));
+
+    (void)woort_IRv2_debug_trap(e);                                           /* 1 */
+
+    const woort_IRv2Value* sum = _load(e, vars[0]);
+
+    for (uint32_t i = 1; i < DEEP_COUNT; ++i)
+        sum = _add2(e, sum, _load(e, vars[i]));
+
+    const woort_IRv2Value* const results[1] = { sum };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
+}
+
+static void _build_deep(woort_IRv2Compiler* c) { _build_deep_program(c, false); }
+static void _build_deep_debug(woort_IRv2Compiler* c) { _build_deep_program(c, true); }
+
+/* 跑之后：值逐个停点核对；确实用上了临时槽之下的深槽，也没有变量落在临时槽里 */
+static void _check_deep(woort_CodeEnv* cenv)
+{
+    (void)cenv;
+
+    _check_loc_values();
+
+    int32_t deepest = 0;
+
+    for (size_t n = 0; n < DEEP_COUNT; ++n)
+    {
+        for (size_t stop = 0; stop < DEEP_TRAPS && stop < g_loc_stops; ++stop)
+        {
+            if (!g_loc_found[stop][n])
+                continue;
+
+            const int32_t offset = g_loc_offset[stop][n];
+
+            if (offset >= -128 && offset <= -126)
+                _fail("deep frame: \"%s\" at trap %u is read from the temp slot [SB %d]",
+                    g_deep_names[n], (unsigned)stop, (int)offset);
+
+            if (offset < deepest)
+                deepest = offset;
+        }
+    }
+
+    if (deepest > -129)
+        _fail("deep frame: the deepest variable slot is [SB %d], expected at or below -129", (int)deepest);
+}
+
+/*
+ * down(n: int) -> int：n == 0 ? 0 : down(n - 1)，n 取调试名，递归调用之前有一个陷阱；
+ * main 返回 [down(4)]。尾递归消除把参数变成了循环头的块参数，不再按整个函数登记，
+ * 它在位置表里：每轮的值由回边搬进它的寄存器，停在循环体里读到的是这一轮的 n（停点依次是 4、3、2、1）。
+ *
+ * 再在 down 的入口设断点跑一遍：尾递归消除之后只剩外层那一次调用，停在函数的第一条指令上时，
+ * 入口块还没把实参搬进循环头的寄存器，读到的是参数槽里的实参。停点依次是 4（入口）、4、3、2、1。
+ */
+static const char* const g_tail_names[1] = { "n" };
+
+static const long long g_tail_expected[4][1] = { { 4 }, { 3 }, { 2 }, { 1 } };
+static const bool g_tail_readable[4][1] = { { 1 }, { 1 }, { 1 }, { 1 } };
+
+static const LocCase g_loc_tail = { g_tail_names, 1, 4, &g_tail_expected[0][0], &g_tail_readable[0][0] };
+
+static const long long g_tail_entry_expected[5][1] = { { 4 }, { 4 }, { 3 }, { 2 }, { 1 } };
+static const bool g_tail_entry_readable[5][1] = { { 1 }, { 1 }, { 1 }, { 1 }, { 1 } };
+
+static const LocCase g_loc_tail_entry = {
+    g_tail_names, 1, 5, &g_tail_entry_expected[0][0], &g_tail_entry_readable[0][0],
+};
+
+static const LocCase* g_tail_case = &g_loc_tail;    /* 这一遍按哪个用例核对停点 */
+
+static woort_IRv2Function* g_tail_down;
+
+static void _build_tail_locations(woort_IRv2Compiler* c)
+{
+    _loc_reset(g_tail_case);
+
+    static const woort_IRv2Type params[1] = { WOORT_IRv2_TYPE_INT };
+
+    woort_IRv2Block* entry = NULL;
+    woort_IRv2Function* const down = _function(c, "down", params, 1, WOORT_IRv2_TYPE_INT, &entry);
+    _NOT_NULL(down);
+
+    g_tail_down = down;
+    if (down == NULL)
+        return;
+
+    if (!woort_IRv2_set_debug_name(down, woort_IRv2_param(down, 0), "n"))
+        _fail("debug tail locations: set_debug_name: out of memory");
+
+    woort_IRv2Block* const zero = _block(down);
+    woort_IRv2Block* const deeper = _block(down);
+
+    (void)woort_IRv2_cond_br(entry, woort_IRv2_cmp(entry, WOORT_IRv2_PRED_EQ,
+        woort_IRv2_param(down, 0), _int(c, 0)),
+        zero, NULL, 0, deeper, NULL, 0);
+    (void)woort_IRv2_ret(zero, _int(c, 0));
+
+    (void)woort_IRv2_debug_trap(deeper);
+    (void)woort_IRv2_ret(deeper, _call1(deeper, down, _sub2(deeper, woort_IRv2_param(down, 0), _int(c, 1))));
+
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+
+    const woort_IRv2Value* const results[1] = { _call1(e, down, _int(c, 4)) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
+}
+
+/* 跑之后：停点上读到的是各轮的 n；参数不再按整个函数登记，在位置表里 */
+static void _check_tail_locations(woort_CodeEnv* cenv)
+{
+    (void)cenv;
+
+    _check_loc_values();
+
+    if (g_tail_down == NULL)
+        return;
+
+    const woort_IRFunction* const lir = g_tail_down->m_lir;
+
+    bool recorded = false;
+    for (size_t j = 0; j < _woort_vector_size(&lir->m_local_var_records); ++j)
+    {
+        const woort_LocalVarRecord* const record =
+            (const woort_LocalVarRecord*)_woort_vector_at(&lir->m_local_var_records, j);
+
+        recorded = recorded || strcmp(record->m_name, "n") == 0;
+    }
+
+    if (recorded)
+        _fail("debug tail locations: \"n\" is still recorded for the whole function, the tail call was "
+            "not eliminated");
+
+    bool located = false;
+    for (size_t j = 0; j < _woort_vector_size(&lir->m_var_locations); ++j)
+    {
+        const woort_VarLocation* const location =
+            (const woort_VarLocation*)_woort_vector_at(&lir->m_var_locations, j);
+
+        located = located || strcmp(location->m_name, "n") == 0;
+    }
+
+    if (!located)
+        _fail("debug tail locations: \"n\" became a block parameter of the loop head, but has no range "
+            "in the location table");
+}
+
+/* 跑之前：在 down 的入口设断点 */
+static void _set_tail_breakpoint(woort_CodeEnv* cenv)
+{
+    (void)cenv;
+
+    woort_WAIPO_Debugger_BreakpointId id = 0;
+    if (!woort_WAIPO_Debugger_set_function_breakpoint(g_loc_debugger, "down", &id))
+        _fail("break at the entry of down: no such function");
+}
+
+/* 跑之后：摘掉断点；停点上的值同上，表的最前面一条区间从函数入口起，读的是参数槽 */
+static void _check_tail_entry(woort_CodeEnv* cenv)
+{
+    woort_WAIPO_Debugger_clear_breakpoint(g_loc_debugger);
+
+    _check_tail_locations(cenv);
+
+    if (g_tail_down == NULL)
+        return;
+
+    const woort_IRFunction* const lir = g_tail_down->m_lir;
+    bool entry = false;
+
+    for (size_t j = 0; j < _woort_vector_size(&lir->m_var_locations); ++j)
+    {
+        const woort_VarLocation* const location =
+            (const woort_VarLocation*)_woort_vector_at(&lir->m_var_locations, j);
+
+        if (strcmp(location->m_name, "n") != 0 || location->m_begin != 0)
+            continue;
+
+        entry = true;
+
+        /* 第一个参数在 [SB +3] */
+        _check_int("debug tail entry: the range at the function entry is on the stack",
+            location->m_is_constant ? 1 : 0, 0);
+        _check_int("debug tail entry: the range at the function entry reads the argument slot",
+            location->m_stack_offset, 3);
+        _check_int("debug tail entry: the range at the function entry ends where the loop begins",
+            location->m_end != 0 ? 1 : 0, 1);
+    }
+
+    if (!entry)
+        _fail("debug tail entry: \"n\" has no range from the first instruction of the function");
+}
+
+/*
+ * main() { acc = 0; i = 0; k = 7; while (i < 3) { acc += i; ++i; 陷阱 } 陷阱; return [acc, i, k]; }
+ * 陷阱从 0 数起：循环里三次，循环之后一次。程序存成二进制再读回来运行：位置表跟着存档走，
+ * 停点上读到的值相同。
+ */
+static const char* const g_trip_names[3] = { "acc", "i", "k" };
+
+static const long long g_trip_expected[4][3] = {
+    /* acc  i  k */
+    {   0,  1, 7 },  /* 0 */
+    {   1,  2, 7 },  /* 1 */
+    {   3,  3, 7 },  /* 2 */
+    {   3,  3, 7 },  /* 3 */
+};
+
+static const bool g_trip_readable[4][3] = {
+    { 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 1 },
+};
+
+static const LocCase g_loc_trip = { g_trip_names, 3, 4, &g_trip_expected[0][0], &g_trip_readable[0][0] };
+
+static void _build_trip(woort_IRv2Compiler* c)
+{
+    _loc_reset(&g_loc_trip);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+
+    woort_IRv2Variable* const vacc = _variable(main, "acc");
+    woort_IRv2Variable* const vi = _variable(main, "i");
+    woort_IRv2Variable* const vk = _variable(main, "k");
+
+    _store(e, vacc, _int(c, 0));
+    _store(e, vi, _int(c, 0));
+    _store(e, vk, _int(c, 7));
+
+    woort_IRv2Block* const loop = _block(main);
+    woort_IRv2Block* const body = _block(main);
+    woort_IRv2Block* const exit_block = _block(main);
+
+    (void)woort_IRv2_br(e, loop, NULL, 0);
+    (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, vi), _int(c, 3)), body, NULL, 0, exit_block, NULL, 0);
+
+    _store(body, vacc, _add2(body, _load(body, vacc), _load(body, vi)));
+    _store(body, vi, _add2(body, _load(body, vi), _int(c, 1)));
+    (void)woort_IRv2_debug_trap(body);                                         /* 0、1、2 */
+    (void)woort_IRv2_br(body, loop, NULL, 0);
+
+    (void)woort_IRv2_debug_trap(exit_block);                                   /* 3 */
+
+    const woort_IRv2Value* const results[3] = {
+        _load(exit_block, vacc), _load(exit_block, vi), _load(exit_block, vk)
+    };
+    (void)woort_IRv2_ret(exit_block, woort_IRv2_mk_vec(exit_block, results, 3));
+}
+
+/* 两个 CodeEnv 里每个函数的位置表逐条相同（函数按边界表的下标对应） */
+static void _check_trip_tables(const woort_CodeEnv* original, const woort_CodeEnv* restored)
+{
+    if (_woort_vector_size(&restored->m_function_boundaries) !=
+        _woort_vector_size(&original->m_function_boundaries))
+    {
+        _fail("debug locations(round trip): the restored CodeEnv has %u functions, the original has %u",
+            (unsigned)_woort_vector_size(&restored->m_function_boundaries),
+            (unsigned)_woort_vector_size(&original->m_function_boundaries));
+        return;
+    }
+
+    for (size_t i = 0; i < _woort_vector_size(&original->m_function_boundaries); ++i)
+    {
+        const woort_FunctionBoundary* const before =
+            (const woort_FunctionBoundary*)_woort_vector_at(&original->m_function_boundaries, i);
+        const woort_FunctionBoundary* const after =
+            (const woort_FunctionBoundary*)_woort_vector_at(&restored->m_function_boundaries, i);
+
+        if (before->m_name == NULL || after->m_name == NULL || strcmp(before->m_name, after->m_name) != 0)
+        {
+            _fail("debug locations(round trip): function %u is \"%s\" before and \"%s\" after", (unsigned)i,
+                before->m_name != NULL ? before->m_name : "?", after->m_name != NULL ? after->m_name : "?");
+            continue;
+        }
+
+        /* OPTIONAL */ const woort_Vector* old_table = NULL;
+        /* OPTIONAL */ const woort_Vector* new_table = NULL;
+
+        const bool old_found = _woort_CodeEnv_find_local_vars_by_boundary(original, before, &old_table);
+        const bool new_found = _woort_CodeEnv_find_local_vars_by_boundary(restored, after, &new_table);
+
+        if (!old_found || !new_found || _woort_vector_size(old_table) != _woort_vector_size(new_table))
+        {
+            _fail("debug locations(round trip): \"%s\" has %u ranges before and %u after", before->m_name,
+                old_found ? (unsigned)_woort_vector_size(old_table) : 0u,
+                new_found ? (unsigned)_woort_vector_size(new_table) : 0u);
+            continue;
+        }
+
+        for (size_t j = 0; j < _woort_vector_size(old_table); ++j)
+        {
+            const woort_VarLocation* const a = (const woort_VarLocation*)_woort_vector_at(old_table, j);
+            const woort_VarLocation* const b = (const woort_VarLocation*)_woort_vector_at(new_table, j);
+
+            if (strcmp(a->m_name, b->m_name) != 0 || a->m_begin != b->m_begin || a->m_end != b->m_end ||
+                a->m_is_constant != b->m_is_constant || a->m_stack_offset != b->m_stack_offset ||
+                a->m_const_index != b->m_const_index || a->m_type != b->m_type)
+            {
+                _fail("debug locations(round trip): \"%s\" range %u is \"%s\" [%u, %u) %s %d type %u before and "
+                    "\"%s\" [%u, %u) %s %d type %u after",
+                    before->m_name, (unsigned)j, a->m_name, a->m_begin, a->m_end,
+                    a->m_is_constant ? "const" : "[SB", a->m_is_constant ? (int)a->m_const_index : (int)a->m_stack_offset,
+                    (unsigned)a->m_type, b->m_name, b->m_begin, b->m_end,
+                    b->m_is_constant ? "const" : "[SB", b->m_is_constant ? (int)b->m_const_index : (int)b->m_stack_offset,
+                    (unsigned)b->m_type);
+            }
+        }
+    }
+}
+
+/* finish 之后：存成二进制再读回来，核对两个 CodeEnv 的位置表，运行读回来的那个 */
+static woort_CodeEnv* _roundtrip(woort_CodeEnv* cenv)
+{
+    void* buffer = NULL;
+    size_t length = 0;
+    woort_CodeEnv* restored = NULL;
+
+    if (!woort_CodeEnv_save_binary(cenv, &buffer, &length))
+    {
+        _fail("debug locations(round trip): save_binary failed");
+    }
+    else
+    {
+        woort_VFile* file = NULL;
+
+        if (!woort_vfile_open_reader(buffer, length, &file))
+            _fail("debug locations(round trip): woort_vfile_open_reader failed");
+        else
+        {
+            const woort_CodeEnv_RestoreResult result = woort_CodeEnv_restore_binary(file, &restored);
+
+            if (result != WOORT_CODEENV_RESTORE_OK)
+            {
+                _fail("debug locations(round trip): restore_binary failed: %d", (int)result);
+                restored = NULL;
+            }
+
+            woort_vfile_close(file);
+        }
+    }
+
+    woort_free(buffer);
+
+    /* 没有读回来就照旧运行原来的：失败已经记下了 */
+    if (restored == NULL)
+        return cenv;
+
+    _check_trip_tables(cenv, restored);
+
+    woort_CodeEnv_drop(cenv);
+    return restored;
+}
+
+static void _check_trip_locations(woort_CodeEnv* cenv)
+{
+    (void)cenv;
+
+    _check_loc_values();
+}
+
+/* ---------- 命令行的 p 按类型打印 ---------- */
+
+/*
+ * 局部变量的整数、布尔、浮点数没有装箱（栈槽里、常量池里都是），位置区间带着类型：命令行的 p 按类型打印。
+ * 按装箱值去猜会猜错：9 像一个装箱的浮点数，10 像一个装箱的整数。
+ *
+ * func main(): a = add(4, 4)（= 8）；n = add(4, 5)（= 9）；ten = add(5, 5)（= 10）；r = quarter()（= 2.5）；
+ *              flag = yes()（= true）；k = 7；half = 0.5；yes = true；dead = add(a, 100)（之后没有人读）；
+ *              陷阱；return [a, n, ten, int(r), int(flag), k, int(half), int(yes)]
+ * 栈上的值都来自原生调用：折不成常量，也不会被挪到使用它的地方去。
+ * 陷阱上 a、n、ten、r、flag 在栈槽里，k、half、yes 在常量池里，dead 哪里都不在。
+ */
+static const char* const g_print_commands =
+    "p a\n"
+    "p n\n"
+    "p ten\n"
+    "p r\n"
+    "p flag\n"
+    "p k\n"
+    "p half\n"
+    "p yes\n"
+    "p dead\n"
+    "p nosuch\n"
+    "c\n";
+
+static const long long g_expected_print[8] = { 8, 9, 10, 2, 1, 7, 0, 1 };
+
+static char g_print_output[8192];
+static bool g_print_done;   /* 这一遍运行里已经驱动过命令行 */
+
+/*
+ * 把标准输入接到命令脚本、标准输出接到临时文件，驱动一次命令行会话。
+ * 返回会话的结束行为，会话输出读进 g_print_output；重定向失败时返回 false。
+ */
+static bool _run_session(
+    woort_WAIPO_Debugger* debugger,
+    woort_VMRuntime* vm,
+    woort_WAIPO_TrapEndBehavior* out_behavior)
+{
+    FILE* const input = tmpfile();
+    FILE* const capture = tmpfile();
+    if (input == NULL || capture == NULL)
+    {
+        if (input != NULL)
+            (void)fclose(input);
+        if (capture != NULL)
+            (void)fclose(capture);
+        return false;
+    }
+
+    bool ok = fputs(g_print_commands, input) != EOF && fseek(input, 0, SEEK_SET) == 0;
+
+    /* 重定向期间不得向 stdout 打印，否则会混入会话输出 */
+    (void)fflush(stdout);
+    const int saved_stdin = ok ? SESSION_DUP(0) : -1;
+    const int saved_stdout = saved_stdin >= 0 ? SESSION_DUP(1) : -1;
+    /* dup2 成功时返回新描述符（这里是 0 与 1），只有 Windows 的 _dup2 才返回 0 */
+    ok = saved_stdout >= 0
+        && SESSION_DUP2(SESSION_FILENO(input), 0) >= 0
+        && SESSION_DUP2(SESSION_FILENO(capture), 1) >= 0;
+
+    *out_behavior = WOORT_WAIPO_TRAP_CONTINUE;
+    if (ok)
+        *out_behavior = _woort_WAIPO_Debugger_process_cmdline(debugger, vm);
+
+    (void)fflush(stdout);
+    if (saved_stdout >= 0)
+    {
+        (void)SESSION_DUP2(saved_stdout, 1);
+        (void)SESSION_CLOSE(saved_stdout);
+    }
+    if (saved_stdin >= 0)
+    {
+        (void)SESSION_DUP2(saved_stdin, 0);
+        (void)SESSION_CLOSE(saved_stdin);
+    }
+
+    g_print_output[0] = '\0';
+    if (ok && fseek(capture, 0, SEEK_SET) == 0)
+    {
+        /* 去掉可能随文本模式写入的回车 */
+        char raw[sizeof(g_print_output)];
+        const size_t len = fread(raw, 1, sizeof(raw) - 1, capture);
+        size_t kept = 0;
+        for (size_t i = 0; i < len; ++i)
+        {
+            if (raw[i] != '\r')
+                g_print_output[kept++] = raw[i];
+        }
+        g_print_output[kept] = '\0';
+    }
+    else
+    {
+        ok = false;
+    }
+
+    (void)fclose(input);
+    (void)fclose(capture);
+    return ok;
+}
+
+/* 原生函数：两个参数之和 */
+static woort_api _add_native(void)
+{
+    return woort_ret_int(woort_int(0) + woort_int(1));
+}
+
+/* 原生函数：返回 2.5 */
+static woort_api _quarter_native(void)
+{
+    return woort_ret_real(2.5);
+}
+
+/* 原生函数：返回 true */
+static woort_api _yes_native(void)
+{
+    return woort_ret_bool(true);
+}
+
+static woort_WAIPO_TrapEndBehavior _print_trap(woort_WAIPO_Debugger* debugger, woort_VMRuntime* vm)
+{
+    if (g_print_done)
+        return WOORT_WAIPO_TRAP_CONTINUE;
+
+    g_print_done = true;
+
+    woort_WAIPO_TrapEndBehavior behavior = WOORT_WAIPO_TRAP_CONTINUE;
+    if (!_run_session(debugger, vm, &behavior))
+        _fail("debug print: cannot drive the command line");
+
+    return behavior;
+}
+
+static void _build_print(woort_IRv2Compiler* c)
+{
+    g_print_done = false;
+
+    woort_IRv2Native* const add = woort_IRv2_native(c, &_add_native, &g_type_int, NULL, NULL);
+    woort_IRv2Native* const quarter = woort_IRv2_native(c, &_quarter_native, &g_type_real, NULL, NULL);
+    woort_IRv2Native* const yes = woort_IRv2_native(c, &_yes_native, &g_type_bool, NULL, NULL);
+    _NOT_NULL(add);
+    _NOT_NULL(quarter);
+    _NOT_NULL(yes);
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (e == NULL || add == NULL || quarter == NULL || yes == NULL)
+        return;
+
+    woort_IRv2Variable* const va = _variable(main, "a");
+    woort_IRv2Variable* const vn = _variable(main, "n");
+    woort_IRv2Variable* const vten = _variable(main, "ten");
+    woort_IRv2Variable* const vr = woort_IRv2_variable(main, WOORT_IRv2_TYPE_REAL, "r");
+    woort_IRv2Variable* const vflag = woort_IRv2_variable(main, WOORT_IRv2_TYPE_BOOL, "flag");
+    woort_IRv2Variable* const vk = _variable(main, "k");
+    woort_IRv2Variable* const vhalf = woort_IRv2_variable(main, WOORT_IRv2_TYPE_REAL, "half");
+    woort_IRv2Variable* const vyes = woort_IRv2_variable(main, WOORT_IRv2_TYPE_BOOL, "yes");
+    woort_IRv2Variable* const vdead = _variable(main, "dead");
+    _NOT_NULL(vr);
+    _NOT_NULL(vflag);
+    _NOT_NULL(vhalf);
+    _NOT_NULL(vyes);
+
+    const woort_IRv2Value* const four = _int(c, 4);
+    const woort_IRv2Value* const five = _int(c, 5);
+    const woort_IRv2Value* const hundred = _int(c, 100);
+
+    const woort_IRv2Value* const sum44[2] = { four, four };
+    const woort_IRv2Value* const sum45[2] = { four, five };
+    const woort_IRv2Value* const sum55[2] = { five, five };
+
+    _store(e, va, _call_native(e, add, sum44, 2));
+    _store(e, vn, _call_native(e, add, sum45, 2));
+    _store(e, vten, _call_native(e, add, sum55, 2));
+    _store(e, vr, _call_native(e, quarter, NULL, 0));
+    _store(e, vflag, _call_native(e, yes, NULL, 0));
+    _store(e, vk, _int(c, 7));
+    _store(e, vhalf, _real(c, 0.5));
+    _store(e, vyes, _bool(c, true));
+
+    const woort_IRv2Value* const sum_a100[2] = { _load(e, va), hundred };
+    _store(e, vdead, _call_native(e, add, sum_a100, 2));
+
+    (void)woort_IRv2_debug_trap(e);
+
+    const woort_IRv2Value* const results[8] = {
+        _load(e, va), _load(e, vn), _load(e, vten), _to_int(e, _load(e, vr)), _to_int(e, _load(e, vflag)),
+        _load(e, vk), _to_int(e, _load(e, vhalf)), _to_int(e, _load(e, vyes)),
+    };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 8));
+}
+
+/*
+ * 会话输出里接下去一行是不是 "[local]  <name>@[SB±d] = <value>"（栈上的偏移由代码决定，不核对）
+ * 或者 "[const]  <name> = <value>"。
+ */
+static void _check_printed(const char** cursor, bool local, const char* name, const char* value)
+{
+    char what[80];
+    (void)snprintf(what, sizeof(what), "%s%s", local ? "[local]  " : "[const]  ", name);
+    const char* rest = strstr(*cursor, what);
+
+    if (rest == NULL)
+    {
+        _fail("debug print: \"%s\" was not printed; output:\n%s", name, g_print_output);
+        return;
+    }
+
+    rest += strlen(what);
+
+    const char* separator = local ? strstr(rest, "] = ") : rest;
+    if (separator == NULL)
+    {
+        _fail("debug print: \"%s\" is printed without a value; output:\n%s", name, g_print_output);
+        return;
+    }
+
+    rest = local ? separator + 4 : separator + 3;
+
+    const char* const eol = strchr(rest, '\n');
+    const size_t length = eol != NULL ? (size_t)(eol - rest) : strlen(rest);
+
+    if (length != strlen(value) || strncmp(rest, value, length) != 0)
+        _fail("debug print: \"%s\" prints \"%.*s\", expected \"%s\"", name, (int)length, rest, value);
+
+    *cursor = eol != NULL ? eol + 1 : rest + length;
+}
+
+static void _check_printed_text(const char** cursor, const char* text)
+{
+    const char* const found = strstr(*cursor, text);
+
+    if (found == NULL)
+        _fail("debug print: \"%s\" was not printed; output:\n%s", text, g_print_output);
+    else
+        *cursor = found + strlen(text);
+}
+
+/* 跑之后：命令行的 p 打印的是按类型读出来的值 */
+static void _check_print_output(woort_CodeEnv* cenv)
+{
+    (void)cenv;
+
+    const char* p = g_print_output;
+
+    _check_printed(&p, true, "a", "8");
+    _check_printed(&p, true, "n", "9");
+    _check_printed(&p, true, "ten", "10");
+    _check_printed(&p, true, "r", "2.5");
+    _check_printed(&p, true, "flag", "true");
+    _check_printed(&p, false, "k", "7");
+    _check_printed(&p, false, "half", "0.5");
+    _check_printed(&p, false, "yes", "true");
+
+    /* dead 在这个函数里有名字，只是哪里都没有它的值；nosuch 不是这个函数的变量 */
+    _check_printed_text(&p,
+        "'dead' has no stored value at this point (not assigned yet, or optimized out).\n");
+    _check_printed_text(&p, "No variable named 'nosuch' in current frame.\n");
+}
+
+static void _test_debug_locations(void)
+{
+    if (woort_WAIPO_Debugger_attach(&_loc_trap, &g_loc_debugger)
+        != WOORT_DEBUGGER_ATTACH_RESULT_SUCCESS)
+    {
+        _fail("debug locations: attach: out of memory");
+        return;
+    }
+
+    _run_both("debug locations", &_build_locations, NULL, &_check_locations, g_expected_locations, 8);
+
+    _run_both("debug locations(deep frame)", &_build_deep, NULL, &_check_deep, g_expected_deep, 1);
+    _run_both("debug variables(deep frame)", &_build_deep_debug, NULL, &_check_deep, g_expected_deep, 1);
+
+    /* 尾递归消除：Debug 构建下默认是关着的，这里打开 */
+    const uint32_t passes = _woort_setting_get_optimize_passes();
+    const uint32_t bit = WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION);
+
+    _woort_setting_set_optimize_passes(passes | bit);
+
+    static const long long expected_tail[1] = { 0 };
+
+    _run_both("debug tail locations", &_build_tail_locations, NULL, &_check_tail_locations, expected_tail, 1);
+
+    g_tail_case = &g_loc_tail_entry;
+    _run_both("debug tail entry", &_build_tail_locations, &_set_tail_breakpoint, &_check_tail_entry,
+        expected_tail, 1);
+    g_tail_case = &g_loc_tail;
+
+    _woort_setting_set_optimize_passes(passes);
+
+    static const long long expected_trip[3] = { 3, 3, 7 };
+
+    g_refit = &_roundtrip;
+    _run_both("debug locations(round trip)", &_build_trip, NULL, &_check_trip_locations, expected_trip, 3);
+    g_refit = NULL;
+
+    woort_VMRuntime_Debugger_detach_and_drain();
+
+    /* 命令行的 p 按类型打印 */
+    if (woort_WAIPO_Debugger_attach(&_print_trap, &g_loc_debugger)
+        != WOORT_DEBUGGER_ATTACH_RESULT_SUCCESS)
+    {
+        _fail("debug print: attach: out of memory");
+        return;
+    }
+
+    _run_both("debug print", &_build_print, NULL, &_check_print_output, g_expected_print, 8);
 
     woort_VMRuntime_Debugger_detach_and_drain();
 }
@@ -3366,6 +4453,7 @@ int main(int argc, char** argv)
     _run_both("loops", _build_loops, NULL, NULL, g_expected_loops, 4);
     _run_both("loops(debug variables)", _build_debug, NULL, NULL, g_expected_loops, 4);
     _test_debug_names();
+    _test_debug_locations();
     _run_both("blocks", _build_ssa, NULL, NULL, g_expected_ssa, 7);
     _run_both("variadic", _build_variadic, NULL, NULL, g_expected_variadic, 11);
     _run_both("closures", _build_closures, NULL, &_check_exported, g_expected_closures, 10);

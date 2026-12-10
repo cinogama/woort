@@ -10,6 +10,7 @@
 
 #include "woort_irv2.h"
 #include "woort_irv2_core.h"
+#include "woort_irv2_lower.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -561,6 +562,11 @@ static void _destroy_function(woort_IRv2Function* f)
     free(f->m_param_values);
     free(f->m_capture_values);
     free((void*)f->m_closure_value);
+
+    /* lowering 留给变量位置表的注记：LIR 的 finish 用完就没有用了 */
+    if (f->m_debug != NULL)
+        _woort_IRv2_debug_destroy(f->m_debug);
+
     free(f);
 }
 

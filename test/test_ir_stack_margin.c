@@ -63,7 +63,7 @@ static int g_tests_passed = 0;
  * Regression tests for PUSHRCHK temp-slot margin (stack allocation).
  *
  * 背景：vreg 栈槽的逻辑偏移为 -slot-captured_count，发射层的
- * _get_fact_offset 会把 <= -126 的逻辑偏移再偏移 -3（避开临时槽
+ * _woort_IR_fact_offset 会把 <= -126 的逻辑偏移再偏移 -3（避开临时槽
  * -126/-127/-128）。因此当 captured_count + max_slots 越过 125 时，
  * PUSHRCHK 必须在 max_slots 之外多预留 3 个槽，否则最深的栈槽
  * （实际偏移最深可达 -(captured_count+max_slots+2)）会写到帧外。

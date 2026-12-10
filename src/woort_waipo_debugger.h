@@ -97,3 +97,29 @@ WOORT_NODISCARD woort_WAIPO_TrapEndBehavior _woort_WAIPO_Debugger_process_cmdlin
 
 void _woort_WAIPO_print_value(woort_DynBox boxed, bool is_fuzzy);
 
+/*
+ * 当前帧所在的函数里有没有名叫 name 的局部变量，不管停点处它还在不在栈上。
+ * 命令行的 p 用它区分「这个函数里没有这个变量」和「这个停点上它已经被优化掉了」。
+ */
+WOORT_NODISCARD bool _woort_WAIPO_Debugger_has_local_name(
+    woort_WAIPO_Debugger* debugger,
+    const char* name);
+
+/*
+ * 当前帧的 CodeEnv 里常量的个数。变量信息里的数据区下标小于它的，是值在常量池里的局部变量
+ * （不是静态变量）；当前帧找不到 CodeEnv 时为 0。
+ */
+WOORT_NODISCARD size_t _woort_WAIPO_Debugger_current_const_count(
+    woort_WAIPO_Debugger* debugger);
+
+/*
+ * 刚由 do_query_local / do_get_variable_by_name 报出来的局部变量 info，值是不是没有装箱的标量
+ * （整数、布尔、nil、浮点数；栈槽里和常量池里都不装箱）：是的话经 out_type 给出它的类型并返回 true。
+ * 命令行的 p 按类型打印它们，按装箱值去猜会猜错。
+ * 返回 false：没有类型信息（调试变量模式登记的变量），或者槽里是指针（照旧按装箱值打印）。
+ */
+WOORT_NODISCARD bool _woort_WAIPO_Debugger_local_scalar_type(
+    woort_WAIPO_Debugger* debugger,
+    const woort_WAIPO_Debugger_VariableInfo* info,
+    woort_BoxValueType* out_type);
+

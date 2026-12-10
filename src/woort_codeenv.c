@@ -842,7 +842,7 @@ void _woort_CodeEnv_set_debug_info(
     const uint32_t static_count = (uint32_t)_woort_vector_size(static_var_debug);
 
     /*
-     * 转移局部变量调试信息。
+     * 转移局部变量的位置区间。
      * 边界表由先行的 set_source_maps() 按同一 function_source_map 顺序
      * 构建，按下标平行遍历即得每个函数的 boundary，无需任何查找。
      */
@@ -850,15 +850,16 @@ void _woort_CodeEnv_set_debug_info(
 
     for (uint32_t i = 0; i < func_count; ++i)
     {
-        const woort_Function_SourceMap* fsm =
+        const woort_Function_SourceMap* const fsm =
             (const woort_Function_SourceMap*)_woort_vector_at(
                 (woort_Vector*)function_source_map, i);
-        const woort_IRFunction* f = fsm->m_ir_function;
-        const woort_FunctionBoundary* boundary =
+        const woort_IRFunction* const f = fsm->m_ir_function;
+        const woort_FunctionBoundary* const boundary =
             (const woort_FunctionBoundary*)_woort_vector_at(
                 &env->m_function_boundaries, i);
 
-        if (_woort_vector_size(&f->m_local_var_records) == 0)
+        if (_woort_vector_size(&f->m_local_var_records) == 0 &&
+            _woort_vector_size(&f->m_var_locations) == 0)
             continue;
 
         woort_Vector* bucket = NULL;
@@ -874,29 +875,55 @@ void _woort_CodeEnv_set_debug_info(
 
         /* 新桶需初始化；已存在的桶直接返回其现有 vector */
         if (emplace_result == WOORT_HASHMAP_RESULT_OK)
-            _woort_vector_init(bucket, sizeof(woort_LocalVarDebugInfo));
+            _woort_vector_init(bucket, sizeof(woort_VarLocation));
 
+        /*
+         * 调试变量模式下登记的变量各占一个寄存器，整个函数里都在；
+         * 取了名的参数与捕获值也一样。一条记录是覆盖整个函数的一个区间。
+         */
         for (size_t j = 0; j < _woort_vector_size(&f->m_local_var_records); ++j)
         {
-            const woort_LocalVarRecord* rec =
+            const woort_LocalVarRecord* const rec =
                 (const woort_LocalVarRecord*)_woort_vector_at(
                     (woort_Vector*)&f->m_local_var_records, j);
 
-            woort_LocalVarDebugInfo info;
-            info.m_stack_offset = rec->m_ir_value->m_assigned_stack_offset;
-            info.m_name = _woort_StringPool_intern(
-                &env->m_pdb.m_srcloc_string_pool,
-                rec->m_name);
+            woort_VarLocation location;
+            location.m_name = _woort_StringPool_intern(
+                &env->m_pdb.m_srcloc_string_pool, rec->m_name);
+            location.m_stack_offset = _woort_IR_fact_offset(rec->m_ir_value->m_assigned_stack_offset);
+            location.m_const_index = 0;
+            location.m_begin = 0;
+            location.m_end = (uint32_t)f->m_code_length;
+            location.m_is_constant = false;
+            location.m_type = rec->m_type;
+            location.m_from_entry = false;
 
             /*
              * 名称为 NULL（记录违约——intern(NULL) 原样返回 NULL）或 intern OOM：
              * 丢弃该条目，不归档无名条目。
              */
-            if (info.m_name == NULL)
+            if (location.m_name == NULL)
                 continue;
 
             /* 忽略 push_back 失败 —— 调试信息丢失不影响正确性 */
-            (void)_woort_vector_push_back(bucket, 1, &info);
+            (void)_woort_vector_push_back(bucket, 1, &location);
+        }
+
+        /* 变量位置表：finish 里已经把区间换成了最终的字节码偏移 */
+        for (size_t j = 0; j < _woort_vector_size(&f->m_var_locations); ++j)
+        {
+            const woort_VarLocation* const src =
+                (const woort_VarLocation*)_woort_vector_at(
+                    (woort_Vector*)&f->m_var_locations, j);
+
+            woort_VarLocation location = *src;
+            location.m_name = _woort_StringPool_intern(
+                &env->m_pdb.m_srcloc_string_pool, src->m_name);
+
+            if (location.m_name == NULL)
+                continue;
+
+            (void)_woort_vector_push_back(bucket, 1, &location);
         }
     }
 
@@ -981,7 +1008,7 @@ WOORT_NODISCARD
 WOORT_NODISCARD bool _woort_CodeEnv_find_local_vars_by_boundary(
     const woort_CodeEnv* env,
     const woort_FunctionBoundary* boundary,
-    /* OPTIONAL */ const woort_Vector/* woort_LocalVarDebugInfo */** out_locals)
+    /* OPTIONAL */ const woort_Vector/* woort_VarLocation */** out_locals)
 {
     woort_Vector* bucket = NULL;
 

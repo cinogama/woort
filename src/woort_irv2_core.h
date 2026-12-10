@@ -427,6 +427,9 @@ struct woort_IRv2Function
     /* OPTIONAL: m_param_count == 0 */ woort_IRv2Value** m_param_values;
     /* OPTIONAL: m_captured_count == 0 */ woort_IRv2Value** m_capture_values;
 
+    /* OPTIONAL: lowering 留给变量位置表的注记（woort_irv2_debugloc.c），LIR 的 finish 用完，随函数释放 */
+    struct _woort_IRv2DebugInfo* m_debug;
+
     /*
      * 函数的两种常量，下标都是常量表里的：
      * - 近调用的目标（函数入口地址），lowering 需要时才创建；

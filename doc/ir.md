@@ -303,6 +303,8 @@ woort_IRFunction_pop_srcloc(f);
 
 局部变量名可通过 `woort_IRFunction_record_local_var(f, name, ir_value)` 记录，`finish` 后转移到 PDB 供调试器显示。记录过的寄存器始终留着变量的当前值：读它的 `MOV` 不会被并进写它的指令。登记的也可以是参数或捕获值的槽（IRv2 的 `woort_IRv2_set_debug_name()` 这样做）：函数里没有指令写这种槽，不涉及 `MOV` 的合并。
 
+这样登记的变量在调试信息里是一条覆盖整个函数的位置区间（`woort_VarLocation`，`src/woort_ir_srcloc.h`；没有类型标签）：停在本函数的任何指令上，值都在那个寄存器的栈槽里。栈槽随用随弃的代码（IRv2 的 SSA 模式，见 [irv2.md](./irv2.md#调试信息里的变量位置)）没有这样一个槽，由上层算出每个停点上值在哪：`woort_IRFunction::m_debug_track` 是留给上层的钩子，栈槽分配与 `MOV` 合并之后调用，往 `woort_IRFunction::m_var_locations` 里追加区间，两端是 LIR 指令下标；发射之后 LIR 把两端换成字节码偏移（算上跳转展开），把栈槽偏移换成运行期的实际偏移（`_woort_IR_fact_offset`：深槽让开临时槽 `-126`/`-127`/`-128` 之后的落位），与 `record_local_var` 的记录一起转移进 PDB。调试器只认区间包含停点的条目；两头都是 0 的条目只有名字（这个变量在整个函数里都没有位置）。
+
 ## 示例代码：递归 Fibonacci
 
 ```c

@@ -35,24 +35,15 @@ typedef struct woort_FunctionBoundary
 
 } woort_FunctionBoundary;
 
-/**
- * @brief Debug information for a local variable, mapping name to stack offset.
+/*
+ * 局部变量的位置区间是 woort_VarLocation（woort_ir_srcloc.h），在 woort_IRCompiler_finish() 里
+ * 从两处收来：调试变量模式登记的变量（woort_IRFunction_record_local_var，整个函数是一个区间）
+ * 和变量位置表（woort_IRFunction::m_var_locations，按名字排序，同名相邻的区间已经合并）。函数不逐条存：
+ * 条目归在 woort_CodeEnv_PDB::m_local_var_debug_info 里以函数的 woort_FunctionBoundary 为键的那一桶里。
  *
- * Resolved during woort_IRCompiler_finish() from the compile-time
- * woort_IRFunction_record_local_var() records. The containing function is
- * not stored per entry: entries are filed into the per-function bucket of
- * woort_CodeEnv_PDB::m_local_var_debug_info, keyed by the function's
- * woort_FunctionBoundary.
- *
- * m_name is never NULL: records with a NULL name (contract violation) or
- * whose name fails to intern are dropped instead of being archived.
+ * m_name 不会是 NULL：名字为 NULL 的条目（违约）或者 intern 失败的条目直接丢弃，不归档。
+ * 停点处一个变量可读，当且仅当桶里有同名、并且区间包含停点的条目（_woort_var_location_holds）。
  */
-typedef struct woort_LocalVarDebugInfo
-{
-    const char* m_name;     /**< @brief Variable name (interned into CodeEnv string pool). Never NULL. */
-    int32_t m_stack_offset; /**< @brief Stack offset of the variable within its function frame. */
-
-} woort_LocalVarDebugInfo;
 
 /**
  * @brief Debug information for a static variable, mapping name to static index.
@@ -93,16 +84,16 @@ typedef struct woort_CodeEnv_PDB
     woort_StringPool m_srcloc_string_pool;
 
     /*
-     * 局部变量调试信息（函数 -> 该函数内的局部变量列表）。
+     * 局部变量的位置区间（函数 -> 该函数里的条目）。
      * key: const woort_FunctionBoundary*，指向 m_function_boundaries 中的
      *      条目。边界表在 set_source_maps() 阶段先于本表填充完成，之后不再
      *      变动，因此 key 指针在 CodeEnv 生命周期内稳定。
-     * value: woort_Vector（woort_LocalVarDebugInfo），该函数的局部变量列表。
-     *      条目与函数的关联仅由 key 承载，条目自身不存函数信息。
+     * value: woort_Vector（woort_VarLocation），该函数的条目：先是调试变量模式
+     *      登记的变量，然后是变量位置表的区间。条目与函数的关联仅由 key 承载。
      * m_name 指针指向 m_srcloc_string_pool 中的字符串。
      * CodeEnv 拥有所有权（含各桶 vector），GC destroy 时释放。
      */
-    woort_HashMap /* const woort_FunctionBoundary* -> woort_Vector(woort_LocalVarDebugInfo) */
+    woort_HashMap /* const woort_FunctionBoundary* -> woort_Vector(woort_VarLocation) */
         m_local_var_debug_info;
 
     /*
@@ -337,16 +328,17 @@ WOORT_NODISCARD
     uint32_t bytecode_offset);
 
 /*
- * 查询指定函数的局部变量调试信息。
+ * 查询指定函数的局部变量位置区间。
  *
  * boundary 必须来自同一 CodeEnv 的 m_function_boundaries
  * （例如 _woort_CodeEnv_find_function_boundary_by_offset 的返回值）。
  *
- * @param out_locals 可选输出：指向该函数局部变量 vector
- *        （woort_LocalVarDebugInfo）的指针。PDB 拥有所有权，调用方只读。
+ * @param out_locals 可选输出：指向该函数条目 vector（woort_VarLocation）的指针。
+ *        PDB 拥有所有权，调用方只读。先是调试变量模式登记的变量，然后是变量位置表的区间
+ *        （按名字排序）；停点处读变量要逐条看区间是否包含停点，不依赖条目的顺序。
  * @return 该函数在调试信息表中有桶（有条目）时返回 true。
  */
 WOORT_NODISCARD bool _woort_CodeEnv_find_local_vars_by_boundary(
     const woort_CodeEnv* env,
     const woort_FunctionBoundary* boundary,
-    /* OPTIONAL */ const woort_Vector/* woort_LocalVarDebugInfo */** out_locals);
+    /* OPTIONAL */ const woort_Vector/* woort_VarLocation */** out_locals);

@@ -94,13 +94,67 @@ WOORT_NODISCARD bool _woort_SourceLocationStack_empty(
 /*
  * 局部变量名 -> IRValue 的编译期记录。
  * finish 阶段解析为栈偏移，转移到 CodeEnv 的 m_pdb.m_local_var_debug_info。
+ * m_type 是值的类型标签（woort_IRv2Type 加一），调试器按它读栈槽里没有装箱的值；0 表示没有类型信息。
  */
 typedef struct woort_LocalVarRecord
 {
     /* OPTIONAL */ const char* m_name;
     /* OPTIONAL */ woort_IRValue* m_ir_value;
+    uint8_t m_type;
 
 } woort_LocalVarRecord;
+
+/* ========== 变量的位置区间 ========== */
+
+/*
+ * 变量的一个位置区间：停在本函数字节码偏移 [m_begin, m_end) 里的指令上时，m_name 的值
+ * 在 m_stack_offset（运行期的 SB 相对偏移：帧很深时，LIR 里 <= -126 的槽已经让开了临时槽，
+ * 见 _woort_IR_fact_offset），或者是常量池的 m_const_index（m_is_constant）。
+ * 偏移相对于函数起点。调试变量模式登记的变量（woort_IRFunction_record_local_var）整个函数是一个区间。
+ * 两头都是 0 的条目只有名字：这个变量在整个函数里都没有位置（被优化掉了），在任何停点上都读不到。
+ *
+ * IRv2 的分析先按 LIR 指令下标给出区间（见 doc/irv2.md 的「调试信息里的变量位置」），
+ * 发射之后由 LIR 把两端换成字节码偏移、把栈槽偏移换成运行期的实际偏移。
+ * m_type 是值的类型标签：woort_IRv2Type 加一，调试器按它读栈槽里没有装箱的整数和浮点数；
+ * 0 表示没有类型信息（LIR 自己的调用方经 record_local_var 登记的变量）。
+ *
+ * m_from_entry 只在 IRv2 的分析到发射之间有意义（其余地方都是 false）：区间的值是调用方填好的参数槽，
+ * 从函数的第一条字节码指令起就在。LIR 的第一条指令之前还有序言和块头的常量加载，
+ * 从它起的区间换成字节码偏移时，带这个标记的从 0 起，不带的从第一条指令起（常量加载之前槽里还没有值）。
+ */
+typedef struct woort_VarLocation
+{
+    /* OPTIONAL */ const char* m_name;
+    int32_t m_stack_offset;
+    uint32_t m_const_index;
+    uint32_t m_begin;
+    uint32_t m_end;
+    bool m_is_constant;
+    uint8_t m_type;
+    bool m_from_entry;
+
+} woort_VarLocation;
+
+/*
+ * 变量位置的跟踪：IRv2 lowering 把它挂到 woort_IRFunction::m_debug_track 上。
+ * 栈槽分配与 MOV 合并（Phase 5）之后，LIR 调用 m_analyze：它按 lowering 记下的注记算出
+ * 函数里的位置区间，两端是 LIR 指令下标，追加进 woort_IRFunction::m_var_locations。
+ * 之后 LIR 在发射时把两端换成字节码偏移，把栈槽偏移换成运行期的实际偏移。
+ */
+typedef struct _woort_IRDebugTrack
+{
+    void (*m_analyze)(void* m_context, woort_IRFunction* f);
+    void* m_context;
+
+} _woort_IRDebugTrack;
+
+/* 区间是否含某个函数内的字节码偏移 */
+WOORT_NODISCARD static inline bool _woort_var_location_holds(
+    const woort_VarLocation* location,
+    uint32_t offset)
+{
+    return location->m_begin <= offset && offset < location->m_end;
+}
 
 /*
  * 静态变量名 -> IRStaticIndex 的编译期记录。

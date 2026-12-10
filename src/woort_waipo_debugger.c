@@ -1,4 +1,5 @@
 #include "woort.h"
+#include "woort_irv2.h"
 #include "woort_waipo_debugger.h"
 #include "woort_vm_debugger_api.h"
 #include "woort_threads.h"
@@ -1168,10 +1169,13 @@ WOORT_NODISCARD static bool _waipo_debugger_meet_breakpoint(
         _woort_VMRuntime_request_accept(
             vm, WOORT_VMRUNTIME_CHECK_REQUEST_DEBUG_TRAP);
 
-    if (trapped_by_request
+    const bool own_breakpoint =
+        trapped_by_request
         || breakdown_by_request
         || _waipo_breakpoint_collection_contains_break_at(
-            &debugger_instance->m_breakpoint_collection, current_ip))
+            &debugger_instance->m_breakpoint_collection, current_ip);
+
+    if (own_breakpoint)
     {
         /* Might be next, return, step or step ir? */
         /* Check, we may need to clear step breakpoint. */
@@ -1342,6 +1346,18 @@ WOORT_NODISCARD static bool _waipo_debugger_meet_breakpoint(
                 breakdown = true;
             }
         }
+    }
+
+    /*
+     * 程序自己要求的陷阱（IR 发射的 TRAP 指令，woort_IRv2_debug_trap）：调试器没有在这里布下断点，
+     * 这条 TRAP 就是代码本身，停在这里。调试器的断点也以 TRAP 的样子出现在代码里，
+     * 所以只有不是自己的断点时才算。
+     */
+    if (!breakdown && !own_breakpoint)
+    {
+        const woort_Bytecode bc = *current_ip;
+        if (WOORT_BYTECODE(OP6, bc) == WOORT_OPCODE_TRAP && WOORT_BYTECODE(M2, bc) == 0)
+            breakdown = true;
     }
 
     return breakdown;
@@ -1554,12 +1570,17 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_switch_trace_frame(
     return true;
 }
 
+/*
+ * 当前帧的信息：CodeEnv、变量位置区间的桶，以及停点在函数内的字节码偏移
+ * （VM 停在那条指令上，它还没有执行）。
+ */
 WOORT_NODISCARD static bool _waipo_debugger_get_locals_from_trace_frame(
     woort_WAIPO_Debugger* debugger,
     woort_WAIPO_Debugger_FrameId frame,
     woort_VMRuntime_TraceCallstack* out_trace,
     woort_CodeEnv** out_cenv /* If trace failed or failed to find codeenv fill with NULL. */,
-    const woort_Vector/* woort_LocalVarDebugInfo */** out_locals)
+    const woort_Vector/* woort_VarLocation */** out_locals,
+    uint32_t* out_ip_offset)
 {
     woort_VMRuntime* const current_vm = woort_WAIPO_Debugger_do_get_current_vm(debugger);
     if (!_woort_WAIPO_trace_to_depth(current_vm, frame, out_trace))
@@ -1594,7 +1615,33 @@ WOORT_NODISCARD static bool _waipo_debugger_get_locals_from_trace_frame(
     }
 
     assert(*out_cenv != NULL);
+
+    /* 位置区间是函数内的偏移 */
+    *out_ip_offset = frame_ip_offset - function_boundary->m_offset_begin;
     return true;
+}
+
+/* 停点上还读得到的局部变量里的第 index 个；变量被优化掉了（值不在任何位置上）就不算 */
+WOORT_NODISCARD static const woort_VarLocation* _waipo_visible_local(
+    const woort_Vector* local_vars,
+    uint32_t ip_offset,
+    size_t index)
+{
+    for (size_t i = 0; i < _woort_vector_size(local_vars); ++i)
+    {
+        const woort_VarLocation* const location =
+            (const woort_VarLocation*)_woort_vector_at(local_vars, i);
+
+        if (!_woort_var_location_holds(location, ip_offset))
+            continue;
+
+        if (index == 0)
+            return location;
+
+        --index;
+    }
+
+    return NULL;
 }
 
 WOORT_NODISCARD size_t woort_WAIPO_Debugger_do_get_local_count(
@@ -1603,8 +1650,9 @@ WOORT_NODISCARD size_t woort_WAIPO_Debugger_do_get_local_count(
     woort_VMRuntime_TraceCallstack trace;
     woort_CodeEnv* cenv;
     const woort_Vector* local_vars;
+    uint32_t ip_offset;
     if (!_waipo_debugger_get_locals_from_trace_frame(
-        debugger, debugger->m_current_frame_depth, &trace, &cenv, &local_vars))
+        debugger, debugger->m_current_frame_depth, &trace, &cenv, &local_vars, &ip_offset))
     {
         /* Failed to find debug info for this frame. */
         return 0;
@@ -1612,18 +1660,41 @@ WOORT_NODISCARD size_t woort_WAIPO_Debugger_do_get_local_count(
 
     (void)trace;
     (void)cenv;
-    return _woort_vector_size(local_vars);
+
+    size_t count = 0;
+    for (size_t i = 0; i < _woort_vector_size(local_vars); ++i)
+    {
+        if (_woort_var_location_holds(
+                (const woort_VarLocation*)_woort_vector_at(local_vars, i), ip_offset))
+            ++count;
+    }
+
+    return count;
 }
 
+/*
+ * 局部变量的值：在栈上的按 SB 偏移读；值是常量池里的常量时不在栈上，
+ * 按 CodeEnv 数据区的下标报（和静态变量是同一种表示）。
+ */
 static void _waipo_debugger_set_local_variable_info(
     woort_WAIPO_Debugger_VariableInfo* info,
-    const woort_LocalVarDebugInfo* local_var_info,
+    const woort_VarLocation* location,
+    woort_CodeEnv* cenv,
     woort_Value* bp_addr)
 {
-    info->m_name = local_var_info->m_name;
+    info->m_name = location->m_name;
+
+    if (location->m_is_constant)
+    {
+        info->m_is_local = false;
+        info->m_location.m_static_constant_index = location->m_const_index;
+        info->m_value = &cenv->m_data_begin[location->m_const_index];
+        return;
+    }
+
     info->m_is_local = true;
-    info->m_location.m_stack_frame_bp_offset = local_var_info->m_stack_offset;
-    info->m_value = &bp_addr[local_var_info->m_stack_offset];
+    info->m_location.m_stack_frame_bp_offset = location->m_stack_offset;
+    info->m_value = &bp_addr[location->m_stack_offset];
 }
 
 static void _waipo_debugger_set_static_variable_info(
@@ -1647,16 +1718,17 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_query_local(
     woort_VMRuntime_TraceCallstack trace;
     woort_CodeEnv* cenv;
     const woort_Vector* local_vars;
+    uint32_t ip_offset;
     if (!_waipo_debugger_get_locals_from_trace_frame(
-        debugger, debugger->m_current_frame_depth, &trace, &cenv, &local_vars))
+        debugger, debugger->m_current_frame_depth, &trace, &cenv, &local_vars, &ip_offset))
     {
         /* Failed to find debug info for this frame. */
         return false;
     }
 
-    (void)cenv;
-    woort_LocalVarDebugInfo* local_var_debug_info;
-    if (!_woort_vector_index(local_vars, index, (void**)&local_var_debug_info))
+    const woort_VarLocation* const location =
+        _waipo_visible_local(local_vars, ip_offset, index);
+    if (location == NULL)
         /* Out of range. */
         return false;
 
@@ -1666,10 +1738,11 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_query_local(
         current_vm->m_stack_end - trace.m_callstack_offset_of_base;
 
     _waipo_debugger_set_local_variable_info(
-        out_local_info, local_var_debug_info, sb_addr);
+        out_local_info, location, cenv, sb_addr);
 
     return true;
 }
+
 WOORT_NODISCARD bool woort_WAIPO_Debugger_do_get_variable_by_name(
     woort_WAIPO_Debugger* debugger,
     const char* name,
@@ -1681,12 +1754,13 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_get_variable_by_name(
     woort_VMRuntime_TraceCallstack trace;
     /* OPTIONAL */ woort_CodeEnv* cenv;
     const woort_Vector* local_vars;
+    uint32_t ip_offset;
     if (_waipo_debugger_get_locals_from_trace_frame(
-        debugger, debugger->m_current_frame_depth, &trace, &cenv, &local_vars))
+        debugger, debugger->m_current_frame_depth, &trace, &cenv, &local_vars, &ip_offset))
     {
         /*
-        Search for local variables.
-        */
+         * Search for local variables.
+         */
 
         woort_VMRuntime* const current_vm = woort_WAIPO_Debugger_do_get_current_vm(debugger);
         woort_Value* const sb_addr =
@@ -1694,14 +1768,15 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_get_variable_by_name(
 
         for (size_t i = 0; i < _woort_vector_size(local_vars); ++i)
         {
-            const woort_LocalVarDebugInfo* info =
-                (const woort_LocalVarDebugInfo*)_woort_vector_at(
-                    (woort_Vector*)local_vars, i);
+            const woort_VarLocation* const location =
+                (const woort_VarLocation*)_woort_vector_at(local_vars, i);
 
-            if (strcmp(info->m_name, name) != 0)
+            /* 这个停点上值已经不在任何位置上的变量不算找到 */
+            if (strcmp(location->m_name, name) != 0 ||
+                !_woort_var_location_holds(location, ip_offset))
                 continue;
 
-            _waipo_debugger_set_local_variable_info(&variable_info, info, sb_addr);
+            _waipo_debugger_set_local_variable_info(&variable_info, location, cenv, sb_addr);
             if (!callback(&variable_info, userdata))
                 return false;
         }
@@ -1732,6 +1807,107 @@ WOORT_NODISCARD bool woort_WAIPO_Debugger_do_get_variable_by_name(
         }
     }
     return true;
+}
+
+WOORT_NODISCARD bool _woort_WAIPO_Debugger_has_local_name(
+    woort_WAIPO_Debugger* debugger,
+    const char* name)
+{
+    woort_VMRuntime_TraceCallstack trace;
+    woort_CodeEnv* cenv;
+    const woort_Vector* local_vars;
+    uint32_t ip_offset;
+    if (!_waipo_debugger_get_locals_from_trace_frame(
+        debugger, debugger->m_current_frame_depth, &trace, &cenv, &local_vars, &ip_offset))
+        return false;
+
+    (void)trace;
+    (void)cenv;
+    (void)ip_offset;
+
+    for (size_t i = 0; i < _woort_vector_size(local_vars); ++i)
+    {
+        if (strcmp(((const woort_VarLocation*)_woort_vector_at(local_vars, i))->m_name, name) == 0)
+            return true;
+    }
+
+    return false;
+}
+
+WOORT_NODISCARD size_t _woort_WAIPO_Debugger_current_const_count(
+    woort_WAIPO_Debugger* debugger)
+{
+    woort_VMRuntime_TraceCallstack trace;
+    woort_CodeEnv* cenv;
+    const woort_Vector* local_vars;
+    uint32_t ip_offset;
+    if (!_waipo_debugger_get_locals_from_trace_frame(
+        debugger, debugger->m_current_frame_depth, &trace, &cenv, &local_vars, &ip_offset))
+        return 0;
+
+    (void)trace;
+    (void)local_vars;
+    (void)ip_offset;
+
+    return _woort_vector_size(&cenv->m_const_records);
+}
+
+WOORT_NODISCARD bool _woort_WAIPO_Debugger_local_scalar_type(
+    woort_WAIPO_Debugger* debugger,
+    const woort_WAIPO_Debugger_VariableInfo* info,
+    woort_BoxValueType* out_type)
+{
+    woort_VMRuntime_TraceCallstack trace;
+    woort_CodeEnv* cenv;
+    const woort_Vector* local_vars;
+    uint32_t ip_offset;
+    if (!_waipo_debugger_get_locals_from_trace_frame(
+            debugger, debugger->m_current_frame_depth, &trace, &cenv, &local_vars, &ip_offset))
+        return false;
+
+    (void)trace;
+    (void)cenv;
+
+    for (size_t i = 0; i < _woort_vector_size(local_vars); ++i)
+    {
+        const woort_VarLocation* const location =
+            (const woort_VarLocation*)_woort_vector_at(local_vars, i);
+
+        /* 就是报出这个 info 的那一条：名字相同、停点在它的区间里、位置相同 */
+        const bool same_place = location->m_is_constant
+            ? !info->m_is_local && location->m_const_index == info->m_location.m_static_constant_index
+            : info->m_is_local && location->m_stack_offset == info->m_location.m_stack_frame_bp_offset;
+
+        if (!same_place ||
+            strcmp(location->m_name, info->m_name) != 0 ||
+            !_woort_var_location_holds(location, ip_offset))
+            continue;
+
+        /* 类型标签是 woort_IRv2Type 加一，0 表示没有类型信息 */
+        switch (location->m_type)
+        {
+        case WOORT_IRv2_TYPE_INT + 1:
+            *out_type = WOORT_BOX_VALUE_TYPE_INT;
+            return true;
+
+        case WOORT_IRv2_TYPE_BOOL + 1:
+            *out_type = WOORT_BOX_VALUE_TYPE_BOOL;
+            return true;
+
+        case WOORT_IRv2_TYPE_NIL + 1:
+            *out_type = WOORT_BOX_VALUE_TYPE_NIL;
+            return true;
+
+        case WOORT_IRv2_TYPE_REAL + 1:
+            *out_type = WOORT_BOX_VALUE_TYPE_REAL;
+            return true;
+
+        default:
+            return false;
+        }
+    }
+
+    return false;
 }
 
 typedef struct _woort_WAIPO_BreakByFileLineContext

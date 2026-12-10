@@ -68,21 +68,6 @@ typedef struct _woort_InsertionEvent
 #define WOORT_UINT24_MAX_VAL  ((1u << 24) - 1)
 #define WOORT_UINT26_MAX_VAL  ((1u << 26) - 1)
 
- /* ========================================================================
-  * 辅助函数：栈偏移转换
-  * ======================================================================== */
-
-  /*
-   * 将虚拟寄存器的栈偏移转为实际偏移。
-   * 对于 <= -126 的偏移，额外偏移 3 以避开临时槽 -126/-127/-128。
-   */
-WOORT_NODISCARD static int32_t _get_fact_offset(int32_t place)
-{
-    if (place <= -126)
-        return place - 3;
-    return place;
-}
-
 /* ========================================================================
  * 辅助函数：字节码发射
  * ======================================================================== */
@@ -116,7 +101,7 @@ WOORT_NODISCARD static bool _load_to_s8(
     assert(temp_slot == -126 || temp_slot == -127 || temp_slot == -128);
     assert(v->m_assigned_stack_offset != WOORT_IRVALUE_STACK_NOT_ASSIGN);
 
-    const int32_t fact = _get_fact_offset(v->m_assigned_stack_offset);
+    const int32_t fact = _woort_IR_fact_offset(v->m_assigned_stack_offset);
 
     if (fact >= INT8_MIN && fact <= INT8_MAX)
     {
@@ -153,7 +138,7 @@ WOORT_NODISCARD static bool _load_to_s16(
     assert(temp_slot == -126 || temp_slot == -127 || temp_slot == -128);
     assert(v->m_assigned_stack_offset != WOORT_IRVALUE_STACK_NOT_ASSIGN);
 
-    const int32_t fact = _get_fact_offset(v->m_assigned_stack_offset);
+    const int32_t fact = _woort_IR_fact_offset(v->m_assigned_stack_offset);
 
     if (fact >= INT16_MIN && fact <= INT16_MAX)
     {
@@ -179,7 +164,7 @@ WOORT_NODISCARD static int8_t _get_store_s8(const woort_IRValue* v, int8_t temp_
     assert(temp_slot == -126 || temp_slot == -127 || temp_slot == -128);
     assert(v->m_assigned_stack_offset != WOORT_IRVALUE_STACK_NOT_ASSIGN);
 
-    const int32_t fact = _get_fact_offset(v->m_assigned_stack_offset);
+    const int32_t fact = _woort_IR_fact_offset(v->m_assigned_stack_offset);
     if (fact >= INT8_MIN && fact <= INT8_MAX)
         return (int8_t)fact;
     return temp_slot;
@@ -193,7 +178,7 @@ WOORT_NODISCARD static int16_t _get_store_s16(const woort_IRValue* v, int8_t tem
     assert(temp_slot == -126 || temp_slot == -127 || temp_slot == -128);
     assert(v->m_assigned_stack_offset != WOORT_IRVALUE_STACK_NOT_ASSIGN);
 
-    const int32_t fact = _get_fact_offset(v->m_assigned_stack_offset);
+    const int32_t fact = _woort_IR_fact_offset(v->m_assigned_stack_offset);
     if (fact >= INT16_MIN && fact <= INT16_MAX)
         return (int16_t)fact;
     return temp_slot;
@@ -210,7 +195,7 @@ WOORT_NODISCARD static bool _apply_store(
 {
     assert(v->m_assigned_stack_offset != WOORT_IRVALUE_STACK_NOT_ASSIGN);
 
-    const int32_t fact = _get_fact_offset(v->m_assigned_stack_offset);
+    const int32_t fact = _woort_IR_fact_offset(v->m_assigned_stack_offset);
 
     if (fact == storage)
         return true;
@@ -239,7 +224,7 @@ WOORT_NODISCARD static bool _emit_const_load(
     int32_t stack_offset,
     uint32_t const_index)
 {
-    const int32_t fact = _get_fact_offset(stack_offset);
+    const int32_t fact = _woort_IR_fact_offset(stack_offset);
 
     if ((fact >= INT8_MIN && fact <= INT8_MAX) && const_index <= WOORT_UINT18_MAX_VAL)
     {
@@ -275,7 +260,7 @@ WOORT_NODISCARD static bool _emit_static_store(
     int32_t stack_offset,
     uint32_t storage_place)
 {
-    const int32_t fact = _get_fact_offset(stack_offset);
+    const int32_t fact = _woort_IR_fact_offset(stack_offset);
 
     if ((fact >= INT8_MIN && fact <= INT8_MAX) && storage_place <= WOORT_UINT18_MAX_VAL)
     {
@@ -312,8 +297,8 @@ WOORT_NODISCARD static bool _emit_static_store(
 
 #define _EMIT_CAST_BODY(blk, op, c, ST_MACRO, LD_MACRO) \
     do { \
-        const int32_t r = _get_fact_offset(op->m_src[0]->m_assigned_stack_offset); \
-        const int32_t w = _get_fact_offset(op->m_dst->m_assigned_stack_offset); \
+        const int32_t r = _woort_IR_fact_offset(op->m_src[0]->m_assigned_stack_offset); \
+        const int32_t w = _woort_IR_fact_offset(op->m_dst->m_assigned_stack_offset); \
         \
         if (r >= INT8_MIN && r <= INT8_MAX && w >= INT16_MIN && w <= INT16_MAX) \
         { \
@@ -372,7 +357,7 @@ WOORT_NODISCARD static bool _emit_static_store(
 #define _EMIT_BINOP_COMMUTATIVE(blk, op, c, OP_MACRO, COP_MACRO) \
     do { \
         (void)(c); \
-        const int32_t wf = _get_fact_offset(op->m_dst->m_assigned_stack_offset); \
+        const int32_t wf = _woort_IR_fact_offset(op->m_dst->m_assigned_stack_offset); \
         if (wf >= INT16_MIN && wf <= INT16_MAX) \
         { \
             /* 裸相等比较依赖逻辑偏移全局不别名：参数/捕获（含重映射后） \
@@ -407,7 +392,7 @@ WOORT_NODISCARD static bool _emit_static_store(
 #define _EMIT_BINOP_NON_COMMUTATIVE(blk, op, c, OP_MACRO, COP_MACRO) \
     do { \
         (void)(c); \
-        const int32_t wf = _get_fact_offset(op->m_dst->m_assigned_stack_offset); \
+        const int32_t wf = _woort_IR_fact_offset(op->m_dst->m_assigned_stack_offset); \
         if (wf >= INT16_MIN && wf <= INT16_MAX) \
         { \
             if (op->m_dst->m_assigned_stack_offset == op->m_src[0]->m_assigned_stack_offset) \
@@ -493,8 +478,8 @@ WOORT_NODISCARD static bool _emit_op(
             return _emit_const_load(blk, op->m_dst->m_assigned_stack_offset, cidx);
         }
 
-        const int32_t src_f = _get_fact_offset(op->m_src[0]->m_assigned_stack_offset);
-        const int32_t dst_f = _get_fact_offset(op->m_dst->m_assigned_stack_offset);
+        const int32_t src_f = _woort_IR_fact_offset(op->m_src[0]->m_assigned_stack_offset);
+        const int32_t dst_f = _woort_IR_fact_offset(op->m_dst->m_assigned_stack_offset);
 
         if (src_f == dst_f)
             return true; /* 同一位置，不需要搬运 */
@@ -1141,7 +1126,7 @@ _handle_call_result:
          *   可用条件: dst == src[1]
          */
         (void)c;
-        const int32_t wf = _get_fact_offset(op->m_dst->m_assigned_stack_offset);
+        const int32_t wf = _woort_IR_fact_offset(op->m_dst->m_assigned_stack_offset);
         if (wf >= INT16_MIN && wf <= INT16_MAX)
         {
             if (op->m_dst->m_assigned_stack_offset == op->m_src[0]->m_assigned_stack_offset)
@@ -1193,7 +1178,7 @@ _handle_call_result:
     case WOORT_IROP_KIND_LNOT:
     {
         (void)c;
-        const int32_t wf = _get_fact_offset(op->m_dst->m_assigned_stack_offset);
+        const int32_t wf = _woort_IR_fact_offset(op->m_dst->m_assigned_stack_offset);
         if (wf >= INT16_MIN && wf <= INT16_MAX &&
             op->m_dst->m_assigned_stack_offset == op->m_src[0]->m_assigned_stack_offset)
         {
@@ -1776,12 +1761,18 @@ _handle_call_result:
  * 单个函数的字节码发射
  * ======================================================================== */
 
+/*
+ * debug_offsets 非空时（函数要出变量位置表）记下每条 LIR 指令发射之前的字节码偏移（相对第一个 block，
+ * 与这里记的源码映射偏移同一坐标系），指令表末尾再多一格：函数结束的位置。不发字节码的指令
+ * （LABEL、EMPTY）等于下一条指令的偏移。
+ */
 WOORT_NODISCARD static bool _emit_function(
     woort_IRFunction* f,
     const woort_IRCompiler* c,
     size_t stack_space,
     woort_Vector* jump_patches,
-    woort_Vector* source_map_entries)
+    woort_Vector* source_map_entries,
+    /* OPTIONAL */ uint32_t* debug_offsets)
 {
     const uint32_t block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
     woort_IROp* instructions = (woort_IROp*)f->m_instructions.m_data;
@@ -1821,6 +1812,9 @@ WOORT_NODISCARD static bool _emit_function(
         {
             woort_IROp* op = &instructions[ii];
 
+            if (debug_offsets != NULL)
+                debug_offsets[ii] = prev_blocks_offset + (uint32_t)_woort_vector_size(&blk->m_bytecodes);
+
             /* 跳过 LABEL 伪指令 */
             if (op->m_op == WOORT_IROP_KIND_LABEL)
             {
@@ -1859,6 +1853,10 @@ WOORT_NODISCARD static bool _emit_function(
 
         prev_blocks_offset += (uint32_t)_woort_vector_size(&blk->m_bytecodes);
     }
+
+    /* 函数结束的位置 */
+    if (debug_offsets != NULL)
+        debug_offsets[_woort_vector_size(&f->m_instructions)] = prev_blocks_offset;
 
     return true;
 }
@@ -2159,64 +2157,73 @@ WOORT_NODISCARD static bool _patch_jumps(
  * Source Map 偏移修正
  * ======================================================================== */
 
- /*
-  * _emit_function 在发射字节码时记录了 source_map_entries，
-  * 但 _patch_jumps 可能插入额外字节码（跳转溢出展开），
-  * 导致已记录的偏移量发生偏差。此函数根据插入事件修正偏移。
-  *
-  * 同时将 PUSHRCHK 的 1 槽偏移计入（若有），使条目偏移
-  * 相对于函数起始位置（f->m_code_offset）而非第一个 block。
-  */
-static void _fixup_source_map_offsets(
-    woort_IRFunction* f,
-    woort_Vector* source_map_entries,
+/*
+ * 把 _emit_function 记下的旧偏移（相对第一个 block）换成跳转展开之后的偏移：加上跳转溢出展开插进来的字节码，
+ * 再加上 PUSHRCHK 占位（若有）与捕获区重定位序言长度（若有），结果相对于函数起始位置（f->m_code_offset）。
+ * 内存不足时返回 false，偏移保持原样。
+ */
+WOORT_NODISCARD static bool _fixup_bytecode_offsets(
+    const woort_IRFunction* f,
+    uint32_t* offsets,
+    size_t count,
     const uint32_t* old_block_sizes,
     const woort_Vector* insertions,
     size_t stack_space)
 {
-    if (_woort_vector_size(source_map_entries) == 0)
-        return;
+    if (count == 0)
+        return true;
 
     const uint32_t block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
+    const uint32_t prologue = (stack_space > 0 ? 1u : 0u) +
+        _woort_captured_relocate_count(f->m_captured_count);
 
-    /*
-     * 计算旧 block 累积大小，用于将旧偏移映射回 (block_index, local_offset)。
-     */
-    uint32_t* cum_old = (uint32_t*)malloc(sizeof(uint32_t) * block_count);
+    if (block_count == 0)
+    {
+        for (size_t k = 0; k < count; ++k)
+            offsets[k] = prologue;
+        return true;
+    }
+
+    /* 各 block 旧大小的累积和：把旧偏移映射回 (block_index, local_offset)；新大小的累积和用来重新累加 */
+    uint32_t* const cum_old = (uint32_t*)malloc(sizeof(uint32_t) * block_count * 2);
     if (cum_old == NULL)
-        return; /* OOM，偏移修正失败不影响正确性，仅映射精度下降 */
+        return false;
+
+    uint32_t* const cum_new = cum_old + block_count;
 
     {
-        uint32_t sum = 0;
+        uint32_t sum_old = 0;
+        uint32_t sum_new = 0;
         for (uint32_t bi = 0; bi < block_count; ++bi)
         {
-            sum += old_block_sizes[bi];
-            cum_old[bi] = sum;
+            const woort_IRBlock* const blk =
+                (const woort_IRBlock*)_woort_vector_at(&f->m_blocks, bi);
+
+            sum_old += old_block_sizes[bi];
+            cum_old[bi] = sum_old;
+            sum_new += (uint32_t)_woort_vector_size(&blk->m_bytecodes);
+            cum_new[bi] = sum_new;
         }
     }
 
-    for (size_t ei = 0; ei < _woort_vector_size(source_map_entries); ++ei)
+    for (size_t k = 0; k < count; ++k)
     {
-        woort_SourceMap_Entry* entry =
-            (woort_SourceMap_Entry*)_woort_vector_at(source_map_entries, ei);
+        const uint32_t old_offset = offsets[k];
 
-        const uint32_t old_offset = entry->m_bytecode_offset;
-
-        /*
-         * 利用旧累积大小找到该条目所属的 block 及其局部偏移。
-         */
-        uint32_t bi = 0;
-        uint32_t prev_cum = 0;
-        for (bi = 0; bi < block_count; ++bi)
+        /* 旧偏移所在的 block：累积和第一个大于它的块；函数末尾落在最后一块 */
+        uint32_t lo = 0;
+        uint32_t hi = block_count;
+        while (lo < hi)
         {
-            if (old_offset < cum_old[bi])
-                break;
-            prev_cum = cum_old[bi];
+            const uint32_t mid = lo + (hi - lo) / 2;
+            if (old_offset < cum_old[mid])
+                hi = mid;
+            else
+                lo = mid + 1;
         }
-        if (bi >= block_count)
-            bi = block_count - 1;
 
-        const uint32_t local_offset = old_offset - prev_cum;
+        const uint32_t bi = lo < block_count ? lo : block_count - 1;
+        const uint32_t local_offset = old_offset - (bi != 0 ? cum_old[bi - 1] : 0);
 
         /*
          * 统计该 block 中在 local_offset 之前发生的插入次数。
@@ -2243,25 +2250,204 @@ static void _fixup_source_map_offsets(
             }
         }
 
-        /*
-         * 使用新的 block 大小重新计算全局偏移。
-         * 新偏移 = 前面所有 block 的新大小之和 + 调整后的局部偏移
-         *         + PUSHRCHK 占位（若有）+ 捕获区重定位序言长度（若有）
-         */
-        uint32_t new_offset = (stack_space > 0 ? 1u : 0u) +
-            _woort_captured_relocate_count(f->m_captured_count);
-        for (uint32_t j = 0; j < bi; ++j)
-        {
-            woort_IRBlock* blk =
-                (woort_IRBlock*)_woort_vector_at(&f->m_blocks, j);
-            new_offset += (uint32_t)_woort_vector_size(&blk->m_bytecodes);
-        }
-        new_offset += local_offset + shift;
-
-        entry->m_bytecode_offset = new_offset;
+        /* 新偏移 = 前面所有 block 的新大小之和 + 调整后的局部偏移 + PUSHRCHK 占位与序言 */
+        offsets[k] = prologue + (bi != 0 ? cum_new[bi - 1] : 0) + local_offset + shift;
     }
 
     free(cum_old);
+    return true;
+}
+
+ /*
+  * _emit_function 在发射字节码时记录了 source_map_entries，
+  * 但 _patch_jumps 可能插入额外字节码（跳转溢出展开），
+  * 导致已记录的偏移量发生偏差。此函数根据插入事件修正偏移。
+  *
+  * 同时将 PUSHRCHK 的 1 槽偏移计入（若有），使条目偏移
+  * 相对于函数起始位置（f->m_code_offset）而非第一个 block。
+ */
+static void _fixup_source_map_offsets(
+    woort_IRFunction* f,
+    woort_Vector* source_map_entries,
+    const uint32_t* old_block_sizes,
+    const woort_Vector* insertions,
+    size_t stack_space)
+{
+    const size_t count = _woort_vector_size(source_map_entries);
+    if (count == 0)
+        return;
+
+    /* 条目的偏移在结构体里不连续：取出来一起修正，再放回去 */
+    uint32_t* offsets = (uint32_t*)malloc(sizeof(uint32_t) * count);
+    if (offsets == NULL)
+        return; /* OOM，偏移修正失败不影响正确性，仅映射精度下降 */
+
+    for (size_t ei = 0; ei < count; ++ei)
+    {
+        const woort_SourceMap_Entry* const entry =
+            (const woort_SourceMap_Entry*)_woort_vector_at(source_map_entries, ei);
+        offsets[ei] = entry->m_bytecode_offset;
+    }
+
+    /* OOM 同上 */
+    (void)_fixup_bytecode_offsets(f, offsets, count, old_block_sizes, insertions, stack_space);
+
+    for (size_t ei = 0; ei < count; ++ei)
+    {
+        woort_SourceMap_Entry* const entry =
+            (woort_SourceMap_Entry*)_woort_vector_at(source_map_entries, ei);
+        entry->m_bytecode_offset = offsets[ei];
+    }
+
+    free(offsets);
+}
+
+/*
+ * 变量位置表（woort_IRFunction::m_var_locations）的两端由 LIR 指令下标换成字节码偏移（相对函数起点），
+ * 栈槽偏移换成运行期的实际偏移。分析是一个块一个块地出区间的，同一个变量在这里被切成好几段：
+ * 接起来的同名同位置的段并成一条，不发字节码的指令（LABEL、EMPTY）夹在中间的也算接上。最后按名字排序。
+ * 只有名字的条目（两头都是 0，整个函数里都没有它的位置）原样留着。
+ * 拿不到偏移（内存不足）时位置表作废：偏移不可靠的区间会让人读错值，宁可不给。
+ */
+WOORT_NODISCARD static int _compare_var_locations(const void* a, const void* b)
+{
+    const woort_VarLocation* const lhs = (const woort_VarLocation*)a;
+    const woort_VarLocation* const rhs = (const woort_VarLocation*)b;
+
+    int order = strcmp(lhs->m_name, rhs->m_name);
+    if (order != 0)
+        return order;
+
+    if (lhs->m_is_constant != rhs->m_is_constant)
+        return lhs->m_is_constant ? -1 : 1;
+
+    const uint32_t lhs_where = lhs->m_is_constant ? lhs->m_const_index : (uint32_t)lhs->m_stack_offset;
+    const uint32_t rhs_where = rhs->m_is_constant ? rhs->m_const_index : (uint32_t)rhs->m_stack_offset;
+    if (lhs_where != rhs_where)
+        return lhs_where < rhs_where ? -1 : 1;
+
+    if (lhs->m_begin != rhs->m_begin)
+        return lhs->m_begin < rhs->m_begin ? -1 : 1;
+
+    return 0;
+}
+
+WOORT_NODISCARD static bool _same_var_location(
+    const woort_VarLocation* lhs,
+    const woort_VarLocation* rhs)
+{
+    return lhs->m_name == rhs->m_name
+        && lhs->m_is_constant == rhs->m_is_constant
+        && lhs->m_const_index == rhs->m_const_index
+        && lhs->m_stack_offset == rhs->m_stack_offset;
+}
+
+static void _resolve_var_locations(
+    woort_IRFunction* f,
+    const uint32_t* debug_offsets,
+    const uint32_t* old_block_sizes,
+    const woort_Vector* insertions,
+    size_t stack_space)
+{
+    const size_t count = _woort_vector_size(&f->m_var_locations);
+    if (count == 0)
+        return;
+
+    uint32_t* offsets = (uint32_t*)malloc(sizeof(uint32_t) * count * 2);
+    if (offsets == NULL)
+    {
+        _woort_vector_clear(&f->m_var_locations);
+        return;
+    }
+
+    for (size_t k = 0; k < count; ++k)
+    {
+        const woort_VarLocation* const location =
+            (const woort_VarLocation*)_woort_vector_at(&f->m_var_locations, k);
+        offsets[k * 2] = debug_offsets[location->m_begin];
+        offsets[k * 2 + 1] = debug_offsets[location->m_end];
+    }
+
+    if (!_fixup_bytecode_offsets(f, offsets, count * 2, old_block_sizes, insertions, stack_space))
+    {
+        _woort_vector_clear(&f->m_var_locations);
+        free(offsets);
+        return;
+    }
+
+    size_t kept = 0;
+
+    for (size_t k = 0; k < count; ++k)
+    {
+        const woort_VarLocation* const source =
+            (const woort_VarLocation*)_woort_vector_at(&f->m_var_locations, k);
+
+        /* 调用方填好的参数槽在序言执行之前就已经在了：这样的区间从函数的第一条指令（序言）起 */
+        const uint32_t begin = source->m_from_entry ? 0 : offsets[k * 2];
+        const uint32_t end = offsets[k * 2 + 1];
+
+        /* 整条挪到前面：名字与位置也要跟着走，不能只写两端 */
+        woort_VarLocation location = *source;
+
+        if (!location.m_is_constant)
+            location.m_stack_offset = _woort_IR_fact_offset(location.m_stack_offset);
+
+        if (location.m_end == 0)
+        {
+            /* 只有名字的条目（整个函数里都没有它的位置）：两头都是 0，照原样留着 */
+            location.m_begin = 0;
+        }
+        else
+        {
+            /* 这一段里没有可停的指令 */
+            if (begin >= end)
+                continue;
+
+            location.m_begin = begin;
+            location.m_end = end;
+        }
+
+        /* 标记只管到这里 */
+        location.m_from_entry = false;
+
+        *(woort_VarLocation*)_woort_vector_at(&f->m_var_locations, kept) = location;
+        ++kept;
+    }
+
+    for (size_t k = _woort_vector_size(&f->m_var_locations); k > kept; --k)
+        (void)_woort_vector_pop_back(&f->m_var_locations);
+
+    free(offsets);
+
+    /* 同名同位置、首尾相接的区间并成一条 */
+    qsort(f->m_var_locations.m_data, kept, sizeof(woort_VarLocation), &_compare_var_locations);
+
+    size_t merged = 0;
+
+    for (size_t k = 0; k < kept; ++k)
+    {
+        const woort_VarLocation* const location =
+            (const woort_VarLocation*)_woort_vector_at(&f->m_var_locations, k);
+
+        if (merged != 0)
+        {
+            woort_VarLocation* const previous =
+                (woort_VarLocation*)_woort_vector_at(&f->m_var_locations, merged - 1);
+
+            if (_same_var_location(previous, location) && previous->m_end >= location->m_begin)
+            {
+                if (location->m_end > previous->m_end)
+                    previous->m_end = location->m_end;
+                continue;
+            }
+        }
+
+        *(woort_VarLocation*)_woort_vector_at(&f->m_var_locations, merged) = *location;
+        ++merged;
+    }
+
+    for (size_t k = _woort_vector_size(&f->m_var_locations); k > merged; --k)
+        (void)_woort_vector_pop_back(&f->m_var_locations);
 }
 
 /* ========================================================================
@@ -2281,13 +2467,23 @@ WOORT_NODISCARD static bool _compile_function(
     if (!_woort_IRFunction_analyze_and_allocate(f, &stack_space))
         return false;
 
+    /* 函数要出变量位置表：发射时记下每条指令的字节码偏移。拿不到就丢掉位置表，不影响正确性 */
+    uint32_t* debug_offsets = NULL;
+    if (f->m_debug_track != NULL)
+        debug_offsets = (uint32_t*)malloc(
+            (_woort_vector_size(&f->m_instructions) + 1) * sizeof(uint32_t));
+
+    if (f->m_debug_track != NULL && debug_offsets == NULL)
+        _woort_vector_clear(&f->m_var_locations);
+
     /* 第 2 步：发射字节码 */
     woort_Vector jump_patches;
     _woort_vector_init(&jump_patches, sizeof(JumpPatch));
 
-    if (!_emit_function(f, c, stack_space, &jump_patches, source_map_entries))
+    if (!_emit_function(f, c, stack_space, &jump_patches, source_map_entries, debug_offsets))
     {
         _woort_vector_deinit(&jump_patches);
+        free(debug_offsets);
         return false;
     }
 
@@ -2300,6 +2496,7 @@ WOORT_NODISCARD static bool _compile_function(
     if (old_block_sizes == NULL)
     {
         _woort_vector_deinit(&jump_patches);
+        free(debug_offsets);
         return false;
     }
     for (uint32_t bi = 0; bi < block_count; ++bi)
@@ -2316,6 +2513,7 @@ WOORT_NODISCARD static bool _compile_function(
     {
         _woort_vector_deinit(&insertions);
         free(old_block_sizes);
+        free(debug_offsets);
         _woort_vector_deinit(&jump_patches);
         return false;
     }
@@ -2331,6 +2529,11 @@ WOORT_NODISCARD static bool _compile_function(
      */
     _fixup_source_map_offsets(f, source_map_entries, old_block_sizes, &insertions, stack_space);
 
+    /* 变量位置表的两端由 LIR 指令下标换成字节码偏移，同样算上跳转展开与 PUSHRCHK */
+    if (debug_offsets != NULL)
+        _resolve_var_locations(f, debug_offsets, old_block_sizes, &insertions, stack_space);
+
+    free(debug_offsets);
     _woort_vector_deinit(&insertions);
     free(old_block_sizes);
 
@@ -2348,7 +2551,7 @@ WOORT_NODISCARD static bool _compile_function(
          * stack_space 已含全部临时槽相关余量（统一由分析阶段
          * _phase3_stack_allocation 计入，此处直接使用，不再重复判断）：
          * - captured_count + max_slots 越过 -126 边界时 +3（深槽经
-         *   _get_fact_offset 平移后的落位余量）；
+         *   _woort_IR_fact_offset 平移后的落位余量）；
          * - captured_count >= 127 时捕获区重定位尾接区（reserve >= 3，
          *   见下方序言发射）；
          * - param_count >= 126 时 a8 临时槽窗口 -126..-128 的帧底预留。
@@ -2476,10 +2679,11 @@ void woort_IRFunction_set_name(
     f->m_name = name;
 }
 
-void woort_IRFunction_record_local_var(
+void _woort_IRFunction_record_local_var(
     woort_IRFunction* f,
     const char* name,
-    woort_IRValue* v)
+    woort_IRValue* v,
+    uint8_t type)
 {
     assert(f != NULL);
     assert(name != NULL);
@@ -2490,8 +2694,17 @@ void woort_IRFunction_record_local_var(
     woort_LocalVarRecord record;
     record.m_name = name;
     record.m_ir_value = v;
+    record.m_type = type;
 
     (void)_woort_vector_push_back(&f->m_local_var_records, 1, &record);
+}
+
+void woort_IRFunction_record_local_var(
+    woort_IRFunction* f,
+    const char* name,
+    woort_IRValue* v)
+{
+    _woort_IRFunction_record_local_var(f, name, v, 0);
 }
 
 WOORT_NODISCARD woort_IRConstantIndex woort_IRCompiler_add_constant(woort_IRCompiler* c)

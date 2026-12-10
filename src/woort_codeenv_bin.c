@@ -18,11 +18,11 @@
  * 二进制序列化 / 反序列化
  * ========================================================================
  *
- *  整体字节布局（version 9；格式与 v8 一致，字节码指令集有更新）：
+ *  整体字节布局（version 10；与 v9 的差别只在局部变量的条目，见 lv_count 一段）：
  *
  *    header (32 字节)
  *      u32 magic           0x54524f57 ("WORT")
- *      u32 version         8
+ *      u32 version         10
  *      u64 code_size       字节码字数（woort_Bytecode 个数）
  *      u64 data_count      m_data_begin 总槽位
  *      u64 const_count     常量池槽位数（前 const_count 个）
@@ -62,11 +62,15 @@
  *    per entry:
  *      u32 bytecode_offset / u32 original_opcode
  *
- *    u64 lv_count          局部变量调试信息条目数
+ *    u64 lv_count          局部变量的位置区间条目数
  *    per entry:
  *      u32 name_off / u32 name_len
- *      u32 fb_index / u32 stack_offset
- *                          （fb_index：所属函数在函数边界表中的下标）
+ *      u32 fb_index        所属函数在函数边界表中的下标
+ *      u32 begin / u32 end 停点落在 [begin, end) 里时（函数内的字节码偏移）变量在 location 上；
+ *                          两头都是 0 的条目只有名字（变量在整个函数里都没有位置）
+ *      u32 location        栈槽的 SB 偏移；flags 的最高位为 1 时是常量池的下标（值不在栈上）
+ *      u8  flags           最高位：值是常量；低 7 位：类型标签（woort_IRv2Type 加一），没有类型信息为 0
+ *                          v9 的条目没有区间，相当于 [0, 函数长度)；v9 及更早的文件不再接受
  *
  *    u64 sv_count          静态变量调试信息条目数
  *    per entry:
@@ -80,7 +84,7 @@
   * 二进制格式版本号与魔数。
   */
 #define WOORT_CODEENV_BINARY_MAGIC   0x54524f57u  /* "WORT" */
-#define WOORT_CODEENV_BINARY_VERSION 9u
+#define WOORT_CODEENV_BINARY_VERSION 10u
 
   /* 字符串引用的 NULL 哨兵。序列化时写入此 offset 表示"无字符串"。 */
 #define WOORT_STRREF_NULL UINT32_MAX
@@ -557,7 +561,7 @@ WOORT_NODISCARD static bool _strpool_collect_key_cb(const void* key, void* value
     return true;  /* 继续遍历；失败由 m_ok 在调用方检查 */
 }
 
-/* 收集局部变量调试信息名称到字符串池（collect 阶段，逐函数桶遍历）。 */
+/* 收集局部变量位置区间的名称到字符串池（collect 阶段，逐函数桶遍历）。 */
 WOORT_NODISCARD static bool _strpool_collect_local_var_names_cb(
     const void* key, void* value, void* user_data)
 {
@@ -567,9 +571,8 @@ WOORT_NODISCARD static bool _strpool_collect_local_var_names_cb(
 
     for (size_t i = 0; i < _woort_vector_size(bucket); ++i)
     {
-        const woort_LocalVarDebugInfo* info =
-            (const woort_LocalVarDebugInfo*)_woort_vector_at(
-                (woort_Vector*)bucket, i);
+        const woort_VarLocation* info =
+            (const woort_VarLocation*)_woort_vector_at(bucket, i);
         *ctx->m_ok = *ctx->m_ok
             && _bin_strpool_insert(ctx->m_sp, info->m_name, strlen(info->m_name), NULL);
     }
@@ -591,7 +594,7 @@ WOORT_NODISCARD static bool _local_var_count_cb(const void* key, void* value, vo
     return true;
 }
 
-/* 写入单个函数桶内的局部变量调试信息条目（emit 阶段）。 */
+/* 写入单个函数桶内的局部变量位置区间（emit 阶段）。 */
 struct WriteLocalVarCtx {
     CodeEnvBinStrPool* m_sp;
     BinWriter* m_w;
@@ -612,9 +615,8 @@ WOORT_NODISCARD static bool _write_local_var_cb(const void* key, void* value, vo
 
     for (size_t i = 0; *ctx->m_ok && i < _woort_vector_size(bucket); ++i)
     {
-        const woort_LocalVarDebugInfo* info =
-            (const woort_LocalVarDebugInfo*)_woort_vector_at(
-                (woort_Vector*)bucket, i);
+        const woort_VarLocation* info =
+            (const woort_VarLocation*)_woort_vector_at(bucket, i);
 
         uint32_t name_off, name_len = (uint32_t)strlen(info->m_name);
         *ctx->m_ok = *ctx->m_ok
@@ -622,7 +624,15 @@ WOORT_NODISCARD static bool _write_local_var_cb(const void* key, void* value, vo
         *ctx->m_ok = *ctx->m_ok && _bin_write_u32(ctx->m_w, name_off);
         *ctx->m_ok = *ctx->m_ok && _bin_write_u32(ctx->m_w, name_len);
         *ctx->m_ok = *ctx->m_ok && _bin_write_u32(ctx->m_w, fb_index);
-        *ctx->m_ok = *ctx->m_ok && _bin_write_u32(ctx->m_w, (uint32_t)info->m_stack_offset);
+        *ctx->m_ok = *ctx->m_ok && _bin_write_u32(ctx->m_w, info->m_begin);
+        *ctx->m_ok = *ctx->m_ok && _bin_write_u32(ctx->m_w, info->m_end);
+
+        /* 位置：栈槽的 SB 偏移，或者常量池的下标 */
+        *ctx->m_ok = *ctx->m_ok && _bin_write_u32(ctx->m_w,
+            info->m_is_constant ? info->m_const_index : (uint32_t)info->m_stack_offset);
+
+        *ctx->m_ok = *ctx->m_ok && _bin_write_u8(ctx->m_w,
+            (uint8_t)((info->m_is_constant ? 0x80u : 0u) | (info->m_type & 0x7Fu)));
     }
 
     return true;  /* 继续遍历；失败由 m_ok 在调用方检查 */
@@ -1869,7 +1879,7 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
     }
 
     /*
-     * 读取局部变量调试信息。
+     * 读取局部变量的位置区间。
      */
     {
         uint64_t lv_count;
@@ -1880,17 +1890,28 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
         }
         for (uint64_t li = 0; li < lv_count; ++li)
         {
-            woort_LocalVarDebugInfo info;
+            woort_VarLocation info;
             uint32_t fb_index;
+            uint32_t location;
+            uint8_t flags;
             bool oom = false;
             if (!_restore_read_str_ref(&r, &str_tracker, strpool_data, &info.m_name, &oom)
                 || !_bin_read_u32(&r, &fb_index)
-                || !_bin_read_u32(&r, (uint32_t*)&info.m_stack_offset))
+                || !_bin_read_u32(&r, &info.m_begin)
+                || !_bin_read_u32(&r, &info.m_end)
+                || !_bin_read_u32(&r, &location)
+                || !_bin_read_u8(&r, &flags))
             {
                 result = oom ? WOORT_CODEENV_RESTORE_FAIL_ALLOC
                     : WOORT_CODEENV_RESTORE_FAIL_TRUNCATED_DATA;
                 goto _restore_fail;
             }
+
+            /* 最高位：值在常量池里；低 7 位：类型标签（woort_IRv2Type 加一，0 表示没有类型信息） */
+            info.m_is_constant = (flags & 0x80u) != 0;
+            info.m_type = (uint8_t)(flags & 0x7Fu);
+            info.m_stack_offset = info.m_is_constant ? 0 : (int32_t)location;
+            info.m_const_index = info.m_is_constant ? location : 0;
 
             /*
              * fb_index 是所属函数在边界表中的下标（边界表先于本段恢复完成），
@@ -1904,6 +1925,13 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
             const woort_FunctionBoundary* boundary =
                 (const woort_FunctionBoundary*)_woort_vector_at(
                     &cenv->m_function_boundaries, fb_index);
+
+            /* 区间必须落在函数里 */
+            if (info.m_begin > info.m_end || info.m_end > boundary->m_code_length)
+            {
+                result = WOORT_CODEENV_RESTORE_FAIL_INVALID_OFFSET;
+                goto _restore_fail;
+            }
 
             /*
              * NULL 哨兵仅见于旧版产物中的无名条目：丢弃该条目，不入桶。
@@ -1931,7 +1959,7 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
                 goto _restore_fail;
             }
             if (emplace_result == WOORT_HASHMAP_RESULT_OK)
-                _woort_vector_init(bucket, sizeof(woort_LocalVarDebugInfo));
+                _woort_vector_init(bucket, sizeof(woort_VarLocation));
 
             if (!_woort_vector_push_back(bucket, 1, &info))
             {

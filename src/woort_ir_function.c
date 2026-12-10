@@ -220,6 +220,10 @@ void _woort_IRFunction_init(
 
     /* 局部变量记录 */
     _woort_vector_init(&f->m_local_var_records, sizeof(woort_LocalVarRecord));
+
+    /* 变量的位置区间 */
+    _woort_vector_init(&f->m_var_locations, sizeof(woort_VarLocation));
+    f->m_debug_track = NULL;
 }
 
 void _woort_IRFunction_deinit(woort_IRFunction* f)
@@ -243,6 +247,9 @@ void _woort_IRFunction_deinit(woort_IRFunction* f)
 
     /* 局部变量记录 */
     _woort_vector_deinit(&f->m_local_var_records);
+
+    /* 变量的位置区间 */
+    _woort_vector_deinit(&f->m_var_locations);
 }
 
 /* ========================================================================
@@ -404,6 +411,19 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRValue* woort_IRFunction_fetch_const
     return v;
 }
 
+/*
+ * LIR 值的栈槽偏移（woort_IRValue::m_assigned_stack_offset）换成运行期的实际偏移（SB 相对）。
+ * 有些字节码指令的栈槽操作数只有 8 位，放不下的值经固定的临时槽 -126/-127/-128 中转；
+ * 所以 <= -126 的槽在运行期整体再往下 3 格，把这三格让出来（捕获区的重映射见下）。
+ * 调试信息里记的也是实际偏移。
+ */
+WOORT_NODISCARD int32_t _woort_IR_fact_offset(int32_t place)
+{
+    if (place <= -126)
+        return place - 3;
+    return place;
+}
+
 /* ===================================================================
  * 捕获区临时槽窗口重定位（超长捕获闭包支持）
  *
@@ -415,7 +435,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRValue* woort_IRFunction_fetch_const
  *      后向跳转不会重新执行）把它们从窗口搬运到窗口下方的尾接区域；
  *      引用它们的 IRValue 偏移重映射到新位置。
  *   2. 窗口之下的捕获值（idx >= 129）：物理位置即 -idx（已在窗口之下，
- *      不会被临时槽触碰），但其逻辑偏移需补偿 _get_fact_offset 的
+ *      不会被临时槽触碰），但其逻辑偏移需补偿 _woort_IR_fact_offset 的
  *      -3 平移（存储 -(idx-3)，fact 后恰为 -idx）。
  *   3. 未越界的捕获（idx <= 125）保持不变。
  *
@@ -466,7 +486,7 @@ static void _remap_captured_window(const woort_IRFunction* f)
         if (idx <= 128)
         {
             /* 窗口内：序言搬运到尾接区域。逻辑偏移回退 +3 使
-             * _get_fact_offset 平移后落在尾接槽上。 */
+             * _woort_IR_fact_offset 平移后落在尾接槽上。 */
             const int32_t j = idx - 126;
             v->m_assigned_stack_offset = tail_base - j + 3;
         }
@@ -479,7 +499,7 @@ static void _remap_captured_window(const woort_IRFunction* f)
         /*
          * 不变量（修改任一侧公式前先读这里）：
          * 1. 重映射后的逻辑偏移必须 <= -126 —— 补偿值只有经过
-         *    _get_fact_offset 的 -3 平移才能落回预期物理槽位；
+         *    _woort_IR_fact_offset 的 -3 平移才能落回预期物理槽位；
          * 2. 重映射后的逻辑偏移必须保持 > -captured_count。vreg 槽的
          *    逻辑偏移为 -slot-captured_count（slot >= 0），恒
          *    <= -captured_count，因此两者绝不相等 —— 发射层用裸相等
@@ -1149,7 +1169,7 @@ WOORT_NODISCARD static bool _phase3b_const_optimization(const woort_IRFunction* 
  * NOTE: No need to reserve for captured, them will be expand in call.
  *
  * 栈槽的逻辑偏移为 -slot-captured_count，发射层会把 <= -126 的逻辑偏移
- * 再偏移 -3 以避开临时槽 -126/-127/-128（见 _get_fact_offset）；逻辑偏移
+ * 再偏移 -3 以避开临时槽 -126/-127/-128（见 _woort_IR_fact_offset）；逻辑偏移
  * -126/-127/-128 没有任何槽对应。当捕获区与局部槽合计越过该边界
  * （captured_count + max_slots > 125）时，必须额外预留 3 个槽，否则最深的
  * 栈槽会写到帧（rt_sp）之外。out_stack_space 已包含该余量，发射层直接使用。
@@ -2785,6 +2805,10 @@ WOORT_NODISCARD bool _woort_IRFunction_analyze_and_allocate(
 
     /* Phase 5: 只被一条 MOV 消费的结果直接写进 MOV 的目的地（不改栈槽分配，只改写入目标） */
     _phase5_fold_result_moves(f);
+
+    /* 栈槽与写入目标都定了：按 lowering 记下的注记算变量的位置表（只读，不改指令） */
+    if (f->m_debug_track != NULL)
+        f->m_debug_track->m_analyze(f->m_debug_track->m_context, f);
 
     return true;
 }

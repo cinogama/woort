@@ -621,10 +621,30 @@ WOORT_NODISCARD static bool _emit_set(
     }
 }
 
-WOORT_NODISCARD static bool _emit_def(
+WOORT_NODISCARD static bool _emit_def_inner(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     /* OPTIONAL */ woort_IRValue* into);
+
+/*
+ * 发射一条产生结果的指令，返回它写的 LIR 值。
+ * 这个函数要出变量位置表时，给表记一笔：刚发射的这一段里哪条指令写进了目的地（见 woort_irv2_debugloc.c）。
+ */
+WOORT_NODISCARD static bool _emit_def(
+    _woort_IRv2LowerFunc* L,
+    const woort_IRv2Op* op,
+    /* OPTIONAL */ woort_IRValue* into)
+{
+    if (L->m_debug == NULL)
+        return _emit_def_inner(L, op, into);
+
+    const size_t begin = _woort_vector_size(&L->m_lir->m_instructions);
+    if (!_emit_def_inner(L, op, into))
+        return false;
+
+    _woort_IRv2_debug_def(L, op, into, begin);
+    return true;
+}
 
 WOORT_NODISCARD static bool _can_reuse_lir(const woort_IRv2Value* v)
 {
@@ -894,7 +914,19 @@ WOORT_NODISCARD static bool _write_item(
         if (!_emit_def(L, def, slot))
             return false;
 
-        return !box || woort_IR_BOXDYN(lf, slot, _t8(type), slot);
+        if (!box)
+        {
+            /* 槽里的原值留给消费指令读 */
+            _woort_IRv2_debug_sunk_use(L, val);
+            return true;
+        }
+
+        if (!woort_IR_BOXDYN(lf, slot, _t8(type), slot))
+            return false;
+
+        /* 就地装箱之后槽里是装箱的值，原值到这条指令为止 */
+        _woort_IRv2_debug_use(L, val);
+        return true;
     }
 
     const woort_IRValue* const src = _woort_IRv2_lir(L, val);
@@ -1095,6 +1127,7 @@ WOORT_NODISCARD static bool _emit_consumer(
     const woort_IRv2OpKind kind = op->m_kind;
     const size_t outer_base = L->m_item_base;
     const size_t outer_next = L->m_item_next;
+    const size_t sunk_base = L->m_debug != NULL ? _woort_vector_size(&L->m_debug->m_sunk_uses) : 0;
     bool ok = false;
 
     do
@@ -1182,6 +1215,10 @@ WOORT_NODISCARD static bool _emit_consumer(
             break;
         }
         }
+
+        /* 消费指令读了窗口槽里的下沉值 */
+        if (ok)
+            _woort_IRv2_debug_consumer(L, sunk_base);
     } while (0);
 
     /* 这一段值列表用完了；外层消费者还要用它自己的那一段 */
@@ -1241,15 +1278,16 @@ WOORT_NODISCARD static bool _collect_edge(
         assert((src->m_flags & WOORT_IRV2_VALUE_DIRECT) == 0 ||
             (src->m_flags & WOORT_IRV2_VALUE_HAS_LIR) != 0);
 
-        /* 已经在参数的寄存器里 */
+        /* 已经在参数的寄存器里：这条搬运省掉了，实参到块尾还会不会被读看块参数（_woort_IRv2_debug_edge_use） */
         if (src->m_kind != WOORT_IRv2_VALUE_CONST &&
             (src->m_kind != WOORT_IRv2_VALUE_RESULT || (src->m_flags & WOORT_IRV2_VALUE_HAS_LIR) != 0) &&
             _woort_IRv2_lir(L, src) == dst)
         {
+            _woort_IRv2_debug_edge_use(L, src, param);
             continue;
         }
 
-        /* 前驱提前到分支之前的搬运，本块里已经做过 */
+        /* 前驱提前到分支之前的搬运，本块里已经做过：那条 MOV 真读了实参，这里不用再记 */
         if (_woort_IRv2_hoisted(L, param, src))
             continue;
 
@@ -1297,9 +1335,14 @@ WOORT_NODISCARD static bool _emit_copies(
         /* 已经在参数的寄存器里 */
         copy->m_done = copy->m_from == _woort_IRv2_lir(L, copy->m_param);
         if (copy->m_done)
+        {
             copy->m_from = NULL;
+            _woort_IRv2_debug_edge_use(L, copy->m_src, copy->m_param);
+        }
         else
+        {
             ++remaining;
+        }
     }
 
     while (remaining != 0)
@@ -1445,7 +1488,7 @@ WOORT_NODISCARD static bool _emit_once(
  * 一条指令的发射
  * ======================================================================== */
 
-WOORT_NODISCARD static bool _emit_def(
+WOORT_NODISCARD static bool _emit_def_inner(
     _woort_IRv2LowerFunc* L,
     const woort_IRv2Op* op,
     /* OPTIONAL */ woort_IRValue* into)
@@ -2241,6 +2284,13 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
         if (!_woort_IRv2_run_slots(L, WOORT_IRV2_STAGE_BLOCK_PLAN))
             break;
 
+        /*
+         * 变量位置表：这个块在 LIR 指令表里从哪里起。要在绑定标签之前记：
+         * 标签本身占一个 LIR 指令下标，LIR 的块从标签那条指令开始。
+         */
+        if (L->m_debug != NULL)
+            _woort_IRv2_debug_block_begin(L, b->m_index);
+
         if (b->m_lir_label != NULL && !woort_IR_bind(L->m_lir, b->m_lir_label))
             break;
 
@@ -2250,7 +2300,19 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
             /* 调试变量模式：读取位置在这条指令之前的变量读取先读出来 */
             emitted = _emit_snapshots(L, (uint32_t)i);
 
-            if (!emitted || L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL)
+            if (!emitted)
+                continue;
+
+            /* 写变量不产生代码：变量位置表要知道从这里起变量的值是多少（woort_irv2_debugloc.c） */
+            if (L->m_debug != NULL && L->m_op_state[i] == WOORT_IRV2_OP_STATE_DEAD)
+            {
+                const woort_IRv2Op* const op = (const woort_IRv2Op*)_woort_vector_at(&b->m_ops, i);
+
+                if (op->m_kind == WOORT_IRV2_OP_STORE_VAR)
+                    _woort_IRv2_debug_store(L, (const woort_IRv2Variable*)op->m_aux, op->m_a);
+            }
+
+            if (L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL)
                 continue;
 
             const woort_IRv2Op* const op = (const woort_IRv2Op*)_woort_vector_at(&b->m_ops, i);
@@ -2275,6 +2337,10 @@ WOORT_NODISCARD bool _woort_IRv2_emit_block(
 
         if (!emitted || !_emit_snapshots(L, (uint32_t)count) || !_emit_terminator(L, b))
             break;
+
+        /* 变量位置表：省掉的边上搬运读的实参，记在这个块的最后一条指令上 */
+        if (L->m_debug != NULL)
+            _woort_IRv2_debug_block_end(L);
 
         ok = _set_srcloc(L, WOORT_SRCLOC_INVALID_INDEX);
     } while (0);

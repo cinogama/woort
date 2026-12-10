@@ -897,7 +897,7 @@ WOORT_NODISCARD static bool _create_homes(_woort_IRv2LowerFunc* L)
             return false;
 
         if (v->m_name != NULL)
-            woort_IRFunction_record_local_var(L->m_lir, v->m_name, v->m_home);
+            _woort_IRFunction_record_local_var(L->m_lir, v->m_name, v->m_home, (uint8_t)v->m_type + 1);
     }
 
     return true;
@@ -910,7 +910,7 @@ WOORT_NODISCARD static bool _create_homes(_woort_IRv2LowerFunc* L)
 /*
  * 取了名字的参数与捕获值登记进调试信息，任何模式下都做：它们住在调用方填好的槽里，
  * 函数里没有指令写这些槽，调试器从函数的第一条指令起就能按名字读到，登记也不多出指令。
- * 放不下帧窗口、由序言搬走的捕获值不登记：序言执行之前那个槽里还没有值。
+ * 槽里是没有装箱的值，登记时带上类型。放不下帧窗口、由序言搬走的捕获值不登记：序言执行之前那个槽里还没有值。
  */
 static void _record_input_names(const _woort_IRv2LowerFunc* L)
 {
@@ -918,7 +918,8 @@ static void _record_input_names(const _woort_IRv2LowerFunc* L)
 
     for (uint32_t i = 0; i < f->m_param_count; ++i)
     {
-        const char* const name = f->m_param_values[i]->m_debug_name;
+        const woort_IRv2Value* const param = f->m_param_values[i];
+        const char* const name = param->m_debug_name;
 
         if (name == NULL)
             continue;
@@ -928,7 +929,7 @@ static void _record_input_names(const _woort_IRv2LowerFunc* L)
 
         /* 取不到寄存器是内存不足：调试信息缺失不影响正确性 */
         if (slot != NULL)
-            woort_IRFunction_record_local_var(L->m_lir, name, slot);
+            _woort_IRFunction_record_local_var(L->m_lir, name, slot, (uint8_t)param->m_type + 1);
     }
 
     /* 被搬走的是下标 126 起的几个，见 _woort_captured_relocate_count */
@@ -936,7 +937,8 @@ static void _record_input_names(const _woort_IRv2LowerFunc* L)
 
     for (uint32_t i = 0; i < f->m_captured_count; ++i)
     {
-        const char* const name = f->m_capture_values[i]->m_debug_name;
+        const woort_IRv2Value* const capture = f->m_capture_values[i];
+        const char* const name = capture->m_debug_name;
 
         if (name == NULL || (i >= 126 && i < 126 + relocated))
             continue;
@@ -945,7 +947,7 @@ static void _record_input_names(const _woort_IRv2LowerFunc* L)
             woort_IRFunction_get_captured(L->m_lir, i);
 
         if (slot != NULL)
-            woort_IRFunction_record_local_var(L->m_lir, name, slot);
+            _woort_IRFunction_record_local_var(L->m_lir, name, slot, (uint8_t)capture->m_type + 1);
     }
 }
 
@@ -1368,6 +1370,10 @@ WOORT_NODISCARD static bool _lower_function(_woort_IRv2LowerFunc* L)
                 break;
         }
 
+        /* 变量位置表的注记：块入口各变量的值到这时才定下来 */
+        if (!_woort_IRv2_debug_prepare(L))
+            break;
+
         _plan_window(L);
         emitted_all = true;
 
@@ -1410,6 +1416,10 @@ WOORT_NODISCARD static bool _lower_function(_woort_IRv2LowerFunc* L)
         }
 
         ok = emitted_all;
+
+        /* 注记记全了才交给 LIR：finish 的最后一步在最终代码上算位置表（woort_irv2_debugloc.c） */
+        if (ok && L->m_debug != NULL && !L->m_debug->m_failed)
+            L->m_lir->m_debug_track = &L->m_debug->m_track;
     } while (0);
 
     if (L->m_infos != NULL)
@@ -1459,7 +1469,16 @@ WOORT_NODISCARD static bool _lower_all(woort_IRv2Compiler* c)
 
             _record_input_names(&L);
 
-            ok = _lower_function(&L);
+            /* 变量位置表：有具名的变量、或者有带调试名的块参数的函数才记注记 */
+            if (_woort_IRv2_debug_wanted(f))
+            {
+                L.m_debug = _woort_IRv2_debug_create(f);
+                f->m_debug = L.m_debug;
+                ok = L.m_debug != NULL;
+            }
+
+            if (ok)
+                ok = _lower_function(&L);
         }
 
         _woort_vector_deinit(&L.m_copies);

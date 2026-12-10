@@ -163,6 +163,9 @@ typedef struct _woort_IRv2CondPlan
 
 } _woort_IRv2CondPlan;
 
+/* 变量位置表的注记，定义在后面 */
+struct _woort_IRv2DebugInfo;
+
 typedef struct _woort_IRv2LowerFunc
 {
     woort_IRv2Compiler* m_compiler;
@@ -269,7 +272,156 @@ typedef struct _woort_IRv2LowerFunc
     uint32_t m_slots;
     bool m_changed;
 
+    /* OPTIONAL: 这个函数要出变量位置表时的注记，见下面 _woort_IRv2DebugInfo */
+    struct _woort_IRv2DebugInfo* m_debug;
+
 } _woort_IRv2LowerFunc;
+
+/* ========== 调试信息里的变量位置（woort_irv2_debugloc.c） ========== */
+
+/*
+ * lowering 留给变量位置表的注记。m_index 是 LIR 指令的下标：停在那条指令上（它还没执行）时注记已经生效。
+ */
+typedef enum _woort_IRv2DebugEventKind
+{
+    WOORT_IRV2_DEBUG_EVENT_STORE,   /* 从这里起变量 m_variable 的值是 m_value */
+    WOORT_IRV2_DEBUG_EVENT_ALIAS,   /* COPY 的结果 m_result_value 与来源 m_value 共享内容 */
+    /*
+     * 这条指令读 m_value，读的时候没有经过它自己的寄存器。
+     * m_result_value 不为 NULL 的是块尾省掉的边上搬运：m_value 是实参，m_result_value 是它填的块参数；
+     * 块参数在它自己的块里不再被读到时，这条读不算数（最终代码里可能有指令被删掉了）
+     */
+    WOORT_IRV2_DEBUG_EVENT_USE,
+
+} _woort_IRv2DebugEventKind;
+
+typedef struct _woort_IRv2DebugEvent
+{
+    /* OPTIONAL: 不是 STORE */ const woort_IRv2Variable* m_variable;
+    /* OPTIONAL: STORE、USE 的值，ALIAS 的来源 */ const woort_IRv2Value* m_value;
+    /* OPTIONAL: ALIAS 的结果，块尾省掉的边上搬运所填的块参数 */ const woort_IRv2Value* m_result_value;
+    uint32_t m_index;
+    _woort_IRv2DebugEventKind m_kind;
+
+} _woort_IRv2DebugEvent;
+
+/*
+ * 变量位置表的注记（见 doc/irv2.md 的「调试信息里的变量位置」）。
+ * SSA 模式下函数里有具名的变量，或者有带调试名的块参数（直接自尾调用被消除之后的参数）时才建，
+ * 发射的时候记。记的时候内存不足就置 m_failed，这个函数不出位置表：调试信息缺失不影响正确性。
+ * 要留到 LIR 的 finish 里 Phase 5 之后：分析在最终代码上做，所以挂在 m_track 上等 LIR 来调；
+ * 用完就没有用了，跟 IRv2 函数一起释放。
+ *
+ * 以上的函数都不改 L，只写 L->m_debug 指的注记。
+ */
+typedef struct _woort_IRv2DebugInfo
+{
+    bool m_failed;
+
+    /* 注记所属的 IRv2 函数 */
+    const woort_IRv2Function* m_function;
+
+    /* 每条 LIR 指令定义的值，平行于 LIR 的指令表，没有定义的为 NULL；按需增长 */
+    /* OPTIONAL */ const woort_IRv2Value** m_defs;
+    size_t m_def_capacity;
+
+    /* 每个块发射之前 LIR 的指令条数，按块的 m_index；没有发射的块（不可达）为 UINT32_MAX */
+    /* OPTIONAL */ uint32_t* m_block_begin;
+
+    /* 块入口处各具名变量的值：块数 × 具名变量数。以变量提升按需算出的格子为种子，其余由入边上的值补齐 */
+    /* OPTIONAL */ const woort_IRv2Value** m_var_in;
+
+    /* 被削减的块参数 -> 替代它的值（写变量指令的操作数不再被改写，会指到被削减的参数上） */
+    woort_HashMap /* const woort_IRv2Value* -> const woort_IRv2Value* */ m_replaced;
+
+    /* 具名变量在函数变量表里的下标 */
+    woort_Vector /* uint32_t */ m_named_vars;
+
+    /* 带调试名的块参数：在它所在的块入口取得名字上的值 */
+    woort_Vector /* const woort_IRv2Value* */ m_named_params;
+
+    /* 注记，按发射顺序，下标不减 */
+    woort_Vector /* _woort_IRv2DebugEvent */ m_events;
+
+    /* 块末尾的读：省掉的边上搬运的实参与它填的块参数，成对；块发射完记在最后一条指令上 */
+    woort_Vector /* const woort_IRv2Value* */ m_edge_uses;
+
+    /* 消费指令读的下沉值，消费指令发射完记在它上面 */
+    woort_Vector /* const woort_IRv2Value* */ m_sunk_uses;
+
+    /* 挂在 LIR 函数上 */
+    _woort_IRDebugTrack m_track;
+
+} _woort_IRv2DebugInfo;
+
+/* 这个函数要不要出变量位置表：SSA 模式下有具名的变量，或者有带调试名的块参数 */
+WOORT_NODISCARD bool _woort_IRv2_debug_wanted(const woort_IRv2Function* f);
+
+/* 建 f 的注记；NULL 表示内存不足 */
+WOORT_NODISCARD /* OPTIONAL */ _woort_IRv2DebugInfo* _woort_IRv2_debug_create(const woort_IRv2Function* f);
+
+void _woort_IRv2_debug_destroy(_woort_IRv2DebugInfo* debug);
+
+/*
+ * 块入口处各具名变量的值与各块在 LIR 指令表里的起点，发射之前抄一份。
+ * 变量提升只在有读取的地方按需算块入口的值，没算过的格子这里按各条入边上的值补：
+ * 各条边带来的是同一个值就是它，否则这个块入口没有单一的值。返回 false 表示内存不足。
+ */
+WOORT_NODISCARD bool _woort_IRv2_debug_prepare(const _woort_IRv2LowerFunc* L);
+
+/* 参数削减去掉了块参数 param：读它的地方改读 replacement（没有替代时为 NULL）。只记下来，不改指令 */
+void _woort_IRv2_debug_replaced(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Value* param,
+    /* OPTIONAL */ const woort_IRv2Value* replacement);
+
+/* 块 b（可达）开始发射：记下此时 LIR 的指令条数 */
+void _woort_IRv2_debug_block_begin(const _woort_IRv2LowerFunc* L, uint32_t block);
+
+/*
+ * 发射了一条指令（[begin, 现在的指令条数) 这一段）之后调用：结果由这段里的哪条 LIR 指令写进目的地
+ * （最后一条写它的）。目的地是 into（下沉的槽、直接写时块参数的寄存器），没有给的时候是结果自己的寄存器。
+ * 没有指令写它时，这条指令是 COPY 或者表示上免费的 CAST，结果与来源共享寄存器。op 没有结果时什么都不记。
+ */
+void _woort_IRv2_debug_def(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Op* op,
+    /* OPTIONAL */ const woort_IRValue* into,
+    size_t begin);
+
+/* 写变量不产生代码：从下一条 LIR 指令起 variable 的值是 value */
+void _woort_IRv2_debug_store(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Variable* variable,
+    const woort_IRv2Value* value);
+
+/* 刚发射的这条指令读 value，读的时候没有经过它自己的寄存器 */
+void _woort_IRv2_debug_use(const _woort_IRv2LowerFunc* L, const woort_IRv2Value* value);
+
+/*
+ * 块末尾读 value：实参 value 已经在块参数 param 的寄存器里，边上那条「param := value」省掉了。
+ * 这是不是真读，要看 param 在它自己的块里还会不会被读（发射的时候不知道，后面的优化还会删代码），
+ * 分析的时候按 param 的活性决定这条读算不算数。块发射完时记在最后一条指令上。
+ */
+void _woort_IRv2_debug_edge_use(
+    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2Value* value,
+    const woort_IRv2Value* param);
+
+/* 块发射完：把块末尾的读记下来 */
+void _woort_IRv2_debug_block_end(const _woort_IRv2LowerFunc* L);
+
+/* 消费指令的值列表里有一个下沉的值：消费指令读它，消费指令发射完时记在消费指令上 */
+void _woort_IRv2_debug_sunk_use(const _woort_IRv2LowerFunc* L, const woort_IRv2Value* value);
+
+/*
+ * 消费指令发射完：把它读的下沉值记下来。记的是 m_sunk_uses 里从 base 起的那一段
+ * （base 是这个消费者发射之前的条数）；排在前面的属于外层的消费者，留给外层记在它的消费指令上。
+ */
+void _woort_IRv2_debug_consumer(const _woort_IRv2LowerFunc* L, size_t base);
+
+/* LIR 在栈槽分配与 MOV 合并之后调用（经 _woort_IRDebugTrack）：算出位置区间，追加到 f->m_var_locations */
+void _woort_IRv2_debugloc_analyze(void* context, woort_IRFunction* f);
 
 /* 块对应的 lowering 信息 */
 WOORT_NODISCARD _woort_IRv2BlockInfo* _woort_IRv2_info(

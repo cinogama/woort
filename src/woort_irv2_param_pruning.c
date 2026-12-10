@@ -112,6 +112,10 @@ static void _remove_promoted_param(
         }
     }
 
+    /* 变量位置表：写变量指令的操作数没有跟着改写，会一直指着这个参数；记下谁替代了它 */
+    if (L->m_debug != NULL)
+        _woort_IRv2_debug_replaced(L, param, replacement);
+
     (void)_woort_vector_erase_at(&b->m_params, k);
     for (size_t j = k; j < _woort_vector_size(&b->m_params); ++j)
         (*(woort_IRv2Value* const*)_woort_vector_at(&b->m_params, j))->m_index = (uint32_t)j;

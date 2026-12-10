@@ -3833,8 +3833,14 @@ _label_continue_execution:
                 if (_woort_VMRuntime_request_check(vm, WOORT_VMRUNTIME_CHECK_REQUEST_TERMINATE))
                     WOORT_VM_CHECKPOINT();
 
+                /*
+                 * 调试器的断点在这里换回原指令执行。IR 直接发射的 TRAP 没有原指令可换，取回来的仍是 TRAP
+                 * （重新分派还是落回这里）：停过了就跳过它，不然同一条指令会一次又一次地停下来。
+                 */
                 c = woort_CodeEnv_raw_trap(rt_env, rt_ip);
-                goto _label_vm_dispatch_reentry_for_debug_trap;
+                if ((uint8_t)(c >> 24) != WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_TRAP, 0))
+                    goto _label_vm_dispatch_reentry_for_debug_trap;
+                break;
             }
             /* 没有调试器，但是陷入了 TRAP 指令，通知 CodeEnv 清空 Trap：
              * 断点的占位已经换回原指令，重新取指执行它；IR 直接发射的 TRAP 没有原指令可换，跳过它 */

@@ -2959,14 +2959,16 @@ WOORT_NODISCARD WOORT_LIB_API woort_DebuggerAttachResult woort_WAIPO_Debugger_at
 /**
  * @brief Where a variable's value slot lives.
  *
- * Which member applies depends on VariableInfo.m_is_local: frame locals use
- * the stack offset, CodeEnv statics use the data-area index.
+ * Which member applies depends on VariableInfo.m_is_local: frame locals
+ * living on the stack use the stack offset; slots in the CodeEnv data area
+ * (statics, and locals whose current value is a constant) use the data-area
+ * index.
  */
 typedef union woort_WAIPO_Debugger_VariableLocation
 {
     /** @brief Local: stack slot offset relative to the owning frame's base pointer. */
     int32_t         m_stack_frame_bp_offset;
-    /** @brief Static: index into the CodeEnv data area (m_data_begin: constants first, then statics). */
+    /** @brief Index into the CodeEnv data area (m_data_begin: constants first, then statics). */
     uint32_t        m_static_constant_index;
 
 }woort_WAIPO_Debugger_VariableLocation;
@@ -2977,14 +2979,18 @@ typedef union woort_WAIPO_Debugger_VariableLocation
  * Filled by woort_WAIPO_Debugger_do_query_local() and
  * woort_WAIPO_Debugger_do_get_variable_by_name().  m_value points at the
  * live value slot, in the stopped VM's stack (local) or in the CodeEnv's
- * data area (static), and stays valid only while the debugger keeps the VM
- * stopped (see the do_ series note).
+ * data area (static, or a local whose value is a constant), and stays valid
+ * only while the debugger keeps the VM stopped (see the do_ series note).
+ *
+ * A local is reported only where its location covers the stop point: the
+ * optimizer reuses stack slots, so a variable whose value is not stored
+ * anywhere at the stop point (optimized out there) is not enumerated.
  */
 typedef struct woort_WAIPO_Debugger_VariableInfo
 {
     /** @brief Variable name. */
     const char*     m_name;
-    /** @brief true for a frame local, false for a CodeEnv static. */
+    /** @brief true for a frame local living on the stack, false for a slot in the CodeEnv data area. */
     bool            m_is_local;
     /** @brief Where the value slot is stored (member selection depends on m_is_local). */
     woort_WAIPO_Debugger_VariableLocation
@@ -3107,7 +3113,11 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_WAIPO_Debugger_do_switch_trace_frame(
     /* OPTIONAL */ woort_VMRuntime_TraceCallstack* out_tracestack);
 
 /**
- * @brief Get the number of local variables visible in the selected frame.
+ * @brief Get the number of local variables readable in the selected frame.
+ *
+ * A local counts only when its value is stored somewhere at the stop point;
+ * one that the optimizer has no location for there is left out (see
+ * woort_WAIPO_Debugger_VariableInfo).
  *
  * @note do_ series: only valid during a debugger-response callback.
  *
@@ -3137,9 +3147,11 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_WAIPO_Debugger_do_query_local(
 /**
  * @brief Find variables by name in the selected frame.
  *
- * Searches the selected frame's locals, then the CodeEnv's static variables;
- * a name may match more than once and every match is reported through
- * @p callback, which stops the enumeration by returning false.
+ * Searches the selected frame's locals readable at the stop point, then the
+ * CodeEnv's static variables; a name may match more than once and every
+ * match is reported through @p callback, which stops the enumeration by
+ * returning false.  A local of that name that has no location at the stop
+ * point (optimized out there) is not reported.
  *
  * @note do_ series: only valid during a debugger-response callback.
  *

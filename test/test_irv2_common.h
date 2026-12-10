@@ -84,6 +84,12 @@ typedef void (*Fill)(woort_CodeEnv* cenv);
 /* 入口跑完之后（VM 还在）做的额外检查 */
 typedef void (*After)(woort_CodeEnv* cenv);
 
+/* finish 之后把 CodeEnv 换成别的：接管传给它的那个，返回要运行的那个（g_refit 设置了才调用） */
+typedef woort_CodeEnv* (*Refit)(woort_CodeEnv* cenv);
+
+/* OPTIONAL: 设置之后每个程序 finish 之后都经过它（例如存档再读回来，见 test_irv2.c） */
+static Refit g_refit;
+
 /*
  * 建程序、finish、跑入口。expected 不为 NULL 时入口返回一个向量，
  * 逐个元素与它比较（都是装箱的整数）。返回是否真的生成了 JIT 代码（jit 为假时恒为假）。
@@ -112,6 +118,9 @@ static int _run_program(
     }
     else
     {
+        if (g_refit != NULL)
+            cenv = g_refit(cenv);
+
         if (fill != NULL)
             fill(cenv);
 

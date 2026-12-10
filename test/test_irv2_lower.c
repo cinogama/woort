@@ -21,6 +21,8 @@
  *                  不把前面的写并走，槽里始终是变量当前的值
  *   5b. names   —— 取了调试名的参数与捕获值：登记的是调用方填好的槽，SSA 模式与调试变量模式下
  *                  相同、不多出指令；尾递归消除后的参数与被序言搬走的捕获值不登记
+ *   5c. locations —— SSA 模式下的变量位置表：区间在函数里、排好并合并，栈上的位置是有人写的槽，
+ *                  没有人读的值没有区间；取名不多出指令
  *   6. ssa exit —— 出 SSA：循环体与三层循环的循环体里没有搬运，新值就地写进循环体参数的寄存器；
  *                  fannkuch 的两种形状：手写的 fk，与 woolang 生成的 fk2（回边隔着两个空块，fk2 还要运行）；
  *                  CAS 的结果是参数的新值时，desired 就在那个寄存器里的不直接写（回边搬一次），expected 在的照旧直接写
@@ -2943,6 +2945,268 @@ static void _check_debug_wide(void)
     _run_both("debug wide", &_build_debug_wide, NULL, NULL, expected, 1);
 }
 
+/* ========== 5c. 调试信息里的变量位置 ========== */
+
+static bool g_loc_named;   /* 变量取不取名 */
+
+/*
+ * main() { acc = 0; i = 0; dead = G; k = 7;
+ *          while (i < 10) { acc += i; ++i; }
+ *          return [acc, i, k]; }
+ * G 是一个全局槽，读出来的不是常量。dead 写了之后再没有人读：它的值不产生代码，没有它的区间，
+ * 表里只留一条只有名字的空区间；acc、i 的初值与 k 的值是常量，在常量池里。
+ */
+static void _build_locations(woort_IRv2Compiler* c)
+{
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    woort_IRv2Global* const slot = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, NULL);
+    if (main == NULL || slot == NULL)
+        return;
+
+    woort_IRv2Variable* const acc = _variable(main, g_loc_named ? "acc" : NULL);
+    woort_IRv2Variable* const i = _variable(main, g_loc_named ? "i" : NULL);
+    woort_IRv2Variable* const dead = _variable(main, g_loc_named ? "dead" : NULL);
+    woort_IRv2Variable* const k = _variable(main, g_loc_named ? "k" : NULL);
+
+    _store(e, acc, _int(c, 0));
+    _store(e, i, _int(c, 0));
+    _store(e, dead, woort_IRv2_load(e, slot));
+    _store(e, k, _int(c, 7));
+
+    woort_IRv2Block* const loop = _block(main);
+    woort_IRv2Block* const body = _block(main);
+    woort_IRv2Block* const exit_block = _block(main);
+
+    (void)woort_IRv2_br(e, loop, NULL, 0);
+    (void)woort_IRv2_cond_br(loop, _less(loop, _load(loop, i), _int(c, 10)),
+        body, NULL, 0, exit_block, NULL, 0);
+
+    _store(body, acc, _add2(body, _load(body, acc), _load(body, i)));
+    _store(body, i, _add2(body, _load(body, i), _int(c, 1)));
+    (void)woort_IRv2_br(body, loop, NULL, 0);
+
+    const woort_IRv2Value* const results[3] = {
+        _load(exit_block, acc), _load(exit_block, i), _load(exit_block, k)
+    };
+    (void)woort_IRv2_ret(exit_block, woort_IRv2_mk_vec(exit_block, results, 3));
+}
+
+/* 表里 name 在函数内偏移 at 上可读的区间数 */
+static size_t _holds_count(const woort_Vector* table, const char* name, uint32_t at)
+{
+    size_t count = 0;
+
+    for (size_t j = 0; j < _woort_vector_size(table); ++j)
+    {
+        const woort_VarLocation* const location =
+            (const woort_VarLocation*)_woort_vector_at(table, j);
+
+        if (strcmp(location->m_name, name) == 0 && _woort_var_location_holds(location, at))
+            ++count;
+    }
+
+    return count;
+}
+
+/*
+ * main 的变量位置表。不取名时没有表；取名时：
+ *   - 区间都在函数里，按名字、起点排好；同名同位置的相邻区间已经并成一条；
+ *   - 类型标签是变量的 IRv2 类型加一；
+ *   - 栈上的位置是函数里有指令写的槽；
+ *   - 返回值读 acc、i、k 的指令上它们可读；
+ *   - dead 的值没有人读：只留一条只有名字的空区间，哪个偏移上都读不到；
+ *   - CodeEnv 里那份与函数的表条数相同。
+ */
+static void _check_location_table(const Module* m, bool named)
+{
+    const Fn* const main = _decoded(m, "main");
+    if (main == NULL)
+    {
+        _fail("main not decoded");
+        return;
+    }
+
+    const woort_IRFunction* const lir = main->m_function->m_lir;
+    const woort_Vector* const table = &lir->m_var_locations;
+
+    const woort_FunctionBoundary* const boundary =
+        _woort_CodeEnv_find_function_boundary_by_offset(m->m_cenv, (uint32_t)lir->m_code_offset);
+
+    /* OPTIONAL */ const woort_Vector* in_cenv = NULL;
+
+    const bool found = boundary != NULL &&
+        _woort_CodeEnv_find_local_vars_by_boundary(m->m_cenv, boundary, &in_cenv);
+
+    if (!named)
+    {
+        if (_woort_vector_size(table) != 0)
+            _fail("locations(unnamed): %u ranges, expected 0", (unsigned)_woort_vector_size(table));
+
+        if (found)
+            _fail("locations(unnamed): the CodeEnv holds %u ranges, expected none",
+                (unsigned)_woort_vector_size(in_cenv));
+
+        return;
+    }
+
+    if (!found)
+        _fail("locations(main): the CodeEnv has no variable locations for the function");
+    else if (_woort_vector_size(in_cenv) != _woort_vector_size(table))
+        _fail("locations(main): the CodeEnv holds %u ranges, the function has %u",
+            (unsigned)_woort_vector_size(in_cenv), (unsigned)_woort_vector_size(table));
+
+    static const char* const names[4] = { "acc", "i", "k", "dead" };
+    size_t dead_entries = 0;
+
+    for (size_t j = 0; j < _woort_vector_size(table); ++j)
+    {
+        const woort_VarLocation* const location =
+            (const woort_VarLocation*)_woort_vector_at(table, j);
+
+        char what[64];
+        (void)snprintf(what, sizeof(what), "locations(main) [%u] \"%s\" [%u, %u)",
+            (unsigned)j, location->m_name, location->m_begin, location->m_end);
+
+        _trace("%s: %s %d", what, location->m_is_constant ? "const" : "[SB",
+            location->m_is_constant ? (int)location->m_const_index : (int)location->m_stack_offset);
+
+        bool known = false;
+        for (size_t n = 0; n < 4; ++n)
+            known = known || strcmp(location->m_name, names[n]) == 0;
+
+        if (!known)
+        {
+            _fail("%s: not a variable of main", what);
+            continue;
+        }
+
+        if (location->m_end > lir->m_code_length)
+            _fail("%s: the range leaves the function (%u)", what, (unsigned)lir->m_code_length);
+
+        if (location->m_type != WOORT_IRv2_TYPE_INT + 1)
+            _fail("%s: type tag %u, expected INT + 1", what, (unsigned)location->m_type);
+
+        if (j != 0)
+        {
+            const woort_VarLocation* const previous =
+                (const woort_VarLocation*)_woort_vector_at(table, j - 1);
+
+            const int order = strcmp(previous->m_name, location->m_name);
+            if (order > 0 || (order == 0 && previous->m_begin > location->m_begin))
+                _fail("%s: out of order (the previous is \"%s\" [%u, %u))", what,
+                    previous->m_name, previous->m_begin, previous->m_end);
+
+            /* 同名同位置、首尾相接的两条已经并成一条 */
+            if (order == 0 && previous->m_is_constant == location->m_is_constant &&
+                previous->m_stack_offset == location->m_stack_offset &&
+                previous->m_const_index == location->m_const_index &&
+                previous->m_end >= location->m_begin)
+            {
+                _fail("%s: touches the previous one in the same place, expected one range", what);
+            }
+        }
+
+        if (strcmp(location->m_name, "dead") == 0)
+        {
+            /* 只有名字：两头都是 0 */
+            ++dead_entries;
+
+            if (location->m_begin != 0 || location->m_end != 0)
+                _fail("%s: \"dead\" is never read, expected a name-only range [0, 0)", what);
+
+            continue;
+        }
+
+        if (location->m_begin >= location->m_end)
+            _fail("%s: empty range", what);
+
+        if (location->m_is_constant)
+            continue;
+
+        /* 栈上的位置是函数里有指令写的槽 */
+        bool written = false;
+        for (size_t n = 0; n < main->m_count && !written; ++n)
+        {
+            int32_t dst = 0;
+            written = _dst_offset(&main->m_ins[n], &dst) && dst == location->m_stack_offset;
+        }
+
+        if (!written)
+            _fail("%s: no instruction writes [SB %d]", what, location->m_stack_offset);
+    }
+
+    /* 返回值读 acc、i（装箱）与 k（构造向量）的指令上它们可读 */
+    size_t boxed = 0;
+    for (size_t n = 0; n < main->m_count; ++n)
+    {
+        const Ins* const ins = &main->m_ins[n];
+        const char* name = NULL;
+
+        if (_is_mnemonic(ins, "BOXDYN"))
+            name = boxed++ == 0 ? "acc" : "i";
+        else if (n + 2 == main->m_count)
+            name = "k";
+
+        if (name == NULL)
+            continue;
+
+        const uint32_t at = ins->m_offset - (uint32_t)lir->m_code_offset;
+
+        if (_holds_count(table, name, at) != 1)
+            _fail("locations(main): \"%s\" is readable %u times at %u, expected once",
+                name, (unsigned)_holds_count(table, name, at), at);
+    }
+
+    if (_holds_count(table, "dead", 0) != 0 || _holds_count(table, "dead", (uint32_t)lir->m_code_length) != 0)
+        _fail("locations(main): \"dead\" is never read, but has a range");
+
+    if (dead_entries != 1)
+        _fail("locations(main): \"dead\" has %u entries, expected one name-only range",
+            (unsigned)dead_entries);
+}
+
+/*
+ * 变量位置表：SSA 模式下变量提升成值，栈槽随用随弃，位置表记下每个具名变量在哪些停点上值放在哪里。
+ * 取名不多出一条指令；取了名的程序照常算出同一个结果。
+ */
+static void _check_locations(void)
+{
+    g_run_tag = "locations";
+    const int failures_before = g_failures;
+
+    g_loc_named = false;
+
+    Module plain;
+    _compile(&_build_locations, &plain);
+
+    const Fn* const plain_main = _decoded(&plain, "main");
+    _check_location_table(&plain, false);
+
+    g_loc_named = true;
+
+    Module named;
+    _compile(&_build_locations, &named);
+
+    _simulate_all(&named);
+    _check_location_table(&named, true);
+
+    /* 取名不多出指令：两个函数的指令逐条相同 */
+    const Fn* const named_main = _decoded(&named, "main");
+
+    if (plain_main == NULL || named_main == NULL || !_same_code(named_main, plain_main))
+        _fail("locations: naming the variables changes the code of main");
+
+    _dispose(&named);
+    _dispose(&plain);
+
+    _report("locations", failures_before, 0);
+
+    static const long long expected[3] = { 45, 10, 7 };
+
+    _run_both("locations", &_build_locations, NULL, NULL, expected, 3);
+}
+
 /* ========== 7. 出 SSA ========== */
 
 /*
@@ -3919,6 +4183,7 @@ int main(int argc, char** argv)
     _check_debug_names();
     _check_debug_tail();
     _check_debug_wide();
+    _check_locations();
     _check_ssa_exit();
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);

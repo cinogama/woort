@@ -9,12 +9,18 @@
  * 发射方一样先左操作数后右操作数，and / or 也不短路（IRv2 的两个操作数都会算）。
  * 宽度特意越过了操作数窗口（参数、向量元素、捕获最多 40 个），参数、向量元素、捕获里还会嵌套调用。
  *
- * 每个程序按四种方式发射：用 IRv2 的变量、调试模式下的变量、手工维护的块参数（所有变量在每条边上
+ * 每个程序按五种方式发射：用 IRv2 的变量、调试模式下的变量、手工维护的块参数（所有变量在每条边上
  * 都作为块参数传递）、把库函数全部内联进调用方（库函数标注为强制内联，其余与用变量的方式相同；
  * 调用图无环，硬门禁里只剩变参、捕获与膨胀保护会留下调用）。内联挡位在 Debug 构建下默认是 0，
  * 强制内联在任何挡位下都生效，所以这种方式在两种构建下都在跑内联器与内联之后的化简。
  * 变量和块参数的取值都由取余约束在 ±10^6 之内，乘法的上界在生成时核算，
  * 所以整数运算不会溢出，除数只会是非零常量：两边求值都不依赖未定义的行为。
+ *
+ * 第五种方式取了名的变量查的是调试信息里的变量位置表（doc/irv2.md 的「调试信息里的变量位置」）：
+ * 变量都取了名，每条语句之后放一个陷阱，参考求值在每条语句之后记下这一帧各个 INT 变量的值，
+ * 挂着调试器运行，每停一次调试器按名字读当前函数的 INT 变量：读得到的必须与同一个停点上的参考值相同
+ * （没有人再读的值读不到，不算）。这一种方式不内联：内联会把被调方的语句搬进调用方，停点所在的函数
+ * 就对不上了。
  *
  * 固定跑 IRV2_RANDOM_SEEDS 个种子（默认 200 个）；设置 IRV2_RANDOM_SEED 可以只跑一个种子并打印程序，
  * IRV2_RANDOM_TRACE 逐个打印种子。出现不一致时先把它缩小（删语句、把表达式换成常量，最多试
@@ -29,6 +35,7 @@
 #include "test_irv2_common.h"
 
 #include "woort_setting.h"
+#include "woort_vm.h" /* 当前指令：停点所在的函数 */
 
 #include <inttypes.h>
 
@@ -571,7 +578,51 @@ static void _gen_loop(Func* f, int depth, int loop_depth, int64_t* bounds, uint3
     s->m_expr = cond;
 
     s->m_inner = f->m_stmt_count;
-    _gen_block(f, depth + 1, loop_depth + 1, bounds, counters);
+
+    /*
+     * 第二轮起，循环体开头各个闭包变量是上一轮体尾的状态。体里换成别的函数的闭包变量，在换之前不能经它调用：
+     * 上一轮已经换成了别的函数，参数个数对不上（创建语句自己的捕获表达式里调它也一样）。
+     * 体先生成一遍，找出这样的变量，退回去带着「开头不能调」重新生成；重新生成的体里又冒出别的，再来一遍。
+     * 随机数也退回去：没有这样的变量时，生成的程序与只生成一遍时相同。
+     */
+    uint32_t switched = 0;
+    for (;;)
+    {
+        const uint64_t random = g_random;
+        const int32_t expr_count = f->m_expr_count;
+        const int32_t stmt_count = f->m_stmt_count;
+        const int32_t arg_count = f->m_arg_count;
+        int64_t body_bounds[MAX_VARS];
+        ClosureState start;
+
+        memcpy(body_bounds, bounds, sizeof(body_bounds));
+        _save_closures(f, &start);
+
+        for (int32_t k = 0; k < MAX_CLOSURES; ++k)
+            f->m_closure_ok[k] = start.m_ok[k] && (switched & (1u << k)) == 0;
+
+        _gen_block(f, depth + 1, loop_depth + 1, bounds, counters);
+
+        uint32_t found = 0;
+        for (int32_t i = s->m_inner; i < f->m_stmt_count; ++i)
+        {
+            const Stmt* const t = &f->m_stmts[i];
+
+            if (t->m_kind == ST_CLOSURE && start.m_ok[t->m_var] && start.m_function[t->m_var] != t->m_index)
+                found |= 1u << t->m_var;
+        }
+
+        if ((found & ~switched) == 0)
+            break;
+
+        switched |= found;
+
+        g_random = random;
+        f->m_expr_count = expr_count;
+        f->m_stmt_count = stmt_count;
+        f->m_arg_count = arg_count;
+        memcpy(bounds, body_bounds, sizeof(body_bounds));
+    }
 
     /* 循环可能一轮都不跑：之后的状态是「进循环之前」与「跑过循环体」的合流 */
     {
@@ -749,7 +800,10 @@ static void _gen_statement(Func* f, int depth, int loop_depth, int64_t* bounds, 
         return;
     }
 
-    /* 闭包。捕获里可以调用别的闭包，但不能是这个正在创建的闭包自己 */
+    /*
+     * 闭包。捕获里可以调用别的闭包，也可以是这个闭包变量里原来的闭包（先求值捕获，后替换旧闭包）；
+     * 循环体里换成别的函数的情形见 _gen_loop
+     */
     s->m_kind = ST_CLOSURE;
     s->m_var = (int32_t)_below((uint32_t)f->m_closure_count);
     s->m_index = g_program.m_funcs[f->m_capturing[_below((uint32_t)f->m_capturing_count)]].m_index;
@@ -909,11 +963,10 @@ static void _generate(Program* p)
         for (int32_t k = 0; k < MAX_VARS; ++k)
             bounds[k] = P;
 
-        _gen_entry(f);
-
         if (i == p->m_count - 1)
         {
-            /* 入口函数最先给全局槽置初值；库函数只会从入口被调到，读到的都是写过的值 */
+            /* 入口函数最先给全局槽置初值，排在入口的初始化语句之前：创建闭包的参数里就会调用
+             * 库函数，它们只会从入口被调到，读到的必须都是写过的值 */
             for (int32_t k = 0; k < p->m_global_count; ++k)
             {
                 const int32_t stmt = _new_stmt(f);
@@ -925,6 +978,8 @@ static void _generate(Program* p)
                 f->m_stmts[stmt].m_expr = _gen_const(f, p->m_global_init[k]);
             }
         }
+
+        _gen_entry(f);
 
         f->m_body = f->m_stmt_count;
         _gen_block(f, 0, 0, bounds, 0);
@@ -961,6 +1016,60 @@ typedef struct Frame
 
 /* 循环没有在兜底的轮数内结束：生成器出了问题，这个种子作废 */
 static bool g_runaway;
+
+/*
+ * 参考求值在每条语句之后记下的一帧（locations 方式）：哪个函数、各个 INT 变量当时的值。
+ * 发射方在每条语句之后放一个陷阱，第 n 个停点上读到的变量必须与第 n 帧相同。
+ */
+typedef struct Snapshot
+{
+    int32_t m_function;
+    int64_t m_vars[MAX_VARS];
+
+} Snapshot;
+
+static Snapshot* g_snapshots;
+static size_t g_snapshot_count;
+static size_t g_snapshot_capacity;
+static bool g_record;   /* 参考求值现在记不记 */
+
+/* 调试器这一遍运行里的情况 */
+static size_t g_loc_stops;     /* 停了几次 */
+static size_t g_loc_reads;     /* 按名字读了多少次 */
+static size_t g_loc_readable;  /* 其中读得到的 */
+static bool g_loc_broken;      /* 已经记过失败：后面的停点不再逐个核对 */
+static bool g_loc_got;         /* do_get_variable_by_name 找到了 */
+static long long g_loc_value;  /* 读到的值 */
+
+static size_t g_loc_total_stops;
+static size_t g_loc_total_reads;
+static size_t g_loc_total_readable;
+
+static void _snap(const Func* f, const Frame* frame)
+{
+    if (!g_record)
+        return;
+
+    if (g_snapshot_count == g_snapshot_capacity)
+    {
+        const size_t capacity = g_snapshot_capacity != 0 ? g_snapshot_capacity * 2 : 1024;
+        Snapshot* const grown = (Snapshot*)realloc(g_snapshots, capacity * sizeof(Snapshot));
+
+        /* 内存不够就不再记：停点比记下的多，运行时会被查出来 */
+        if (grown == NULL)
+        {
+            g_record = false;
+            return;
+        }
+
+        g_snapshots = grown;
+        g_snapshot_capacity = capacity;
+    }
+
+    Snapshot* const snapshot = &g_snapshots[g_snapshot_count++];
+    snapshot->m_function = f->m_index;
+    memcpy(snapshot->m_vars, frame->m_vars, sizeof(snapshot->m_vars));
+}
 
 /* 嵌套的语句紧挨在这条语句后面：返回它们之后第一条语句的下标（if 是两个分支，循环是循环体）；没有嵌套时为 0 */
 static int32_t _after_nested(const Stmt* s);
@@ -1189,6 +1298,8 @@ static void _exec(const Program* p, const Func* f, Frame* frame, int32_t begin, 
             break;
         }
         }
+
+        _snap(f, frame);
     }
 }
 
@@ -1423,6 +1534,10 @@ static int32_t _slot_of(const Func* f, int32_t kind, int32_t index)
 
     return index;
 }
+
+enum { MODE_VARIABLES, MODE_DEBUG_VARIABLES, MODE_BLOCK_PARAMS, MODE_INLINED, MODE_LOCATIONS, MODE_COUNT };
+
+static int g_mode;
 
 typedef struct State
 {
@@ -1813,14 +1928,25 @@ static woort_IRv2Block* _emit_range(State* s, woort_IRv2Block* b, int32_t begin,
             break;
         }
         }
+
+        /* locations 方式：每条语句之后停一下，调试器在这里按名字读变量 */
+        if (g_mode == MODE_LOCATIONS && !s->m_failed)
+            s->m_failed = !woort_IRv2_debug_trap(b);
     }
 
     return b;
 }
 
-enum { MODE_VARIABLES, MODE_DEBUG_VARIABLES, MODE_BLOCK_PARAMS, MODE_INLINED, MODE_COUNT };
+/* 用变量发射时的一个变量：locations 方式下取了名字，调试器按名字读它（INT 变量是 v0、v1…） */
+static woort_IRv2Variable* _new_variable(const Func* f, woort_IRv2Type type, int32_t slot)
+{
+    char name[16];
 
-static int g_mode;
+    (void)snprintf(name, sizeof(name), "%c%d",
+        type == WOORT_IRv2_TYPE_INT ? 'v' : type == WOORT_IRv2_TYPE_VEC ? 'w' : 'c', slot);
+
+    return woort_IRv2_variable(f->m_function, type, g_mode == MODE_LOCATIONS ? name : NULL);
+}
 
 static void _build_random(woort_IRv2Compiler* c)
 {
@@ -1869,12 +1995,12 @@ static void _build_random(woort_IRv2Compiler* c)
             continue;
 
         for (int32_t k = 0; k < f->m_var_count; ++k)
-            f->m_vars[k] = woort_IRv2_variable(f->m_function, WOORT_IRv2_TYPE_INT, NULL);
+            f->m_vars[k] = _new_variable(f, WOORT_IRv2_TYPE_INT, k);
         for (int32_t k = 0; k < f->m_vec_count; ++k)
-            f->m_vars[f->m_var_count + k] = woort_IRv2_variable(f->m_function, WOORT_IRv2_TYPE_VEC, NULL);
+            f->m_vars[f->m_var_count + k] = _new_variable(f, WOORT_IRv2_TYPE_VEC, f->m_var_count + k);
         for (int32_t k = 0; k < f->m_closure_count; ++k)
             f->m_vars[f->m_var_count + f->m_vec_count + k] =
-                woort_IRv2_variable(f->m_function, WOORT_IRv2_TYPE_CLOSURE, NULL);
+                _new_variable(f, WOORT_IRv2_TYPE_CLOSURE, f->m_var_count + f->m_vec_count + k);
     }
 
     for (int32_t i = 0; i < p->m_count; ++i)
@@ -1923,22 +2049,27 @@ static void _build_random(woort_IRv2Compiler* c)
  * 结果不一致时把程序缩小，让剩下的程序仍然不一致：逐条试着删语句（if、循环连同里面的语句一起）、
  * 把表达式换成常量 0，改完之后结果仍然不一致就留下这个改动，直到一轮下来再也没有可留下的。
  *
- * 只用「变量 + 解释器」这一种方式判断，它是发射方式里最快的一种。入口处的初始化语句不删，
- * 创建闭包的语句也不删（删了之后经闭包调用时实参的个数就对不上被调的函数），
+ * 只用「变量 + 解释器」这一种方式判断，它是发射方式里最快的一种；不一致出在变量位置上
+ * （locations 方式：调试器按名字读到的值不对）时用「locations + 解释器」判断，调试器仍然挂着。入口处的
+ * 初始化语句不删，创建闭包的语句也不删（删了之后经闭包调用时实参的个数就对不上被调的函数），
  * 所以剩下的程序始终合法。最多试 IRV2_RANDOM_REDUCE 次（默认 20000）。
  */
 static int g_reduce_evaluations;
 static int g_reduce_limit = 20000;
+static int g_reduce_mode = MODE_VARIABLES;
 
-/* 当前程序（可能已经删改过）在「变量 + 解释器」下的结果与参考结果是否不一致。
- * quiet 为假时把不一致的地方照常打印出来（缩小结束时给最终的那个程序用）。 */
+/* 当前程序（可能已经删改过）在「变量 + 解释器」（或 g_reduce_mode 那一种方式）下的结果与参考结果
+ * 是否不一致。quiet 为假时把不一致的地方照常打印出来（缩小结束时给最终的那个程序用）。 */
 static bool _mismatch(bool quiet)
 {
     const Func* const entry = &g_program.m_funcs[g_program.m_count - 1];
 
     Frame frame;
     g_runaway = false;
+    g_snapshot_count = 0;
+    g_record = g_reduce_mode == MODE_LOCATIONS;
     _exec(&g_program, entry, &frame, 0, entry->m_stmt_count);
+    g_record = false;
     if (g_runaway)
         return false;
 
@@ -1950,7 +2081,9 @@ static bool _mismatch(bool quiet)
 
     const int failures_before = g_failures;
     g_run_tag = "reduced";
-    g_mode = MODE_VARIABLES;
+    g_mode = g_reduce_mode;
+    g_loc_stops = 0;
+    g_loc_broken = false;
     g_quiet += quiet ? 1 : 0;
     (void)_run_program(0, &_build_random, NULL, NULL, expected, entry->m_var_count);
     g_quiet -= quiet ? 1 : 0;
@@ -1996,7 +2129,7 @@ static bool _reduce(void)
             Func* const f = &g_program.m_funcs[fi];
             Stmt trial[MAX_STMTS];
 
-            for (int32_t i = f->m_stmt_count; i-- > f->m_init_count && g_reduce_evaluations < g_reduce_limit;)
+            for (int32_t i = f->m_stmt_count; i-- > f->m_body && g_reduce_evaluations < g_reduce_limit;)
             {
                 Stmt* const s = &f->m_stmts[i];
 
@@ -2006,7 +2139,7 @@ static bool _reduce(void)
                     continue;
                 }
 
-                /* 入口初始化之后的全局槽初值、创建闭包的语句留着 */
+                /* 创建闭包的语句、写全局槽的语句留着 */
                 if (s->m_kind == ST_CLOSURE || s->m_kind == ST_GSTORE)
                 {
                     --i;
@@ -2072,7 +2205,7 @@ static bool _reduce(void)
 /* ========== 运行 ========== */
 
 static const char* const g_mode_names[MODE_COUNT] =
-    { "variables", "debug variables", "block params", "inlined" };
+    { "variables", "debug variables", "block params", "inlined", "locations" };
 
 static bool g_trace;   /* IRV2_RANDOM_TRACE：每个种子、每次运行打印一行 */
 static bool g_list;    /* 同时打印程序清单 */
@@ -2108,6 +2241,93 @@ static void _name_slots(void)
     }
 }
 
+/* ========== 调试信息里的变量位置 ========== */
+
+static woort_WAIPO_Debugger* g_loc_debugger;
+
+static bool _loc_variable(const woort_WAIPO_Debugger_VariableInfo* info, void* userdata)
+{
+    (void)userdata;
+
+    g_loc_got = true;
+    g_loc_value = (long long)info->m_value->m_integer;
+    return true;
+}
+
+/*
+ * locations 方式的一个停点：参考求值在同一个地方记下的是第 g_loc_stops 帧。
+ * 停点所在的函数要与那一帧相同；按名字读得到的 INT 变量，值必须与那一帧相同（读不到的不算）。
+ */
+static woort_WAIPO_TrapEndBehavior _loc_trap(
+    woort_WAIPO_Debugger* debugger,
+    woort_VMRuntime* vm)
+{
+    (void)vm;
+
+    const size_t stop = g_loc_stops++;
+
+    if (g_loc_broken)
+        return WOORT_WAIPO_TRAP_CONTINUE;
+
+    if (stop >= g_snapshot_count)
+    {
+        _fail("locations: stop %u has no reference frame (the reference recorded %u statements)",
+            (unsigned)stop, (unsigned)g_snapshot_count);
+        g_loc_broken = true;
+        return WOORT_WAIPO_TRAP_CONTINUE;
+    }
+
+    const Snapshot* const snapshot = &g_snapshots[stop];
+    const Func* const f = &g_program.m_funcs[snapshot->m_function];
+
+    char expected[8];
+    if (snapshot->m_function == g_program.m_count - 1)
+        (void)snprintf(expected, sizeof(expected), "main");
+    else
+        (void)snprintf(expected, sizeof(expected), "f%d", snapshot->m_function);
+
+    /* 停在哪个函数里：指令偏移落在哪个函数的边界里 */
+    const woort_VMRuntime* const runtime = woort_WAIPO_Debugger_do_get_current_vm(debugger);
+    const uint32_t offset = (uint32_t)(runtime->m_ip - runtime->m_env->m_code_begin);
+
+    /* OPTIONAL */ const woort_FunctionBoundary* const boundary =
+        _woort_CodeEnv_find_function_boundary_by_offset(runtime->m_env, offset);
+
+    if (boundary == NULL || boundary->m_name == NULL || strcmp(boundary->m_name, expected) != 0)
+    {
+        _fail("locations: stop %u is in \"%s\", the reference frame is in \"%s\"",
+            (unsigned)stop, boundary != NULL && boundary->m_name != NULL ? boundary->m_name : "?", expected);
+        g_loc_broken = true;
+        return WOORT_WAIPO_TRAP_CONTINUE;
+    }
+
+    for (int32_t k = 0; k < f->m_var_count; ++k)
+    {
+        char name[16];
+        (void)snprintf(name, sizeof(name), "v%d", k);
+
+        g_loc_got = false;
+        (void)woort_WAIPO_Debugger_do_get_variable_by_name(debugger, name, &_loc_variable, NULL);
+
+        ++g_loc_reads;
+        if (!g_loc_got)
+            continue;
+
+        ++g_loc_readable;
+
+        if (g_loc_value != (long long)snapshot->m_vars[k])
+        {
+            _fail("locations: stop %u in \"%s\": \"%s\" reads %lld, the reference has %lld",
+                (unsigned)stop, boundary->m_name, name, g_loc_value, (long long)snapshot->m_vars[k]);
+
+            g_loc_broken = true;
+            break;
+        }
+    }
+
+    return WOORT_WAIPO_TRAP_CONTINUE;
+}
+
 /* 生成并求值一个种子，再按各种方式发射、在解释器与 JIT 下运行、与参考结果比较 */
 static bool _check_seed(uint64_t seed, int* jit_linked)
 {
@@ -2131,10 +2351,13 @@ static bool _check_seed(uint64_t seed, int* jit_linked)
         (void)fflush(stdout);
     }
 
-    /* 参考结果 */
+    /* 参考结果；locations 方式还要每条语句之后的一帧 */
     Frame frame;
     g_runaway = false;
+    g_snapshot_count = 0;
+    g_record = true;
     _exec(&g_program, &g_program.m_funcs[g_program.m_count - 1], &frame, 0, g_program.m_funcs[g_program.m_count - 1].m_stmt_count);
+    g_record = false;
 
     if (g_runaway)
     {
@@ -2158,6 +2381,21 @@ static bool _check_seed(uint64_t seed, int* jit_linked)
         {
             g_mode = mode;
 
+            const bool located = mode == MODE_LOCATIONS;
+
+            if (located)
+            {
+                /* 内联会把被调方的语句搬进调用方，停点所在的函数就对不上：这一种方式不内联 */
+                _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_OFF);
+
+                if (woort_WAIPO_Debugger_attach(&_loc_trap, &g_loc_debugger)
+                    != WOORT_DEBUGGER_ATTACH_RESULT_SUCCESS)
+                {
+                    _fail("locations: attach: out of memory");
+                    break;
+                }
+            }
+
             for (int jit = 0; jit < 2; ++jit)
             {
                 char tag[160];
@@ -2171,11 +2409,25 @@ static bool _check_seed(uint64_t seed, int* jit_linked)
                     (void)fflush(stdout);
                 }
 
+                g_loc_stops = 0;
+                g_loc_reads = 0;
+                g_loc_readable = 0;
+                g_loc_broken = false;
+
                 *jit_linked = _run_program(jit, &_build_random, NULL, NULL, expected, g_program.m_entry_vars) || *jit_linked;
+
+                if (located && !g_loc_broken && g_loc_stops != g_snapshot_count)
+                    _fail("locations: the program stopped %u times, the reference recorded %u statements",
+                        (unsigned)g_loc_stops, (unsigned)g_snapshot_count);
+
+                g_loc_total_stops += g_loc_stops;
+                g_loc_total_reads += g_loc_reads;
+                g_loc_total_readable += g_loc_readable;
 
                 if (g_failures != failures_before && !listed)
                 {
                     listed = true;
+                    g_reduce_mode = located ? MODE_LOCATIONS : MODE_VARIABLES;
                     (void)printf("---- mismatch in %s (expected:", tag);
                     for (int32_t k = 0; k < g_program.m_entry_vars; ++k)
                         (void)printf(" %lld", expected[k]);
@@ -2189,8 +2441,17 @@ static bool _check_seed(uint64_t seed, int* jit_linked)
                 }
 
                 if (g_failures != failures_before)
-                    return false;
+                    break;
             }
+
+            if (located)
+            {
+                woort_VMRuntime_Debugger_detach_and_drain();
+                _apply_slots(slots);
+            }
+
+            if (g_failures != failures_before)
+                return false;
         }
     }
 
@@ -2261,6 +2522,9 @@ int main(int argc, char** argv)
             SLOTS_COUNT, jit_linked ? " [jit linked]" : "");
     else
         (void)printf("FAIL random: %" PRIu64 " of %" PRIu64 " seeds mismatched\n", seeds - passed, seeds);
+
+    (void)printf("locations: %u stops, %u of %u variable reads readable\n",
+        (unsigned)g_loc_total_stops, (unsigned)g_loc_total_readable, (unsigned)g_loc_total_reads);
 
     (void)printf("\n  %d failure(s).\n\n", g_failures);
 
