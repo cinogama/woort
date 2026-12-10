@@ -4991,9 +4991,12 @@ static const char* const g_level_names[3] = { "none", "functions", "full" };
 static const char* const g_level_library = "test_irv2_levels";
 static const char* const g_level_symbol = "level_trace_native";
 static const char* const g_level_closure_symbol = "level_add1_native";
+static const char* const g_level_library_2 = "test_irv2_levels_2";
+static const char* const g_level_symbol_2 = "level_mul2_native";
 
 /* OPTIONAL: 只在 _test_debug_levels 进行期间登记 */
 static woort_Dylib* g_level_lib;
+static woort_Dylib* g_level_lib_2;
 
 /* level 在 g_level_values 里的下标；level 是三个具体等级之一 */
 static size_t _level_index(woort_IRv2DebugLevel level)
@@ -5235,8 +5238,11 @@ static void _level_check_same_code(const LevelSet* set)
     }
 }
 
-/* 原生函数记下的调用它的脚本帧：函数名（没有就是 <unknown>）与有没有源码位置 */
+/* 原生函数记下的调用它的脚本帧（第 1 层）与它自己的原生帧（第 0 层） */
 static size_t g_level_trace_stops;
+static char g_level_native_name[2][32];
+static char g_level_native_lib[2][32];
+static int g_level_native_located[2];
 static char g_level_frame_name[2][16];
 static int g_level_frame_located[2];
 
@@ -5250,7 +5256,14 @@ static woort_api _level_trace_native(void)
 
         /* 第 0 层是这个原生函数自己，第 1 层是调用它的脚本函数 */
         woort_VMRuntime_trace_begin(woort_VMRuntime_current(), &iter);
-        (void)woort_VMRuntime_trace_next(&iter, NULL);
+        if (woort_VMRuntime_trace_next(&iter, &frame))
+        {
+            (void)snprintf(g_level_native_name[stop], sizeof(g_level_native_name[stop]), "%s",
+                frame.m_function_name != NULL ? frame.m_function_name : "<unknown>");
+            (void)snprintf(g_level_native_lib[stop], sizeof(g_level_native_lib[stop]), "%s",
+                frame.m_file_or_lib_name != NULL ? frame.m_file_or_lib_name : "<none>");
+            g_level_native_located[stop] = frame.m_has_location ? 1 : 0;
+        }
 
         if (woort_VMRuntime_trace_next(&iter, &frame))
         {
@@ -5270,6 +5283,11 @@ static woort_api _level_trace_native(void)
 static woort_api _level_native_add1(void)
 {
     return woort_ret_int(woort_int(0) + 1);
+}
+
+static woort_api _level_native_mul2(void)
+{
+    return woort_ret_int(woort_int(0) * 2);
 }
 
 /* 上面说的那个程序。原生函数带着库名与符号名声明（见 g_level_library） */
@@ -5333,6 +5351,9 @@ static void _level_trace_reset(woort_CodeEnv* cenv)
     (void)cenv;
 
     g_level_trace_stops = 0;
+    memset(g_level_native_name, 0, sizeof(g_level_native_name));
+    memset(g_level_native_lib, 0, sizeof(g_level_native_lib));
+    memset(g_level_native_located, 0, sizeof(g_level_native_located));
     memset(g_level_frame_name, 0, sizeof(g_level_frame_name));
     memset(g_level_frame_located, 0, sizeof(g_level_frame_located));
 }
@@ -5412,9 +5433,11 @@ static void _level_set_breakpoint(woort_CodeEnv* cenv)
 }
 
 /*
- * 跑之后：函数名留着（NONE 之外）就设得上断点、停得下；变量只有 FULL 读得到，是 x 与 counter。
- * NONE 下设不上，一次也没停。
+ * 跑之后：函数名留着（NONE 之外）就设得上断点、停得下；变量只有 FULL 读得到，
+ * SSA 模式下是 x 与 counter（2 个），调试变量模式下 acc 也覆盖整个函数（3 个）。NONE 下设不上，一次也没停。
  */
+static bool g_level_build_debug_vars;
+
 static void _check_level_debugger(woort_CodeEnv* cenv)
 {
     (void)cenv;
@@ -5423,10 +5446,11 @@ static void _check_level_debugger(woort_CodeEnv* cenv)
 
     const int named = g_debug_level != WOORT_IRv2_DEBUG_NONE;
     const int full = g_debug_level == WOORT_IRv2_DEBUG_FULL;
+    const long long expected_hits = !full ? 0 : g_level_build_debug_vars ? 3 : 2;
 
     _check_int("debug levels: function breakpoint by name", g_level_breakpoint_set, named);
     _check_int("debug levels: stops at the entry of the callee", (long long)g_level_stops, named ? 1 : 0);
-    _check_int("debug levels: variables read by name at the stop", (long long)g_level_hits, full ? 2 : 0);
+    _check_int("debug levels: variables read by name at the stop", (long long)g_level_hits, expected_hits);
 }
 
 /* finish 之后：存成二进制再读回来，返回读回来的那个（失败已经记下了，照旧返回原来的） */
@@ -5473,34 +5497,156 @@ static void _check_level_restored(woort_CodeEnv* cenv)
     _level_check_info("restored", cenv, g_debug_level);
 }
 
-    /* 跑之后：调试信息与存进去的一样；原生函数按库名与符号名取了回来，照旧被调到两次，
-     * 调用栈里脚本帧的名字与位置和没存过档的一样
-     */
+/*
+ * 读回来再跑之后：调试信息与存进去的一样；原生函数按库名与符号名取了回来，照旧被调到两次，
+ * 调用栈里原生帧与脚本帧的名字与位置都符合预期
+ */
 static void _check_level_roundtrip(woort_CodeEnv* cenv)
 {
     _check_level_restored(cenv);
     _check_level_trace(cenv);
+
+    /* 读回时经 woort_dylib_load_func 解析过原生符号，所以第 0 层原生帧也能报出函数名与库名 */
+    for (size_t i = 0; i < 2; ++i)
+    {
+        if (strcmp(g_level_native_name[i], g_level_symbol) != 0)
+            _fail("debug levels(round trip): native frame name stop %u: got \"%s\", expected \"%s\"",
+                (unsigned)i, g_level_native_name[i], g_level_symbol);
+        if (strcmp(g_level_native_lib[i], g_level_library) != 0)
+            _fail("debug levels(round trip): native frame lib stop %u: got \"%s\", expected \"%s\"",
+                (unsigned)i, g_level_native_lib[i], g_level_library);
+        _check_int("debug levels(round trip): native frame has no source location",
+            g_level_native_located[i], 0);
+    }
 }
 
-/* 同一个库的两个原生函数（普通调用与 extern closure），存档后连续读回两次 */
+/* 两个不同库、三个原生调用（同库普通调用 + extern closure，加第二库普通调用） */
+static const long long g_expected_multi_extern[1] = { 84 };
+
 static void _build_level_multi_extern(woort_IRv2Compiler* c)
 {
     woort_IRv2Native* const trace =
         woort_IRv2_native(c, &_level_trace_native, NULL, g_level_library, g_level_symbol);
+    woort_IRv2Native* const mul2 =
+        woort_IRv2_native(c, &_level_native_mul2, &g_type_int, g_level_library_2, g_level_symbol_2);
     const woort_IRv2Value* const closure =
         woort_IRv2_const_extern_closure(c, &_level_native_add1, g_level_library, g_level_closure_symbol);
 
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const main = _entry(c, &e);
 
-    if (main == NULL || trace == NULL || closure == NULL)
+    if (main == NULL || trace == NULL || mul2 == NULL || closure == NULL)
         return;
 
     const woort_IRv2Value* const arg = _int(c, 41);
     const woort_IRv2Value* const sum = _call_value(e, closure, WOORT_IRv2_TYPE_INT, &arg, 1);
+    const woort_IRv2Value* const doubled = _call_native(e, mul2, &sum, 1);
 
     (void)woort_IRv2_call_native(e, trace, NULL, 0, NULL);
-    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, &sum, 1));
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, &doubled, 1));
+}
+
+/* 带捕获值调试名与内联被调方变量名的程序，用来验证两者仅在 FULL 等级入表且字节码不变 */
+static void _build_level_inline_and_capture(woort_IRv2Compiler* c)
+{
+    /* helper(k: int) -> int { inner_v = k + 1; return inner_v }，强制内联 */
+    woort_IRv2Block* hb = NULL;
+    woort_IRv2Function* const helper =
+        _function(c, "helper", g_one_int, 1, WOORT_IRv2_TYPE_INT, &hb);
+    if (helper == NULL)
+        return;
+    woort_IRv2_function_set_inline(helper, WOORT_IRv2_INLINE_ALWAYS);
+    woort_IRv2Variable* const inner_v = _variable(helper, "inner_v");
+    if (inner_v == NULL)
+        return;
+    _store(hb, inner_v, _add2(hb, woort_IRv2_param(helper, 0), _int(c, 1)));
+    (void)woort_IRv2_ret(hb, _load(hb, inner_v));
+
+    /* inner(capture cap_v: int) -> int */
+    woort_IRv2Block* ib = NULL;
+    woort_IRv2Function* const inner =
+        woort_IRv2_function(c, "inner_cap", NULL, 0, false, g_one_int, 1, &g_type_int, &ib);
+    _NOT_NULL(inner);
+    if (inner == NULL)
+        return;
+    woort_IRv2_function_set_inline(inner, WOORT_IRv2_INLINE_NEVER);
+    (void)woort_IRv2_set_debug_name(inner, woort_IRv2_capture(inner, 0), "cap_v");
+    const woort_IRv2Value* const hv = _call1(ib, helper, woort_IRv2_capture(inner, 0));
+    (void)woort_IRv2_ret(ib, hv);
+
+    /* main() */
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+    if (main == NULL)
+        return;
+    const woort_IRv2Value* const cap_arg = _int(c, 41);
+    const woort_IRv2Value* const fn = woort_IRv2_mk_closure(e, inner, &cap_arg, 1);
+    const woort_IRv2Value* const res = _call_value(e, fn, WOORT_IRv2_TYPE_INT, NULL, 0);
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, &res, 1));
+}
+
+/* 调试变量模式下编译 */
+static void _build_levels_maybe_debug_vars(woort_IRv2Compiler* c)
+{
+    _build_levels(c);
+    if (g_level_build_debug_vars)
+        woort_IRv2_set_debug_variables(c, true);
+}
+
+/* 混合/多库下同时检查外部闭包常量：EXTERN_FUNC 与 EXTERN_CLOSURE 的库名和符号名 */
+static void _check_multi_extern_const_records(const woort_CodeEnv* cenv)
+{
+    int found_trace = 0;
+    int found_mul2 = 0;
+    int found_add1_closure = 0;
+
+    for (size_t i = 0; i < _woort_vector_size(&cenv->m_const_records); ++i)
+    {
+        const woort_ConstRecord* const rec =
+            (const woort_ConstRecord*)_woort_vector_at((woort_Vector*)&cenv->m_const_records, i);
+        if (rec->m_lib_name == NULL || rec->m_func_name == NULL)
+            continue;
+
+        if (rec->m_type == WOORT_CONST_TYPE_EXTERN_FUNC &&
+            strcmp(rec->m_lib_name, g_level_library) == 0 &&
+            strcmp(rec->m_func_name, g_level_symbol) == 0)
+            found_trace = 1;
+        else if (rec->m_type == WOORT_CONST_TYPE_EXTERN_FUNC &&
+            strcmp(rec->m_lib_name, g_level_library_2) == 0 &&
+            strcmp(rec->m_func_name, g_level_symbol_2) == 0)
+            found_mul2 = 1;
+        else if (rec->m_type == WOORT_CONST_TYPE_EXTERN_CLOSURE &&
+            strcmp(rec->m_lib_name, g_level_library) == 0 &&
+            strcmp(rec->m_func_name, g_level_closure_symbol) == 0)
+            found_add1_closure = 1;
+    }
+
+    _check_int("debug levels: extern func 1 record kept", found_trace, 1);
+    _check_int("debug levels: extern func 2 record kept", found_mul2, 1);
+    _check_int("debug levels: extern closure record kept", found_add1_closure, 1);
+}
+
+/* 同上，用于混合外部库：保存前已挂着第一个库，第二个库只记在常量上 */
+static bool g_level_attach_first_lib_before_save;
+
+static woort_CodeEnv* _level_double_roundtrip(woort_CodeEnv* cenv)
+{
+    if (g_level_attach_first_lib_before_save && g_level_lib != NULL)
+        (void)woort_CodeEnv_add_extern_lib(cenv, g_level_lib);
+
+    woort_CodeEnv* const first = _level_roundtrip(cenv);
+
+    if (first != cenv)
+        _check_int("debug levels: two libs attached once across three extern constants",
+            (long long)_woort_vector_size(&first->m_extern_libs), 2);
+
+    woort_CodeEnv* const second = _level_roundtrip(first);
+
+    if (second != first)
+        _check_int("debug levels: second roundtrip keeps two extern libs",
+            (long long)_woort_vector_size(&second->m_extern_libs), 2);
+
+    return second;
 }
 
 static void _build_level_bad_lib(woort_IRv2Compiler* c)
@@ -5579,39 +5725,28 @@ static void _check_level_expect_restore_fail(const char* tag, Build build)
     woort_IRv2_close(c);
 }
 
-static woort_CodeEnv* _level_double_roundtrip(woort_CodeEnv* cenv)
-{
-    woort_CodeEnv* const first = _level_roundtrip(cenv);
-
-    if (first != cenv)
-        _check_int("debug levels: same lib attached once for two extern symbols",
-            (long long)_woort_vector_size(&first->m_extern_libs), 1);
-
-    woort_CodeEnv* const second = _level_roundtrip(first);
-
-    if (second != first)
-        _check_int("debug levels: second roundtrip keeps single extern lib",
-            (long long)_woort_vector_size(&second->m_extern_libs), 1);
-
-    return second;
-}
-
 static void _test_debug_levels(void)
 {
     const int failures_before = g_failures;
 
     g_run_tag = "debug levels";
 
-    /* 原生函数的库：登记成伪库，读回时按库名取到它（见 g_level_library） */
+    /* 原生函数的库：登记成两份伪库，读回时按库名取到它们（见 g_level_library / g_level_library_2） */
     {
         woort_ExternLibFunc funcs[] = {
             { g_level_symbol, (void*)&_level_trace_native },
             { g_level_closure_symbol, (void*)&_level_native_add1 },
             WOORT_EXTERN_LIB_FUNC_END
         };
+        woort_ExternLibFunc funcs2[] = {
+            { g_level_symbol_2, (void*)&_level_native_mul2 },
+            WOORT_EXTERN_LIB_FUNC_END
+        };
 
         g_level_lib = woort_dylib_fake(g_level_library, funcs, NULL);
+        g_level_lib_2 = woort_dylib_fake(g_level_library_2, funcs2, NULL);
         _check_int("debug levels: fake library for the native function", g_level_lib != NULL, 1);
+        _check_int("debug levels: second fake library for native functions", g_level_lib_2 != NULL, 1);
     }
 
     /* 运行期设置的默认值随构建；手动带 --woort-debug-level 运行时是命令行给的（见 main） */
@@ -5669,6 +5804,29 @@ static void _test_debug_levels(void)
         _level_free_set(&set);
     }
 
+    /* 1b. 捕获值调试名与内联被调方变量名：仅 FULL 入表，各等级字节码相同 */
+    {
+        const _woort_SettingInlineCall saved_inline = _woort_setting_get_optimize_inline_call();
+        _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_HEURISTIC);
+
+        LevelSet set;
+        _level_compile_set(&set, &_build_level_inline_and_capture, false);
+
+        for (size_t k = 0; k < 3; ++k)
+        {
+            const int full = g_level_values[k] == WOORT_IRv2_DEBUG_FULL ? 1 : 0;
+
+            _check_int("debug levels: capture debug name by level",
+                _level_has_local(set.m_cenv[k], "inner_cap", "cap_v"), full);
+            _check_int("debug levels: inlined callee variable name by level",
+                _level_has_local(set.m_cenv[k], "inner_cap", "helper::inner_v"), full);
+        }
+
+        _level_check_same_code(&set);
+        _level_free_set(&set);
+        _woort_setting_set_optimize_inline_call(saved_inline);
+    }
+
     /* 2. 等级不改指令：读取点的那组程序（14 节）普通模式与调试变量模式下，各等级的字节码相同 */
     for (size_t k = 0; k < sizeof(g_read_programs) / sizeof(g_read_programs[0]); ++k)
     {
@@ -5714,6 +5872,13 @@ static void _test_debug_levels(void)
             g_debug_level = g_level_values[k];
             g_level_build_level = g_debug_level;
             _run_both(tag, &_build_levels, &_level_set_breakpoint, &_check_level_debugger, g_expected_levels, 1);
+
+            /* 调试变量模式：NONE/FUNCTIONS 显式置 m_is_debug_variable 但不登记变量名，调试器读不到 */
+            (void)snprintf(tag, sizeof(tag), "debug levels(debugger, debug vars, %s)", g_level_names[k]);
+            g_level_build_debug_vars = true;
+            _run_both(tag, &_build_levels_maybe_debug_vars, &_level_set_breakpoint, &_check_level_debugger,
+                g_expected_levels, 1);
+            g_level_build_debug_vars = false;
 
             /* 源码断点：用独立的文件名避免命中前面未回收的 CodeEnv，只有 FULL 设得上 */
             char srcfile[40];
@@ -5764,11 +5929,47 @@ static void _test_debug_levels(void)
         _run_both(tag, &_build_levels, &_level_trace_reset, &_check_level_roundtrip, g_expected_levels, 1);
     }
 
-    /* 6. 同库多符号、extern closure 连续读回两次，以及找不到库/符号的负例 */
-    g_refit = &_level_double_roundtrip;
+    /* 6. 多库多符号、extern closure 全等级存档及二次读回，混合外部库表与常量兜底，以及缺失库/符号负例 */
+    for (size_t k = 0; k < 3; ++k)
+    {
+        char tag[64];
+
+        g_debug_level = g_level_values[k];
+        g_level_build_level = g_debug_level;
+
+        woort_IRv2Compiler* const mc = woort_IRv2_compiler(g_debug_level);
+        if (mc != NULL)
+        {
+            _build_level_multi_extern(mc);
+            woort_CodeEnv* mcenv = NULL;
+            if (woort_IRv2_finish(mc, &mcenv))
+            {
+                _check_multi_extern_const_records(mcenv);
+                woort_CodeEnv_drop(mcenv);
+            }
+            woort_IRv2_close(mc);
+        }
+
+        g_refit = &_level_double_roundtrip;
+        g_level_attach_first_lib_before_save = false;
+        (void)snprintf(tag, sizeof(tag), "debug levels(multi extern double roundtrip, %s)", g_level_names[k]);
+        _run_both(tag, &_build_level_multi_extern, NULL, NULL, g_expected_multi_extern, 1);
+    }
+
+    g_level_attach_first_lib_before_save = true;
     g_debug_level = WOORT_IRv2_DEBUG_NONE;
-    _run_both("debug levels(extern closure double roundtrip)",
-        &_build_level_multi_extern, NULL, NULL, g_expected_levels, 1);
+    _run_both("debug levels(mixed extern table + const fallback)",
+        &_build_level_multi_extern, NULL, NULL, g_expected_multi_extern, 1);
+    g_level_attach_first_lib_before_save = false;
+
+    /* 调试变量模式下 FULL 存档读回仍保留变量位置信息 */
+    g_refit = &_level_roundtrip;
+    g_debug_level = WOORT_IRv2_DEBUG_FULL;
+    g_level_build_level = WOORT_IRv2_DEBUG_FULL;
+    g_level_build_debug_vars = true;
+    _run_both("debug levels(debug vars round trip, full)",
+        &_build_levels_maybe_debug_vars, &_level_trace_reset, &_check_level_roundtrip, g_expected_levels, 1);
+    g_level_build_debug_vars = false;
 
     g_refit = NULL;
 
@@ -5778,7 +5979,10 @@ static void _test_debug_levels(void)
     /* 读回来的 CodeEnv drop 了但还没回收，各自还持着伪库一份引用：这里只撤掉自己这一份，并注销名字 */
     if (g_level_lib != NULL)
         woort_dylib_unload(g_level_lib, WOORT_DYLIB_UNREF_AND_BURY);
+    if (g_level_lib_2 != NULL)
+        woort_dylib_unload(g_level_lib_2, WOORT_DYLIB_UNREF_AND_BURY);
     g_level_lib = NULL;
+    g_level_lib_2 = NULL;
 
     g_debug_level = WOORT_IRv2_DEBUG_FULL;
     _report("debug levels", failures_before, 0);
