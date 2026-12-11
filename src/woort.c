@@ -101,85 +101,53 @@ static const char* const _optimize_pass_help[WOORT_IRV2_PASS_COUNT] = {
 };
 
 /*
-    --woort- 选项的取值一律是十进制无符号整数。缺值、不是十进制整数、超出范围，以及
-    不认识的 --woort- 选项，都向 stderr 报一条错误并以 abort() 结束：不钳制，也不忽略。
+    --woort- 选项的取值一律是十进制无符号整数。缺值（位于命令行末尾）、不是十进制整数、
+    超出范围，以及不认识的 --woort- 选项，都向 stderr 报一条错误，再把这一项按没有写处理：
+    设置保持默认值，启动照常继续——不钳制，也不中断。
 */
-static void _cli_error_unknown_option(const char* option)
-{
-    _woort_log("WOORT: Unknown command line option named: `%s`.\n", option);
-    abort();
-}
-
-static void _cli_error_missing_value(const char* option)
-{
-    _woort_log("WOORT: Command line option `%s` requires a value.\n", option);
-    abort();
-}
-
-static void _cli_error_invalid_value(
+WOORT_NODISCARD static bool _cli_parse_value(
     const char* option,
-    const char* value,
-    const char* expected)
-{
-    _woort_log(
-        "WOORT: Invalid value `%s` for command line option `%s`: expected %s.\n",
-        value, option, expected);
-    abort();
-}
-
-WOORT_NODISCARD static bool _cli_parse_uint(const char* text, uintmax_t* out_value)
+    const char* text,
+    uintmax_t max_value,
+    uintmax_t* out_value)
 {
     uintmax_t value = 0;
 
-    assert(text != NULL);
+    assert(option != NULL);
     assert(out_value != NULL);
 
-    if (*text == '\0')
+    if (text == NULL)
+    {
+        _woort_log("WOORT: Command line option `%s` requires a value.\n", option);
         return false;
+    }
+
+    if (*text == '\0')
+        goto invalid;
 
     for (const char* p = text; *p != '\0'; ++p)
     {
         if (*p < '0' || *p > '9')
-            return false;
+            goto invalid;
 
         const uintmax_t digit = (uintmax_t)(*p - '0');
         if (value > (UINTMAX_MAX - digit) / 10)
-            return false;
+            goto invalid;
 
         value = value * 10 + digit;
     }
 
+    if (value > max_value)
+        goto invalid;
+
     *out_value = value;
     return true;
-}
 
-/* 取一个选项的值：必须是 [0, max_value] 内的十进制整数，不合法就报错退出 */
-WOORT_NODISCARD static uintmax_t _cli_parse_value(
-    const char* option,
-    const char* text,
-    uintmax_t max_value,
-    const char* expected)
-{
-    uintmax_t value = 0;
-
-    if (!_cli_parse_uint(text, &value) || value > max_value)
-        _cli_error_invalid_value(option, text, expected);
-
-    return value;
-}
-
-/* 认出选项之后再取它的值：未知选项不该报成「缺值」 */
-WOORT_NODISCARD static const char* _cli_next_value(
-    int argc, char* const* argv, int* command_idx, const char* option)
-{
-    assert(argv != NULL);
-    assert(command_idx != NULL);
-    assert(option != NULL);
-
-    if (*command_idx + 1 >= argc)
-        _cli_error_missing_value(option);
-
-    return argv[++*command_idx];
+invalid:
+    _woort_log(
+        "WOORT: Invalid value `%s` for command line option `%s`: expected integer in [0, %llu].\n",
+        text, option, (unsigned long long)max_value);
+    return false;
 }
 
 #undef woort_init
@@ -203,7 +171,8 @@ void woort_init(int argc, char** argv)
     }
 
     /*
-        Parse runtime-level command-line arguments. 非法取值直接报错退出，见上面的说明。
+        Parse runtime-level command-line arguments. 非法取值报错后跳过这一项、保持默认值，
+        见上面的说明。
     */
     _woort_setting_reset_to_default();
     for (int command_idx = 0; command_idx < argc; command_idx++)
@@ -213,42 +182,43 @@ void woort_init(int argc, char** argv)
         if (strncmp(option, "--woort-", 8) != 0)
             continue;
 
+        const char* const next_arg = (command_idx + 1 < argc) ? argv[command_idx + 1] : NULL;
+        uintmax_t value = 0;
+
         if (strcmp(option, "--woort-enable-ctrlc-debug") == 0)
-            _woort_setting_set_hook_ctrl_c_bring_up_debugger(
-                _cli_parse_value(option, _cli_next_value(argc, argv, &command_idx, option),
-                    1, "0 or 1") != 0);
+        {
+            if (_cli_parse_value(option, next_arg, 1, &value))
+                _woort_setting_set_hook_ctrl_c_bring_up_debugger(value != 0);
+        }
         else if (strcmp(option, "--woort-enable-jit") == 0)
-            _woort_setting_set_enable_jit(
-                _cli_parse_value(option, _cli_next_value(argc, argv, &command_idx, option),
-                    1, "0 or 1") != 0);
+        {
+            if (_cli_parse_value(option, next_arg, 1, &value))
+                _woort_setting_set_enable_jit(value != 0);
+        }
         else if (strcmp(option, "--woort-gc-max-reserved-memory") == 0)
         {
-            const uintmax_t max_mb = (uintmax_t)SIZE_MAX / (1024 * 1024);
-            char expected[80];
-
-            (void)snprintf(expected, sizeof(expected),
-                "a decimal number of megabytes no larger than %llu",
-                (unsigned long long)max_mb);
-            _woort_setting_set_max_reserved_memory_in_mb((size_t)_cli_parse_value(
-                option, _cli_next_value(argc, argv, &command_idx, option),
-                max_mb, expected));
+            if (_cli_parse_value(option, next_arg, (uintmax_t)SIZE_MAX / (1024 * 1024), &value))
+                _woort_setting_set_max_reserved_memory_in_mb((size_t)value);
         }
         else if (strcmp(option, "--woort-halt-panic-vm") == 0)
-            _woort_setting_set_halt_panic_vm_mode((_woort_HaltPanicVMMode)_cli_parse_value(
-                option, _cli_next_value(argc, argv, &command_idx, option),
-                (uintmax_t)WOORT_HALT_PANIC_VM_MODE_SIGNAL, "0, 1, 2 or 3"));
+        {
+            if (_cli_parse_value(option, next_arg, (uintmax_t)WOORT_HALT_PANIC_VM_MODE_SIGNAL, &value))
+                _woort_setting_set_halt_panic_vm_mode((_woort_HaltPanicVMMode)value);
+        }
         else if (strcmp(option, "--woort-optimize-inline-call") == 0)
-            _woort_setting_set_optimize_inline_call((_woort_SettingInlineCall)_cli_parse_value(
-                option, _cli_next_value(argc, argv, &command_idx, option),
-                (uintmax_t)WOORT_SETTING_INLINE_CALL_HEURISTIC, "0, 1 or 2"));
+        {
+            if (_cli_parse_value(option, next_arg, (uintmax_t)WOORT_SETTING_INLINE_CALL_HEURISTIC, &value))
+                _woort_setting_set_optimize_inline_call((_woort_SettingInlineCall)value);
+        }
         else if (strcmp(option, "--woort-debug-level") == 0)
+        {
             /*
              * --woort-debug-level <0|1|2|3|4>：IRv2 的调试等级，取值就是枚举值，
              * 0 是 DEFAULT（用构建的默认等级）
              */
-            _woort_setting_set_default_debug_level((woort_IRv2DebugLevel)_cli_parse_value(
-                option, _cli_next_value(argc, argv, &command_idx, option),
-                (uintmax_t)WOORT_IRv2_DEBUG_FULL, "0, 1, 2, 3 or 4"));
+            if (_cli_parse_value(option, next_arg, (uintmax_t)WOORT_IRv2_DEBUG_FULL, &value))
+                _woort_setting_set_default_debug_level((woort_IRv2DebugLevel)value);
+        }
         else if (strncmp(option, "--woort-optimize-", 17) == 0)
         {
             /* --woort-optimize-<pass> <0|1>：inline-call 在上面单独处理 */
@@ -258,17 +228,28 @@ void woort_init(int argc, char** argv)
                 ++pass;
 
             if (pass == WOORT_IRV2_PASS_COUNT)
-                _cli_error_unknown_option(option);
+            {
+                _woort_log("WOORT: Unknown command line option named: `%s`.\n", option);
+                continue;
+            }
 
-            const uint32_t bit = WOORT_IRV2_PASS_BIT(pass);
-            _woort_setting_set_optimize_passes(
-                _cli_parse_value(option, _cli_next_value(argc, argv, &command_idx, option),
-                    1, "0 or 1") != 0
-                    ? (_woort_setting_get_optimize_passes() | bit)
-                    : (_woort_setting_get_optimize_passes() & ~bit));
+            if (_cli_parse_value(option, next_arg, 1, &value))
+            {
+                const uint32_t bit = WOORT_IRV2_PASS_BIT(pass);
+                _woort_setting_set_optimize_passes(
+                    value != 0
+                        ? (_woort_setting_get_optimize_passes() | bit)
+                        : (_woort_setting_get_optimize_passes() & ~bit));
+            }
         }
         else
-            _cli_error_unknown_option(option);
+        {
+            _woort_log("WOORT: Unknown command line option named: `%s`.\n", option);
+            continue;
+        }
+
+        if (next_arg != NULL)
+            ++command_idx;
     }
 
     if (_woort_setting_get_hook_ctrl_c_bring_up_debugger())

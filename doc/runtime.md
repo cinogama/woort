@@ -55,8 +55,8 @@ int main(int argc, char** argv) {
 |------|------|------|------|
 | `--woort-enable-ctrlc-debug <0\|1>` | | `1` | 挂上 Ctrl+C，按下时进入交互式调试器 |
 | `--woort-enable-jit <0\|1>` | | Release 构建为 `1`，Debug 构建为 `0` | 启用 JIT 编译器 |
-| `--woort-optimize-inline-call <0\|1\|2>` | `0`、`1` 或 `2`，别的值报错 | Release 构建为 `2`，Debug 构建为 `0` | IRv2 直接调用的内联挡位，见 [irv2.md · 调用内联](./irv2.md#调用内联)：`0` 不内联（强制内联的函数除外），`1` 再加上标注为要内联的函数，`2` 再加上 IRv2 按成本模型选出来的调用 |
-| `--woort-debug-level <0\|1\|2\|3\|4>` | `0`～`4`，别的值报错（`0` 即 `DEFAULT`） | Release 构建为 `3`，Debug 构建为 `4` | IRv2 的[调试等级](./irv2.md#调试等级)，取值就是 `woort_IRv2DebugLevel` 的枚举值，以 `WOORT_IRv2_DEBUG_DEFAULT` 建立的编译器（`woort_IRv2_compiler`）用它：`0` 用构建的默认等级，`1` 不带调试信息，`2` 只带函数名，`3` 带函数名与源码位置，`4` 带源码位置、函数名、变量与静态变量的名字 |
+| `--woort-optimize-inline-call <0\|1\|2>` | `0`、`1` 或 `2`，否则报错并忽略该项 | Release 构建为 `2`，Debug 构建为 `0` | IRv2 直接调用的内联挡位，见 [irv2.md · 调用内联](./irv2.md#调用内联)：`0` 不内联（强制内联的函数除外），`1` 再加上标注为要内联的函数，`2` 再加上 IRv2 按成本模型选出来的调用 |
+| `--woort-debug-level <0\|1\|2\|3\|4>` | `0`～`4`（`0` 即 `DEFAULT`），否则报错并忽略该项 | Release 构建为 `3`，Debug 构建为 `4` | IRv2 的[调试等级](./irv2.md#调试等级)，取值就是 `woort_IRv2DebugLevel` 的枚举值，以 `WOORT_IRv2_DEBUG_DEFAULT` 建立的编译器（`woort_IRv2_compiler`）用它：`0` 用构建的默认等级，`1` 不带调试信息，`2` 只带函数名，`3` 带函数名与源码位置，`4` 带源码位置、函数名、变量与静态变量的名字 |
 | `--woort-optimize-simplify <0\|1>` | `0` 关闭，`1` 开启 | `1` | IRv2 [化简](./irv2.md#化简)：常量折叠、常量分支剪枝、削减平凡的块参数、合并直线块，对每个函数做（插槽见 [irv2.md · 层级框架](./irv2.md#层级框架)） |
 | `--woort-optimize-tail-recursion <0\|1>` | `0` 关闭，`1` 开启 | Release 构建为 `1`，Debug 构建为 `0` | IRv2 [直接自尾递归消除](./irv2.md#尾递归消除)，与内联挡位独立 |
 | `--woort-optimize-loop-rotation <0\|1>` | `0` 关闭，`1` 开启 | `1` | IRv2 [循环旋转](./irv2.md#循环旋转)：回边直接回到循环头条件的两边，条件在循环尾重算 |
@@ -70,9 +70,9 @@ int main(int argc, char** argv) {
 | `--woort-optimize-copy-hoisting <0\|1>` | `0` 关闭，`1` 开启 | `1` | IRv2 出 SSA：条件跳转边上的搬运提前到分支之前 |
 | `--woort-optimize-div-check <0\|1>` | `0` 关闭，`1` 开启 | `1` | IRv2 指令选择：除数是 0 和 -1 以外的常量时省掉除法检查 |
 | `--woort-gc-max-reserved-memory <MB>` | 十进制整数（MB） | `1024` | GC 最多预留的内存 |
-| `--woort-halt-panic-vm <0\|1\|2\|3>` | `0`、`1`、`2` 或 `3`，别的值报错 | `0` | VM panic 时的行为：`0` 交互式提示，`1` 只中止出错的 VM，`2` `abort()` 整个进程，`3` `raise(SIGABRT)` |
+| `--woort-halt-panic-vm <0\|1\|2\|3>` | `0`、`1`、`2` 或 `3`，否则报错并忽略该项 | `0` | VM panic 时的行为：`0` 交互式提示，`1` 只中止出错的 VM，`2` `abort()` 整个进程，`3` `raise(SIGABRT)` |
 
-取值都必须是十进制无符号整数：缺值、不是十进制整数、超出范围，以及不认识的 `--woort-` 选项，都会向 stderr 报一条错误并以 `abort()` 结束——不钳制，也不忽略。不以 `--woort-` 开头的参数原样留给宿主程序。
+取值都必须是十进制无符号整数：缺值、不是十进制整数、超出范围，以及不认识的 `--woort-` 选项，都会向 stderr 报一条错误，然后把这一项按没有写处理——相关设置保持默认值，启动照常继续，不钳制也不中断。不以 `--woort-` 开头的参数原样留给宿主程序。
 
 ## 完整使用流程
 
