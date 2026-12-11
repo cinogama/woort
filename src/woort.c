@@ -100,6 +100,88 @@ static const char* const _optimize_pass_help[WOORT_IRV2_PASS_COUNT] = {
     "Skip the divide-by-zero / overflow check when the divisor is a safe constant.",
 };
 
+/*
+    --woort- 选项的取值一律是十进制无符号整数。缺值、不是十进制整数、超出范围，以及
+    不认识的 --woort- 选项，都向 stderr 报一条错误并以 abort() 结束：不钳制，也不忽略。
+*/
+static void _cli_error_unknown_option(const char* option)
+{
+    _woort_log("WOORT: Unknown command line option named: `%s`.\n", option);
+    abort();
+}
+
+static void _cli_error_missing_value(const char* option)
+{
+    _woort_log("WOORT: Command line option `%s` requires a value.\n", option);
+    abort();
+}
+
+static void _cli_error_invalid_value(
+    const char* option,
+    const char* value,
+    const char* expected)
+{
+    _woort_log(
+        "WOORT: Invalid value `%s` for command line option `%s`: expected %s.\n",
+        value, option, expected);
+    abort();
+}
+
+WOORT_NODISCARD static bool _cli_parse_uint(const char* text, uintmax_t* out_value)
+{
+    uintmax_t value = 0;
+
+    assert(text != NULL);
+    assert(out_value != NULL);
+
+    if (*text == '\0')
+        return false;
+
+    for (const char* p = text; *p != '\0'; ++p)
+    {
+        if (*p < '0' || *p > '9')
+            return false;
+
+        const uintmax_t digit = (uintmax_t)(*p - '0');
+        if (value > (UINTMAX_MAX - digit) / 10)
+            return false;
+
+        value = value * 10 + digit;
+    }
+
+    *out_value = value;
+    return true;
+}
+
+/* 取一个选项的值：必须是 [0, max_value] 内的十进制整数，不合法就报错退出 */
+WOORT_NODISCARD static uintmax_t _cli_parse_value(
+    const char* option,
+    const char* text,
+    uintmax_t max_value,
+    const char* expected)
+{
+    uintmax_t value = 0;
+
+    if (!_cli_parse_uint(text, &value) || value > max_value)
+        _cli_error_invalid_value(option, text, expected);
+
+    return value;
+}
+
+/* 认出选项之后再取它的值：未知选项不该报成「缺值」 */
+WOORT_NODISCARD static const char* _cli_next_value(
+    int argc, char* const* argv, int* command_idx, const char* option)
+{
+    assert(argv != NULL);
+    assert(command_idx != NULL);
+    assert(option != NULL);
+
+    if (*command_idx + 1 >= argc)
+        _cli_error_missing_value(option);
+
+    return argv[++*command_idx];
+}
+
 #undef woort_init
 void woort_init(int argc, char** argv)
 {
@@ -121,67 +203,72 @@ void woort_init(int argc, char** argv)
     }
 
     /*
-        Parse runtime-level command-line arguments.
+        Parse runtime-level command-line arguments. 非法取值直接报错退出，见上面的说明。
     */
     _woort_setting_reset_to_default();
-    for (int command_idx = 0; command_idx + 1 < argc; command_idx++)
+    for (int command_idx = 0; command_idx < argc; command_idx++)
     {
-        const char* current_arg = argv[command_idx];
-        size_t arg_len = strlen(current_arg);
-        if (arg_len >= 7 && strncmp(current_arg, "--woort", 7) == 0)
+        const char* const option = argv[command_idx];
+
+        if (strncmp(option, "--woort-", 8) != 0)
+            continue;
+
+        if (strcmp(option, "--woort-enable-ctrlc-debug") == 0)
+            _woort_setting_set_hook_ctrl_c_bring_up_debugger(
+                _cli_parse_value(option, _cli_next_value(argc, argv, &command_idx, option),
+                    1, "0 or 1") != 0);
+        else if (strcmp(option, "--woort-enable-jit") == 0)
+            _woort_setting_set_enable_jit(
+                _cli_parse_value(option, _cli_next_value(argc, argv, &command_idx, option),
+                    1, "0 or 1") != 0);
+        else if (strcmp(option, "--woort-gc-max-reserved-memory") == 0)
         {
-            const char* setting = current_arg + 2;
-            if (strcmp(setting, "woort-enable-ctrlc-debug") == 0)
-                _woort_setting_set_hook_ctrl_c_bring_up_debugger((bool)atoi(argv[++command_idx]));
-            else if (strcmp(setting, "woort-enable-jit") == 0)
-                _woort_setting_set_enable_jit((bool)atoi(argv[++command_idx]));
-            else if (strcmp(setting, "woort-gc-max-reserved-memory") == 0)
-                _woort_setting_set_max_reserved_memory_in_mb((size_t)atoi(argv[++command_idx]));
-            else if (strcmp(setting, "woort-halt-panic-vm") == 0)
-                _woort_setting_set_halt_panic_vm_mode((_woort_HaltPanicVMMode)atoi(argv[++command_idx]));
-            else if (strcmp(setting, "woort-optimize-inline-call") == 0)
-            {
-                const int level = atoi(argv[++command_idx]);
+            const uintmax_t max_mb = (uintmax_t)SIZE_MAX / (1024 * 1024);
+            char expected[80];
 
-                _woort_setting_set_optimize_inline_call(
-                    level < WOORT_SETTING_INLINE_CALL_OFF ? WOORT_SETTING_INLINE_CALL_OFF :
-                    level > WOORT_SETTING_INLINE_CALL_HEURISTIC ? WOORT_SETTING_INLINE_CALL_HEURISTIC :
-                    (_woort_SettingInlineCall)level);
-            }
-            else if (strcmp(setting, "woort-debug-level") == 0)
-            {
-                /*
-                 * --woort-debug-level <0|1|2|3|4>：IRv2 的调试等级，取值就是枚举值：
-                 * 0 是 DEFAULT（用构建的默认等级），越界的值钳位到 [DEFAULT, FULL]
-                 */
-                const int level = atoi(argv[++command_idx]);
-
-                _woort_setting_set_default_debug_level(
-                    level < WOORT_IRv2_DEBUG_DEFAULT ? WOORT_IRv2_DEBUG_DEFAULT :
-                    level > WOORT_IRv2_DEBUG_FULL ? WOORT_IRv2_DEBUG_FULL :
-                    (woort_IRv2DebugLevel)level);
-            }
-            else if (strncmp(setting, "woort-optimize-", 15) == 0)
-            {
-                /* --woort-optimize-<pass> <0|1>: switch one IRv2 optimization pass (inline-call is handled above) */
-                const char* const name = setting + 15;
-                uint32_t pass = 0;
-                while (pass < WOORT_IRV2_PASS_COUNT && strcmp(name, _optimize_pass_names[pass]) != 0)
-                    ++pass;
-
-                if (pass == WOORT_IRV2_PASS_COUNT)
-                    _woort_log("WOORT: Unknown command line option named: `%s`.\n", current_arg);
-                else
-                {
-                    const uint32_t bit = WOORT_IRV2_PASS_BIT(pass);
-                    _woort_setting_set_optimize_passes(atoi(argv[++command_idx]) != 0
-                        ? (_woort_setting_get_optimize_passes() | bit)
-                        : (_woort_setting_get_optimize_passes() & ~bit));
-                }
-            }
-            else
-                _woort_log("WOORT: Unknown command line option named: `%s`.\n", current_arg);
+            (void)snprintf(expected, sizeof(expected),
+                "a decimal number of megabytes no larger than %llu",
+                (unsigned long long)max_mb);
+            _woort_setting_set_max_reserved_memory_in_mb((size_t)_cli_parse_value(
+                option, _cli_next_value(argc, argv, &command_idx, option),
+                max_mb, expected));
         }
+        else if (strcmp(option, "--woort-halt-panic-vm") == 0)
+            _woort_setting_set_halt_panic_vm_mode((_woort_HaltPanicVMMode)_cli_parse_value(
+                option, _cli_next_value(argc, argv, &command_idx, option),
+                (uintmax_t)WOORT_HALT_PANIC_VM_MODE_SIGNAL, "0, 1, 2 or 3"));
+        else if (strcmp(option, "--woort-optimize-inline-call") == 0)
+            _woort_setting_set_optimize_inline_call((_woort_SettingInlineCall)_cli_parse_value(
+                option, _cli_next_value(argc, argv, &command_idx, option),
+                (uintmax_t)WOORT_SETTING_INLINE_CALL_HEURISTIC, "0, 1 or 2"));
+        else if (strcmp(option, "--woort-debug-level") == 0)
+            /*
+             * --woort-debug-level <0|1|2|3|4>：IRv2 的调试等级，取值就是枚举值，
+             * 0 是 DEFAULT（用构建的默认等级）
+             */
+            _woort_setting_set_default_debug_level((woort_IRv2DebugLevel)_cli_parse_value(
+                option, _cli_next_value(argc, argv, &command_idx, option),
+                (uintmax_t)WOORT_IRv2_DEBUG_FULL, "0, 1, 2, 3 or 4"));
+        else if (strncmp(option, "--woort-optimize-", 17) == 0)
+        {
+            /* --woort-optimize-<pass> <0|1>：inline-call 在上面单独处理 */
+            const char* const name = option + 17;
+            uint32_t pass = 0;
+            while (pass < WOORT_IRV2_PASS_COUNT && strcmp(name, _optimize_pass_names[pass]) != 0)
+                ++pass;
+
+            if (pass == WOORT_IRV2_PASS_COUNT)
+                _cli_error_unknown_option(option);
+
+            const uint32_t bit = WOORT_IRV2_PASS_BIT(pass);
+            _woort_setting_set_optimize_passes(
+                _cli_parse_value(option, _cli_next_value(argc, argv, &command_idx, option),
+                    1, "0 or 1") != 0
+                    ? (_woort_setting_get_optimize_passes() | bit)
+                    : (_woort_setting_get_optimize_passes() & ~bit));
+        }
+        else
+            _cli_error_unknown_option(option);
     }
 
     if (_woort_setting_get_hook_ctrl_c_bring_up_debugger())

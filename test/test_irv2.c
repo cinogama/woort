@@ -5029,8 +5029,8 @@ static woort_IRv2DebugLevel g_level_build_level;
 
 /*
  * woort_init 之后运行期设置的取值：Debug 构建全留，Release 构建留函数名与源码位置；
- * 手动带 --woort-debug-level <n> 运行时是命令行给的（见 main：取值就是枚举值，
- * 越界的值钳位到 [DEFAULT, FULL]，0 即 DEFAULT，用构建的默认等级）。
+ * 手动带 --woort-debug-level <n> 运行时是命令行给的（见 main：取值就是枚举值 0..4，
+ * 0 即 DEFAULT，用构建的默认等级；别的值由 woort_init 报错退出）。
  */
 #ifdef NDEBUG
 static woort_IRv2DebugLevel g_expected_debug_level = WOORT_IRv2_DEBUG_LOCATIONS;
@@ -6147,10 +6147,13 @@ static void _test_debug_levels(void)
 
 int main(int argc, char** argv)
 {
+    woort_init(argc, argv);
+    setvbuf(stdout, NULL, _IONBF, 0);
+
     /*
      * 命令行 --woort-debug-level <n> 改的是运行期设置的默认等级（15 节核对它）；
-     * 这里按同样的规则算出该有的取值：取值就是枚举值，越界的值钳位到 [DEFAULT, FULL]，
-     * 0（DEFAULT）用构建的默认等级，即上面按构建初始化好的那个。
+     * 取值就是枚举值 0..4，0（DEFAULT）用构建的默认等级，即上面按构建初始化好的那个，
+     * 别的值 woort_init 已经报错退出。
      */
     const woort_IRv2DebugLevel build_default_level = g_expected_debug_level;
 
@@ -6161,17 +6164,10 @@ int main(int argc, char** argv)
 
         const int level = atoi(argv[++i]);
 
-        const woort_IRv2DebugLevel parsed =
-            level < WOORT_IRv2_DEBUG_DEFAULT ? WOORT_IRv2_DEBUG_DEFAULT :
-            level > WOORT_IRv2_DEBUG_FULL ? WOORT_IRv2_DEBUG_FULL :
-            (woort_IRv2DebugLevel)level;
-
-        g_expected_debug_level =
-            parsed == WOORT_IRv2_DEBUG_DEFAULT ? build_default_level : parsed;
+        g_expected_debug_level = level == WOORT_IRv2_DEBUG_DEFAULT
+            ? build_default_level
+            : (woort_IRv2DebugLevel)level;
     }
-
-    woort_init(argc, argv);
-    setvbuf(stdout, NULL, _IONBF, 0);
 
     (void)printf("\n=== IRv2 (high-level typed SSA IR): calls, variables, blocks ===\n\n");
 

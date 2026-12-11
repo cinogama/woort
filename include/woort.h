@@ -102,6 +102,10 @@ WOORT_NODISCARD WOORT_LIB_API uint64_t woort_version_int(void);
  * Must be called once before using any other woort API functions.
  * Must be paired with a corresponding woort_shutdown() call.
  *
+ * Arguments starting with "--woort-" are runtime options (see
+ * woort_print_runtime_help()). A missing or invalid option value, or an
+ * unknown runtime option, is reported to stderr and aborts the process.
+ *
  * @param argc  Command-line argument count (as passed to main).
  * @param argv  Command-line argument vector (as passed to main).
  */

@@ -38,7 +38,7 @@ static woort_Settings g_settings = {
     .m_max_reserved_memory_in_mb    = 1024,
     .m_optimize_inline_call         = WOORT_SETTING_DEFAULT_INLINE_CALL,
     .m_optimize_passes              = WOORT_SETTING_DEFAULT_OPTIMIZE_PASSES,
-    .m_debug_level                  = WOORT_SETTING_DEFAULT_DEBUG_LEVEL,
+    .m_default_debug_level          = WOORT_SETTING_DEFAULT_DEBUG_LEVEL,
 };
 
 void _woort_setting_reset_to_default(void)
@@ -49,7 +49,7 @@ void _woort_setting_reset_to_default(void)
     g_settings.m_enable_jit = WOORT_SETTING_DEFAULT_ENABLE_JIT;
     g_settings.m_optimize_inline_call = WOORT_SETTING_DEFAULT_INLINE_CALL;
     g_settings.m_optimize_passes = WOORT_SETTING_DEFAULT_OPTIMIZE_PASSES;
-    g_settings.m_debug_level = WOORT_SETTING_DEFAULT_DEBUG_LEVEL;
+    g_settings.m_default_debug_level = WOORT_SETTING_DEFAULT_DEBUG_LEVEL;
 }
 
 WOORT_NODISCARD bool _woort_setting_get_enable_jit(void)
