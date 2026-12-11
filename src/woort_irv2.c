@@ -511,7 +511,8 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Compiler* woort_IRv2_compiler(
     woort_IRv2DebugLevel debug_level)
 {
     assert(debug_level == WOORT_IRv2_DEBUG_NONE || debug_level == WOORT_IRv2_DEBUG_FUNCTIONS ||
-        debug_level == WOORT_IRv2_DEBUG_FULL || debug_level == WOORT_IRv2_DEBUG_DEFAULT);
+        debug_level == WOORT_IRv2_DEBUG_LOCATIONS || debug_level == WOORT_IRv2_DEBUG_FULL ||
+        debug_level == WOORT_IRv2_DEBUG_DEFAULT);
 
     woort_IRv2Compiler* const c =
         (woort_IRv2Compiler*)calloc(1, sizeof(woort_IRv2Compiler));
@@ -521,7 +522,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Compiler* woort_IRv2_compiler(
     /* 默认等级由运行期设置决定（命令行 --woort-debug-level），这里换成具体的等级 */
     c->m_debug_level = debug_level != WOORT_IRv2_DEBUG_DEFAULT
         ? debug_level
-        : _woort_setting_get_debug_level();
+        : _woort_setting_get_default_debug_level();
 
     _woort_vector_init(&c->m_functions, sizeof(woort_IRv2Function*));
     _woort_vector_init(&c->m_globals, sizeof(woort_IRv2Global*));

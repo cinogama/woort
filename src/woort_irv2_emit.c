@@ -126,13 +126,13 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_IRValue* _real_lir(
 
 /*
  * 把 LIR 的源码位置切到 index；WOORT_SRCLOC_INVALID_INDEX 表示不带源码位置。
- * 调试等级不到 FULL 时源码位置不进 CodeEnv：一律当作不带，IRv2 这边的指令照旧带着自己的位置。
+ * 调试等级不到 LOCATIONS 时源码位置不进 CodeEnv：一律当作不带，IRv2 这边的指令照旧带着自己的位置。
  */
 WOORT_NODISCARD static bool _set_srcloc(
     _woort_IRv2LowerFunc* L,
     uint32_t index)
 {
-    if (L->m_compiler->m_debug_level != WOORT_IRv2_DEBUG_FULL)
+    if (L->m_compiler->m_debug_level < WOORT_IRv2_DEBUG_LOCATIONS)
         index = WOORT_SRCLOC_INVALID_INDEX;
 
     if (index == L->m_current_srcloc)

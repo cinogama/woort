@@ -4,8 +4,8 @@
 #   define WOORT_SETTING_DEFAULT_ENABLE_JIT true
 #   define WOORT_SETTING_DEFAULT_INLINE_CALL WOORT_SETTING_INLINE_CALL_HEURISTIC
 #   define WOORT_SETTING_DEFAULT_OPTIMIZE_PASSES WOORT_IRV2_PASS_ALL
-/* Release 构建只留函数名：调用栈里报得出是哪个函数，不带源码位置与变量 */
-#   define WOORT_SETTING_DEFAULT_DEBUG_LEVEL WOORT_IRv2_DEBUG_FUNCTIONS
+/* Release 构建留函数名与源码位置：调用栈里报得出是哪个函数的哪一行，不带变量 */
+#   define WOORT_SETTING_DEFAULT_DEBUG_LEVEL WOORT_IRv2_DEBUG_LOCATIONS
 #else
 #   define WOORT_SETTING_DEFAULT_ENABLE_JIT false
 #   define WOORT_SETTING_DEFAULT_INLINE_CALL WOORT_SETTING_INLINE_CALL_OFF
@@ -28,7 +28,7 @@ typedef struct woort_Settings
     size_t                      m_max_reserved_memory_in_mb;
     _woort_SettingInlineCall    m_optimize_inline_call;
     uint32_t                    m_optimize_passes;
-    woort_IRv2DebugLevel        m_debug_level;
+    woort_IRv2DebugLevel        m_default_debug_level;
 } woort_Settings;
 
 static woort_Settings g_settings = {
@@ -112,12 +112,14 @@ void _woort_setting_set_optimize_passes(uint32_t passes)
     g_settings.m_optimize_passes = passes;
 }
 
-WOORT_NODISCARD woort_IRv2DebugLevel _woort_setting_get_debug_level(void)
+WOORT_NODISCARD woort_IRv2DebugLevel _woort_setting_get_default_debug_level(void)
 {
-    return g_settings.m_debug_level;
+    return g_settings.m_default_debug_level;
 }
 
-void _woort_setting_set_debug_level(woort_IRv2DebugLevel level)
+void _woort_setting_set_default_debug_level(woort_IRv2DebugLevel level)
 {
-    g_settings.m_debug_level = level;
+    /* 设置里只存具体的等级：WOORT_IRv2_DEBUG_DEFAULT 在这里换成构建的默认值 */
+    g_settings.m_default_debug_level =
+        level == WOORT_IRv2_DEBUG_DEFAULT ? WOORT_SETTING_DEFAULT_DEBUG_LEVEL : level;
 }

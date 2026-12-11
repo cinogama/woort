@@ -62,7 +62,8 @@ void _woort_setting_set_optimize_passes(uint32_t passes);
 
 /*
  * IRv2 的调试等级：编译器以 WOORT_IRv2_DEBUG_DEFAULT 建立时用它（woort_IRv2_compiler），
- * 命令行 --woort-debug-level <0|1|2> 设置。这里存的都是具体的等级，不会是 WOORT_IRv2_DEBUG_DEFAULT。
+ * 命令行 --woort-debug-level <0|1|2|3|4> 设置（取值就是枚举值，0 表示构建的默认值）。
+ * 这里存的都是具体的等级，不会是 WOORT_IRv2_DEBUG_DEFAULT。
  */
-WOORT_NODISCARD woort_IRv2DebugLevel _woort_setting_get_debug_level(void);
-void _woort_setting_set_debug_level(woort_IRv2DebugLevel level);
+WOORT_NODISCARD woort_IRv2DebugLevel _woort_setting_get_default_debug_level(void);
+void _woort_setting_set_default_debug_level(woort_IRv2DebugLevel level);

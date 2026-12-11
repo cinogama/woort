@@ -150,11 +150,14 @@ void woort_init(int argc, char** argv)
             }
             else if (strcmp(setting, "woort-debug-level") == 0)
             {
-                /* --woort-debug-level <0|1|2>：IRv2 的调试等级，越界的值钳位到 [NONE, FULL] */
+                /*
+                 * --woort-debug-level <0|1|2|3|4>：IRv2 的调试等级，取值就是枚举值：
+                 * 0 是 DEFAULT（用构建的默认等级），越界的值钳位到 [DEFAULT, FULL]
+                 */
                 const int level = atoi(argv[++command_idx]);
 
-                _woort_setting_set_debug_level(
-                    level < WOORT_IRv2_DEBUG_NONE ? WOORT_IRv2_DEBUG_NONE :
+                _woort_setting_set_default_debug_level(
+                    level < WOORT_IRv2_DEBUG_DEFAULT ? WOORT_IRv2_DEBUG_DEFAULT :
                     level > WOORT_IRv2_DEBUG_FULL ? WOORT_IRv2_DEBUG_FULL :
                     (woort_IRv2DebugLevel)level);
             }
@@ -235,10 +238,10 @@ void woort_print_runtime_help(void)
     printf("        IRv2 inlining of direct calls. Default: build-dependent.\n");
     printf("        0 = off, 1 = only functions marked for inlining, 2 = plus heuristics.\n");
     printf("        2 in Release builds (NDEBUG), 0 in Debug builds.\n");
-    printf("    --woort-debug-level <0|1|2>\n");
+    printf("    --woort-debug-level <0|1|2|3|4>\n");
     printf("        Debug information IRv2 keeps in the CodeEnv (woort_IRv2_compiler). Default: build-dependent.\n");
-    printf("        0 = none, 1 = function names only, 2 = source locations, function, variable and static names.\n");
-    printf("        2 in Debug builds (NDEBUG undefined), 1 in Release builds (NDEBUG).\n");
+    printf("        0 = the build's default, 1 = none, 2 = function names, 3 = plus source locations, 4 = plus variable and static names.\n");
+    printf("        3 in Release builds (NDEBUG), 4 in Debug builds.\n");
     printf("    --woort-optimize-<pass> <0|1>\n");
     printf("        Switch one IRv2 optimization pass. Default: build-dependent.\n");
     printf("        1 in Release builds (NDEBUG); 1 in Debug builds except tail-recursion (0).\n");

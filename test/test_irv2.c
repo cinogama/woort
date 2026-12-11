@@ -37,8 +37,9 @@
  *  14. read point —— 读取点与使用点之间隔着写变量：调试变量模式下读到的仍是读取点的值；
  *                    循环头里读、循环体里用的变量读取不能旋转（合流点之后的循环头：剪掉平凡参数时，
  *                    同一条回边上是它别名的实参）
- *  15. debug levels —— 调试等级：NONE 不带调试信息、FUNCTIONS 只带函数名、FULL 全带、DEFAULT 跟随运行期设置；
- *                    各等级下字节码相同；调用栈、调试器的函数断点与按名字读变量、存档再读回来
+ *  15. debug levels —— 调试等级：NONE 不带调试信息、FUNCTIONS 只带函数名、LOCATIONS 再带源码位置、
+ *                    FULL 全带、DEFAULT 跟随运行期设置；各等级下字节码相同；
+ *                    调用栈（带位置的与不带位置的函数）、调试器的函数断点与源码断点、按名字读变量、存档再读回来
  */
 
 #include "test_irv2_common.h"
@@ -4963,8 +4964,9 @@ static void _test_reads(void)
  * woort_IRv2_compiler() 的调试等级决定 CodeEnv 带多少调试信息：
  *   NONE       什么都不带：没有函数边界表，调用栈里脚本帧报 <unknown>；
  *   FUNCTIONS  只有函数名：边界表与 FULL 的相同，没有源码位置，没有变量与静态变量的名字；
+ *   LOCATIONS  有函数名与源码位置：边界表与源码映射都和 FULL 的相同，没有变量与静态变量的名字；
  *   FULL       全都带；
- *   DEFAULT    跟随运行期设置（_woort_setting_get_debug_level，命令行 --woort-debug-level）。
+ *   DEFAULT    跟随运行期设置（_woort_setting_get_default_debug_level，命令行 --woort-debug-level）。
  * 等级只决定记什么：同一个程序各等级下的字节码逐字节相同，运行结果相同。
  *
  * step_<等级>(x: int) -> int { x 取调试名；acc = x + 1；调原生函数记下调用栈；return acc }
@@ -4976,12 +4978,13 @@ static void _test_reads(void)
  */
 static const long long g_expected_levels[1] = { 42 };
 
-/* 三个具体的等级，由低到高 */
-static const woort_IRv2DebugLevel g_level_values[3] = {
-    WOORT_IRv2_DEBUG_NONE, WOORT_IRv2_DEBUG_FUNCTIONS, WOORT_IRv2_DEBUG_FULL,
+/* 四个具体的等级，由低到高 */
+static const woort_IRv2DebugLevel g_level_values[4] = {
+    WOORT_IRv2_DEBUG_NONE, WOORT_IRv2_DEBUG_FUNCTIONS, WOORT_IRv2_DEBUG_LOCATIONS,
+    WOORT_IRv2_DEBUG_FULL,
 };
 
-static const char* const g_level_names[3] = { "none", "functions", "full" };
+static const char* const g_level_names[4] = { "none", "functions", "locations", "full" };
 
 /*
  * 原生函数的库名与符号名。这两个名字不是调试信息：哪个等级都随常量留着，存档按它们记，
@@ -4998,7 +5001,7 @@ static const char* const g_level_symbol_2 = "level_mul2_native";
 static woort_Dylib* g_level_lib;
 static woort_Dylib* g_level_lib_2;
 
-/* level 在 g_level_values 里的下标；level 是三个具体等级之一 */
+/* level 在 g_level_values 里的下标；level 是四个具体等级之一 */
 static size_t _level_index(woort_IRv2DebugLevel level)
 {
     size_t k = 0;
@@ -5009,7 +5012,7 @@ static size_t _level_index(woort_IRv2DebugLevel level)
     return k;
 }
 
-/* 被调函数的名字：step_none / step_functions / step_full。指向静态缓冲区，下一次调用会改写 */
+/* 被调函数的名字：step_none / step_functions / step_locations / step_full。指向静态缓冲区，下一次调用会改写 */
 static const char* _level_step_name(woort_IRv2DebugLevel level)
 {
     static char name[24];
@@ -5019,17 +5022,18 @@ static const char* _level_step_name(woort_IRv2DebugLevel level)
 }
 
 /*
- * 这一次建程序用的等级（三个具体等级之一），决定被调函数的名字：_level_compile 按它要编的等级设置，
+ * 这一次建程序用的等级（四个具体等级之一），决定被调函数的名字：_level_compile 按它要编的等级设置，
  * 经 _run_both 跑的时候由用例与 g_debug_level 一起设置。
  */
 static woort_IRv2DebugLevel g_level_build_level;
 
 /*
- * woort_init 之后运行期设置的取值：Debug 构建全留，Release 构建只留函数名；
- * 手动带 --woort-debug-level <n> 运行时是命令行给的（见 main，越界的值钳位到 [NONE, FULL]）。
+ * woort_init 之后运行期设置的取值：Debug 构建全留，Release 构建留函数名与源码位置；
+ * 手动带 --woort-debug-level <n> 运行时是命令行给的（见 main：取值就是枚举值，
+ * 越界的值钳位到 [DEFAULT, FULL]，0 即 DEFAULT，用构建的默认等级）。
  */
 #ifdef NDEBUG
-static woort_IRv2DebugLevel g_expected_debug_level = WOORT_IRv2_DEBUG_FUNCTIONS;
+static woort_IRv2DebugLevel g_expected_debug_level = WOORT_IRv2_DEBUG_LOCATIONS;
 #else
 static woort_IRv2DebugLevel g_expected_debug_level = WOORT_IRv2_DEBUG_FULL;
 #endif
@@ -5054,7 +5058,7 @@ static woort_CodeEnv* _level_compile(
     }
 
     /* DEFAULT 跟随此时的运行期设置（调用方刚设好） */
-    g_level_build_level = level != WOORT_IRv2_DEBUG_DEFAULT ? level : _woort_setting_get_debug_level();
+    g_level_build_level = level != WOORT_IRv2_DEBUG_DEFAULT ? level : _woort_setting_get_default_debug_level();
 
     build(c);
     if (debug_variables)
@@ -5068,12 +5072,12 @@ static woort_CodeEnv* _level_compile(
     return cenv;
 }
 
-/* 同一个程序按各等级编出来的六个编译器与 CodeEnv */
+/* 同一个程序按各等级编出来的八个编译器与 CodeEnv */
 typedef struct LevelSet
 {
-    /* 0..2：显式的 NONE / FUNCTIONS / FULL；3..5：DEFAULT，编译时运行期设置依次是这三个等级 */
-    woort_CodeEnv* m_cenv[6];
-    woort_IRv2Compiler* m_compiler[6];
+    /* 0..3：显式的 NONE / FUNCTIONS / LOCATIONS / FULL；4..7：DEFAULT，编译时运行期设置依次是这四个等级 */
+    woort_CodeEnv* m_cenv[8];
+    woort_IRv2Compiler* m_compiler[8];
 
 } LevelSet;
 
@@ -5081,25 +5085,25 @@ static void _level_compile_set(LevelSet* set, Build build, bool debug_variables)
 {
     memset(set, 0, sizeof(*set));
 
-    for (size_t k = 0; k < 3; ++k)
+    for (size_t k = 0; k < 4; ++k)
         set->m_cenv[k] = _level_compile(build, g_level_values[k], debug_variables, &set->m_compiler[k]);
 
-    /* DEFAULT 跟随运行期设置：设置依次取三个等级，编完恢复 */
-    const woort_IRv2DebugLevel saved = _woort_setting_get_debug_level();
+    /* DEFAULT 跟随运行期设置：设置依次取四个等级，编完恢复 */
+    const woort_IRv2DebugLevel saved = _woort_setting_get_default_debug_level();
 
-    for (size_t k = 0; k < 3; ++k)
+    for (size_t k = 0; k < 4; ++k)
     {
-        _woort_setting_set_debug_level(g_level_values[k]);
-        set->m_cenv[3 + k] =
-            _level_compile(build, WOORT_IRv2_DEBUG_DEFAULT, debug_variables, &set->m_compiler[3 + k]);
+        _woort_setting_set_default_debug_level(g_level_values[k]);
+        set->m_cenv[4 + k] =
+            _level_compile(build, WOORT_IRv2_DEBUG_DEFAULT, debug_variables, &set->m_compiler[4 + k]);
     }
 
-    _woort_setting_set_debug_level(saved);
+    _woort_setting_set_default_debug_level(saved);
 }
 
 static void _level_free_set(LevelSet* set)
 {
-    for (size_t k = 0; k < 6; ++k)
+    for (size_t k = 0; k < 8; ++k)
     {
         if (set->m_cenv[k] != NULL)
             woort_CodeEnv_drop(set->m_cenv[k]);
@@ -5138,8 +5142,28 @@ static int _level_has_local(const woort_CodeEnv* cenv, const char* name, const c
 }
 
 /*
+ * 源码映射里有没有 levels.wo 第 line 行起的条目：_build_levels 的两个位置，
+ * 被调函数在第 3 行，main 在第 10 行
+ */
+static int _level_has_source_line(const woort_CodeEnv* cenv, uint32_t line)
+{
+    const woort_SourceMap* const map = &cenv->m_pdb.m_source_map;
+
+    for (uint32_t i = 0; i < map->m_entry_count; ++i)
+    {
+        const woort_SourceLocation* const location = &map->m_entries[i].m_location;
+
+        if (location->m_begin_line == line && location->m_filepath != NULL &&
+            strcmp(location->m_filepath, "levels.wo") == 0)
+            return 1;
+    }
+
+    return 0;
+}
+
+/*
  * cenv 的调试信息是不是 level 该有的样子：函数名 NONE 没有、其余等级都有；
- * 源码位置、变量的位置、静态变量的名字只有 FULL 有。
+ * 源码位置 LOCATIONS 起才有（核对到文件与行）；变量的位置、静态变量的名字只有 FULL 有。
  * 原生函数的库名与符号名不是调试信息：哪个等级都留着。
  */
 static void _level_check_info(const char* which, const woort_CodeEnv* cenv, woort_IRv2DebugLevel level)
@@ -5167,12 +5191,14 @@ static void _level_check_info(const char* which, const woort_CodeEnv* cenv, woor
             locals += _woort_vector_size(bucket);
     }
 
-    const int has_source = cenv->m_pdb.m_source_map.m_entry_count != 0;
+    const int has_source =
+        _level_has_source_line(cenv, 3) && _level_has_source_line(cenv, 10);
     const int has_statics = _woort_vector_size(&cenv->m_pdb.m_static_var_debug_info) != 0;
     const int named = _level_has_local(cenv, step, "x") && _level_has_local(cenv, step, "acc") &&
         _level_has_local(cenv, "main", "total");
 
     const int has_functions = level != WOORT_IRv2_DEBUG_NONE;
+    const int located = level >= WOORT_IRv2_DEBUG_LOCATIONS;
     const int full = level == WOORT_IRv2_DEBUG_FULL;
 
     /* 原生函数的常量记着库名与符号名 */
@@ -5198,7 +5224,7 @@ static void _level_check_info(const char* which, const woort_CodeEnv* cenv, woor
     _check_int(what, names_ok, has_functions);
 
     (void)snprintf(what, sizeof(what), "debug levels: %s: source locations", which);
-    _check_int(what, has_source, full);
+    _check_int(what, has_source, located);
 
     (void)snprintf(what, sizeof(what), "debug levels: %s: variable locations", which);
     _check_int(what, locals != 0 ? 1 : 0, full);
@@ -5213,7 +5239,7 @@ static void _level_check_info(const char* which, const woort_CodeEnv* cenv, woor
     _check_int(what, (long long)natives, 1);
 }
 
-/* set 里的六个 CodeEnv 字节码相同 */
+/* set 里的八个 CodeEnv 字节码相同 */
 static void _level_check_same_code(const LevelSet* set)
 {
     if (set->m_cenv[0] == NULL)
@@ -5221,12 +5247,12 @@ static void _level_check_same_code(const LevelSet* set)
 
     const size_t length = (size_t)(set->m_cenv[0]->m_code_end - set->m_cenv[0]->m_code_begin);
 
-    for (size_t k = 1; k < 6; ++k)
+    for (size_t k = 1; k < 8; ++k)
     {
         if (set->m_cenv[k] == NULL)
             continue;
 
-        const char* const which = k < 3 ? g_level_names[k] : "default";
+        const char* const which = k < 4 ? g_level_names[k] : "default";
         const size_t other = (size_t)(set->m_cenv[k]->m_code_end - set->m_cenv[k]->m_code_begin);
 
         if (other != length)
@@ -5238,6 +5264,41 @@ static void _level_check_same_code(const LevelSet* set)
     }
 }
 
+/*
+ * locations 的源码映射与 full 的逐条相同：条数、字节码偏移、文件与起止行列。
+ * 路径各是自己那个 CodeEnv 里的副本，按内容比。
+ */
+static void _level_check_same_source(
+    const char* which,
+    const woort_CodeEnv* locations,
+    const woort_CodeEnv* full)
+{
+    if (locations == NULL || full == NULL)
+        return;
+
+    const woort_SourceMap* const lower = &locations->m_pdb.m_source_map;
+    const woort_SourceMap* const upper = &full->m_pdb.m_source_map;
+
+    if (lower->m_entry_count != upper->m_entry_count)
+    {
+        _fail("debug levels: %s: source map has %u entries, FULL has %u",
+            which, (unsigned)lower->m_entry_count, (unsigned)upper->m_entry_count);
+        return;
+    }
+
+    for (uint32_t i = 0; i < lower->m_entry_count; ++i)
+    {
+        const woort_SourceLocation* const a = &lower->m_entries[i].m_location;
+        const woort_SourceLocation* const b = &upper->m_entries[i].m_location;
+
+        if (lower->m_entries[i].m_bytecode_offset != upper->m_entries[i].m_bytecode_offset ||
+            strcmp(a->m_filepath, b->m_filepath) != 0 || a->m_begin_line != b->m_begin_line ||
+            a->m_begin_column != b->m_begin_column || a->m_end_line != b->m_end_line ||
+            a->m_end_column != b->m_end_column)
+            _fail("debug levels: %s: source map entry %u differs from FULL", which, (unsigned)i);
+    }
+}
+
 /* 原生函数记下的调用它的脚本帧（第 1 层）与它自己的原生帧（第 0 层） */
 static size_t g_level_trace_stops;
 static char g_level_native_name[2][32];
@@ -5245,6 +5306,8 @@ static char g_level_native_lib[2][32];
 static int g_level_native_located[2];
 static char g_level_frame_name[2][16];
 static int g_level_frame_located[2];
+static char g_level_frame_file[2][16];
+static size_t g_level_frame_line[2];
 
 static woort_api _level_trace_native(void)
 {
@@ -5270,6 +5333,9 @@ static woort_api _level_trace_native(void)
             (void)snprintf(g_level_frame_name[stop], sizeof(g_level_frame_name[stop]), "%s",
                 frame.m_function_name != NULL ? frame.m_function_name : "<unknown>");
             g_level_frame_located[stop] = frame.m_has_location ? 1 : 0;
+            (void)snprintf(g_level_frame_file[stop], sizeof(g_level_frame_file[stop]), "%s",
+                frame.m_file_or_lib_name != NULL ? frame.m_file_or_lib_name : "<none>");
+            g_level_frame_line[stop] = frame.m_location_begin[0];
         }
         else
             (void)snprintf(g_level_frame_name[stop], sizeof(g_level_frame_name[stop]), "<no caller>");
@@ -5356,34 +5422,107 @@ static void _level_trace_reset(woort_CodeEnv* cenv)
     memset(g_level_native_located, 0, sizeof(g_level_native_located));
     memset(g_level_frame_name, 0, sizeof(g_level_frame_name));
     memset(g_level_frame_located, 0, sizeof(g_level_frame_located));
+    memset(g_level_frame_file, 0, sizeof(g_level_frame_file));
+    memset(g_level_frame_line, 0, sizeof(g_level_frame_line));
 }
 
-/* 跑之后：两次原生调用各记下调用它的脚本帧，名字与位置随等级 */
+/*
+ * 第 i 次原生调用的脚本帧：名字是 expected；located 为假时没有源码位置，
+ * 为真时在 levels.wo 的第 line 行（0 起始，located 为假时不用）
+ */
+static void _level_check_frame(size_t i, const char* expected, int located, uint32_t line)
+{
+    char what[80];
+
+    (void)snprintf(what, sizeof(what), "debug levels: frame calling the native function, stop %u", (unsigned)i);
+
+    if (strcmp(g_level_frame_name[i], expected) != 0)
+        _fail("%s: got \"%s\", expected \"%s\"", what, g_level_frame_name[i], expected);
+
+    (void)snprintf(what, sizeof(what), "debug levels: that frame has a source location, stop %u", (unsigned)i);
+    _check_int(what, g_level_frame_located[i], located);
+
+    if (!located)
+        return;
+
+    (void)snprintf(what, sizeof(what), "debug levels: that frame's source file, stop %u", (unsigned)i);
+
+    if (strcmp(g_level_frame_file[i], "levels.wo") != 0)
+        _fail("%s: got \"%s\", expected \"levels.wo\"", what, g_level_frame_file[i]);
+
+    (void)snprintf(what, sizeof(what), "debug levels: that frame's source line, stop %u", (unsigned)i);
+    _check_int(what, (long long)g_level_frame_line[i], (long long)line);
+}
+
+/*
+ * 跑之后：两次原生调用各记下调用它的脚本帧，名字与位置随等级。
+ * 函数名 NONE 没有、其余等级都有；源码位置 LOCATIONS 起才有：第 0 次停在被调函数里
+ * （levels.wo 第 3 行），第 1 次停在 main 里（第 10 行）。
+ */
 static void _check_level_trace(woort_CodeEnv* cenv)
 {
     (void)cenv;
 
     const int named = g_debug_level != WOORT_IRv2_DEBUG_NONE;
-    const int full = g_debug_level == WOORT_IRv2_DEBUG_FULL;
+    const int located = g_debug_level >= WOORT_IRv2_DEBUG_LOCATIONS;
 
     _check_int("debug levels: native calls seen", (long long)g_level_trace_stops, 2);
+    _level_check_frame(0, !named ? "<unknown>" : _level_step_name(g_debug_level), located, 3);
+    _level_check_frame(1, !named ? "<unknown>" : "main", located, 10);
+}
 
-    for (size_t i = 0; i < 2; ++i)
-    {
-        char what[80];
+/*
+ * 被调函数没有压源码位置：函数名照旧进调试信息，它的帧报得出是哪个函数、报不出位置，
+ * 带源码位置的等级（LOCATIONS、FULL）上也是这样（LIR 编出来的函数一直如此：函数边界总有，
+ * 源码映射可有可无）。main 带位置。
+ * plain(x: int) -> int { 调原生函数记下调用栈；return x }
+ * main() { r = plain(1)；调原生函数记下调用栈；return [r] }
+ */
+static const long long g_expected_level_unlocated[1] = { 1 };
 
-        (void)snprintf(what, sizeof(what), "debug levels: frame calling the native function, stop %u", (unsigned)i);
+static void _build_level_unlocated(woort_IRv2Compiler* c)
+{
+    woort_IRv2Native* const trace =
+        woort_IRv2_native(c, &_level_trace_native, NULL, g_level_library, g_level_symbol);
 
-        /* 第 0 次停在被调函数里，第 1 次停在 main 里 */
-        const char* const expected =
-            !named ? "<unknown>" : i == 0 ? _level_step_name(g_debug_level) : "main";
+    /* 先建被调函数：它的代码排在最前面，查位置时前面没有别的函数的条目 */
+    woort_IRv2Block* body = NULL;
+    woort_IRv2Function* const plain = _function(c, "plain", g_one_int, 1, WOORT_IRv2_TYPE_INT, &body);
 
-        if (strcmp(g_level_frame_name[i], expected) != 0)
-            _fail("%s: got \"%s\", expected \"%s\"", what, g_level_frame_name[i], expected);
+    _NOT_NULL(plain);
+    if (plain == NULL || trace == NULL)
+        return;
 
-        (void)snprintf(what, sizeof(what), "debug levels: that frame has a source location, stop %u", (unsigned)i);
-        _check_int(what, g_level_frame_located[i], full);
-    }
+    woort_IRv2_function_set_inline(plain, WOORT_IRv2_INLINE_NEVER);
+    (void)woort_IRv2_call_native(body, trace, NULL, 0, NULL);
+    (void)woort_IRv2_ret(body, woort_IRv2_param(plain, 0));
+
+    /* main() */
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+
+    if (main == NULL)
+        return;
+
+    (void)woort_IRv2_push_srcloc(main, "levels.wo", 20, 0, 20, 40);
+
+    const woort_IRv2Value* const result[1] = { _call1(e, plain, _int(c, 1)) };
+
+    (void)woort_IRv2_call_native(e, trace, NULL, 0, NULL);
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, result, 1));
+}
+
+/* 跑之后（_build_level_unlocated）：第 0 次的脚本帧只有函数名，第 1 次在 main 里，有位置 */
+static void _check_level_unlocated(woort_CodeEnv* cenv)
+{
+    (void)cenv;
+
+    const int named = g_debug_level != WOORT_IRv2_DEBUG_NONE;
+    const int located = g_debug_level >= WOORT_IRv2_DEBUG_LOCATIONS;
+
+    _check_int("debug levels(unlocated): native calls seen", (long long)g_level_trace_stops, 2);
+    _level_check_frame(0, !named ? "<unknown>" : "plain", 0, 0);
+    _level_check_frame(1, !named ? "<unknown>" : "main", located, 20);
 }
 
 static woort_WAIPO_Debugger* g_level_debugger;
@@ -5751,15 +5890,15 @@ static void _test_debug_levels(void)
 
     /* 运行期设置的默认值随构建；手动带 --woort-debug-level 运行时是命令行给的（见 main） */
     _check_int("debug level: runtime setting after woort_init",
-        (long long)_woort_setting_get_debug_level(), (long long)g_expected_debug_level);
+        (long long)_woort_setting_get_default_debug_level(), (long long)g_expected_debug_level);
 
     /* DEFAULT 在构造时换成运行期设置，构造之后再改运行期设置不影响它 */
     {
-        const woort_IRv2DebugLevel saved = _woort_setting_get_debug_level();
+        const woort_IRv2DebugLevel saved = _woort_setting_get_default_debug_level();
 
-        _woort_setting_set_debug_level(WOORT_IRv2_DEBUG_FULL);
+        _woort_setting_set_default_debug_level(WOORT_IRv2_DEBUG_FULL);
         woort_IRv2Compiler* const c = woort_IRv2_compiler(WOORT_IRv2_DEBUG_DEFAULT);
-        _woort_setting_set_debug_level(WOORT_IRv2_DEBUG_NONE);
+        _woort_setting_set_default_debug_level(WOORT_IRv2_DEBUG_NONE);
 
         if (c == NULL)
             _fail("debug levels: default captured at create: out of memory");
@@ -5778,10 +5917,10 @@ static void _test_debug_levels(void)
             woort_IRv2_close(c);
         }
 
-        _woort_setting_set_debug_level(saved);
+        _woort_setting_set_default_debug_level(saved);
     }
 
-    /* 1. CodeEnv 里的调试信息：三个等级，以及 DEFAULT 在运行期设置的每个取值下 */
+    /* 1. CodeEnv 里的调试信息：四个等级，以及 DEFAULT 在运行期设置的每个取值下 */
     for (int mode = 0; mode < 2; ++mode)
     {
         LevelSet set;
@@ -5789,7 +5928,7 @@ static void _test_debug_levels(void)
 
         _level_compile_set(&set, &_build_levels, mode != 0);
 
-        for (size_t k = 0; k < 3; ++k)
+        for (size_t k = 0; k < 4; ++k)
         {
             char which[48];
 
@@ -5797,10 +5936,15 @@ static void _test_debug_levels(void)
             _level_check_info(which, set.m_cenv[k], g_level_values[k]);
 
             (void)snprintf(which, sizeof(which), "default as %s%s", g_level_names[k], suffix);
-            _level_check_info(which, set.m_cenv[3 + k], g_level_values[k]);
+            _level_check_info(which, set.m_cenv[4 + k], g_level_values[k]);
         }
 
         _level_check_same_code(&set);
+
+        /* LOCATIONS 的源码映射与 FULL 的逐条相同，DEFAULT 跟随这两个等级时也是 */
+        _level_check_same_source(suffix, set.m_cenv[2], set.m_cenv[3]);
+        _level_check_same_source(suffix, set.m_cenv[6], set.m_cenv[7]);
+
         _level_free_set(&set);
     }
 
@@ -5812,7 +5956,7 @@ static void _test_debug_levels(void)
         LevelSet set;
         _level_compile_set(&set, &_build_level_inline_and_capture, false);
 
-        for (size_t k = 0; k < 3; ++k)
+        for (size_t k = 0; k < 4; ++k)
         {
             const int full = g_level_values[k] == WOORT_IRv2_DEBUG_FULL ? 1 : 0;
 
@@ -5846,7 +5990,7 @@ static void _test_debug_levels(void)
     }
 
     /* 3. 运行：结果相同；调用栈里脚本帧的名字与位置随等级 */
-    for (size_t k = 0; k < 3; ++k)
+    for (size_t k = 0; k < 4; ++k)
     {
         char tag[48];
 
@@ -5854,6 +5998,17 @@ static void _test_debug_levels(void)
         g_debug_level = g_level_values[k];
         g_level_build_level = g_debug_level;
         _run_both(tag, &_build_levels, &_level_trace_reset, &_check_level_trace, g_expected_levels, 1);
+    }
+
+    /* 3b. 被调函数没有源码位置：函数名照报（NONE 之外），它的帧没有位置；main 的帧 LOCATIONS 起有位置 */
+    for (size_t k = 0; k < 4; ++k)
+    {
+        char tag[48];
+
+        (void)snprintf(tag, sizeof(tag), "debug levels(unlocated, %s)", g_level_names[k]);
+        g_debug_level = g_level_values[k];
+        _run_both(tag, &_build_level_unlocated, &_level_trace_reset, &_check_level_unlocated,
+            g_expected_level_unlocated, 1);
     }
 
     /* 4. 调试器：函数断点靠函数名，按名字读变量靠位置表与静态变量的名字 */
@@ -5864,7 +6019,7 @@ static void _test_debug_levels(void)
     }
     else
     {
-        for (size_t k = 0; k < 3; ++k)
+        for (size_t k = 0; k < 4; ++k)
         {
             char tag[48];
 
@@ -5873,14 +6028,14 @@ static void _test_debug_levels(void)
             g_level_build_level = g_debug_level;
             _run_both(tag, &_build_levels, &_level_set_breakpoint, &_check_level_debugger, g_expected_levels, 1);
 
-            /* 调试变量模式：NONE/FUNCTIONS 显式置 m_is_debug_variable 但不登记变量名，调试器读不到 */
+            /* 调试变量模式：不到 FULL 显式置 m_is_debug_variable 但不登记变量名，调试器读不到 */
             (void)snprintf(tag, sizeof(tag), "debug levels(debugger, debug vars, %s)", g_level_names[k]);
             g_level_build_debug_vars = true;
             _run_both(tag, &_build_levels_maybe_debug_vars, &_level_set_breakpoint, &_check_level_debugger,
                 g_expected_levels, 1);
             g_level_build_debug_vars = false;
 
-            /* 源码断点：用独立的文件名避免命中前面未回收的 CodeEnv，只有 FULL 设得上 */
+            /* 源码断点：用独立的文件名避免命中前面未回收的 CodeEnv，LOCATIONS 起才设得上（不到它没有源码映射） */
             char srcfile[40];
             (void)snprintf(srcfile, sizeof(srcfile), "levels_srcloc_%s.wo", g_level_names[k]);
 
@@ -5902,7 +6057,7 @@ static void _test_debug_levels(void)
                     const int src_set =
                         woort_WAIPO_Debugger_set_source_breakpoint(g_level_debugger, srcfile, 7, &sid) ? 1 : 0;
                     _check_int("debug levels: source breakpoint by level",
-                        src_set, g_level_values[k] == WOORT_IRv2_DEBUG_FULL ? 1 : 0);
+                        src_set, g_level_values[k] >= WOORT_IRv2_DEBUG_LOCATIONS ? 1 : 0);
                     woort_WAIPO_Debugger_clear_breakpoint(g_level_debugger);
                     woort_CodeEnv_drop(scenv);
                 }
@@ -5919,7 +6074,7 @@ static void _test_debug_levels(void)
      */
     g_refit = &_level_roundtrip;
 
-    for (size_t k = 0; k < 3; ++k)
+    for (size_t k = 0; k < 4; ++k)
     {
         char tag[48];
 
@@ -5930,7 +6085,7 @@ static void _test_debug_levels(void)
     }
 
     /* 6. 多库多符号、extern closure 全等级存档及二次读回，混合外部库表与常量兜底，以及缺失库/符号负例 */
-    for (size_t k = 0; k < 3; ++k)
+    for (size_t k = 0; k < 4; ++k)
     {
         char tag[64];
 
@@ -5994,8 +6149,11 @@ int main(int argc, char** argv)
 {
     /*
      * 命令行 --woort-debug-level <n> 改的是运行期设置的默认等级（15 节核对它）；
-     * 这里按同样的规则算出该有的取值，越界的值钳位到 [NONE, FULL]。
+     * 这里按同样的规则算出该有的取值：取值就是枚举值，越界的值钳位到 [DEFAULT, FULL]，
+     * 0（DEFAULT）用构建的默认等级，即上面按构建初始化好的那个。
      */
+    const woort_IRv2DebugLevel build_default_level = g_expected_debug_level;
+
     for (int i = 1; i + 1 < argc; ++i)
     {
         if (strcmp(argv[i], "--woort-debug-level") != 0)
@@ -6003,10 +6161,13 @@ int main(int argc, char** argv)
 
         const int level = atoi(argv[++i]);
 
-        g_expected_debug_level =
-            level < WOORT_IRv2_DEBUG_NONE ? WOORT_IRv2_DEBUG_NONE :
+        const woort_IRv2DebugLevel parsed =
+            level < WOORT_IRv2_DEBUG_DEFAULT ? WOORT_IRv2_DEBUG_DEFAULT :
             level > WOORT_IRv2_DEBUG_FULL ? WOORT_IRv2_DEBUG_FULL :
             (woort_IRv2DebugLevel)level;
+
+        g_expected_debug_level =
+            parsed == WOORT_IRv2_DEBUG_DEFAULT ? build_default_level : parsed;
     }
 
     woort_init(argc, argv);

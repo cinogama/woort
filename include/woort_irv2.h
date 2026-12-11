@@ -139,10 +139,12 @@ typedef enum woort_IRv2InlineMode
  */
 typedef enum woort_IRv2DebugLevel
 {
+    WOORT_IRv2_DEBUG_DEFAULT,   /**< @brief The runtime setting decides. */
+
     WOORT_IRv2_DEBUG_NONE,      /**< @brief None. */
     WOORT_IRv2_DEBUG_FUNCTIONS, /**< @brief Function names. */
-    WOORT_IRv2_DEBUG_FULL,      /**< @brief All: the above, source locations and variable names. */
-    WOORT_IRv2_DEBUG_DEFAULT,   /**< @brief The runtime setting decides. */
+    WOORT_IRv2_DEBUG_LOCATIONS, /**< @brief Function names and source locations. */
+    WOORT_IRv2_DEBUG_FULL,      /**< @brief All: the above, variable names and static slot names. */
 
 } woort_IRv2DebugLevel;
 
@@ -157,14 +159,17 @@ typedef enum woort_IRv2DebugLevel
  *   for script frames.
  * - WOORT_IRv2_DEBUG_FUNCTIONS: the function names (woort_IRv2_function()).
  *   A backtrace names the function of every frame, without file and line.
- * - WOORT_IRv2_DEBUG_FULL: all of the above, the source locations
- *   (woort_IRv2_push_srcloc()), where named variables, parameters and
- *   captured values reside (woort_IRv2_variable(), woort_IRv2_set_debug_name())
+ * - WOORT_IRv2_DEBUG_LOCATIONS: the function names and the source locations
+ *   (woort_IRv2_push_srcloc()). A backtrace names the function of every frame
+ *   with its file and line; the debugger gets no variables.
+ * - WOORT_IRv2_DEBUG_FULL: all of the above, where named variables, parameters
+ *   and captured values reside (woort_IRv2_variable(), woort_IRv2_set_debug_name())
  *   and the names of static slots (woort_IRv2_global()).
  * - WOORT_IRv2_DEBUG_DEFAULT: the runtime setting decides, the command line
- *   option `--woort-debug-level <0|1|2>` of woort_init(). Its default depends
- *   on the build: WOORT_IRv2_DEBUG_FULL in Debug builds and
- *   WOORT_IRv2_DEBUG_FUNCTIONS in Release builds (NDEBUG).
+ *   option `--woort-debug-level <0|1|2|3|4>` of woort_init(); the values are
+ *   the enumeration values and 0 selects the build's default. That default is
+ *   WOORT_IRv2_DEBUG_FULL in Debug builds and WOORT_IRv2_DEBUG_LOCATIONS in
+ *   Release builds (NDEBUG).
  *
  * The level decides only what is recorded. The IR is built the same way at
  * every level (naming a function, a variable or a parameter stays valid), and
@@ -1668,8 +1673,8 @@ WOORT_NODISCARD WOORT_LIB_API woort_IRv2Type woort_IRv2_type_of(
  * @brief Push a source location onto the function's source location stack.
  *
  * Instructions appended afterwards to any block of the function are
- * associated with the top of that stack. The locations reach the CodeEnv at
- * the debug level WOORT_IRv2_DEBUG_FULL only (woort_IRv2_compiler()).
+ * associated with the top of that stack. The locations reach the CodeEnv from
+ * the debug level WOORT_IRv2_DEBUG_LOCATIONS on (woort_IRv2_compiler()).
  *
  * @param f             The function. Must not be NULL.
  * @param filepath      Path of the source file. May be NULL.

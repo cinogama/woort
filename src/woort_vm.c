@@ -4381,7 +4381,7 @@ WOORT_NODISCARD static bool _vm_runtime_trace_addr(
         /* Found, trace it. */
         const uint32_t code_offset = (uint32_t)((code - cenv->m_code_begin) + code_shift);
 
-        /* 函数名与源码位置各查各的：CodeEnv 只留了函数名时（IRv2 的调试等级），帧照样报得出是哪个函数 */
+        /* 函数名与源码位置各查各的：CodeEnv 只留了函数名时（IRv2 的调试等级为 FUNCTIONS，或者这个函数没压源码位置），帧照样报得出是哪个函数 */
         out_result->m_function_name =
             woort_CodeEnv_find_function_name_by_offset(cenv, code_offset);
 

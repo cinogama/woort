@@ -1482,6 +1482,7 @@ WOORT_NODISCARD static bool _lower_all(woort_IRv2Compiler* c)
              * 调试等级决定交给 LIR 的调试信息（LIR 的 finish 据此建 CodeEnv 的调试数据库）：
              *   NONE       函数名、源码位置、变量与静态变量的名字都不交，函数也不进调试信息（没有函数边界）；
              *   FUNCTIONS  只交函数名；
+             *   LOCATIONS  交函数名与源码位置；
              *   FULL       全部交。源码位置在发射时截断（woort_irv2_emit.c 的 _set_srcloc）。
              */
             L.m_lir->m_no_debug_info = c->m_debug_level == WOORT_IRv2_DEBUG_NONE;

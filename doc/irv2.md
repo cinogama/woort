@@ -205,7 +205,7 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 
 ### 源码位置
 
-`woort_IRv2_push_srcloc()` / `woort_IRv2_pop_srcloc()` 维护函数的源码位置栈，之后追加到该函数任意块的指令都关联栈顶的位置，与 LIR 的 [srcloc](./ir.md#源码位置srcloc) 相同。位置进不进 CodeEnv 由[调试等级](#调试等级)决定：只有 `FULL` 带。
+`woort_IRv2_push_srcloc()` / `woort_IRv2_pop_srcloc()` 维护函数的源码位置栈，之后追加到该函数任意块的指令都关联栈顶的位置，与 LIR 的 [srcloc](./ir.md#源码位置srcloc) 相同。位置进不进 CodeEnv 由[调试等级](#调试等级)决定：不到 `LOCATIONS` 不带。
 
 ### 调试等级
 
@@ -215,23 +215,24 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 |------|--------|----------|--------------------|------------|------------------------|------------------|
 | `WOORT_IRv2_DEBUG_NONE` | — | — | — | — | 有 | `<unknown>` |
 | `WOORT_IRv2_DEBUG_FUNCTIONS` | 有 | — | — | — | 有 | 函数名 |
+| `WOORT_IRv2_DEBUG_LOCATIONS` | 有 | 有 | — | — | 有 | 函数名、文件、行列 |
 | `WOORT_IRv2_DEBUG_FULL` | 有 | 有 | 有 | 有 | 有 | 函数名、文件、行列 |
 | `WOORT_IRv2_DEBUG_DEFAULT` | 由运行期设置决定（见下） | | | | | |
 
-`DEFAULT` 取运行期设置：命令行 `--woort-debug-level <0|1|2>`（见 [runtime.md](./runtime.md#命令行选项)），依次是上面三个具体的等级；不给时 Debug 构建为 `FULL`，Release 构建（定义了 `NDEBUG`）为 `FUNCTIONS`。编译器在构造时就把 `DEFAULT` 换成具体的等级，之后运行期设置再变也不影响它。
+`DEFAULT` 取运行期设置：命令行 `--woort-debug-level <0|1|2|3|4>`（取值就是枚举值，`0` 即 `DEFAULT`，用构建的默认等级，见 [runtime.md](./runtime.md#命令行选项)），依次是上面四个具体的等级；不给时 Debug 构建为 `FULL`，Release 构建（定义了 `NDEBUG`）为 `LOCATIONS`。编译器在构造时就把 `DEFAULT` 换成具体的等级，之后运行期设置再变也不影响它。
 
 等级只决定记什么，不改指令：IR 照常构建，给函数、变量、参数取名字与压源码位置的调用在任何等级下都有效，同一个程序各等级下的字节码逐字节相同。它不是插槽——插槽开关的是优化，改的是指令。调试等级在下降核心里决定交给 LIR 的调试信息（LIR 的 `finish` 据此建 CodeEnv 的调试数据库）：
 
 * 函数名：`NONE` 不交给 LIR，这个函数也标记为不进调试信息（`woort_IRFunction::m_no_debug_info`，见 [ir.md](./ir.md#源码位置srcloc)），LIR 不为它建函数边界；
-* 源码位置：发射时一律当作不带（`woort_irv2_emit.c` 的 `_set_srcloc`），IRv2 的指令照旧带着自己的位置；
-* 变量位置表与调试名：不算、不登记；
-* 静态变量名：不登记。
+* 源码位置：不到 `LOCATIONS` 不交，发射时一律当作不带（`woort_irv2_emit.c` 的 `_set_srcloc`），IRv2 的指令照旧带着自己的位置；`LOCATIONS` 起交给 LIR，源码映射与 `FULL` 的相同；
+* 变量位置表与调试名：不到 `FULL` 不算、不登记；
+* 静态变量名：不到 `FULL` 不登记。
 
 调试变量模式下，具名变量的寄存器照旧不让读它的 `MOV` 并进生产者（见[调试模式](#调试模式)）：`m_is_debug_variable` 本来是登记时置位的，等级不到 `FULL` 时不登记，由下降核心置位，所以这种模式下指令也不随等级变。
 
 原生函数的库名与符号名不是调试信息，上表列出它只为说明哪个等级都在：`woort_IRv2_native()` 与 `woort_IRv2_const_extern_closure()` 的这两个名字随常量记录，不经过上面的任何一处截断，`NONE` 下带原生函数的程序照样存档，读回时按名字取回函数（见[常量](#常量)）。
 
-`test_irv2.c` 按三个等级（以及 `DEFAULT` 在运行期设置的每个取值下）核对 CodeEnv 里的函数边界、源码映射、变量位置、静态变量名与原生函数的库名、符号名；读取点那组程序在两种模式下各等级的字节码相同；从原生函数里走调用栈、挂着调试器按函数名设断点与按名字读变量、带着原生函数存档再读回来，各等级下的结果与上表相符。
+`test_irv2.c` 按四个等级（以及 `DEFAULT` 在运行期设置的每个取值下）核对 CodeEnv 里的函数边界、源码映射（`LOCATIONS` 的与 `FULL` 的逐条相同）、变量位置、静态变量名与原生函数的库名、符号名；读取点那组程序在两种模式下各等级的字节码相同；从原生函数里走调用栈（脚本帧的文件与行号，没压源码位置的函数只报函数名）、挂着调试器按函数名与源码位置设断点、按名字读变量，带着原生函数存档再读回来，各等级下的结果与上表相符。
 
 ## 指令
 
