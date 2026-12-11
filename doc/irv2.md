@@ -132,13 +132,13 @@ IRv2 是强类型的：每个操作都要求操作数恰好是规定的类型，
 | `woort_IRv2_const_box` | 常量的 `DYN` 装箱：标量得到装箱的常量，`NIL`、`STRING`、`STRUCT` 和闭包常量就是原件 | `woort_CodeEnv_set_const_box_*`（只对标量） |
 | `woort_IRv2_const_struct` | `STRUCT`，字段是表里的常量 | `woort_CodeEnv_set_const_struct` |
 | `woort_IRv2_const_closure` | 不捕获的函数的 `CLOSURE` | `woort_CodeEnv_set_const_script_closure` |
-| `woort_IRv2_const_extern_closure` | 原生函数的 `CLOSURE`，`call_value` 可调 | `woort_CodeEnv_set_const_extern_closure` |
+| `woort_IRv2_const_native_closure` | 原生函数的 `CLOSURE`，`call_value` 可调 | `woort_CodeEnv_set_const_extern_closure` |
 | `woort_IRv2_const_closure_at` | 别的 CodeEnv 里函数的 `CLOSURE` | `woort_CodeEnv_set_const_script_closure` |
 | `woort_IRv2_native` | 原生函数，`call_native` 的目标（不是值） | `woort_CodeEnv_set_const_extern_function` |
 
 `woort_IRv2_const_struct()` 的字段可以是表里的任何常量（包括闭包）或嵌套的结构常量。
 
-外部目标也是常量。`woort_IRv2_native()` 与 `woort_IRv2_const_extern_closure()` 带着函数指针、库名和符号名声明一个原生函数：同一个函数带着同样的名字只占一个常量池槽，库名与符号名随常量记录下来，不是调试信息，不随[调试等级](#调试等级)截断；保存成二进制的 CodeEnv 加载时按名字重新解析它：库先在存档的外部库表里找，表里没有的就按库名取——宿主已经登记的库（`woort_dylib_load` 装过的、`woort_dylib_fake` 登记的）直接用，否则按库名搜文件——再按符号名在里面取函数。`woort_IRv2_const_closure_at()` 按字节码地址引用别的 CodeEnv 里的函数。它们都与其余常量一样在 `finish` 里由 IRv2 填好，调用方不需要在 `finish` 之后自己写常量池。
+外部目标也是常量。`woort_IRv2_native()` 与 `woort_IRv2_const_native_closure()` 带着函数指针、库名和符号名声明一个原生函数：同一个函数带着同样的名字只占一个常量池槽，库名与符号名随常量记录下来，不是调试信息，不随[调试等级](#调试等级)截断；保存成二进制的 CodeEnv 加载时按名字重新解析它：库先在存档的外部库表里找，表里没有的就按库名取——宿主已经登记的库（`woort_dylib_load` 装过的、`woort_dylib_fake` 登记的）直接用，否则按库名搜文件——再按符号名在里面取函数。`woort_IRv2_const_closure_at()` 按字节码地址引用别的 CodeEnv 里的函数。它们都与其余常量一样在 `finish` 里由 IRv2 填好，调用方不需要在 `finish` 之后自己写常量池。
 
 ### 变量
 
@@ -230,7 +230,7 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 
 调试变量模式下，具名变量的寄存器照旧不让读它的 `MOV` 并进生产者（见[调试模式](#调试模式)）：`m_is_debug_variable` 本来是登记时置位的，等级不到 `FULL` 时不登记，由下降核心置位，所以这种模式下指令也不随等级变。
 
-原生函数的库名与符号名不是调试信息，上表列出它只为说明哪个等级都在：`woort_IRv2_native()` 与 `woort_IRv2_const_extern_closure()` 的这两个名字随常量记录，不经过上面的任何一处截断，`NONE` 下带原生函数的程序照样存档，读回时按名字取回函数（见[常量](#常量)）。
+原生函数的库名与符号名不是调试信息，上表列出它只为说明哪个等级都在：`woort_IRv2_native()` 与 `woort_IRv2_const_native_closure()` 的这两个名字随常量记录，不经过上面的任何一处截断，`NONE` 下带原生函数的程序照样存档，读回时按名字取回函数（见[常量](#常量)）。
 
 `test_irv2.c` 按四个等级（以及 `DEFAULT` 在运行期设置的每个取值下）核对 CodeEnv 里的函数边界、源码映射（`LOCATIONS` 的与 `FULL` 的逐条相同）、变量位置、静态变量名与原生函数的库名、符号名；读取点那组程序在两种模式下各等级的字节码相同；从原生函数里走调用栈（脚本帧的文件与行号，没压源码位置的函数只报函数名）、挂着调试器按函数名与源码位置设断点、按名字读变量，带着原生函数存档再读回来，各等级下的结果与上表相符。
 

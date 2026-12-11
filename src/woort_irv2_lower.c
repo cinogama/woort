@@ -1647,12 +1647,12 @@ WOORT_NODISCARD static bool _fill_constants(const woort_IRv2Compiler* c, woort_C
 
         case WOORT_IRV2_CONST_NATIVE:
             ok = woort_CodeEnv_set_const_extern_function(cenv, index,
-                e->m_extern.m_function, e->m_extern.m_library_name, e->m_extern.m_symbol_name);
+                e->m_native.m_function, e->m_native.m_library_name, e->m_native.m_symbol_name);
             break;
 
-        case WOORT_IRV2_CONST_EXTERN_CLOSURE:
+        case WOORT_IRV2_CONST_NATIVE_CLOSURE:
             ok = woort_CodeEnv_set_const_extern_closure(cenv, index,
-                e->m_extern.m_function, e->m_extern.m_library_name, e->m_extern.m_symbol_name);
+                e->m_native.m_function, e->m_native.m_library_name, e->m_native.m_symbol_name);
             break;
 
         case WOORT_IRV2_CONST_CLOSURE_AT:

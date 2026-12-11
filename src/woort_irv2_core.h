@@ -44,7 +44,7 @@ typedef enum woort_IRv2ConstKind
     WOORT_IRV2_CONST_FUNCTION,  /* 脚本函数的入口地址：近调用的目标 */
     WOORT_IRV2_CONST_CLOSURE,   /* 脚本函数的闭包：作为值、模板与导出使用 */
     WOORT_IRV2_CONST_NATIVE,        /* 原生函数：近调用的目标，不是值 */
-    WOORT_IRV2_CONST_EXTERN_CLOSURE, /* 原生函数的闭包：作为值 */
+    WOORT_IRV2_CONST_NATIVE_CLOSURE, /* 原生函数的闭包：作为值 */
     WOORT_IRV2_CONST_CLOSURE_AT,     /* 别的 CodeEnv 里函数的闭包：按字节码地址 */
 
 } woort_IRv2ConstKind;
@@ -74,10 +74,10 @@ typedef struct woort_IRv2Constant
         const woort_IRv2Function* m_function;                /* FUNCTION / CLOSURE */
         struct
         {
-            woort_NativeFunction m_function;            /* NATIVE / EXTERN_CLOSURE */
+            woort_NativeFunction m_function;            /* NATIVE / NATIVE_CLOSURE */
             /* OPTIONAL */ const char* m_library_name;  /* 字符串池里的 */
             /* OPTIONAL */ const char* m_symbol_name;
-        } m_extern;
+        } m_native;
         const woort_Bytecode* m_address;                /* CLOSURE_AT */
     };
 

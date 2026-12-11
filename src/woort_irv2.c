@@ -72,11 +72,11 @@ WOORT_NODISCARD static uint64_t _hash_constant(const woort_IRv2Constant* e)
             (size_t)e->m_struct.m_count * sizeof(uint32_t));
 
     case WOORT_IRV2_CONST_NATIVE:
-    case WOORT_IRV2_CONST_EXTERN_CLOSURE:
+    case WOORT_IRV2_CONST_NATIVE_CLOSURE:
         /* 函数指针加上库名与符号名 */
-        h = _hash_bytes(h, &e->m_extern.m_function, sizeof(e->m_extern.m_function));
-        h = _hash_name(h, e->m_extern.m_library_name);
-        return _hash_name(h, e->m_extern.m_symbol_name);
+        h = _hash_bytes(h, &e->m_native.m_function, sizeof(e->m_native.m_function));
+        h = _hash_name(h, e->m_native.m_library_name);
+        return _hash_name(h, e->m_native.m_symbol_name);
 
     case WOORT_IRV2_CONST_CLOSURE_AT:
         return _hash_bytes(h, &e->m_address, sizeof(e->m_address));
@@ -114,11 +114,11 @@ WOORT_NODISCARD static bool _same_constant(const woort_IRv2Constant* a, const wo
                     (size_t)a->m_struct.m_count * sizeof(uint32_t)) == 0);
 
     case WOORT_IRV2_CONST_NATIVE:
-    case WOORT_IRV2_CONST_EXTERN_CLOSURE:
+    case WOORT_IRV2_CONST_NATIVE_CLOSURE:
         /* 名字都在字符串池里，指针相同就是内容相同 */
-        return a->m_extern.m_function == b->m_extern.m_function &&
-            a->m_extern.m_library_name == b->m_extern.m_library_name &&
-            a->m_extern.m_symbol_name == b->m_extern.m_symbol_name;
+        return a->m_native.m_function == b->m_native.m_function &&
+            a->m_native.m_library_name == b->m_native.m_library_name &&
+            a->m_native.m_symbol_name == b->m_native.m_symbol_name;
 
     case WOORT_IRV2_CONST_CLOSURE_AT:
         return a->m_address == b->m_address;
@@ -914,7 +914,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure(
  * 同一个函数带着同样的库名与符号名只占一个常量池槽；名字进字符串池。
  * 返回常量的值，NULL 表示内存不足。
  */
-WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _extern_constant(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _native_constant(
     woort_IRv2Compiler* c,
     woort_IRv2ConstKind kind,
     woort_NativeFunction function,
@@ -933,12 +933,12 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _extern_constant(
     e.m_kind = kind;
 
     /* 原生函数的常量不是值，没有类型 */
-    if (kind == WOORT_IRV2_CONST_EXTERN_CLOSURE)
+    if (kind == WOORT_IRV2_CONST_NATIVE_CLOSURE)
         e.m_type = WOORT_IRv2_TYPE_CLOSURE;
 
-    e.m_extern.m_function = function;
-    e.m_extern.m_library_name = library;
-    e.m_extern.m_symbol_name = symbol;
+    e.m_native.m_function = function;
+    e.m_native.m_library_name = library;
+    e.m_native.m_symbol_name = symbol;
 
     return _intern_constant(c, &e);
 }
@@ -956,7 +956,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
 
     /* 同一个原生函数只占一个常量池槽；返回类型是这次调用声明的，句柄各带各的 */
     const woort_IRv2Value* const constant =
-        _extern_constant(c, WOORT_IRV2_CONST_NATIVE, function, library_name, symbol_name);
+        _native_constant(c, WOORT_IRV2_CONST_NATIVE, function, library_name, symbol_name);
     if (constant == NULL)
         return NULL;
 
@@ -979,14 +979,14 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native(
     return n;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_extern_closure(
+WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_native_closure(
     woort_IRv2Compiler* c,
     woort_NativeFunction function,
     /* OPTIONAL */ const char* library_name,
     /* OPTIONAL */ const char* symbol_name)
 {
     assert(c != NULL && function != NULL);
-    return _extern_constant(c, WOORT_IRV2_CONST_EXTERN_CLOSURE, function, library_name, symbol_name);
+    return _native_constant(c, WOORT_IRV2_CONST_NATIVE_CLOSURE, function, library_name, symbol_name);
 }
 
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_closure_at(

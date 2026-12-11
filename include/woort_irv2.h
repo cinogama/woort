@@ -176,7 +176,7 @@ typedef enum woort_IRv2DebugLevel
  * the instructions are the same.
  *
  * Native functions are not debug information: the library and symbol names
- * given to woort_IRv2_native() and woort_IRv2_const_extern_closure() stay with
+ * given to woort_IRv2_native() and woort_IRv2_const_native_closure() stay with
  * their constants at every level, so a saved CodeEnv resolves its native
  * functions when it is loaded whatever the level.
  *
@@ -433,7 +433,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_c
  *
  * The function is put into the constant pool by woort_IRv2_finish(), as a
  * native function: call it with woort_IRv2_call_native(). To use it as a
- * value, see woort_IRv2_const_extern_closure().
+ * value, see woort_IRv2_const_native_closure().
  *
  * @p library_name and @p symbol_name are recorded with the constant, so that
  * a saved CodeEnv resolves the function by name again when it is loaded: the
@@ -473,7 +473,7 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Native* woort_IRv2_native
  * @param symbol_name   Function name recorded for serialization. May be NULL.
  * @return The constant of type CLOSURE, or NULL on out-of-memory.
  */
-WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_extern_closure(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ const woort_IRv2Value* woort_IRv2_const_native_closure(
     woort_IRv2Compiler* c,
     woort_NativeFunction function,
     /* OPTIONAL */ const char* library_name,
@@ -1374,7 +1374,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_call(
  *
  * The callee is a CLOSURE value, for example the result of
  * woort_IRv2_mk_closure(), woort_IRv2_const_closure() or
- * woort_IRv2_const_extern_closure().
+ * woort_IRv2_const_native_closure().
  * Its signature is not known here, so the type of the result is given by the
  * caller and the arguments are not checked.
  *

@@ -11,7 +11,7 @@
  *   6. never read —— panic 之后的返回：每个类型一个不会被读到的值
  *   7. srcloc     —— push_srcloc / pop_srcloc 与源码映射
  *   8. large      —— 超过 255 个值的向量、结构体、map、闭包：会弹栈的 MK* 与重新预留的窗口
- *   9. frontend   —— 前端直接用到的接口：原生函数与它们的闭包常量（native、const_extern_closure）、
+ *   9. frontend   —— 前端直接用到的接口：原生函数与它们的闭包常量（native、const_native_closure）、
  *                    global_index 与 set / get_static_value
  *  10. panics     —— 各种运行时错误的原因码（只在解释器下）
  */
@@ -890,7 +890,7 @@ static const long long g_expected_wide_fields[5] = { 255, 256, 17, 29, 0 };
 
 /*
  * 原生函数与它们的闭包都是 IRv2 的常量，由 finish 填进常量池：native + call_native 调用原生函数，
- * const_extern_closure 得到的闭包经 call_value 调用，放进常量元组也行。库名与符号名随常量记录下来
+ * const_native_closure 得到的闭包经 call_value 调用，放进常量元组也行。库名与符号名随常量记录下来
  * （after 里核对）。global_index 给出的下标与 woort_CodeEnv_set_static_value / get_static_value 配合，
  * 可以在运行之前从 C 这边给全局槽赋初值、运行之后再读回来；function_address 给出的地址交给另一个
  * 编译器的 const_closure_at 之后，那边就可以调用这个 CodeEnv 里的函数（下面的 address 用例）。
@@ -971,7 +971,7 @@ static void _build_frontend(woort_IRv2Compiler* c)
         g_frontend_library, "dyn_native");
     woort_IRv2Native* const void_fn = woort_IRv2_native(c, &_void_native, NULL,
         g_frontend_library, "void_native");
-    const woort_IRv2Value* const closure = woort_IRv2_const_extern_closure(c, &_closure_native,
+    const woort_IRv2Value* const closure = woort_IRv2_const_native_closure(c, &_closure_native,
         g_frontend_library, "closure_native");
     _NOT_NULL(real_fn);
     _NOT_NULL(vec_fn);
@@ -981,16 +981,16 @@ static void _build_frontend(woort_IRv2Compiler* c)
 
     /* 同样的函数带着同样的名字是同一个常量：闭包是同一个值，原生函数共用常量池槽
        （after 里按记录的条数核对）；名字不同就是另一个常量 */
-    const woort_IRv2Value* const closure_again = woort_IRv2_const_extern_closure(c, &_closure_native,
+    const woort_IRv2Value* const closure_again = woort_IRv2_const_native_closure(c, &_closure_native,
         g_frontend_library, "closure_native");
     const woort_IRv2Value* const closure_anonymous =
-        closure != NULL ? woort_IRv2_const_extern_closure(c, &_closure_native, NULL, NULL) : NULL;
+        closure != NULL ? woort_IRv2_const_native_closure(c, &_closure_native, NULL, NULL) : NULL;
     woort_IRv2Native* const void_again =
         woort_IRv2_native(c, &_void_native, NULL, g_frontend_library, "void_native");
     _NOT_NULL(closure_again);
     _NOT_NULL(void_again);
-    _check_int("const_extern_closure: same constant", closure != NULL && closure == closure_again, 1);
-    _check_int("const_extern_closure: other names, other constant",
+    _check_int("const_native_closure: same constant", closure != NULL && closure == closure_again, 1);
+    _check_int("const_native_closure: other names, other constant",
         closure != NULL && closure_anonymous != NULL && closure_anonymous != closure, 1);
 
     /* 下标是创建顺序 */

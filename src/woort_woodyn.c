@@ -256,7 +256,7 @@
     WOODYN_WRAP(woort_IRv2_const_box)                                       \
     WOODYN_WRAP(woort_IRv2_const_struct)                                    \
     WOODYN_WRAP(woort_IRv2_const_closure)                                   \
-    WOODYN_WRAP(woort_IRv2_const_extern_closure)                            \
+    WOODYN_WRAP(woort_IRv2_const_native_closure)                            \
     WOODYN_WRAP(woort_IRv2_const_closure_at)                                \
     WOODYN_WRAP(woort_IRv2_native)                                          \
     WOODYN_WRAP(woort_IRv2_global)                                          \

@@ -5659,7 +5659,7 @@ static void _check_level_roundtrip(woort_CodeEnv* cenv)
     }
 }
 
-/* 两个不同库、三个原生调用（同库普通调用 + extern closure，加第二库普通调用） */
+/* 两个不同库、三个原生调用（同库普通调用 + native closure，加第二库普通调用） */
 static const long long g_expected_multi_extern[1] = { 84 };
 
 static void _build_level_multi_extern(woort_IRv2Compiler* c)
@@ -5669,7 +5669,7 @@ static void _build_level_multi_extern(woort_IRv2Compiler* c)
     woort_IRv2Native* const mul2 =
         woort_IRv2_native(c, &_level_native_mul2, &g_type_int, g_level_library_2, g_level_symbol_2);
     const woort_IRv2Value* const closure =
-        woort_IRv2_const_extern_closure(c, &_level_native_add1, g_level_library, g_level_closure_symbol);
+        woort_IRv2_const_native_closure(c, &_level_native_add1, g_level_library, g_level_closure_symbol);
 
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const main = _entry(c, &e);
@@ -6084,7 +6084,7 @@ static void _test_debug_levels(void)
         _run_both(tag, &_build_levels, &_level_trace_reset, &_check_level_roundtrip, g_expected_levels, 1);
     }
 
-    /* 6. 多库多符号、extern closure 全等级存档及二次读回，混合外部库表与常量兜底，以及缺失库/符号负例 */
+    /* 6. 多库多符号、native closure 全等级存档及二次读回，混合外部库表与常量兜底，以及缺失库/符号负例 */
     for (size_t k = 0; k < 4; ++k)
     {
         char tag[64];
