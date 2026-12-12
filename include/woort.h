@@ -753,7 +753,7 @@ WOORT_LIB_API void woort_GCPin_set_dup_boxed_internal(
  *
  * Writing GC values through a write barrier on a thread without a running
  * VM (for example the constant pool setters, see "CodeEnv Constant Pool
- * Setters" below) must happen inside this scope.
+ * Setters" in woort_ir.h) must happen inside this scope.
  *
  * @return true if lock acquired (caller must call woort_GC_sync_marking_unlock),
  *         false if the thread already has a running VM or already holds the
@@ -889,6 +889,67 @@ WOORT_LIB_API void woort_VMRuntime_log_trace(const woort_VMRuntime_TraceCallstac
 WOORT_LIB_API void woort_VMRuntime_print_backtrace(
     woort_VMRuntime* vm,
     size_t max_depth);
+
+/* ========== CodeEnv API ========== */
+
+/**
+ * @brief Serialize a CodeEnv into a binary buffer.
+ * @param code_env    The CodeEnv to serialize. Must not be NULL.
+ * @param out_buffer  Receives the allocated binary buffer. Must not be NULL.
+ * @param out_len     Receives the size of the binary buffer in bytes. Must not be NULL.
+ * @return true on success, false on failure.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_CodeEnv_save_binary(
+    woort_CodeEnv* code_env, void** out_buffer, size_t* out_len);
+
+typedef enum woort_CodeEnv_RestoreResult
+{
+    WOORT_CODEENV_RESTORE_OK = 0,
+
+    /* File I/O errors */
+    WOORT_CODEENV_RESTORE_FAIL_READ = 1,  /* Cannot read from vfile */
+    WOORT_CODEENV_RESTORE_FAIL_ALLOC = 2,  /* Memory allocation failed */
+
+    /* Header verification errors */
+    WOORT_CODEENV_RESTORE_FAIL_MAGIC_DOESNT_MATCH = 3,
+    WOORT_CODEENV_RESTORE_FAIL_VERSION_DOESNT_MATCH = 4,
+
+    /* Structural errors */
+    WOORT_CODEENV_RESTORE_FAIL_INVALID_CODE_SIZE = 5,  /* Code size exceeds available data */
+    WOORT_CODEENV_RESTORE_FAIL_CREATE_CODEENV = 6,  /* Failed to create CodeEnv */
+
+    /* Constant data errors */
+    WOORT_CODEENV_RESTORE_FAIL_TRUNCATED_DATA = 7,  /* Data truncated / unterminated */
+    WOORT_CODEENV_RESTORE_FAIL_INVALID_CONST_TYPE = 8,  /* Unknown constant type tag */
+    WOORT_CODEENV_RESTORE_FAIL_INVALID_OFFSET = 9, /* Invalid offset into pool */
+    WOORT_CODEENV_RESTORE_FAIL_EXTERN_RESOLVE = 10, /* Cannot resolve external function/library */
+}woort_CodeEnv_RestoreResult;
+
+/**
+ * @brief Deserialize a CodeEnv from a binary stream.
+ * @param f             The VFile to read binary data from. Must not be NULL.
+ * @param out_code_env  Receives the restored CodeEnv. Must not be NULL.
+ * @return WOORT_CODEENV_RESTORE_OK on success, or an error code on failure.
+ */
+WOORT_NODISCARD WOORT_LIB_API woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
+    woort_VFile* f, woort_CodeEnv** out_code_env);
+
+/** @brief Get a human-readable description for a restore result code. */
+WOORT_NODISCARD WOORT_LIB_API const char* woort_CodeEnv_restore_failed_desc(
+    woort_CodeEnv_RestoreResult rt);
+
+/**
+ * @brief Release a hold on a codeenv;
+ *      if this codeenv is no longer marked (woort_GC_mark_droped_env_manually),
+ *      the GC will take care of releasing it.
+ *
+ * @param code_env  The CodeEnv to destroy. Must not be NULL.
+ */
+WOORT_LIB_API void woort_CodeEnv_drop(
+    woort_CodeEnv* code_env);
+
+/** @brief Alias for woort_CodeEnv_drop(). */
+#define woort_codeenv_drop woort_CodeEnv_drop
 
 /* ============ Runtime API ============ */
 

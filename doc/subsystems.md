@@ -1,6 +1,6 @@
 # 子系统
 
-本文档介绍 WooRT 的几个独立子系统：二进制序列化、虚拟文件系统（VFS）、动态库（Dylib）、调试器与陷阱（Debugger/Trap）、线程与协程。所有公开 API 见 [`include/woort.h`](../include/woort.h)（运行时）与 [`include/woort_ir.h`](../include/woort_ir.h)（IR 与 CodeEnv 接口）。
+本文档介绍 WooRT 的几个独立子系统：二进制序列化、虚拟文件系统（VFS）、动态库（Dylib）、调试器与陷阱（Debugger/Trap）、线程与协程。所有公开 API 见 [`include/woort.h`](../include/woort.h)（运行时、VM 与 CodeEnv）与 [`include/woort_ir.h`](../include/woort_ir.h)（低层 IR 与编译器侧 CodeEnv 接口）。
 
 ---
 
@@ -9,6 +9,8 @@
 CodeEnv 可序列化为二进制缓冲区，以便缓存编译产物、跨进程加载等。
 
 ### 公开 API
+
+（声明在 `include/woort.h`。）
 
 ```c
 /* 序列化到 malloc 缓冲区（调用方负责用 woort_free 释放）*/

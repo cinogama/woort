@@ -1,6 +1,6 @@
 # WooRT 运行时使用指南
 
-本文档介绍如何使用 WooRT 运行时：初始化、CodeEnv、VM 生命周期、调用约定以及原生（C）函数编写。权威 API 见 [`include/woort.h`](../include/woort.h)（运行时）与 [`include/woort_ir.h`](../include/woort_ir.h)（IR 与 CodeEnv 接口）。
+本文档介绍如何使用 WooRT 运行时：初始化、CodeEnv、VM 生命周期、调用约定以及原生（C）函数编写。权威 API 见 [`include/woort.h`](../include/woort.h)（运行时、VM 与 CodeEnv）与 [`include/woort_ir.h`](../include/woort_ir.h)（低层 IR 与编译器侧 CodeEnv 接口）。
 
 > 阅读顺序建议：本文（运行时） → [values.md](./values.md)（值与装箱） → [ir.md](./ir.md)（IR 编译） → [opcodes.md](./opcodes.md)（指令集） → [gc.md](./gc.md)（GC） → [subsystems.md](./subsystems.md)（序列化/VFS/Dylib/调试器）。
 
@@ -150,6 +150,8 @@ int main(int argc, char** argv) {
 | `m_mutex` | CodeEnv 自身状态的互斥锁（JIT、断点、二进制保存 / 加载在内部使用；常量池的写入不再靠它） |
 
 ### 主要函数
+
+接口分属两个头文件：`woort.h` 提供生命周期与二进制接口（`woort_CodeEnv_drop`、二进制保存/加载），`woort_ir.h` 提供编译器侧接口（常量池填充、静态存储、`woort_CodeEnv_query_function`、源码位置查询、断点陷阱、反汇编、外部常量注册、外部库关联、JIT 与已废弃的 `woort_CodeEnv_lock/unlock`）。下表不区分头文件。
 
 | 函数 | 说明 |
 |------|------|
