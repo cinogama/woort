@@ -87,10 +87,10 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_help(
         "print       p       <varname>       Print variable value by name.\n"
         "global      g       <index>         Print const/static slot value by global index.\n"
         "stack       st      [offset]        Dump the selected frame's stack slots from\n"
-        "                                    current SP to SB (SP included, stack grows\n"
+        "                                    its own SP to SB (SP included, stack grows\n"
         "                                    downwards). With offset, print [SB+offset];\n"
-        "                                    the accessible range is current SP to stack\n"
-        "                                    tail, both SB-relative.\n"
+        "                                    the accessible range is the frame's own SP\n"
+        "                                    to the stack tail, both SB-relative.\n"
         "vm                  [id]            List all VM(s), or switch to VM by id.\n"
         "\n");
 
@@ -1344,6 +1344,28 @@ WOORT_NODISCARD static bool _waipo_parse_signed_offset(
     return true;
 }
 
+/*
+ * 选中帧自己的 SP。栈顶帧就是 VM 当前的 SP；外层帧停在它发起调用的那一刻，
+ * 它的 SP 槽正是被调帧 SB 上方第二格（SB+2，调用时返回信息占掉 SP 槽与其下
+ * 一格，被调帧的 SB 再往下两格），逐层回推即可。不能用 vm->m_sp：那是栈顶帧
+ * 的 SP，按它取范围会把内层各帧的槽都算进选中帧。
+ */
+WOORT_NODISCARD static const woort_Value* _waipo_frame_sp(
+    const woort_VMRuntime* vm,
+    woort_WAIPO_Debugger_FrameId frame_id)
+{
+    const woort_Value* sb = vm->m_sb;
+    const woort_Value* sp = vm->m_sp;
+
+    for (woort_WAIPO_Debugger_FrameId depth = 0; depth < frame_id; ++depth)
+    {
+        sp = sb + 2;
+        sb += 2 + sb[1].m_ret_bp.m_bp_offset;
+    }
+
+    return sp;
+}
+
 WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_stack(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
@@ -1357,13 +1379,15 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_stack(
         return WOORT_WAIPO_CMD_REINPUT;
     }
 
-    woort_Value* const sb = vm->m_stack_end - trace.m_callstack_offset_of_base;
+    const woort_Value* const sb =
+        vm->m_stack_end - trace.m_callstack_offset_of_base;
 
     /*
-     * 栈自高地址向低地址生长：SP 是当前栈顶（最低的可用槽），栈尾是
+     * 栈自高地址向低地址生长：SP 是选中帧自己的帧底（最低的可用槽），栈尾是
      * m_stack_end - 1（最高地址）。这两处之间的槽都可以按 SB 相对偏移访问。
      */
-    const int64_t sp_offset = (int64_t)(vm->m_sp - sb);
+    const int64_t sp_offset =
+        (int64_t)(_waipo_frame_sp(vm, dbg->m_current_frame_depth) - sb);
     const int64_t tail_offset = (int64_t)((vm->m_stack_end - 1) - sb);
 
     if (arg_count >= 2)
@@ -1379,7 +1403,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_stack(
         {
             (void)printf(
                 "Offset %+" PRId64 " out of range [%+" PRId64 ", %+" PRId64 "]"
-                " (SB-relative, current SP to stack tail).\n",
+                " (SB-relative, selected frame's SP to stack tail).\n",
                 offset, sp_offset, tail_offset);
             return WOORT_WAIPO_CMD_REINPUT;
         }
@@ -1392,8 +1416,9 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_stack(
     }
 
     /*
-     * 选中帧的全部值：自当前 SP 起到该帧的 SB，含 SP。SP 槽本身是下一个待用槽，
-     * 内容多半是旧值，这里照样输出。
+     * 选中帧的全部槽：自该帧自己的 SP 起到该帧的 SB，含 SP。SP 槽本身是下一个
+     * 待用槽（外层帧的 SP 槽里是被调帧的返回地址），内容不是本帧的数据，这里
+     * 照样输出。
      */
     const int64_t begin_offset = sp_offset > 0 ? 0 : sp_offset;
 

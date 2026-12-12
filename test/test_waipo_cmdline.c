@@ -8,9 +8,10 @@
  *   3. frame 不带层号时重新显示当前帧；层号越界 / 非数字时给出提示，选中帧不变；
  *   4. bt <depth> 截断调用栈时说明剩余帧数；选中帧被截掉时另行提示；
  *   5. vm 列表里各 VM 的调用栈同样按层号输出（不标记选中帧）；
- *   6. stack 输出选中帧自 SP 到 SB 的栈槽（含 SP），带偏移时输出单个 [SB+offset]，
- *      可访问范围自当前 SP 到栈尾，越界 / 非数字时给出提示，偏移的正负方向按栈的
- *      生长方向判定。
+ *   6. stack 输出选中帧自它自己的 SP 到 SB 的栈槽（含 SP），带偏移时输出单个
+ *      [SB+offset]；可访问范围自该帧自己的 SP 到栈尾：栈顶帧取 VM 当前的 SP，
+ *      外层帧取它发起调用时的 SP（不是 VM 当前栈顶帧的 SP），越界 / 非数字时
+ *      给出提示，偏移的正负方向按栈的生长方向判定。
  *
  * 在陷阱回调里驱动 REPL：把标准输入接到按运行期栈位置生成的命令脚本、标准输出接到
  * 临时文件，会话结束后读回输出按序断言。源码经 VFS 提供（woovf:// 虚拟文件），使
@@ -109,13 +110,15 @@ static const char TEST_SOURCE[] =
  *   f 2            选中 main，展示其源码
  *   bt 1           选中帧被截掉
  *   vm             列表中的调用栈同样带层号
- *   stack          main 帧：自当前 SP 到它的 SB
+ *   stack          main 帧：自 main 自己的 SP（它调用 f2 时的 SP）到它的 SB
+ *   stack <sp>     main 自己的 SP 本身（包含 SP），与 dump 第一行同值
+ *   stack <sp-1>   main 自己的 SP 之下一格，越界（内层帧的地盘）
  *   stack 0 / +3 / -1   单个槽
  *   stack 100000 / -100000  越界
  *   stack abc / -  非数字
  *   st 0           别名
  *   f 0            选中 f3，展示其源码
- *   stack          f3 帧：自当前 SP 到它的 SB
+ *   stack          f3 帧：自 f3 自己的 SP（栈顶帧，即 VM 当前的 SP）到它的 SB
  *   stack <sp>     SP 本身（包含 SP）
  *   stack <sp-1>   SP 之下一格，越界
  *   stack <tail>   栈尾（最高地址槽）
@@ -123,8 +126,8 @@ static const char TEST_SOURCE[] =
  *   stack 0
  *   c              结束会话
  *
- * 四个按运行期栈位置填进去的偏移分别是第 0 帧的 SP、SP-1、栈尾与栈尾+1 的
- * SB 相对偏移。
+ * 六个按运行期栈位置填进去的偏移依次是 main 自己的 SP、main 自己的 SP-1、
+ * 第 0 帧自己的 SP、SP-1、栈尾与栈尾+1 的 SB 相对偏移。
  */
 static const char TEST_COMMANDS_FORMAT[] =
     "bt\n"
@@ -138,6 +141,8 @@ static const char TEST_COMMANDS_FORMAT[] =
     "bt 1\n"
     "vm\n"
     "stack\n"
+    "stack %lld\n"
+    "stack %lld\n"
     "stack 0\n"
     "stack +3\n"
     "stack -1\n"
@@ -159,8 +164,9 @@ static char g_commands[4096];
 
 static char g_output[65536];
 
-/* 会话开始时各帧的 SP / 栈尾相对该帧 SB 的偏移（0..2 层） */
-static long long g_sp_offset[3];
+/* 会话开始时各帧自己的 SP / VM 当前的 SP / 栈尾相对该帧 SB 的偏移（0..2 层） */
+static long long g_frame_sp_offset[3];
+static long long g_vm_sp_offset[3];
 static long long g_tail_offset[3];
 
 static bool g_session_attempted = false;
@@ -387,28 +393,38 @@ static bool run_session(
 /* ===================================================================== */
 
 /*
- * 记录各帧 SB 相对当前 SP 与栈尾的偏移，并据此生成命令脚本：
+ * 记录各帧自己的 SP / SB 与栈尾的偏移，并据此生成命令脚本：
  * stack 的边界用例（SP 本身、SP 之下一格、栈尾、栈尾之上一格）需要运行期才知道的偏移。
+ * 栈顶帧的 SP 就是 VM 当前的 SP；外层帧停在它发起调用的那一刻，它的 SP 槽是被调帧
+ * SB 上方第二格（SB+2，返回信息占掉 SP 槽与其下一格），与 VM 当前的 SP 不同。
  */
 static bool build_commands(woort_VMRuntime* vm)
 {
+    const woort_Value* frame_sb[3];
+
     for (size_t depth = 0; depth < 3; ++depth)
     {
         woort_VMRuntime_TraceCallstack trace;
         if (!_woort_WAIPO_trace_to_depth(vm, depth, &trace))
             return false;
 
-        const woort_Value* const sb =
-            vm->m_stack_end - trace.m_callstack_offset_of_base;
-
-        g_sp_offset[depth] = (long long)(vm->m_sp - sb);
-        g_tail_offset[depth] = (long long)((vm->m_stack_end - 1) - sb);
+        frame_sb[depth] = vm->m_stack_end - trace.m_callstack_offset_of_base;
+        g_vm_sp_offset[depth] = (long long)(vm->m_sp - frame_sb[depth]);
+        g_tail_offset[depth] =
+            (long long)((vm->m_stack_end - 1) - frame_sb[depth]);
     }
+
+    g_frame_sp_offset[0] = g_vm_sp_offset[0];
+    for (size_t depth = 1; depth < 3; ++depth)
+        g_frame_sp_offset[depth] =
+            (long long)((frame_sb[depth - 1] + 2) - frame_sb[depth]);
 
     const int written = snprintf(g_commands, sizeof(g_commands),
         TEST_COMMANDS_FORMAT,
-        g_sp_offset[0],
-        g_sp_offset[0] - 1,
+        g_frame_sp_offset[2],
+        g_frame_sp_offset[2] - 1,
+        g_frame_sp_offset[0],
+        g_frame_sp_offset[0] - 1,
         g_tail_offset[0],
         g_tail_offset[0] + 1);
 
@@ -525,16 +541,42 @@ static void check_session_output(void)
     CHECK(expect_frame(&p, false, "1", "f2", LINE_F2 + 1));
     CHECK(expect_frame(&p, false, "2", "main", LINE_MAIN + 1));
 
-    /* ===== 6. stack（选中帧 #2 = main）：自当前 SP 到该帧 SB，含 SP ===== */
+    /* ===== 6. stack（选中帧 #2 = main）：自 main 自己的 SP 到该帧 SB，含 SP ===== */
     {
         const char* first_value = NULL;
         size_t first_value_len = 0;
         const char* last_value = NULL;
         size_t last_value_len = 0;
 
-        CHECK(expect_stack_header(&p, 2, "main", g_sp_offset[2]));
-        CHECK(expect_stack_dump(&p, g_sp_offset[2],
+        /* main 的 SP 停在它调用 f2 的那一刻，不是 VM 当前栈顶帧的 SP */
+        CHECK(g_frame_sp_offset[2] != g_vm_sp_offset[2]);
+
+        CHECK(expect_stack_header(&p, 2, "main", g_frame_sp_offset[2]));
+        CHECK(expect_stack_dump(&p, g_frame_sp_offset[2],
             &first_value, &first_value_len, &last_value, &last_value_len));
+
+        /* main 自己的 SP 本身可读：与 dump 第一行同值 */
+        {
+            const char* value = NULL;
+            size_t value_len = 0;
+
+            CHECK(expect_text(&p, "> "));
+            CHECK(expect_stack_slot(&p, g_frame_sp_offset[2], &value, &value_len));
+            CHECK(value_len == first_value_len
+                && memcmp(value, first_value, value_len) == 0);
+        }
+
+        /* main 自己的 SP 之下一格是内层帧的槽，越界 */
+        {
+            char expected[256];
+
+            CHECK(expect_text(&p, "> "));
+            (void)snprintf(expected, sizeof(expected),
+                "Offset %+lld out of range [%+lld, %+lld]"
+                " (SB-relative, selected frame's SP to stack tail).\n",
+                g_frame_sp_offset[2] - 1, g_frame_sp_offset[2], g_tail_offset[2]);
+            CHECK(expect_text(&p, expected));
+        }
 
         /* stack 0：与 dump 的最后一行（[SB+0]）同值 */
         {
@@ -561,22 +603,22 @@ static void check_session_output(void)
         CHECK(expect_text(&p, "> "));
         CHECK(expect_stack_slot(&p, -1, NULL, NULL));
 
-        /* 越界：可访问范围是当前 SP 到栈尾 */
+        /* 越界：可访问范围是选中帧自己的 SP 到栈尾 */
         {
             char expected[256];
 
             CHECK(expect_text(&p, "> "));
             (void)snprintf(expected, sizeof(expected),
                 "Offset +100000 out of range [%+lld, %+lld]"
-                " (SB-relative, current SP to stack tail).\n",
-                g_sp_offset[2], g_tail_offset[2]);
+                " (SB-relative, selected frame's SP to stack tail).\n",
+                g_frame_sp_offset[2], g_tail_offset[2]);
             CHECK(expect_text(&p, expected));
 
             CHECK(expect_text(&p, "> "));
             (void)snprintf(expected, sizeof(expected),
                 "Offset -100000 out of range [%+lld, %+lld]"
-                " (SB-relative, current SP to stack tail).\n",
-                g_sp_offset[2], g_tail_offset[2]);
+                " (SB-relative, selected frame's SP to stack tail).\n",
+                g_frame_sp_offset[2], g_tail_offset[2]);
             CHECK(expect_text(&p, expected));
         }
 
@@ -596,12 +638,12 @@ static void check_session_output(void)
         }
     }
 
-    /* ===== 7. f 0 选中 f3 后，stack 按第 0 帧的 SB 重新取范围 ===== */
+    /* ===== 7. f 0 选中 f3 后，stack 按第 0 帧自己的 SP 与 SB 重新取范围 ===== */
     CHECK(expect_marker(&p, "> Frame #0 (f3): "));
     {
         char expected[64];
         (void)snprintf(expected, sizeof(expected),
-            "[SB%+lld]..[SB+0]\n", g_sp_offset[0]);
+            "[SB%+lld]..[SB+0]\n", g_frame_sp_offset[0]);
         CHECK(expect_text(&p, expected));
     }
     {
@@ -610,7 +652,7 @@ static void check_session_output(void)
         const char* last_value = NULL;
         size_t last_value_len = 0;
 
-        CHECK(expect_stack_dump(&p, g_sp_offset[0],
+        CHECK(expect_stack_dump(&p, g_frame_sp_offset[0],
             &first_value, &first_value_len, &last_value, &last_value_len));
 
         /* SP 本身可读（包含 SP）：与 dump 第一行同值 */
@@ -619,7 +661,7 @@ static void check_session_output(void)
             size_t value_len = 0;
 
             CHECK(expect_text(&p, "> "));
-            CHECK(expect_stack_slot(&p, g_sp_offset[0], &value, &value_len));
+            CHECK(expect_stack_slot(&p, g_frame_sp_offset[0], &value, &value_len));
             CHECK(value_len == first_value_len
                 && memcmp(value, first_value, value_len) == 0);
         }
@@ -631,8 +673,8 @@ static void check_session_output(void)
             CHECK(expect_text(&p, "> "));
             (void)snprintf(expected, sizeof(expected),
                 "Offset %+lld out of range [%+lld, %+lld]"
-                " (SB-relative, current SP to stack tail).\n",
-                g_sp_offset[0] - 1, g_sp_offset[0], g_tail_offset[0]);
+                " (SB-relative, selected frame's SP to stack tail).\n",
+                g_frame_sp_offset[0] - 1, g_frame_sp_offset[0], g_tail_offset[0]);
             CHECK(expect_text(&p, expected));
         }
 
@@ -645,8 +687,8 @@ static void check_session_output(void)
             CHECK(expect_text(&p, "> "));
             (void)snprintf(expected, sizeof(expected),
                 "Offset %+lld out of range [%+lld, %+lld]"
-                " (SB-relative, current SP to stack tail).\n",
-                g_tail_offset[0] + 1, g_sp_offset[0], g_tail_offset[0]);
+                " (SB-relative, selected frame's SP to stack tail).\n",
+                g_tail_offset[0] + 1, g_frame_sp_offset[0], g_tail_offset[0]);
             CHECK(expect_text(&p, expected));
         }
 
