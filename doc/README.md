@@ -30,7 +30,7 @@ WooRT（Woolang Runtime）是 Woolang 脚本语言的 C11 运行时，包含字�
 #include "woort_ir.h"
 #include <stdio.h>
 
-woort_Api my_print(void) {
+woort_api my_print(void) {
     printf("%lld\n", (long long)woort_int(0));   /* 读第 0 个参数 */
     return woort_ret_void();
 }

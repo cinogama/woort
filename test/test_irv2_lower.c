@@ -1621,7 +1621,7 @@ WOORT_NODISCARD static woort_IRv2Function* _make_countdown(woort_IRv2Compiler* c
 /* ========== 3（续）. 大程序 ========== */
 
 /* 原生函数：第 0 个参数是其后实参的个数（变参约定的计数槽），其后是装箱的整数 */
-WOORT_NODISCARD static woort_Api _sink_native(void)
+static woort_api _sink_native(void)
 {
     const woort_Int count = woort_int(0);
     woort_Int total = 0;

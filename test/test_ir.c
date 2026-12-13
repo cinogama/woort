@@ -53,7 +53,7 @@ native 函数将其拷贝到全局变量，以便测试代码检查。
 */
 static woort_Int s_captured_int = 0;
 
-WOORT_NODISCARD static woort_Api _capture_int(void)
+static woort_api _capture_int(void)
 {
     s_captured_int = woort_int(0);
     return WOORT_VM_CALL_STATUS_NORMAL;

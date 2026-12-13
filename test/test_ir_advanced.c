@@ -63,7 +63,7 @@ static int s_tests_passed = 0;
 
 static woort_Int s_captured_int = 0;
 
-WOORT_NODISCARD static woort_Api _capture_int_fn(void)
+static woort_api _capture_int_fn(void)
 {
     s_captured_int = woort_int(0);
     return WOORT_VM_CALL_STATUS_NORMAL;

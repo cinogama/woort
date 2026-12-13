@@ -909,20 +909,20 @@ static long long s_void_sum;     /* 不返回值的原生函数收到的实参�
 static long long s_closure_hits; /* 原生闭包被调用的次数 */
 
 /* 闭包：被调用一次记一次，返回实参的 2 倍 */
-WOORT_NODISCARD static woort_Api _closure_native(void)
+static woort_api _closure_native(void)
 {
     ++s_closure_hits;
     return woort_ret_int(woort_int(0) * 2);
 }
 
 /* real(x: int) -> real：x / 2 */
-WOORT_NODISCARD static woort_Api _real_native(void)
+static woort_api _real_native(void)
 {
     return woort_ret_real((woort_Real)woort_int(0) / 2);
 }
 
 /* vec() -> vec：[1, 2, 3]，元素是装箱的整数 */
-WOORT_NODISCARD static woort_Api _vec_native(void)
+static woort_api _vec_native(void)
 {
     woort_set_vec(WOORT_RETURN_SLOT);
 
@@ -940,13 +940,13 @@ WOORT_NODISCARD static woort_Api _vec_native(void)
 }
 
 /* dyn(x: int) -> dyn：装箱的 2x */
-WOORT_NODISCARD static woort_Api _dyn_native(void)
+static woort_api _dyn_native(void)
 {
     return woort_ret_box_int(woort_int(0) * 2);
 }
 
 /* void(x: int)：把实参累加到 C 这边的计数器 */
-WOORT_NODISCARD static woort_Api _void_native(void)
+static woort_api _void_native(void)
 {
     s_void_sum += (long long)woort_int(0);
     return woort_ret_void();

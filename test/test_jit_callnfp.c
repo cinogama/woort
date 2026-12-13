@@ -8,7 +8,7 @@
 static int s_last_arg = 0;
 static int s_call_count = 0;
 
-static WOORT_NODISCARD woort_Api _native_double_and_print(void)
+static woort_api _native_double_and_print(void)
 {
     const woort_Int arg = woort_int(0);
     s_last_arg = (int)arg;
@@ -17,7 +17,7 @@ static WOORT_NODISCARD woort_Api _native_double_and_print(void)
     return woort_ret_int(arg * 2);
 }
 
-static WOORT_NODISCARD woort_Api _native_noarg_const(void)
+static woort_api _native_noarg_const(void)
 {
     ++s_call_count;
     return woort_ret_int(42);

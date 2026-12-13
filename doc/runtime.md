@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
 #include "woort_ir.h"
 #include <stdio.h>
 
-woort_Api my_print(void) {
+woort_api my_print(void) {
     /* 读取第 0 个参数（整数）：参数的栈槽索引就是它的序号 */
     woort_Int x = woort_int(0);
     printf("%lld\n", (long long)x);
@@ -291,10 +291,10 @@ woort_Value* woort_internal_value(woort_StackValue src);             /* 直接�
 
 ### 函数签名
 
-原生函数是一个**不接收 C 参数**、返回 `woort_VmCallStatus`（`woort_Api`）的函数：
+原生函数是一个**不接收 C 参数**、返回 `woort_VmCallStatus`（`woort_api`）的函数：
 
 ```c
-typedef woort_Api(*woort_NativeFunction)(void);
+typedef woort_api(*woort_NativeFunction)(void);
 ```
 
 参数通过 VM 栈传递，用栈读取函数访问。函数指针通过 `woort_CodeEnv_set_const_extern_function` 写入常量池，或包装为闭包用 `woort_CodeEnv_set_const_extern_closure`。
@@ -304,7 +304,7 @@ typedef woort_Api(*woort_NativeFunction)(void);
 第 `i` 个参数位于 `SB+3+i`，它的 `woort_StackValue` 就是 `i`。原生函数内，第 0 个参数用索引 `0` 读，第 1 个用 `1`，依此类推：
 
 ```c
-woort_Api add(void) {
+woort_api add(void) {
     woort_Int a = woort_int(0);       /* 第 0 个参数 */
     woort_Int b = woort_int(1);       /* 第 1 个参数 */
     return woort_ret_int(a + b);      /* 写返回槽并返回 NORMAL */
@@ -344,8 +344,8 @@ return woort_ret_box_int(42);       /* 返回装箱整数 */
 ### 非正常返回
 
 ```c
-woort_Api woort_ret_panic(const char* fmt, ...);   /* 触发 panic，返回 ABORTED */
-woort_Api woort_ret_yield(void);                    /* 协程让出（仅协程函数可用）*/
+woort_api woort_ret_panic(const char* fmt, ...);   /* 触发 panic，返回 ABORTED */
+woort_api woort_ret_yield(void);                    /* 协程让出（仅协程函数可用）*/
 ```
 
 ### 写栈槽（woort_set_*）
@@ -390,7 +390,7 @@ woort_GCPin_destroy(pin);
 ### 示例：原生打印字符串
 
 ```c
-woort_Api print_string(void) {
+woort_api print_string(void) {
     woort_U8CString s = woort_string(0);   /* 第 0 个参数 */
     fputs(s, stdout);
     fputc('\n', stdout);
@@ -401,7 +401,7 @@ woort_Api print_string(void) {
 ### 示例：访问与修改容器
 
 ```c
-woort_Api vec_sum(void) {
+woort_api vec_sum(void) {
     woort_StackValue vec = 0;              /* 第 0 个参数是向量 */
     size_t n = woort_vec_len(vec);
     woort_Int sum = 0;

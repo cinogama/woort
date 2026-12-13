@@ -54,7 +54,7 @@ These are house decisions that the maintainer enforces in review; several of the
 
 | Thing | Pattern | Example |
 |---|---|---|
-| Public type: declared or defined in a public header | `woort_ModuleName` | `woort_VMRuntime`, `woort_CodeEnv`, `woort_Api` |
+| Public type: declared or defined in a public header | `woort_ModuleName` | `woort_VMRuntime`, `woort_CodeEnv`, `woort_Dylib` |
 | Internal type shared by several source files: declared in a `src/` header | `woort_ModuleName_t` | `woort_HashMap_t`, `woort_MemGC_t`, `woort_AtomicInt32_t` |
 | Internal type used by one source file only: declared in that `.c` / `.cpp` | `_woort_ModuleName_t` | `_woort_BinWriter_t`, `_woort_Token_t` |
 | Public function | `woort_subject_verb` | `woort_VMRuntime_create`, `woort_CodeEnv_set_const_int` |
@@ -68,6 +68,7 @@ These are house decisions that the maintainer enforces in review; several of the
 | File-scope object, cross-file (`extern` in a header, defined in its source file) | `g_woort_name` | `g_woort_mem_gc`, `g_woort_gcunit_alloc_failed_log_mx` |
 | Thread-local object, `static` | `t_name` | `t_codeenv_scope_depth`, `t_in_gc_external_marking_sync_guard` |
 | Thread-local object, cross-file - A type is public when `include/*.h` declares or defines it (`woort_ModuleName`, no suffix). An internal type is split by how many source files use it: several files means `woort_ModuleName_t` and a declaration in the `src/` header they share; one file means `_woort_ModuleName_t`, declared in that source file, not in a header. A type that stops being shared moves into its one user (`_woort_StaticVarRecord_t` lives in `src/woort_ir_compiler.c`). The prefix is followed by PascalCase with no further underscore before the `_t` (`woort_OrderMapNode_t`, `woort_JITBackend_t`).. The prefix is followed by PascalCase with no further underscore (`_woort_OrderMapNode_t`, `woort_JITBackend_t`).
+- `woort_api` is a conventional name, not a module type: it stays lower-case and is the one type outside these naming rules.
 - A `const` object is a constant whatever its storage class: `static const`, `extern const` and the tables a translation unit keeps to itself are all `WOORT_UPPER_SNAKE`. A non-`const` object is a variable and takes `s_`, `g_woort_` or `t_` by the three rows above.
 - No identifier the project defines may start with an underscore followed by an uppercase letter (reserved in C, C11 7.1.3). That is why a static function is `_lower_snake`. Compiler and system names (`_MSC_VER`, `_Interlocked*`, `_Static_assert`) are not ours.
 - IRv2 prefixes are mixed case and it matters. Types, predicates, value kinds and terminators are `WOORT_IRv2_` (`WOORT_IRv2_TYPE_INT`, `WOORT_IRv2_VALUE_NO_RESULT`); op kinds, constant kinds and flag macros are `WOORT_IRV2_` (`WOORT_IRV2_OP_ADD`, `WOORT_IRV2_CONST_INT`). Check `src/woort_irv2_core.h` before typing one.
@@ -121,7 +122,7 @@ WOORT_NODISCARD size_t _woort_vector_size(const woort_Vector_t* vector);   /* in
 
 A result that is deliberately dropped is written `(void)call;`.
 
-One exemption: the `static woort_Api` natives in `src/woort_builtin.c` are built-in functions that the VM calls from script code and that nothing in C or C++ calls, so they carry no `WOORT_NODISCARD`. It applies to those natives only; the ordinary C helpers in the same file keep it.
+One exemption: a function that is registered as a native (it returns `woort_api`, and the VM calls it from script code) carries no `WOORT_NODISCARD`. That covers the built-ins in `src/woort_builtin.c` and the natives a test registers. The ordinary C helpers in the same files keep it, and so do the functions that merely return a `woort_api` value, `woort_ret_*` included.
 
 ### Types
 
@@ -204,7 +205,7 @@ ctest --test-dir build -C Debug -R test_c_api --output-on-failure
 - The library target is `woort`, output `libwoort` (`libwoort.dll` / `libwoort.so`; `_debug` postfix on 64-bit Debug, `32` / `32_debug` on 32-bit).
 - MSVC: the `woort` target compiles with `/experimental:c11atomics` and `-DWOORT_IMPL` privately, and everything with `/utf-8`. Test translation units therefore use the fallback branch of `src/woort_atomic.h`, where `_woort_atomic_store_explicit(...)` is a `do {} while (0)` statement: call it as a plain statement, never as `(void)_woort_atomic_store_explicit(...)`.
 - There is no lint, formatter or warning-level configuration in the repo (no `.clang-format`, no `.editorconfig`; woort's CMake sets no `/W` or `-Wall`). CI (`.gitlab-ci.yml`, GitLab) builds Debug and RelWithDebInfo on Windows Server 2022 x64, macOS arm64, Ubuntu 22.04 arm64 and Ubuntu 20.04 x86_64.
-- A clean MSVC build is not enough. Clang rejects a callback whose signature no longer matches its typedef (`-Wincompatible-function-pointer-types`), and GCC rejects a `#pragma` inside an initializer list (diagnostic push / pop belongs at file scope around the declaration).
+- A clean MSVC build is not enough. Clang rejects a callback whose signature no longer matches its typedef (`-Wincompatible-function-pointer-types`), and GCC rejects a `#pragma` inside an initializer list (diagnostic push / pop belongs at file scope around the declaration). Clang also rejects an attribute placed after a storage class: `static WOORT_NODISCARD T f(void)` compiles on MSVC and fails on macOS as `'nodiscard' attribute cannot be applied to types`, so `WOORT_NODISCARD` goes first.
 - The JIT is on by default only where `NDEBUG` is defined (Release and RelWithDebInfo), so a Debug run never executes JIT code. Run RelWithDebInfo as well when touching opcodes, IRv2 lowering or the backends.
 
 ### Writing a test

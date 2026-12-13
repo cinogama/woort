@@ -274,7 +274,7 @@ typedef enum woort_VmCallStatus
      * accurate result.
      */
     WOORT_VM_CALL_STATUS_RESYNC,
-} woort_VmCallStatus, woort_Api;
+} woort_VmCallStatus, woort_api;
 
 /**
  * @brief Type tags for boxed dynamic values.
@@ -347,10 +347,10 @@ typedef int32_t woort_StackValue;
 #define WOORT_DEFAULT_ENTRY "@entry"
 
 /** @brief Signature for native (C) functions callable from Woolang. */
-typedef woort_Api(*woort_NativeFunction)(void);
+typedef woort_api(*woort_NativeFunction)(void);
 
 /** @brief Signature for JIT (C) functions callable from Woolang. */
-typedef woort_Api(*woort_JitFunction)(
+typedef woort_api(*woort_JitFunction)(
     woort_VMRuntime* vm, const woort_Value* bp, const woort_Value* sp);
 
 /** @brief Opaque handle to a compiled code environment containing bytecode and constants. */
@@ -1916,7 +1916,7 @@ WOORT_LIB_API void woort_set_union_box_bool(
  *      program behavior after a panic occurs.
  *      The program may crash even after the user makes a selection.
  */
-WOORT_NODISCARD WOORT_LIB_API woort_Api woort_ret_panic(const char* fmt, ...);
+WOORT_NODISCARD WOORT_LIB_API woort_api woort_ret_panic(const char* fmt, ...);
 
 /**
  * @brief Request to pause VM execution, preserving the state after the current
@@ -1925,7 +1925,7 @@ WOORT_NODISCARD WOORT_LIB_API woort_Api woort_ret_panic(const char* fmt, ...);
  *
  * @return WOORT_VM_CALL_STATUS_RESYNC (arms a YIELD request on the current VM).
  */
-WOORT_NODISCARD WOORT_LIB_API woort_Api woort_ret_yield(void);
+WOORT_NODISCARD WOORT_LIB_API woort_api woort_ret_yield(void);
 
 /**
  * @name Stack Value Readers

@@ -81,46 +81,46 @@ static woort_Real s_captured_real = 0;
 static bool s_captured_bool = false;
 static woort_U8CString s_captured_string = NULL;
 
-WOORT_NODISCARD static woort_Api _capture_int_fn(void)
+static woort_api _capture_int_fn(void)
 {
     s_captured_int = woort_int(0);
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-WOORT_NODISCARD static woort_Api _capture_real_fn(void)
+static woort_api _capture_real_fn(void)
 {
     s_captured_real = woort_real(0);
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-WOORT_NODISCARD static woort_Api _capture_bool_fn(void)
+static woort_api _capture_bool_fn(void)
 {
     s_captured_bool = woort_bool(0);
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-WOORT_NODISCARD static woort_Api _capture_string_fn(void)
+static woort_api _capture_string_fn(void)
 {
     s_captured_string = woort_string(0);
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-WOORT_NODISCARD static woort_Api _return_int_fn(void)
+static woort_api _return_int_fn(void)
 {
     return woort_ret_int(12345);
 }
 
-WOORT_NODISCARD static woort_Api _return_real_fn(void)
+static woort_api _return_real_fn(void)
 {
     return woort_ret_real(3.14159);
 }
 
-WOORT_NODISCARD static woort_Api _return_bool_fn(void)
+static woort_api _return_bool_fn(void)
 {
     return woort_ret_bool(true);
 }
 
-WOORT_NODISCARD static woort_Api _sum_three_fn(void)
+static woort_api _sum_three_fn(void)
 {
     woort_Int a = woort_int(0);
     woort_Int b = woort_int(1);
@@ -128,13 +128,13 @@ WOORT_NODISCARD static woort_Api _sum_three_fn(void)
     return woort_ret_int(a + b + c);
 }
 
-WOORT_NODISCARD static woort_Api _identity_int_fn(void)
+static woort_api _identity_int_fn(void)
 {
     woort_Int val = woort_int(0);
     return woort_ret_int(val);
 }
 
-WOORT_NODISCARD static woort_Api _identity_real_fn(void)
+static woort_api _identity_real_fn(void)
 {
     woort_Real val = woort_real(0);
     return woort_ret_real(val);

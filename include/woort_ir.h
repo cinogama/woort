@@ -2900,7 +2900,7 @@ WOORT_LIB_API void woort_CodeEnv_set_const_script_function(
  * @param lib_name  Library name recorded for serialization.
  * @param func_name Function name recorded for serialization.
  *
- * @note The native function must follow the woort_Api calling convention
+ * @note The native function must follow the woort_api calling convention
  *       and return woort_VmCallStatus.
  *
  * @note lib_name/func_name correspond to _woort_CodeEnv_set_const_record().

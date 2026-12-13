@@ -367,7 +367,7 @@ WOORT_NODISCARD static woort_WAIPO_TrapEndBehavior _trap_cb(
 /* ===================================================================== */
 
 /* 第 0 个参数是脚本闭包：经 woort_invoke 进入脚本，建立 FROM_NATIVE 帧 */
-static WOORT_NODISCARD woort_Api _native_call_closure(void)
+static woort_api _native_call_closure(void)
 {
     ++s_direct_calls;
 
@@ -379,7 +379,7 @@ static WOORT_NODISCARD woort_Api _native_call_closure(void)
 }
 
 /* 自身是 native，再经 woort_invoke 调起常量池里的脚本闭包 */
-static WOORT_NODISCARD woort_Api _native_call_closure_const(void)
+static woort_api _native_call_closure_const(void)
 {
     ++s_inner_calls;
 
@@ -399,7 +399,7 @@ static WOORT_NODISCARD woort_Api _native_call_closure_const(void)
 }
 
 /* 第 1 个参数是 native 闭包：经 woort_invoke 调起它，形成连续两层 FROM_NATIVE 帧 */
-static WOORT_NODISCARD woort_Api _native_call_native(void)
+static woort_api _native_call_native(void)
 {
     ++s_nested_calls;
 

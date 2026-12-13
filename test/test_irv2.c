@@ -436,7 +436,7 @@ static const long long WOORT_EXPECTED_SSA[7] = { 9, 9, 1, 2, 1100, 100, 400 };
 /* ========== 4. 变参 ========== */
 
 /* 原生函数：第 0 个参数是其后实参的个数（变参约定的计数槽），其后是装箱的整数 */
-WOORT_NODISCARD static woort_Api _sum_native(void)
+static woort_api _sum_native(void)
 {
     const woort_Int count = woort_int(0);
     woort_Int total = 0;
@@ -1328,7 +1328,7 @@ static void _loc_reset(const LocCase* k)
 }
 
 /* 原生函数：参数的两倍 */
-WOORT_NODISCARD static woort_Api _twice_native(void)
+static woort_api _twice_native(void)
 {
     return woort_ret_int(woort_int(0) * 2);
 }
@@ -2493,19 +2493,19 @@ WOORT_NODISCARD static bool _run_session(
 }
 
 /* 原生函数：两个参数之和 */
-WOORT_NODISCARD static woort_Api _add_native(void)
+static woort_api _add_native(void)
 {
     return woort_ret_int(woort_int(0) + woort_int(1));
 }
 
 /* 原生函数：返回 2.5 */
-WOORT_NODISCARD static woort_Api _quarter_native(void)
+static woort_api _quarter_native(void)
 {
     return woort_ret_real(2.5);
 }
 
 /* 原生函数：返回 true */
-WOORT_NODISCARD static woort_Api _yes_native(void)
+static woort_api _yes_native(void)
 {
     return woort_ret_bool(true);
 }
@@ -2786,7 +2786,7 @@ WOORT_NODISCARD static uint64_t _gc_cycles(void)
 }
 
 /* 原生函数 touch：x 是 10000 的倍数时回收一轮（等到这一轮结束），原样返回 x */
-WOORT_NODISCARD static woort_Api _touch_native(void)
+static woort_api _touch_native(void)
 {
     const woort_Int x = woort_int(0);
 
@@ -5309,7 +5309,7 @@ static int s_level_frame_located[2];
 static char s_level_frame_file[2][16];
 static size_t s_level_frame_line[2];
 
-WOORT_NODISCARD static woort_Api _level_trace_native(void)
+static woort_api _level_trace_native(void)
 {
     if (s_level_trace_stops < 2)
     {
@@ -5346,12 +5346,12 @@ WOORT_NODISCARD static woort_Api _level_trace_native(void)
     return woort_ret_void();
 }
 
-WOORT_NODISCARD static woort_Api _level_native_add1(void)
+static woort_api _level_native_add1(void)
 {
     return woort_ret_int(woort_int(0) + 1);
 }
 
-WOORT_NODISCARD static woort_Api _level_native_mul2(void)
+static woort_api _level_native_mul2(void)
 {
     return woort_ret_int(woort_int(0) * 2);
 }

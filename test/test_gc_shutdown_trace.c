@@ -208,7 +208,7 @@ WOORT_NODISCARD static bool _expect_vm_block(const char** cursor)
 /*
  * 停在这里不返回，直到关机清单输出完毕（见文件头）。
  */
-static WOORT_NODISCARD woort_Api _park_until_dumped(void)
+static woort_api _park_until_dumped(void)
 {
     woort_VMRuntime* const vm = woort_VMRuntime_current();
 
