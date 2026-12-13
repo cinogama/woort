@@ -255,6 +255,7 @@ ctest --test-dir build -C Debug -R test_c_api --output-on-failure
     ```
 
 - Never enumerate files, functions or fix steps, and never write a test or verification note: the remote CI runs the other platforms. Nothing beyond those lines, no trailers.
+- A large change may be split into several commits while it is still being worked on, and a single one of them may be incomplete. Mark such a commit with `WIP: ` in front of its message (`WIP: * ...`); it says that the commit is still work in progress.
 - Commit where the request says (the current `master`, or a new `fix/...` branch) and push only when the request says push. Run `git fetch origin` first.
 - When asked to commit, do not build or run tests: review the diff for typos and obvious mistakes.
 - A modified `WOORT_VERSION` in `include/woort.h` is the maintainer's own change and is never swept into another commit.
