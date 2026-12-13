@@ -243,9 +243,20 @@ ctest --test-dir build -C Debug -R test_c_api --output-on-failure
 
 ## Commits
 
-- One single-line message starting with `* `, written in Chinese with full-width punctuation: what changed and why, ending with what was verified and what was not run (platforms and configurations). No body, no trailers.
+- The message starts with `* ` and is written in Chinese with full-width punctuation. It is precise, not detailed: the diff already says what changed, so the message carries only what the diff cannot show.
+- Its length follows the complexity of the change:
+  - A simple change (a rename, a naming cleanup, doc or comment edits) is the subject line alone, naming the scope: `* 库内部类型按使用范围区分命名`. Doc and comment edits are never described; `修正 XXXX 的注释` or `文档同步` is enough.
+  - A change with a mechanism to explain (a bug fix) adds a few indented `  - ` lines that explain it conceptually: what goes wrong, under which condition, by what means it is avoided.
+
+    ```
+    * 修复一个 GC 标记阶段可能导致对象漏标导致的崩溃
+      - GC标记阶段，因为工作线程实现的 XXX 问题，在 YYY 的情况下，可能导致漏标
+      - 通过 ZZZZ 手段避免出现此情况，并补充断言
+    ```
+
+- Never enumerate files, functions or fix steps, and never write a test or verification note: the remote CI runs the other platforms. Nothing beyond those lines, no trailers.
 - Commit where the request says (the current `master`, or a new `fix/...` branch) and push only when the request says push. Run `git fetch origin` first.
-- When asked to commit, do not build or run tests: review the diff for typos and obvious mistakes, and state in the message what was only rebuilt or not rerun.
+- When asked to commit, do not build or run tests: review the diff for typos and obvious mistakes.
 - A modified `WOORT_VERSION` in `include/woort.h` is the maintainer's own change and is never swept into another commit.
 
 ## Documentation to read first
