@@ -13,7 +13,7 @@
 
 struct woort_REPLPrinter
 {
-    woort_Vector /* char */ m_print_buffer;
+    woort_Vector_t /* char */ m_print_buffer;
     /* OPTIONAL */ woort_REPLPrinter_ResultCallback m_print_callback;
     /* OPTIONAL */ void* m_print_callback_param;
 };
@@ -48,12 +48,12 @@ void woort_REPLPrinter_destroy(woort_REPLPrinter* printer)
 }
 
 WOORT_NODISCARD bool _woort_REPLPrinter_print_mixed(
-    woort_REPLPrinter* printer, woort_DynBox boxed)
+    woort_REPLPrinter* printer, woort_DynBox_t boxed)
 {
-    woort_HashMap visited_set;
+    woort_HashMap_t visited_set;
     _woort_hashmap_init(
         &visited_set,
-        sizeof(const woort_GCUnit*),
+        sizeof(const woort_GCUnit_t*),
         0,
         _woort_util_ptr_hash,
         _woort_util_ptr_equal);
@@ -76,12 +76,12 @@ WOORT_NODISCARD bool _woort_REPLPrinter_print_mixed(
 }
 
 WOORT_NODISCARD bool _woort_REPLPrinter_print_debug(
-    woort_REPLPrinter* printer, woort_DynBox boxed)
+    woort_REPLPrinter* printer, woort_DynBox_t boxed)
 {
-    woort_HashMap visited_set;
+    woort_HashMap_t visited_set;
     _woort_hashmap_init(
         &visited_set,
-        sizeof(const woort_GCUnit*),
+        sizeof(const woort_GCUnit_t*),
         0,
         _woort_util_ptr_hash,
         _woort_util_ptr_equal);

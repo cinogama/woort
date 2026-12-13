@@ -26,19 +26,19 @@
  * 内部工具：输出字符到缓冲区
  * ======================================================================== */
 
-WOORT_NODISCARD static bool _serialize_append_char(woort_Vector* buf, char ch)
+WOORT_NODISCARD static bool _serialize_append_char(woort_Vector_t* buf, char ch)
 {
     return _woort_vector_push_back(buf, 1, &ch);
 }
 
-WOORT_NODISCARD static bool _serialize_append_str(woort_Vector* buf, const char* str)
+WOORT_NODISCARD static bool _serialize_append_str(woort_Vector_t* buf, const char* str)
 {
     const size_t len = strlen(str);
     return _woort_vector_push_back(buf, len, str);
 }
 
 /* 前向声明 */
-WOORT_NODISCARD static bool _serialize_append_cstr(woort_Vector* buf, const char* str, size_t len)
+WOORT_NODISCARD static bool _serialize_append_cstr(woort_Vector_t* buf, const char* str, size_t len)
 {
     return _woort_vector_push_back(buf, len, str);
 }
@@ -46,7 +46,7 @@ WOORT_NODISCARD static bool _serialize_append_cstr(woort_Vector* buf, const char
 /*
 将整数写入缓冲区（使用 snprintf）。
 */
-WOORT_NODISCARD static bool _serialize_append_int(woort_Vector* buf, woort_Int val)
+WOORT_NODISCARD static bool _serialize_append_int(woort_Vector_t* buf, woort_Int val)
 {
     char tmp[32];
     const int n = snprintf(tmp, sizeof(tmp), "%" PRId64, (int64_t)val);
@@ -58,7 +58,7 @@ WOORT_NODISCARD static bool _serialize_append_int(woort_Vector* buf, woort_Int v
 /*
 将实数写入缓冲区（使用 snprintf）。
 */
-WOORT_NODISCARD static bool _serialize_append_real(woort_Vector* buf, woort_Real val)
+WOORT_NODISCARD static bool _serialize_append_real(woort_Vector_t* buf, woort_Real val)
 {
     /* 各平台 printf 对非有限值的拼写不一致（MSVC 输出 "-nan(ind)"，
      * glibc 可能输出 "-nan"），统一归一化为固定拼写以保证 round-trip。 */
@@ -100,7 +100,7 @@ WOORT_NODISCARD static bool _serialize_append_real(woort_Vector* buf, woort_Real
 /*
 写入缩进（仅 PRETTY 模式）。
 */
-WOORT_NODISCARD static bool _serialize_append_indent(woort_Vector* buf, int depth, uint32_t flags)
+WOORT_NODISCARD static bool _serialize_append_indent(woort_Vector_t* buf, int depth, uint32_t flags)
 {
     if (!(flags & WOORT_SERIALIZE_FLAG_PRETTY))
         return true;
@@ -121,9 +121,9 @@ WOORT_NODISCARD static bool _serialize_append_indent(woort_Vector* buf, int dept
  * ======================================================================== */
 
 WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
-    woort_DynBox box,
-    woort_Vector* buf,
-    woort_HashMap* visited_set,
+    woort_DynBox_t box,
+    woort_Vector_t* buf,
+    woort_HashMap_t* visited_set,
     int depth,
     uint32_t flags)
 {
@@ -146,7 +146,7 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
 
     case WOORT_BOX_VALUE_TYPE_STRING:
     {
-        const woort_GCString* const str = temp_val.m_string;
+        const woort_GCString_t* const str = temp_val.m_string;
         char* const escaped = woort_u8enstring(
             str->m_content, str->m_length, true);
         if (escaped == NULL)
@@ -159,12 +159,12 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
 
     case WOORT_BOX_VALUE_TYPE_VEC:
     {
-        const woort_GCVec* const vec = temp_val.m_vec;
+        const woort_GCVec_t* const vec = temp_val.m_vec;
 
         if (vec->m_length == 0)
             return _serialize_append_str(buf, "[]");
 
-        woort_hashmap_Result _hr = _woort_hashmap_insert(
+        woort_HashmapResult_t _hr = _woort_hashmap_insert(
             visited_set,
             (void**)&vec,
             NULL);
@@ -215,12 +215,12 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
 
     case WOORT_BOX_VALUE_TYPE_MAP:
     {
-        const woort_GCMap* const gcmap = temp_val.m_map;
+        const woort_GCMap_t* const gcmap = temp_val.m_map;
 
         if (gcmap->m_size == 0)
             return _serialize_append_str(buf, "{}");
 
-        woort_hashmap_Result _hr = _woort_hashmap_insert(
+        woort_HashmapResult_t _hr = _woort_hashmap_insert(
             visited_set,
             (void**)&gcmap,
             NULL);
@@ -239,7 +239,7 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
 
         for (size_t i = 0; i < gcmap->m_size; ++i)
         {
-            const woort_GCMap_Bucket* const bucket =
+            const woort_GCMapBucket_t* const bucket =
                 &gcmap->m_buckets[i];
 
             if (i > 0)
@@ -305,7 +305,7 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
  * 内部辅助：snprintf 到临时缓冲区，然后写入 Vector
  * ======================================================================== */
 
-WOORT_NODISCARD static bool _serialize_append_vfmt(woort_Vector* buf, const char* fmt, ...)
+WOORT_NODISCARD static bool _serialize_append_vfmt(woort_Vector_t* buf, const char* fmt, ...)
 {
     char tmp[256];
     va_list args;
@@ -382,7 +382,7 @@ WOORT_NODISCARD static int _guess_float_weight(const void* valp)
 }
 
 WOORT_NODISCARD static bool _serialize_guess_int_or_real_to_buf(
-    const woort_Value* val, woort_Vector* buf)
+    const woort_Value* val, woort_Vector_t* buf)
 {
     if (_guess_float_weight(val) > 0)
         return _serialize_append_real(buf, val->m_real);
@@ -403,7 +403,7 @@ WOORT_NODISCARD static bool _serialize_fuzzy_scalar(
     woort_BoxValueType boxed_type,
     const woort_Value* val,
     const woort_Value* vp,
-    woort_Vector* buf)
+    woort_Vector_t* buf)
 {
     const int w_boxed = _guess_float_weight(val);
     const int w_raw = _guess_float_weight(vp);
@@ -525,9 +525,9 @@ WOORT_NODISCARD static bool _check_size_in_capacity_with_overflow_check(
 }
 
 WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
-    woort_DynBox boxed,
-    woort_Vector* buf,
-    woort_HashMap* visited_set,
+    woort_DynBox_t boxed,
+    woort_Vector_t* buf,
+    woort_HashMap_t* visited_set,
     int depth,
     bool is_fuzzy)
 {
@@ -584,16 +584,16 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
     case WOORT_BOX_VALUE_TYPE_STRING:
     {
-        const woort_GCString* const gcstr = val.m_string;
+        const woort_GCString_t* const gcstr = val.m_string;
 
         size_t gcstr_length;
 
         const size_t gcstr_capacity = _validate_mem_ptr_and_get_capacity(
-            (void*)gcstr, _Alignof(woort_GCString));
-        if (gcstr_capacity < sizeof(woort_GCString)
+            (void*)gcstr, _Alignof(woort_GCString_t));
+        if (gcstr_capacity < sizeof(woort_GCString_t)
             || !_check_size_in_capacity_with_overflow_check(
                 gcstr_capacity,
-                sizeof(woort_GCString),
+                sizeof(woort_GCString_t),
                 (gcstr_length = gcstr->m_length),
                 sizeof(char)))
         {
@@ -619,11 +619,11 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
     case WOORT_BOX_VALUE_TYPE_VEC:
     {
-        const woort_GCVec* const gcvec = val.m_vec;
+        const woort_GCVec_t* const gcvec = val.m_vec;
 
         if (!_check_size_in_capacity_with_overflow_check(
-            _validate_mem_ptr_and_get_capacity((void*)gcvec, _Alignof(woort_GCVec)),
-            sizeof(woort_GCVec),
+            _validate_mem_ptr_and_get_capacity((void*)gcvec, _Alignof(woort_GCVec_t)),
+            sizeof(woort_GCVec_t),
             0,
             0))
         {
@@ -646,12 +646,12 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
             break;
         }
 
-        woort_DynBox* const gcvec_datas = gcvec->m_datas;
+        woort_DynBox_t* const gcvec_datas = gcvec->m_datas;
         if (!_check_size_in_capacity_with_overflow_check(
-            _validate_mem_ptr_and_get_capacity(gcvec_datas, _Alignof(woort_DynBox)),
+            _validate_mem_ptr_and_get_capacity(gcvec_datas, _Alignof(woort_DynBox_t)),
             0,
             gcvec_length,
-            sizeof(woort_DynBox)))
+            sizeof(woort_DynBox_t)))
         {
             return _serialize_append_str(buf, "<bad>");
         }
@@ -679,11 +679,11 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
     case WOORT_BOX_VALUE_TYPE_MAP:
     {
-        const woort_GCMap* const gcmap = val.m_map;
+        const woort_GCMap_t* const gcmap = val.m_map;
 
         if (!_check_size_in_capacity_with_overflow_check(
-            _validate_mem_ptr_and_get_capacity((void*)gcmap, _Alignof(woort_GCMap)),
-            sizeof(woort_GCMap),
+            _validate_mem_ptr_and_get_capacity((void*)gcmap, _Alignof(woort_GCMap_t)),
+            sizeof(woort_GCMap_t),
             0,
             0))
         {
@@ -706,12 +706,12 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
             break;
         }
 
-        woort_GCMap_Bucket* const gcmap_buckets = gcmap->m_buckets;
+        woort_GCMapBucket_t* const gcmap_buckets = gcmap->m_buckets;
         if (!_check_size_in_capacity_with_overflow_check(
-            _validate_mem_ptr_and_get_capacity(gcmap_buckets, _Alignof(woort_GCMap_Bucket)),
+            _validate_mem_ptr_and_get_capacity(gcmap_buckets, _Alignof(woort_GCMapBucket_t)),
             0,
             gcmap_size,
-            sizeof(woort_GCMap_Bucket)))
+            sizeof(woort_GCMapBucket_t)))
         {
             return _serialize_append_str(buf, "<bad>");
         }
@@ -721,7 +721,7 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
         for (size_t i = 0; i < gcmap_size; ++i)
         {
-            const woort_GCMap_Bucket* const bucket =
+            const woort_GCMapBucket_t* const bucket =
                 &gcmap_buckets[i];
 
             if (i > 0)
@@ -745,17 +745,17 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
     case WOORT_BOX_VALUE_TYPE_STRUCT:
     {
-        const woort_GCStruct* const gcstruct = val.m_struct;
+        const woort_GCStruct_t* const gcstruct = val.m_struct;
 
         size_t gcstruct_length;
         const size_t gcstruct_capacity =
             _validate_mem_ptr_and_get_capacity(
-                (void*)gcstruct, _Alignof(woort_GCStruct));
+                (void*)gcstruct, _Alignof(woort_GCStruct_t));
 
-        if (gcstruct_capacity < sizeof(woort_GCStruct)
+        if (gcstruct_capacity < sizeof(woort_GCStruct_t)
             || !_check_size_in_capacity_with_overflow_check(
                 gcstruct_capacity,
-                sizeof(woort_GCStruct),
+                sizeof(woort_GCStruct_t),
                 (gcstruct_length = gcstruct->m_size),
                 sizeof(woort_Value)))
         {
@@ -787,7 +787,7 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
                     return false;
             }
             if (!_woort_serialize_dynbox_to_buf_for_debug(
-                *(woort_DynBox*)&gcstruct->m_datas[i],
+                *(woort_DynBox_t*)&gcstruct->m_datas[i],
                 buf, visited_set, depth + 1, true))
             {
                 return false;
@@ -800,11 +800,11 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
     case WOORT_BOX_VALUE_TYPE_GCHANDLE:
     {
-        const woort_GCHandle* const gchandle = val.m_gchandle;
+        const woort_GCHandle_t* const gchandle = val.m_gchandle;
 
         if (!_check_size_in_capacity_with_overflow_check(
-            _validate_mem_ptr_and_get_capacity((void*)gchandle, _Alignof(woort_GCHandle)),
-            sizeof(woort_GCHandle),
+            _validate_mem_ptr_and_get_capacity((void*)gchandle, _Alignof(woort_GCHandle_t)),
+            sizeof(woort_GCHandle_t),
             0,
             0))
         {
@@ -817,14 +817,14 @@ WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
 
     case WOORT_BOX_VALUE_TYPE_CLOSURE:
     {
-        const woort_GCClosure* const gcclosure = val.m_closure;
+        const woort_GCClosure_t* const gcclosure = val.m_closure;
 
         const size_t gcclosure_capacity = _validate_mem_ptr_and_get_capacity(
-            (void*)gcclosure, _Alignof(woort_GCClosure));
-        if (gcclosure_capacity < sizeof(woort_GCClosure)
+            (void*)gcclosure, _Alignof(woort_GCClosure_t));
+        if (gcclosure_capacity < sizeof(woort_GCClosure_t)
             || !_check_size_in_capacity_with_overflow_check(
                 gcclosure_capacity,
-                sizeof(woort_GCClosure),
+                sizeof(woort_GCClosure_t),
                 gcclosure->m_size,
                 sizeof(woort_Value)))
         {
@@ -877,20 +877,20 @@ WOORT_NODISCARD bool _woort_serialize_map_impl(
     const woort_Value* src_val,
     uint32_t flags)
 {
-    const woort_GCMap* const gcmap = src_val->m_map;
+    const woort_GCMap_t* const gcmap = src_val->m_map;
     assert(gcmap != NULL);
 
-    woort_DynBox box;
+    woort_DynBox_t box;
     memset(&box, 0, sizeof(box));
-    box.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)gcmap);
+    box.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)gcmap);
 
-    woort_Vector buf;
+    woort_Vector_t buf;
     _woort_vector_init(&buf, sizeof(char));
 
-    woort_HashMap visited_set;
+    woort_HashMap_t visited_set;
     _woort_hashmap_init(
         &visited_set,
-        sizeof(const woort_GCUnit*),
+        sizeof(const woort_GCUnit_t*),
         0,
         _woort_util_ptr_hash,
         _woort_util_ptr_equal);
@@ -905,7 +905,7 @@ WOORT_NODISCARD bool _woort_serialize_map_impl(
 
     _woort_hashmap_deinit(&visited_set);
 
-    const woort_GCString* const gcstr = _woort_GCString_make_string(
+    const woort_GCString_t* const gcstr = _woort_GCString_make_string(
         buf.m_data, _woort_vector_size(&buf));
     _woort_vector_deinit(&buf);
 
@@ -918,20 +918,20 @@ WOORT_NODISCARD bool _woort_serialize_vec_impl(
     const woort_Value* src_val,
     uint32_t flags)
 {
-    const woort_GCVec* const gcvec = src_val->m_vec;
+    const woort_GCVec_t* const gcvec = src_val->m_vec;
     assert(gcvec != NULL);
 
-    woort_DynBox box;
+    woort_DynBox_t box;
     memset(&box, 0, sizeof(box));
-    box.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)gcvec);
+    box.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)gcvec);
 
-    woort_Vector buf;
+    woort_Vector_t buf;
     _woort_vector_init(&buf, sizeof(char));
 
-    woort_HashMap visited_set;
+    woort_HashMap_t visited_set;
     _woort_hashmap_init(
         &visited_set,
-        sizeof(const woort_GCUnit*),
+        sizeof(const woort_GCUnit_t*),
         0,
         _woort_util_ptr_hash,
         _woort_util_ptr_equal);
@@ -946,7 +946,7 @@ WOORT_NODISCARD bool _woort_serialize_vec_impl(
 
     _woort_hashmap_deinit(&visited_set);
 
-    const woort_GCString* const gcstr = _woort_GCString_make_string(
+    const woort_GCString_t* const gcstr = _woort_GCString_make_string(
         buf.m_data, _woort_vector_size(&buf));
     _woort_vector_deinit(&buf);
 
@@ -968,14 +968,14 @@ WOORT_NODISCARD const char* _woort_deserialize_skip_whitespace(const char* p)
 /* 前向声明 */
 WOORT_NODISCARD static bool _deserialize_value(
     const char** p,
-    woort_DynBox* out_box);
+    woort_DynBox_t* out_box);
 
 /*
 解析整数或实数。
 */
 WOORT_NODISCARD static bool _deserialize_number(
     const char** p,
-    woort_DynBox* out_box)
+    woort_DynBox_t* out_box)
 {
     const char* const start = *p;
     char* end = NULL;
@@ -1032,7 +1032,7 @@ WOORT_NODISCARD static bool _deserialize_number(
 */
 WOORT_NODISCARD static bool _deserialize_string(
     const char** p,
-    woort_DynBox* out_box)
+    woort_DynBox_t* out_box)
 {
     const char* pp = *p;
     assert(pp != NULL);
@@ -1072,11 +1072,11 @@ WOORT_NODISCARD static bool _deserialize_string(
     if (unescaped == NULL)
         return false;
 
-    const woort_GCString* const gcstr = _woort_GCString_make_string(
+    const woort_GCString_t* const gcstr = _woort_GCString_make_string(
         unescaped, unescaped_len);
     {
-        woort_DynBox tmp;
-        tmp.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)gcstr);
+        woort_DynBox_t tmp;
+        tmp.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)gcstr);
         _woort_GC_init_write_barrier_dynbox(out_box, tmp);
     }
 
@@ -1090,17 +1090,17 @@ WOORT_NODISCARD static bool _deserialize_string(
 */
 WOORT_NODISCARD bool _woort_deserialize_map_impl(
     const char** p,
-    woort_DynBox* out_gcmap)
+    woort_DynBox_t* out_gcmap)
 {
     const char* pp = *p;
     assert(pp != NULL);
     assert(*pp == '{');
     ++pp;
 
-    woort_GCMap* const gcmap = _woort_GCMap_new();
+    woort_GCMap_t* const gcmap = _woort_GCMap_new();
     {
-        woort_DynBox tmp;
-        tmp.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)gcmap);
+        woort_DynBox_t tmp;
+        tmp.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)gcmap);
         _woort_GC_init_write_barrier_dynbox(out_gcmap, tmp);
     }
 
@@ -1117,7 +1117,7 @@ WOORT_NODISCARD bool _woort_deserialize_map_impl(
     {
         pp = _woort_deserialize_skip_whitespace(pp);
 
-        woort_GCMap_Bucket* const bucket = _woort_GCMap_emplace_prepare(gcmap);
+        woort_GCMapBucket_t* const bucket = _woort_GCMap_emplace_prepare(gcmap);
 
         if (!_deserialize_value(&pp, &bucket->m_key))
             return false;
@@ -1167,17 +1167,17 @@ WOORT_NODISCARD bool _woort_deserialize_map_impl(
 */
 WOORT_NODISCARD bool _woort_deserialize_vec_impl(
     const char** p,
-    woort_DynBox* out_gcvec)
+    woort_DynBox_t* out_gcvec)
 {
     const char* pp = *p;
     assert(pp != NULL);
     assert(*pp == '[');
     ++pp;
 
-    woort_GCVec* const gcvec = _woort_GCVec_new();
+    woort_GCVec_t* const gcvec = _woort_GCVec_new();
     {
-        woort_DynBox tmp;
-        tmp.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)gcvec);
+        woort_DynBox_t tmp;
+        tmp.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)gcvec);
         _woort_GC_init_write_barrier_dynbox(out_gcvec, tmp);
     }
 
@@ -1194,7 +1194,7 @@ WOORT_NODISCARD bool _woort_deserialize_vec_impl(
     {
         pp = _woort_deserialize_skip_whitespace(pp);
 
-        woort_DynBox* elem = _woort_GCVec_emplace_back(gcvec, 1);
+        woort_DynBox_t* elem = _woort_GCVec_emplace_back(gcvec, 1);
 
         if (!_deserialize_value(&pp, elem))
             return false;
@@ -1231,7 +1231,7 @@ WOORT_NODISCARD bool _woort_deserialize_vec_impl(
 */
 WOORT_NODISCARD static bool _deserialize_value(
     const char** p,
-    woort_DynBox* out_box)
+    woort_DynBox_t* out_box)
 {
     const char* pp = _woort_deserialize_skip_whitespace(*p);
 
@@ -1342,7 +1342,7 @@ WOORT_NODISCARD static bool _deserialize_value(
 
 WOORT_NODISCARD bool _woort_deserialize_dynbox_from_str(
     const char** p,
-    woort_DynBox* out_box)
+    woort_DynBox_t* out_box)
 {
     const char* pp = *p;
 

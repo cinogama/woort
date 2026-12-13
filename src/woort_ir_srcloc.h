@@ -7,9 +7,9 @@
  *
  * 包含：
  *   - woort_SourceLocation: 源码位置（文件路径 + 起止行列号）
- *   - woort_StringPool: 字符串池（intern 语义，去重，统一管理生命周期）
- *   - woort_SourceLocationStack: 源码位置栈（编译期 push/pop 控制当前 IR 的源码信息）
- *   - woort_SourceMap: 字节码偏移 <-> 源码位置 映射表（边界记录 + 二分查找）
+ *   - woort_StringPool_t: 字符串池（intern 语义，去重，统一管理生命周期）
+ *   - woort_SourceLocationStack_t: 源码位置栈（编译期 push/pop 控制当前 IR 的源码信息）
+ *   - woort_SourceMap_t: 字节码偏移 <-> 源码位置 映射表（边界记录 + 二分查找）
  */
 
 #include "woort.h"
@@ -38,15 +38,15 @@ WOORT_NODISCARD bool _woort_SourceLocation_equal(
  * 相同内容的字符串只存储一份，intern 返回相同的指针。
  * 所有字符串由池管理生命周期，在 deinit 时统一释放。
  */
-typedef struct woort_StringPool
+typedef struct woort_StringPool_t
 {
-    woort_HashMap /* const char* -> const char* */ m_map;
-    woort_Vector /* char* */ m_strings;
+    woort_HashMap_t /* const char* -> const char* */ m_map;
+    woort_Vector_t /* char* */ m_strings;
 
-} woort_StringPool;
+} woort_StringPool_t;
 
-void _woort_StringPool_init(woort_StringPool* pool);
-void _woort_StringPool_deinit(woort_StringPool* pool);
+void _woort_StringPool_init(woort_StringPool_t* pool);
+void _woort_StringPool_deinit(woort_StringPool_t* pool);
 
 /*
  * intern 一个字符串到池中。
@@ -55,7 +55,7 @@ void _woort_StringPool_deinit(woort_StringPool* pool);
  * 返回 NULL 表示 OOM，或者参数为 NULL。
  */
 WOORT_NODISCARD /* OPTIONAL */ const char* _woort_StringPool_intern(
-    woort_StringPool* pool, /* OPTIONAL */ const char* str);
+    woort_StringPool_t* pool, /* OPTIONAL */ const char* str);
 
 /* ========== 源码位置栈 ========== */
 
@@ -64,30 +64,30 @@ WOORT_NODISCARD /* OPTIONAL */ const char* _woort_StringPool_intern(
  * 调用者通过 push/pop 控制当前 IR 指令关联的源码位置。
  * 栈为空时表示无源码信息。
  */
-typedef struct woort_SourceLocationStack
+typedef struct woort_SourceLocationStack_t
 {
-    woort_Vector /* woort_SourceLocation */ m_stack;
+    woort_Vector_t /* woort_SourceLocation */ m_stack;
 
-} woort_SourceLocationStack;
+} woort_SourceLocationStack_t;
 
-void _woort_SourceLocationStack_init(woort_SourceLocationStack* stack);
-void _woort_SourceLocationStack_deinit(woort_SourceLocationStack* stack);
+void _woort_SourceLocationStack_init(woort_SourceLocationStack_t* stack);
+void _woort_SourceLocationStack_deinit(woort_SourceLocationStack_t* stack);
 
 /* 推入一个源码位置 */
 WOORT_NODISCARD bool _woort_SourceLocationStack_push(
-    woort_SourceLocationStack* stack,
+    woort_SourceLocationStack_t* stack,
     const woort_SourceLocation* loc);
 
 /* 弹出栈顶的源码位置 */
-void _woort_SourceLocationStack_pop(woort_SourceLocationStack* stack);
+void _woort_SourceLocationStack_pop(woort_SourceLocationStack_t* stack);
 
 /* 获取栈顶的源码位置。栈为空时返回 NULL。 */
 WOORT_NODISCARD /* OPTIONAL */ const woort_SourceLocation*
-    _woort_SourceLocationStack_top(const woort_SourceLocationStack* stack);
+    _woort_SourceLocationStack_top(const woort_SourceLocationStack_t* stack);
 
 /* 栈是否为空 */
 WOORT_NODISCARD bool _woort_SourceLocationStack_empty(
-    const woort_SourceLocationStack* stack);
+    const woort_SourceLocationStack_t* stack);
 
 /* ========== 局部变量记录（编译期） ========== */
 
@@ -95,12 +95,12 @@ WOORT_NODISCARD bool _woort_SourceLocationStack_empty(
  * 局部变量名 -> IRValue 的编译期记录。
  * finish 阶段解析为栈偏移，转移到 CodeEnv 的 m_pdb.m_local_var_debug_info。
  */
-typedef struct woort_LocalVarRecord
+typedef struct woort_LocalVarRecord_t
 {
     /* OPTIONAL */ const char* m_name;
     /* OPTIONAL */ woort_IRValue* m_ir_value;
 
-} woort_LocalVarRecord;
+} woort_LocalVarRecord_t;
 
 /* ========== 变量的位置区间 ========== */
 
@@ -118,7 +118,7 @@ typedef struct woort_LocalVarRecord
  * 从函数的第一条字节码指令起就在。LIR 的第一条指令之前还有序言和块头的常量加载，
  * 从它起的区间换成字节码偏移时，带这个标记的从 0 起，不带的从第一条指令起（常量加载之前槽里还没有值）。
  */
-typedef struct woort_VarLocation
+typedef struct woort_VarLocation_t
 {
     /* OPTIONAL */ const char* m_name;
     int32_t m_stack_offset;
@@ -128,7 +128,7 @@ typedef struct woort_VarLocation
     bool m_is_constant;
     bool m_from_entry;
 
-} woort_VarLocation;
+} woort_VarLocation_t;
 
 /*
  * 变量位置的跟踪：IRv2 lowering 把它挂到 woort_IRFunction::m_debug_track 上。
@@ -136,31 +136,21 @@ typedef struct woort_VarLocation
  * 函数里的位置区间，两端是 LIR 指令下标，追加进 woort_IRFunction::m_var_locations。
  * 之后 LIR 在发射时把两端换成字节码偏移，把栈槽偏移换成运行期的实际偏移。
  */
-typedef struct _woort_IRDebugTrack
+typedef struct woort_IRDebugTrack_t
 {
     void (*m_analyze)(void* m_context, woort_IRFunction* f);
     void* m_context;
 
-} _woort_IRDebugTrack;
+} woort_IRDebugTrack_t;
 
 /* 区间是否含某个函数内的字节码偏移 */
 WOORT_NODISCARD static inline bool _woort_var_location_holds(
-    const woort_VarLocation* location,
+    const woort_VarLocation_t* location,
     uint32_t offset)
 {
     return location->m_begin <= offset && offset < location->m_end;
 }
 
-/*
- * 静态变量名 -> IRStaticIndex 的编译期记录。
- * finish 阶段转移到 CodeEnv 的 m_pdb.m_static_var_debug_info。
- */
-typedef struct woort_StaticVarRecord
-{
-    /* OPTIONAL */ const char* m_name;
-    woort_IRStaticIndex m_static_idx;
-
-} woort_StaticVarRecord;
 
 /* ========== 源码映射表 ========== */
 
@@ -168,19 +158,19 @@ typedef struct woort_StaticVarRecord
  * 映射表条目：字节码偏移 -> 源码位置。
  * 按 m_bytecode_offset 升序排列。
  */
-typedef struct woort_SourceMap_Entry
+typedef struct woort_SourceMapEntry_t
 {
     uint32_t m_bytecode_offset;     /* 相对于 CodeEnv.m_code_begin 的偏移 */
     woort_SourceLocation m_location;
 
-} woort_SourceMap_Entry;
+} woort_SourceMapEntry_t;
 
-typedef struct woort_Function_SourceMap
+typedef struct woort_FunctionSourceMap_t
 {
     woort_IRFunction* m_ir_function;
-    woort_Vector /* woort_SourceMap_Entry */ m_entries;
+    woort_Vector_t /* woort_SourceMapEntry_t */ m_entries;
 
-} woort_Function_SourceMap;
+} woort_FunctionSourceMap_t;
 
 /*
  * 源码映射表。
@@ -190,12 +180,12 @@ typedef struct woort_Function_SourceMap
  * 映射表拥有自身的 m_entries 数组的所有权。
  * 映射表中的 m_filepath 指针指向 CodeEnv 持有的字符串副本。
  */
-typedef struct woort_SourceMap
+typedef struct woort_SourceMap_t
 {
-    /* OPTIONAL */ woort_SourceMap_Entry* m_entries;
+    /* OPTIONAL */ woort_SourceMapEntry_t* m_entries;
     uint32_t m_entry_count;
 
-} woort_SourceMap;
+} woort_SourceMap_t;
 
 /*
  * 根据字节码偏移查找最匹配的源码位置。
@@ -203,7 +193,7 @@ typedef struct woort_SourceMap
  * 返回 true 表示找到了匹配的源码位置。
  */
 WOORT_NODISCARD bool _woort_SourceMap_find_by_offset(
-    const woort_SourceMap* map,
+    const woort_SourceMap_t* map,
     uint32_t bytecode_offset,
     woort_SourceLocation* out_location);
 
@@ -214,7 +204,7 @@ WOORT_NODISCARD bool _woort_SourceMap_find_by_offset(
  * 返回 true 表示找到了匹配条目。
  */
 WOORT_NODISCARD bool _woort_SourceMap_find_by_line(
-    const woort_SourceMap* map,
+    const woort_SourceMap_t* map,
     const char* filepath,
     uint32_t line,
     uint32_t* out_bytecode_offset);
@@ -238,7 +228,7 @@ typedef bool (*woort_SourceMap_OffsetCallback)(
  * 返回 true 表示至少回调了一个条目。
  */
 WOORT_NODISCARD bool _woort_SourceMap_foreach_by_line(
-    const woort_SourceMap* map,
+    const woort_SourceMap_t* map,
     const char* filepath,
     uint32_t line,
     woort_SourceMap_OffsetCallback callback,

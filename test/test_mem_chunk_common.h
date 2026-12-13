@@ -26,40 +26,40 @@ Shared utilities for woort_mem Chunk tests (pure C11).
 
 #define K_PAGE_SIZE WOORT_MEM_NORMAL_PAGE_SIZE
 
-extern int g_failures;
+extern int s_failures;
 
 /* ============================================================ */
 /* xorshift64 PRNG (per-thread, seeded from context)            */
 /* ============================================================ */
 
-typedef struct { uint64_t state; } prng_t;
+typedef struct { uint64_t m_state; } Prng;
 
-static inline void prng_seed(prng_t* p, uint64_t seed)
+static inline void _prng_seed(Prng* p, uint64_t seed)
 {
-    p->state = seed ? seed : 0x9E3779B97F4A7C15ULL;
+    p->m_state = seed ? seed : 0x9E3779B97F4A7C15ULL;
 }
 
-static inline uint32_t prng_u32(prng_t* p)
+WOORT_NODISCARD static inline uint32_t _prng_u32(Prng* p)
 {
-    uint64_t x = p->state;
+    uint64_t x = p->m_state;
     x ^= x << 13;
     x ^= x >> 7;
     x ^= x << 17;
-    p->state = x;
+    p->m_state = x;
     return (uint32_t)(x >> 32);
 }
 
-static inline int prng_range(prng_t* p, int lo, int hi)
+WOORT_NODISCARD static inline int _prng_range(Prng* p, int lo, int hi)
 {
-    return lo + (int)(prng_u32(p) % (uint32_t)(hi - lo + 1));
+    return lo + (int)(_prng_u32(p) % (uint32_t)(hi - lo + 1));
 }
 
-static inline void spin_yield(void)
+static inline void _spin_yield(void)
 {
     _woort_thread_yield();
 }
 
-static inline unsigned test_hardware_concurrency(void)
+WOORT_NODISCARD static inline unsigned _test_hardware_concurrency(void)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
     SYSTEM_INFO si;
@@ -77,12 +77,12 @@ static inline unsigned test_hardware_concurrency(void)
 /* Test macros                                                   */
 /* ============================================================ */
 
-#define TEST(name) static void test_##name(void)
+#define TEST(name) static void _test_##name(void)
 
 #define RUN_TEST(name) do { \
     printf("  RUN  %s\n", #name); \
     fflush(stdout); \
-    test_##name(); \
+    _test_##name(); \
     printf("  OK   %s\n", #name); \
     fflush(stdout); \
 } while (0)
@@ -90,7 +90,7 @@ static inline unsigned test_hardware_concurrency(void)
 #define CHECK(expr) do { \
     if (!(expr)) { \
         fprintf(stderr, "  FAIL %s:%d: %s\n", __FILE__, __LINE__, #expr); \
-        g_failures++; \
+        s_failures++; \
         return; \
     } \
 } while (0)

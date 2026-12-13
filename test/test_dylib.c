@@ -9,19 +9,19 @@
 
 /* ========== 测试基础设施 ========== */
 
-static int g_tests_run = 0;
-static int g_tests_passed = 0;
+static int s_tests_run = 0;
+static int s_tests_passed = 0;
 
 #define TEST_BEGIN(name)                                        \
     do {                                                        \
         const char* _test_name = (name);                        \
-        g_tests_run++;                                          \
+        s_tests_run++;                                          \
         (void)printf("  [TEST] %-45s ", _test_name);            \
         fflush(stdout);
 
 #define TEST_END()                                              \
         (void)printf("PASS\n");                                 \
-        g_tests_passed++;                                       \
+        s_tests_passed++;                                       \
     } while(0)
 
 #define TEST_ASSERT(cond)                                       \
@@ -54,7 +54,7 @@ static int g_tests_passed = 0;
 
 /* ========== 路径 API 测试 ========== */
 
-static void test_exe_path(void)
+static void _test_exe_path(void)
 {
     TEST_BEGIN("exe_path returns nonzero length");
     size_t need = woort_exe_path(NULL, 0);
@@ -69,7 +69,7 @@ static void test_exe_path(void)
     TEST_END();
 }
 
-static void test_exe_path_cached(void)
+static void _test_exe_path_cached(void)
 {
     TEST_BEGIN("exe_path consistent on 2nd call");
     size_t need1 = woort_exe_path(NULL, 0);
@@ -88,7 +88,7 @@ static void test_exe_path_cached(void)
     TEST_END();
 }
 
-static void test_work_path(void)
+static void _test_work_path(void)
 {
     TEST_BEGIN("work_path returns nonzero length");
     size_t need = woort_work_path(NULL, 0);
@@ -102,7 +102,7 @@ static void test_work_path(void)
     TEST_END();
 }
 
-static void test_set_work_path(void)
+static void _test_set_work_path(void)
 {
     TEST_BEGIN("set_work_path round-trip");
 
@@ -127,7 +127,7 @@ static void test_set_work_path(void)
     TEST_END();
 }
 
-static void test_get_file_loc(void)
+static void _test_get_file_loc(void)
 {
     TEST_BEGIN("get_file_loc normal cases");
 
@@ -182,7 +182,7 @@ static void test_get_file_loc(void)
     TEST_END();
 }
 
-static void test_normalize_path(void)
+static void _test_normalize_path(void)
 {
     TEST_BEGIN("normalize_path on Windows backslash");
     char* buf = (char*)malloc(64);
@@ -203,14 +203,14 @@ static void test_normalize_path(void)
 
 /* ========== 动态库 API 测试 ========== */
 
-static int test_func_doubler(int x) { return x * 2; }
+WOORT_NODISCARD static int _test_func_doubler(int x) { return x * 2; }
 
 static void test_dylib_fake_lib_basic(void)
 {
     TEST_BEGIN("fake_lib: create and load_func");
 
     woort_ExternLibFunc funcs[] = {
-        { "my_double", (void*)&test_func_doubler },
+        { "my_double", (void*)&_test_func_doubler },
         WOORT_EXTERN_LIB_FUNC_END
     };
 
@@ -234,7 +234,7 @@ static void test_dylib_fake_lib_basic(void)
     TEST_END();
 }
 
-static void test_dylib_fake_lib_duplicate(void)
+static void _test_dylib_fake_lib_duplicate(void)
 {
     TEST_BEGIN("fake_lib: duplicate name returns NULL");
 
@@ -252,7 +252,7 @@ static void test_dylib_fake_lib_duplicate(void)
     TEST_END();
 }
 
-static void test_dylib_fake_lib_dependency(void)
+static void _test_dylib_fake_lib_dependency(void)
 {
     TEST_BEGIN("fake_lib: dependency chain");
 
@@ -277,7 +277,7 @@ static void test_dylib_fake_lib_dependency(void)
     TEST_END();
 }
 
-static void test_dylib_load_fail(void)
+static void _test_dylib_load_fail(void)
 {
     TEST_BEGIN("load_lib: nonexistent returns NULL");
 
@@ -290,7 +290,7 @@ static void test_dylib_load_fail(void)
     TEST_END();
 }
 
-static void test_dylib_unload_unref_only(void)
+static void _test_dylib_unload_unref_only(void)
 {
     TEST_BEGIN("unload_lib: UNREF only keeps in registry");
 
@@ -317,12 +317,12 @@ static void test_dylib_unload_unref_only(void)
     TEST_END();
 }
 
-static void test_dylib_get_func_name_fake(void)
+static void _test_dylib_get_func_name_fake(void)
 {
     TEST_BEGIN("get_func_name: fake lib round-trip");
 
     woort_ExternLibFunc funcs[] = {
-        { "my_double", (void*)&test_func_doubler },
+        { "my_double", (void*)&_test_func_doubler },
         WOORT_EXTERN_LIB_FUNC_END
     };
 
@@ -330,7 +330,7 @@ static void test_dylib_get_func_name_fake(void)
     TEST_ASSERT_NOT_NULL(lib);
 
     /* Verify address not resolvable before load_func */
-    const char* before = woort_dylib_get_func_name(lib, (void*)&test_func_doubler);
+    const char* before = woort_dylib_get_func_name(lib, (void*)&_test_func_doubler);
     TEST_ASSERT_NULL(before);
 
     /* Resolve function */
@@ -363,25 +363,25 @@ int main(int argc, char** argv)
     woort_init(0, NULL);
 
     (void)printf("\n=== Path API Tests ===\n\n");
-    test_exe_path();
-    test_exe_path_cached();
-    test_work_path();
-    test_set_work_path();
-    test_get_file_loc();
-    test_normalize_path();
+    _test_exe_path();
+    _test_exe_path_cached();
+    _test_work_path();
+    _test_set_work_path();
+    _test_get_file_loc();
+    _test_normalize_path();
 
     (void)printf("\n=== Dylib API Tests ===\n\n");
     test_dylib_fake_lib_basic();
-    test_dylib_fake_lib_duplicate();
-    test_dylib_fake_lib_dependency();
-    test_dylib_load_fail();
-    test_dylib_unload_unref_only();
-    test_dylib_get_func_name_fake();
+    _test_dylib_fake_lib_duplicate();
+    _test_dylib_fake_lib_dependency();
+    _test_dylib_load_fail();
+    _test_dylib_unload_unref_only();
+    _test_dylib_get_func_name_fake();
 
     (void)printf("\n=== Results: %d/%d passed ===\n\n",
-        g_tests_passed, g_tests_run);
+        s_tests_passed, s_tests_run);
 
     woort_shutdown(NULL, NULL);
 
-    return (g_tests_passed == g_tests_run) ? 0 : 1;
+    return (s_tests_passed == s_tests_run) ? 0 : 1;
 }

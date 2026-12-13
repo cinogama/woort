@@ -1,9 +1,9 @@
 #pragma once
 
+#include "woort_value.h"
+
 #include <stdint.h>
 #include <stddef.h>
-
-#include "woort_value.h"
 
 /*
 woort_opcode_formal.h

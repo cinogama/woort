@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-static woort_IRConstantIndex* alloc_consts(woort_IRCompiler* irc, size_t count)
+WOORT_NODISCARD static woort_IRConstantIndex* _alloc_consts(woort_IRCompiler* irc, size_t count)
 {
     woort_IRConstantIndex* arr =
         (woort_IRConstantIndex*)malloc(sizeof(woort_IRConstantIndex) * (count ? count : 1));
@@ -14,15 +14,15 @@ static woort_IRConstantIndex* alloc_consts(woort_IRCompiler* irc, size_t count)
     return arr;
 }
 
-static int run_mkmap_case(uint32_t pairs)
+WOORT_NODISCARD static int _run_mkmap_case(uint32_t pairs)
 {
     int failures = 0;
 
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
     woort_IRConstantIndex c_main = woort_IRCompiler_add_constant(irc);
-    woort_IRConstantIndex* c_keys = alloc_consts(irc, pairs);
-    woort_IRConstantIndex* c_vals = alloc_consts(irc, pairs);
+    woort_IRConstantIndex* c_keys = _alloc_consts(irc, pairs);
+    woort_IRConstantIndex* c_vals = _alloc_consts(irc, pairs);
 
     woort_IRFunction* f_main;
     (void)woort_IRCompiler_add_function(irc, 0, 0, &f_main);
@@ -124,9 +124,9 @@ int main(int argc, char** argv)
     woort_init(0, NULL);
 
     int failures = 0;
-    failures += run_mkmap_case(0);
-    failures += run_mkmap_case(1);
-    failures += run_mkmap_case(3);
+    failures += _run_mkmap_case(0);
+    failures += _run_mkmap_case(1);
+    failures += _run_mkmap_case(3);
 
     woort_shutdown(NULL, NULL);
 

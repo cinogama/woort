@@ -27,15 +27,15 @@ const int32_t WOORT_VM_OFFSETOF_STACK_END = (int32_t)offsetof(woort_VMRuntime, m
 const int32_t WOORT_VM_OFFSETOF_CHECK_REQUEST_MASK = (int32_t)offsetof(woort_VMRuntime, m_check_request_mask);
 
 const int32_t WOORT_GCSTRUCT_OFFSETOF_DATAS =
-    (int32_t)offsetof(woort_GCStruct, m_datas);
+    (int32_t)offsetof(woort_GCStruct_t, m_datas);
 const int32_t WOORT_GCCLOSURE_OFFSETOF_SCRIPT_FUNCTION =
-    (int32_t)offsetof(woort_GCClosure, m_script_function);
+    (int32_t)offsetof(woort_GCClosure_t, m_script_function);
 const int32_t WOORT_GCCLOSURE_OFFSETOF_JIT_FUNCTION =
-    (int32_t)offsetof(woort_GCClosure, m_jit_function);
+    (int32_t)offsetof(woort_GCClosure_t, m_jit_function);
 const int32_t WOORT_GCCLOSURE_OFFSETOF_SIZE =
-    (int32_t)offsetof(woort_GCClosure, m_size);
+    (int32_t)offsetof(woort_GCClosure_t, m_size);
 const int32_t WOORT_GCCLOSURE_OFFSETOF_DATAS =
-    (int32_t)offsetof(woort_GCClosure, m_datas);
+    (int32_t)offsetof(woort_GCClosure_t, m_datas);
 
 void _woort_JIT_GC_mixed_write_barrier_value(
     woort_Value* modified_value, woort_Value src_value)
@@ -49,10 +49,10 @@ void _woort_JIT_GC_mixed_write_barrier_value(
  * _woort_GCVec_new_sized_for_vm / _woort_GCMap_new_reserved_for_vm 创建——分配失败
  * 让出 GC 作用域时实例尚未向 GC 注册。
  */
-WOORT_NODISCARD woort_GCVec* _woort_JIT_make_vec(
+WOORT_NODISCARD woort_GCVec_t* _woort_JIT_make_vec(
     woort_Value* sp, size_t count)
 {
-    woort_GCVec* const gcvec = _woort_GCVec_new_sized_for_vm(count);
+    woort_GCVec_t* const gcvec = _woort_GCVec_new_sized_for_vm(count);
 
     for (size_t i = 1; i <= count; ++i)
         _woort_GC_init_write_barrier_dynbox(
@@ -61,25 +61,25 @@ WOORT_NODISCARD woort_GCVec* _woort_JIT_make_vec(
     return gcvec;
 }
 
-WOORT_NODISCARD woort_GCMap* _woort_JIT_make_map(
+WOORT_NODISCARD woort_GCMap_t* _woort_JIT_make_map(
     woort_Value* sp, size_t count)
 {
-    woort_GCMap* const gcmap = _woort_GCMap_new_reserved_for_vm(count);
+    woort_GCMap_t* const gcmap = _woort_GCMap_new_reserved_for_vm(count);
 
     for (size_t i = 0; i < count; ++i)
     {
-        woort_DynBox val = sp[1 + i * 2].m_dynamic;
-        woort_DynBox key = sp[2 + i * 2].m_dynamic;
+        woort_DynBox_t val = sp[1 + i * 2].m_dynamic;
+        woort_DynBox_t key = sp[2 + i * 2].m_dynamic;
         _woort_GCMap_set_or_insert(gcmap, key, val);
     }
 
     return gcmap;
 }
 
-WOORT_NODISCARD woort_GCStruct* _woort_JIT_make_struct(
+WOORT_NODISCARD woort_GCStruct_t* _woort_JIT_make_struct(
     woort_Value* sp, size_t count)
 {
-    woort_GCStruct* const gcstruct = _woort_GCStruct_new(count);
+    woort_GCStruct_t* const gcstruct = _woort_GCStruct_new(count);
 
     for (size_t i = 1; i <= count; ++i)
         _woort_GC_init_write_barrier_value(
@@ -88,10 +88,10 @@ WOORT_NODISCARD woort_GCStruct* _woort_JIT_make_struct(
     return gcstruct;
 }
 
-WOORT_NODISCARD woort_GCStruct* _woort_JIT_make_union(
+WOORT_NODISCARD woort_GCStruct_t* _woort_JIT_make_union(
     woort_Int idx, woort_Value src)
 {
-    woort_GCStruct* const gcstruct = _woort_GCStruct_new(2);
+    woort_GCStruct_t* const gcstruct = _woort_GCStruct_new(2);
 
     gcstruct->m_datas[0].m_integer = idx;
     _woort_GC_init_write_barrier_value(&gcstruct->m_datas[1], src);
@@ -99,10 +99,10 @@ WOORT_NODISCARD woort_GCStruct* _woort_JIT_make_union(
     return gcstruct;
 }
 
-WOORT_NODISCARD woort_GCClosure* _woort_JIT_make_closure(
-    const woort_GCClosure* tmpl, woort_Value* sp, size_t count)
+WOORT_NODISCARD woort_GCClosure_t* _woort_JIT_make_closure(
+    const woort_GCClosure_t* tmpl, woort_Value* sp, size_t count)
 {
-    woort_GCClosure* const gcclosure = _woort_GCClosure_new(tmpl, count);
+    woort_GCClosure_t* const gcclosure = _woort_GCClosure_new(tmpl, count);
 
     for (size_t i = 0; i < count; ++i)
         gcclosure->m_datas[i] = sp[1 + i];
@@ -121,10 +121,10 @@ WOORT_NODISCARD woort_Value* _woort_JIT_make_pvalue(woort_Value src)
     return vp;
 }
 
-WOORT_NODISCARD woort_BoxedValue _woort_JIT_box_int_ex(woort_Int val)
+WOORT_NODISCARD woort_BoxedValue_t _woort_JIT_box_int_ex(woort_Int val)
 {
-    woort_BoxedExValue* const ex_box = _woort_GCUnit_alloc_delay_init(
-        sizeof(woort_BoxedExValue));
+    woort_BoxedExValue_t* const ex_box = _woort_GCUnit_alloc_delay_init(
+        sizeof(woort_BoxedExValue_t));
 
     ex_box->m_unit.m_proxy = &WOORT_EX_BOX_PROXY;
 
@@ -133,13 +133,13 @@ WOORT_NODISCARD woort_BoxedValue _woort_JIT_box_int_ex(woort_Int val)
 
     _woort_GCUnit_init_delay_alloc(O, ex_box);
 
-    return _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
+    return _woort_gcunit_to_boxed((woort_GCUnit_t*)ex_box);
 }
 
-WOORT_NODISCARD woort_BoxedValue _woort_JIT_box_real_ex(woort_Real val)
+WOORT_NODISCARD woort_BoxedValue_t _woort_JIT_box_real_ex(woort_Real val)
 {
-    woort_BoxedExValue* const ex_box = _woort_GCUnit_alloc_delay_init(
-        sizeof(woort_BoxedExValue));
+    woort_BoxedExValue_t* const ex_box = _woort_GCUnit_alloc_delay_init(
+        sizeof(woort_BoxedExValue_t));
 
     ex_box->m_unit.m_proxy = &WOORT_EX_BOX_PROXY;
 
@@ -148,10 +148,10 @@ WOORT_NODISCARD woort_BoxedValue _woort_JIT_box_real_ex(woort_Real val)
 
     _woort_GCUnit_init_delay_alloc(O, ex_box);
 
-    return _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
+    return _woort_gcunit_to_boxed((woort_GCUnit_t*)ex_box);
 }
 
-WOORT_NODISCARD bool _woort_JIT_unbox_int_ex(woort_BoxedValue val, woort_Int* out)
+WOORT_NODISCARD bool _woort_JIT_unbox_int_ex(woort_BoxedValue_t val, woort_Int* out)
 {
     if (val != 0
         && _woort_boxed_to_gcunit(val)->m_proxy == &WOORT_EX_BOX_PROXY
@@ -163,7 +163,7 @@ WOORT_NODISCARD bool _woort_JIT_unbox_int_ex(woort_BoxedValue val, woort_Int* ou
     return false;
 }
 
-WOORT_NODISCARD bool _woort_JIT_unbox_real_ex(woort_BoxedValue val, woort_Real* out)
+WOORT_NODISCARD bool _woort_JIT_unbox_real_ex(woort_BoxedValue_t val, woort_Real* out)
 {
     if (val != 0
         && _woort_boxed_to_gcunit(val)->m_proxy == &WOORT_EX_BOX_PROXY
@@ -176,7 +176,7 @@ WOORT_NODISCARD bool _woort_JIT_unbox_real_ex(woort_BoxedValue val, woort_Real* 
 }
 
 WOORT_NODISCARD bool _woort_JIT_unbox_gc(
-    woort_BoxedValue val, woort_BoxValueType type, woort_Value* out)
+    woort_BoxedValue_t val, woort_BoxValueType type, woort_Value* out)
 {
     if (type == WOORT_BOX_VALUE_TYPE_NIL)
     {
@@ -191,8 +191,8 @@ WOORT_NODISCARD bool _woort_JIT_unbox_gc(
     if ((val & 0b0111) || val == 0)
         return false;
 
-    const woort_GCUnit* const unit = _woort_boxed_to_gcunit(val);
-    const woort_GCUnitProxy* const expected =
+    const woort_GCUnit_t* const unit = _woort_boxed_to_gcunit(val);
+    const woort_GCUnitProxy_t* const expected =
         type == WOORT_BOX_VALUE_TYPE_STRING   ? &WOORT_GCSTRING_UNIT_PROXY   :
         type == WOORT_BOX_VALUE_TYPE_VEC      ? &WOORT_GCVEC_UNIT_PROXY      :
         type == WOORT_BOX_VALUE_TYPE_MAP      ? &WOORT_GCMAP_UNIT_PROXY      :
@@ -202,43 +202,43 @@ WOORT_NODISCARD bool _woort_JIT_unbox_gc(
 
     if (unit->m_proxy == expected)
     {
-        out->m_gcinstance = (woort_GCUnit*)unit;
+        out->m_gcinstance = (woort_GCUnit_t*)unit;
         return true;
     }
     return false;
 }
 
-WOORT_NODISCARD woort_Value _woort_JIT_unbox_dyn_no_check(woort_DynBox val)
+WOORT_NODISCARD woort_Value _woort_JIT_unbox_dyn_no_check(woort_DynBox_t val)
 {
     woort_Value out;
     _woort_DynBox_unbox_no_check(val, &out);
     return out;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_int(const woort_GCMap* map, woort_Int key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_int(const woort_GCMap_t* map, woort_Int key)
 {
     return _woort_GCMap_get_bucket_val_by_int(map, key);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_real(woort_GCMap* map, woort_BoxedValue real_bits)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_real(const woort_GCMap_t* map, woort_BoxedValue_t real_bits)
 {
     woort_Real key;
     memcpy(&key, &real_bits, sizeof(woort_Real));
     return _woort_GCMap_get_bucket_val_by_real(map, key);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_bool(const woort_GCMap* map, woort_Int key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_bool(const woort_GCMap_t* map, woort_Int key)
 {
     return _woort_GCMap_get_bucket_val_by_bool(map, key != 0);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_dyn(const woort_GCMap* map, woort_DynBox key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_dyn(const woort_GCMap_t* map, woort_DynBox_t key)
 {
     return _woort_GCMap_get_bucket_val_by_dynbox(map, key);
 }
 
 WOORT_NODISCARD bool _woort_JIT_ldidstring(
-    const woort_GCString* str, woort_Int idx, woort_Value* out)
+    const woort_GCString_t* str, woort_Int idx, woort_Value* out)
 {
     char32_t ch;
     if (woort_u8stridx(str->m_content, str->m_length, (size_t)idx, &ch))
@@ -249,58 +249,58 @@ WOORT_NODISCARD bool _woort_JIT_ldidstring(
     return false;
 }
 
-void _woort_JIT_store_dynbox_int(woort_DynBox* dst, woort_Int val)
+void _woort_JIT_store_dynbox_int(woort_DynBox_t* dst, woort_Int val)
 {
     _woort_DynBox_box_int_with_barrier(dst, val);
 }
 
-void _woort_JIT_store_dynbox_real(woort_DynBox* dst, woort_BoxedValue real_bits)
+void _woort_JIT_store_dynbox_real(woort_DynBox_t* dst, woort_BoxedValue_t real_bits)
 {
     woort_Real val;
     memcpy(&val, &real_bits, sizeof(woort_Real));
     _woort_DynBox_box_real_with_barrier(dst, val);
 }
 
-void _woort_JIT_store_dynbox_bool(woort_DynBox* dst, woort_Int val)
+void _woort_JIT_store_dynbox_bool(woort_DynBox_t* dst, woort_Int val)
 {
     _woort_DynBox_box_bool_with_barrier(dst, val != 0);
 }
 
-void _woort_JIT_store_dynbox_dyn(woort_DynBox* dst, woort_DynBox val)
+void _woort_JIT_store_dynbox_dyn(woort_DynBox_t* dst, woort_DynBox_t val)
 {
     _woort_GC_mixed_write_barrier_dynbox(dst, val);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_or_create_int(woort_GCMap* map, woort_Int key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_or_create_int(woort_GCMap_t* map, woort_Int key)
 {
     return _woort_GCMap_get_or_create_bucket_val_by_int(map, key);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_or_create_real(woort_GCMap* map, woort_BoxedValue real_bits)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_or_create_real(woort_GCMap_t* map, woort_BoxedValue_t real_bits)
 {
     woort_Real key;
     memcpy(&key, &real_bits, sizeof(woort_Real));
     return _woort_GCMap_get_or_create_bucket_val_by_real(map, key);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_or_create_bool(woort_GCMap* map, woort_Int key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_or_create_bool(woort_GCMap_t* map, woort_Int key)
 {
     return _woort_GCMap_get_or_create_bucket_val_by_bool(map, key != 0);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox* _woort_JIT_map_get_or_create_dyn(woort_GCMap* map, woort_DynBox key)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_or_create_dyn(woort_GCMap_t* map, woort_DynBox_t key)
 {
     return _woort_GCMap_get_or_create_bucket_val_by_dynbox(map, key);
 }
 
-WOORT_NODISCARD bool _woort_JIT_check_int_ex(woort_BoxedValue val)
+WOORT_NODISCARD bool _woort_JIT_check_int_ex(woort_BoxedValue_t val)
 {
     return val != 0
         && _woort_boxed_to_gcunit(val)->m_proxy == &WOORT_EX_BOX_PROXY
         && _woort_boxed_to_exvalue(val)->m_is_int;
 }
 
-WOORT_NODISCARD bool _woort_JIT_check_real_ex(woort_BoxedValue val)
+WOORT_NODISCARD bool _woort_JIT_check_real_ex(woort_BoxedValue_t val)
 {
     return val != 0
         && _woort_boxed_to_gcunit(val)->m_proxy == &WOORT_EX_BOX_PROXY
@@ -308,7 +308,7 @@ WOORT_NODISCARD bool _woort_JIT_check_real_ex(woort_BoxedValue val)
 }
 
 WOORT_NODISCARD bool _woort_JIT_check_gc(
-    woort_BoxedValue val, woort_BoxValueType type)
+    woort_BoxedValue_t val, woort_BoxValueType type)
 {
     if (type == WOORT_BOX_VALUE_TYPE_NIL)
         return val == 0;
@@ -316,8 +316,8 @@ WOORT_NODISCARD bool _woort_JIT_check_gc(
     if ((val & 0b0111) || val == 0)
         return false;
 
-    const woort_GCUnit* const unit = _woort_boxed_to_gcunit(val);
-    const woort_GCUnitProxy* const expected =
+    const woort_GCUnit_t* const unit = _woort_boxed_to_gcunit(val);
+    const woort_GCUnitProxy_t* const expected =
         type == WOORT_BOX_VALUE_TYPE_STRING   ? &WOORT_GCSTRING_UNIT_PROXY   :
         type == WOORT_BOX_VALUE_TYPE_VEC      ? &WOORT_GCVEC_UNIT_PROXY      :
         type == WOORT_BOX_VALUE_TYPE_MAP      ? &WOORT_GCMAP_UNIT_PROXY      :
@@ -328,19 +328,19 @@ WOORT_NODISCARD bool _woort_JIT_check_gc(
     return unit->m_proxy == expected;
 }
 
-WOORT_NODISCARD woort_Int _woort_JIT_GCString_to_bool(const woort_GCString* str)
+WOORT_NODISCARD woort_Int _woort_JIT_GCString_to_bool(const woort_GCString_t* str)
 {
     return (woort_Int)(0 == strcmp("true", str->m_content));
 }
 
-WOORT_NODISCARD const woort_GCString* _woort_JIT_GCString_from_bool(woort_Int value)
+WOORT_NODISCARD const woort_GCString_t* _woort_JIT_GCString_from_bool(woort_Int value)
 {
     return value
         ? _woort_GCString_make_string("true", 4)
         : _woort_GCString_make_string("false", 5);
 }
 
-WOORT_NODISCARD const woort_GCString* _woort_JIT_serialize_vec(woort_GCVec* src)
+WOORT_NODISCARD /* OPTIONAL */ const woort_GCString_t* _woort_JIT_serialize_vec(woort_GCVec_t* src)
 {
     woort_Value tmp;
     tmp.m_vec = src;
@@ -350,7 +350,7 @@ WOORT_NODISCARD const woort_GCString* _woort_JIT_serialize_vec(woort_GCVec* src)
     return out.m_string;
 }
 
-WOORT_NODISCARD const woort_GCString* _woort_JIT_serialize_map(woort_GCMap* src)
+WOORT_NODISCARD /* OPTIONAL */ const woort_GCString_t* _woort_JIT_serialize_map(woort_GCMap_t* src)
 {
     woort_Value tmp;
     tmp.m_map = src;

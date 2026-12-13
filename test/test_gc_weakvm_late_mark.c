@@ -85,67 +85,67 @@ enum
     BLOCKERS_PER_WORKER = 2,
 };
 
-static woort_VMRuntime* g_held_weak_vm = NULL;
+static woort_VMRuntime* s_held_weak_vm = NULL;
 
-static const woort_GCHandle* g_holder_handle = NULL;
-static void*                g_holder_slot   = NULL;
+static const woort_GCHandle_t* WOORT_HOLDER_HANDLE = NULL;
+static void*                s_holder_slot   = NULL;
 
 /* One blocker per root unit: the unit is a root, the GCHandle it points to
    carries the blocking mark callback. */
-static void**                 g_blocker_roots = NULL;
-static const woort_GCHandle** g_blockers     = NULL;
-static size_t                 g_blocker_count = 0;
+static void**                 s_blocker_roots = NULL;
+static const woort_GCHandle_t** WOORT_BLOCKERS     = NULL;
+static size_t                 s_blocker_count = 0;
 
-static woort_AtomicUInt32 g_release_blockers;
-static woort_AtomicUInt32 g_mutator_ready;
+static woort_AtomicUInt32_t s_release_blockers;
+static woort_AtomicUInt32_t s_mutator_ready;
 
-static int  g_parked_moves = 0;
-static int  g_holder_callback_runs = 0;
-static bool g_holder_callback_saw_marking = false;
+static int  s_parked_moves = 0;
+static int  s_holder_callback_runs = 0;
+static bool s_holder_callback_saw_marking = false;
 
 /* Set by the mutator when the GC did not behave as this test expects. */
-static const char* g_protocol_error = NULL;
+static const char* WOORT_PROTOCOL_ERROR = NULL;
 
 /* Same non-atomic read the write barriers themselves perform. */
-static bool marking_is_on(void)
+WOORT_NODISCARD static bool _marking_is_on(void)
 {
-    return *(volatile bool*)&woort_mem_gc_marking_state_flag;
+    return *(volatile bool*)&g_woort_mem_gc_marking_state_flag;
 }
 
-static bool worker_is_draining(woort_mem_GCWorker* worker)
+WOORT_NODISCARD static bool _worker_is_draining(woort_MemGCWorker_t* worker)
 {
     return 0 != _woort_atomic_load_explicit(
         &worker->m_is_draining,
         WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 }
 
-static bool all_workers_draining(void)
+WOORT_NODISCARD static bool _all_workers_draining(void)
 {
     for (size_t i = 0; i < g_woort_mem_gc->m_gc_worker_count; ++i)
     {
-        if (!worker_is_draining(&g_woort_mem_gc->m_gc_worker_threads[i]))
+        if (!_worker_is_draining(&g_woort_mem_gc->m_gc_worker_threads[i]))
             return false;
     }
     return true;
 }
 
-static bool no_worker_draining(void)
+WOORT_NODISCARD static bool _no_worker_draining(void)
 {
     for (size_t i = 0; i < g_woort_mem_gc->m_gc_worker_count; ++i)
     {
-        if (worker_is_draining(&g_woort_mem_gc->m_gc_worker_threads[i]))
+        if (_worker_is_draining(&g_woort_mem_gc->m_gc_worker_threads[i]))
             return false;
     }
     return true;
 }
 
-static bool mutator_is_ready(void)
+WOORT_NODISCARD static bool _mutator_is_ready(void)
 {
     return 0 != _woort_atomic_load_explicit(
-        &g_mutator_ready, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+        &s_mutator_ready, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 }
 
-static bool wait_until(bool (*condition)(void))
+WOORT_NODISCARD static bool _wait_until(bool (*condition)(void))
 {
     for (int waited = 0; waited < WAIT_LIMIT_MS; ++waited)
     {
@@ -156,61 +156,61 @@ static bool wait_until(bool (*condition)(void))
     return condition();
 }
 
-static void holder_mark_function(void* user)
+static void _holder_mark_function(void* user)
 {
     (void)user;
 
-    ++g_holder_callback_runs;
-    if (marking_is_on())
-        g_holder_callback_saw_marking = true;
+    ++s_holder_callback_runs;
+    if (_marking_is_on())
+        s_holder_callback_saw_marking = true;
 
-    if (g_held_weak_vm != NULL)
-        woort_GC_mark_weak_vm_manually(g_held_weak_vm);
+    if (s_held_weak_vm != NULL)
+        woort_GC_mark_weak_vm_manually(s_held_weak_vm);
 }
 
-static void holder_destruct_function(void* user)
+static void _holder_destruct_function(void* user)
 {
     (void)user;
 }
 
 /* Runs on a GC worker inside its parallel-mark drain and keeps it there
    until the mutator releases the blockers. */
-static void blocker_mark_function(void* user)
+static void _blocker_mark_function(void* user)
 {
     (void)user;
     while (!_woort_atomic_load_explicit(
-        &g_release_blockers, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
+        &s_release_blockers, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
     {
         _woort_thread_sleep_ms(1);
     }
 }
 
-static void blocker_destruct_function(void* user)
+static void _blocker_destruct_function(void* user)
 {
     (void)user;
 }
 
-static void mutator_thread_entry(void* user_data)
+static void _mutator_thread_entry(void* user_data)
 {
     (void)user_data;
 
-    woort_mem_GC* const gc = g_woort_mem_gc;
+    woort_MemGC_t* const gc = g_woort_mem_gc;
 
     /* Fix this thread's TLS-assigned GC worker before the round starts, so
        that nothing shifts the round's root-to-worker assignment. */
     (void)_woort_mem_get_thread_context();
     _woort_atomic_store_explicit(
-        &g_mutator_ready, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+        &s_mutator_ready, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
     /* Wait for the round, then until every worker is inside its drain, each
        one parked in a blocker's mark callback. This state is stable: the
        round cannot proceed until the blockers are released. */
-    if (!wait_until(&marking_is_on))
-        g_protocol_error = "marking never turned on";
-    else if (!wait_until(&all_workers_draining))
-        g_protocol_error = "not every GC worker picked up a blocker root";
+    if (!_wait_until(&_marking_is_on))
+        WOORT_PROTOCOL_ERROR = "marking never turned on";
+    else if (!_wait_until(&_all_workers_draining))
+        WOORT_PROTOCOL_ERROR = "not every GC worker picked up a blocker root";
 
-    if (g_protocol_error == NULL)
+    if (WOORT_PROTOCOL_ERROR == NULL)
     {
         _woort_mutex_lock(gc->m_gc_worker_threshold_mx);
 
@@ -218,11 +218,11 @@ static void mutator_thread_entry(void* user_data)
            of the parallel mark while this thread holds the mutex, so the
            marking flag stays up. */
         _woort_atomic_store_explicit(
-            &g_release_blockers, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+            &s_release_blockers, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
-        if (!wait_until(&no_worker_draining))
+        if (!_wait_until(&_no_worker_draining))
         {
-            g_protocol_error =
+            WOORT_PROTOCOL_ERROR =
                 "a GC worker never left its parallel-mark drain";
         }
         else
@@ -233,11 +233,11 @@ static void mutator_thread_entry(void* user_data)
                worker's queue until the final mark. The slot holds the
                handle to begin with, so taking it out marks the handle and
                putting it back is a no-op. */
-            _woort_GC_mixed_write_barrier_gcaddr(&g_holder_slot, NULL);
+            _woort_GC_mixed_write_barrier_gcaddr(&s_holder_slot, NULL);
             _woort_GC_mixed_write_barrier_gcaddr(
-                &g_holder_slot, (void*)g_holder_handle);
+                &s_holder_slot, (void*)WOORT_HOLDER_HANDLE);
 
-            ++g_parked_moves;
+            ++s_parked_moves;
         }
 
         _woort_mutex_unlock(gc->m_gc_worker_threshold_mx);
@@ -246,7 +246,7 @@ static void mutator_thread_entry(void* user_data)
     /* Never leave the round blocked: from here on the blockers return at
        once, whatever happened above. */
     _woort_atomic_store_explicit(
-        &g_release_blockers, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+        &s_release_blockers, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 }
 
 int main(int argc, char** argv)
@@ -279,89 +279,89 @@ int main(int argc, char** argv)
     }
     woort_VMRuntime_weaken(held_weak_vm);
     woort_VMRuntime_weaken(orphan_weak_vm);
-    g_held_weak_vm = held_weak_vm;
+    s_held_weak_vm = held_weak_vm;
 
     /* The holder is reachable from no root: nothing grays it while the
        workers drain the parallel mark. It survives each round only because
        the final mark drains the parked gray. */
-    g_holder_handle = _woort_GCHandle_new_with_marker(
+    WOORT_HOLDER_HANDLE = _woort_GCHandle_new_with_marker(
         &dummy_user_handle,
-        &holder_mark_function,
-        &holder_destruct_function,
+        &_holder_mark_function,
+        &_holder_destruct_function,
         NULL);
-    if (g_holder_handle == NULL)
+    if (WOORT_HOLDER_HANDLE == NULL)
     {
         printf("test_gc_weakvm_late_mark: FAILED (gchandle)\n");
         return 1;
     }
-    g_holder_slot = (void*)g_holder_handle;
+    s_holder_slot = (void*)WOORT_HOLDER_HANDLE;
 
     /* Blocker roots: two per GC worker, so that every worker gets at least
        one even if the round-robin root assignment is shifted. */
-    g_blocker_count = BLOCKERS_PER_WORKER * g_woort_mem_gc->m_gc_worker_count;
-    g_blocker_roots = (void**)malloc(g_blocker_count * sizeof(void*));
-    g_blockers = (const woort_GCHandle**)malloc(
-        g_blocker_count * sizeof(woort_GCHandle*));
-    if (g_blocker_roots == NULL || g_blockers == NULL)
+    s_blocker_count = BLOCKERS_PER_WORKER * g_woort_mem_gc->m_gc_worker_count;
+    s_blocker_roots = (void**)malloc(s_blocker_count * sizeof(void*));
+    WOORT_BLOCKERS = (const woort_GCHandle_t**)malloc(
+        s_blocker_count * sizeof(woort_GCHandle_t*));
+    if (s_blocker_roots == NULL || WOORT_BLOCKERS == NULL)
     {
         printf("test_gc_weakvm_late_mark: FAILED (blockers)\n");
         return 1;
     }
-    for (size_t i = 0; i < g_blocker_count; ++i)
+    for (size_t i = 0; i < s_blocker_count; ++i)
     {
-        g_blockers[i] = _woort_GCHandle_new_with_marker(
+        WOORT_BLOCKERS[i] = _woort_GCHandle_new_with_marker(
             &dummy_blocker_handle,
-            &blocker_mark_function,
-            &blocker_destruct_function,
+            &_blocker_mark_function,
+            &_blocker_destruct_function,
             NULL);
-        g_blocker_roots[i] = (void**)woort_GC_allocate_as_root(
+        s_blocker_roots[i] = (void**)woort_GC_allocate_as_root(
             sizeof(void*), WOORT_GCALLOCATE_FLAG_AUTO_MARK);
-        if (g_blockers[i] == NULL || g_blocker_roots[i] == NULL)
+        if (WOORT_BLOCKERS[i] == NULL || s_blocker_roots[i] == NULL)
         {
             printf("test_gc_weakvm_late_mark: FAILED (blocker %zu)\n", i);
             return 1;
         }
         _woort_GC_init_write_barrier_gcaddr(
-            g_blocker_roots[i], (void*)g_blockers[i]);
+            s_blocker_roots[i], (void*)WOORT_BLOCKERS[i]);
     }
 
     (void)woort_vm_swap(NULL);
 
-    _woort_atomic_init(&g_release_blockers, 0);
-    _woort_atomic_init(&g_mutator_ready, 0);
+    _woort_atomic_init(&s_release_blockers, 0);
+    _woort_atomic_init(&s_mutator_ready, 0);
 
     /* One round is enough: the round waits for the test. */
-    woort_Thread* mutator = NULL;
-    if (!_woort_thread_start(&mutator_thread_entry, NULL, &mutator))
+    woort_Thread_t* mutator = NULL;
+    if (!_woort_thread_start(&_mutator_thread_entry, NULL, &mutator))
     {
         printf("test_gc_weakvm_late_mark: FAILED (mutator thread)\n");
         return 1;
     }
-    (void)wait_until(&mutator_is_ready);
+    (void)_wait_until(&_mutator_is_ready);
 
     _woort_mem_trigger_gc(false);
     _woort_thread_join(mutator);
 
-    if (g_protocol_error != NULL)
+    if (WOORT_PROTOCOL_ERROR != NULL)
     {
         printf("  [FAIL] the GC did not behave as this test expects: %s.\n",
-               g_protocol_error);
+               WOORT_PROTOCOL_ERROR);
         failed = 1;
     }
 
-    if (g_parked_moves != 1)
+    if (s_parked_moves != 1)
     {
         printf("  [FAIL] the late write was not made after the parallel "
                "mark: parked_moves=%d.\n",
-               g_parked_moves);
+               s_parked_moves);
         failed = 1;
     }
 
-    if (g_holder_callback_runs != 1 || g_holder_callback_saw_marking)
+    if (s_holder_callback_runs != 1 || s_holder_callback_saw_marking)
     {
         printf("  [FAIL] the holder's mark callback did not run in the final "
                "mark: runs=%d, saw marking=%d.\n",
-               g_holder_callback_runs, (int)g_holder_callback_saw_marking);
+               s_holder_callback_runs, (int)s_holder_callback_saw_marking);
         failed = 1;
     }
 
@@ -383,24 +383,24 @@ int main(int argc, char** argv)
 
     printf("test_gc_weakvm_late_mark: workers=%zu parked_moves=%d "
            "holder_callback_runs=%d\n",
-        g_woort_mem_gc->m_gc_worker_count, g_parked_moves,
-        g_holder_callback_runs);
+        g_woort_mem_gc->m_gc_worker_count, s_parked_moves,
+        s_holder_callback_runs);
     printf("checks done (failed=%d).\n", failed);
     fflush(stdout);
 
     /* Drop the holder's reference before closing: the GCHandle's mark
        callback must not touch a freed VM during shutdown's final GC. */
-    g_held_weak_vm = NULL;
+    s_held_weak_vm = NULL;
     woort_vm_close(held_weak_vm);
     woort_vm_close(orphan_weak_vm);
     woort_vm_close(setup_vm);
 
     /* Drop the blocker roots so that shutdown's final rounds can reclaim
        them and their handles (it loops until alive memory reaches zero). */
-    for (size_t i = 0; i < g_blocker_count; ++i)
-        _woort_mem_remove_from_root_set(g_blocker_roots[i]);
-    free(g_blocker_roots);
-    free(g_blockers);
+    for (size_t i = 0; i < s_blocker_count; ++i)
+        _woort_mem_remove_from_root_set(s_blocker_roots[i]);
+    free(s_blocker_roots);
+    free(WOORT_BLOCKERS);
 
     woort_shutdown(NULL, NULL);
 

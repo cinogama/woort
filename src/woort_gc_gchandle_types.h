@@ -6,9 +6,9 @@ woort_gc_gchandle_types.h
 
 #include "woort_value_types.h"
 
-struct woort_GCHandle
+struct woort_GCHandle_t
 {
-    woort_GCUnit    m_gc_unit;
+    woort_GCUnit_t    m_gc_unit;
     /* =========================== */
     union
     {

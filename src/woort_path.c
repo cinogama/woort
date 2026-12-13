@@ -22,21 +22,21 @@
 
 #define WOORT_MAX_EXE_PATH_LEN 16384
 
-static char* g_exe_path_cache = NULL;
-static woort_RWSpinlock g_exe_path_lock;
+static char* s_exe_path_cache = NULL;
+static woort_RWSpinlock_t s_exe_path_lock;
 
 void _woort_path_bootup(void)
 {
-    g_exe_path_cache = NULL;
-    _woort_rwspinlock_init(&g_exe_path_lock);
+    s_exe_path_cache = NULL;
+    _woort_rwspinlock_init(&s_exe_path_lock);
 }
 
 void _woort_path_shutdown(void)
 {
-    _woort_rwspinlock_deinit(&g_exe_path_lock);
+    _woort_rwspinlock_deinit(&s_exe_path_lock);
 
-    free(g_exe_path_cache);
-    g_exe_path_cache = NULL;
+    free(s_exe_path_cache);
+    s_exe_path_cache = NULL;
 }
 
 /* Copy a result string into the caller's buffer following the shared
@@ -144,30 +144,30 @@ WOORT_NODISCARD bool woort_set_exe_path(const char* path)
 
     strcpy(new_exe_path, path);
 
-    _woort_rwspinlock_write_lock(&g_exe_path_lock);
+    _woort_rwspinlock_write_lock(&s_exe_path_lock);
 
-    char* const old_exe_path = g_exe_path_cache;
-    g_exe_path_cache = new_exe_path;
+    char* const old_exe_path = s_exe_path_cache;
+    s_exe_path_cache = new_exe_path;
 
-    _woort_rwspinlock_write_unlock(&g_exe_path_lock);
+    _woort_rwspinlock_write_unlock(&s_exe_path_lock);
 
     free(old_exe_path);
 
     return true;
 }
 
-WOORT_NODISCARD size_t woort_exe_path(char* buf, size_t bufsz)
+WOORT_NODISCARD size_t woort_exe_path(/* OPTIONAL */ char* buf, size_t bufsz)
 {
     /* Fast path: cache already built, read under read-lock. */
-    _woort_rwspinlock_read_lock(&g_exe_path_lock);
-    if (g_exe_path_cache != NULL)
+    _woort_rwspinlock_read_lock(&s_exe_path_lock);
+    if (s_exe_path_cache != NULL)
     {
-        const size_t len = strlen(g_exe_path_cache);
-        _path_fill_result(buf, bufsz, g_exe_path_cache, len);
-        _woort_rwspinlock_read_unlock(&g_exe_path_lock);
+        const size_t len = strlen(s_exe_path_cache);
+        _path_fill_result(buf, bufsz, s_exe_path_cache, len);
+        _woort_rwspinlock_read_unlock(&s_exe_path_lock);
         return len;
     }
-    _woort_rwspinlock_read_unlock(&g_exe_path_lock);
+    _woort_rwspinlock_read_unlock(&s_exe_path_lock);
 
     /* Slow path: build cache. _path_build_exe_cache delegates to
        woort_set_exe_path which acquires the write-lock internally, so we
@@ -175,22 +175,22 @@ WOORT_NODISCARD size_t woort_exe_path(char* buf, size_t bufsz)
     (void)_path_build_exe_cache();
 
     /* Re-read under read-lock; OOM may have left the cache empty. */
-    _woort_rwspinlock_read_lock(&g_exe_path_lock);
-    if (g_exe_path_cache == NULL)
+    _woort_rwspinlock_read_lock(&s_exe_path_lock);
+    if (s_exe_path_cache == NULL)
     {
-        _woort_rwspinlock_read_unlock(&g_exe_path_lock);
+        _woort_rwspinlock_read_unlock(&s_exe_path_lock);
         return 0;
     }
 
     {
-        const size_t len = strlen(g_exe_path_cache);
-        _path_fill_result(buf, bufsz, g_exe_path_cache, len);
-        _woort_rwspinlock_read_unlock(&g_exe_path_lock);
+        const size_t len = strlen(s_exe_path_cache);
+        _path_fill_result(buf, bufsz, s_exe_path_cache, len);
+        _woort_rwspinlock_read_unlock(&s_exe_path_lock);
         return len;
     }
 }
 
-WOORT_NODISCARD size_t woort_work_path(char* buf, size_t bufsz)
+WOORT_NODISCARD size_t woort_work_path(/* OPTIONAL */ char* buf, size_t bufsz)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
     {
@@ -254,7 +254,9 @@ WOORT_NODISCARD bool woort_set_work_path(const char* path)
 }
 
 WOORT_NODISCARD size_t woort_get_file_loc(
-    const char* path, char* buf, size_t bufsz)
+    /* OPTIONAL */ const char* path,
+    /* OPTIONAL */ char* buf,
+    size_t bufsz)
 {
     assert(buf != NULL || bufsz == 0);
 
@@ -301,7 +303,7 @@ WOORT_NODISCARD size_t woort_get_file_loc(
     return result_len;
 }
 
-void woort_normalize_path(char* path)
+void woort_normalize_path(/* OPTIONAL */ char* path)
 {
     if (path == NULL)
         return;

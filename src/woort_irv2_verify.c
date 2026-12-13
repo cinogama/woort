@@ -19,13 +19,13 @@
 
 #ifdef NDEBUG
 
-WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2Cfg* cfg)
+WOORT_NODISCARD bool _woort_IRv2_verify(const woort_IRv2Cfg_t* cfg)
 {
     (void)cfg;
     return true;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const _woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const woort_IRv2LowerFunc_t* L)
 {
     (void)L;
     return true;
@@ -38,7 +38,7 @@ WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const _woort_IRv2LowerFunc* L)
  * 当前块的值必须在 b 之前的那条指令里定义，所以 position 给出使用点的指令下标。
  */
 WOORT_NODISCARD static bool _check_use(
-    const _woort_IRv2Cfg* cfg,
+    const woort_IRv2Cfg_t* cfg,
     const woort_IRv2Block* b,
     uint32_t position,
     const woort_IRv2Value* root)
@@ -72,12 +72,12 @@ WOORT_NODISCARD static bool _check_use(
 }
 
 WOORT_NODISCARD static bool _check_op(
-    const _woort_IRv2Cfg* cfg,
+    const woort_IRv2Cfg_t* cfg,
     const woort_IRv2Block* b,
     uint32_t position,
-    const woort_IRv2Op* op,
-    woort_IRv2Terminator terminator,
-    woort_Vector* operands)
+    const woort_IRv2Op_t* op,
+    woort_IRv2Terminator_t terminator,
+    woort_Vector_t* operands)
 {
     if (!_woort_IRv2_operands(op, terminator, operands))
         return false;
@@ -95,13 +95,13 @@ WOORT_NODISCARD static bool _check_op(
     return true;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2Cfg* cfg)
+WOORT_NODISCARD bool _woort_IRv2_verify(const woort_IRv2Cfg_t* cfg)
 {
     const woort_IRv2Function* const f = cfg->m_f;
     assert(f != NULL);
     assert((cfg->m_valid & _WOORT_IRV2_ANALYSIS_ALL) == _WOORT_IRV2_ANALYSIS_ALL);
 
-    woort_Vector operands;
+    woort_Vector_t operands;
     _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     bool ok = true;
@@ -127,7 +127,7 @@ WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2Cfg* cfg)
 
         for (uint32_t k = 0; ok && k < _woort_vector_size(&b->m_ops); ++k)
         {
-            ok = _check_op(cfg, b, k, (const woort_IRv2Op*)_woort_vector_at(&b->m_ops, k),
+            ok = _check_op(cfg, b, k, (const woort_IRv2Op_t*)_woort_vector_at(&b->m_ops, k),
                 WOORT_IRv2_TERM_NONE, &operands);
         }
 
@@ -142,7 +142,7 @@ WOORT_NODISCARD bool _woort_IRv2_verify(const _woort_IRv2Cfg* cfg)
     return ok;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const _woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const woort_IRv2LowerFunc_t* L)
 {
     bool ok = _woort_IRv2_verify(&L->m_cfg);
 
@@ -153,11 +153,11 @@ WOORT_NODISCARD bool _woort_IRv2_verify_lowered(const _woort_IRv2LowerFunc* L)
             continue;
 
         const woort_IRv2Block* const b = _woort_IRv2_block_at(L->m_f, i);
-        const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
+        const woort_IRv2BlockInfo_t* const info = &L->m_infos[i];
         for (size_t k = 0; ok && k < _woort_vector_size(&info->m_edges); ++k)
         {
-            const _woort_IRv2Edge* const edge =
-                (const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, k);
+            const woort_IRv2Edge_t* const edge =
+                (const woort_IRv2Edge_t*)_woort_vector_at(&info->m_edges, k);
 
             for (size_t j = 0; ok && j < _woort_vector_size(&edge->m_promoted); ++j)
             {

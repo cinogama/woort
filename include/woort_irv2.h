@@ -938,37 +938,72 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_store_pvalue(
  * @{
  */
 
-/** @brief Add: result = lhs + rhs. */
+/**
+ * @brief Add: result = lhs + rhs.
+ * @param b    The block the instruction is appended to. Must not be NULL.
+ * @param lhs  The left operand. Must not be NULL.
+ * @param rhs  The right operand. Must not be NULL.
+ * @return The result, or NULL on out-of-memory.
+ */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_add(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
-/** @brief Subtract: result = lhs - rhs. */
+/**
+ * @brief Subtract: result = lhs - rhs.
+ * @param b    The block the instruction is appended to. Must not be NULL.
+ * @param lhs  The left operand. Must not be NULL.
+ * @param rhs  The right operand. Must not be NULL.
+ * @return The result, or NULL on out-of-memory.
+ */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_sub(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
-/** @brief Multiply: result = lhs * rhs. */
+/**
+ * @brief Multiply: result = lhs * rhs.
+ * @param b    The block the instruction is appended to. Must not be NULL.
+ * @param lhs  The left operand. Must not be NULL.
+ * @param rhs  The right operand. Must not be NULL.
+ * @return The result, or NULL on out-of-memory.
+ */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mul(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
-/** @brief Divide: result = lhs / rhs. */
+/**
+ * @brief Divide: result = lhs / rhs.
+ * @param b    The block the instruction is appended to. Must not be NULL.
+ * @param lhs  The left operand. Must not be NULL.
+ * @param rhs  The right operand. Must not be NULL.
+ * @return The result, or NULL on out-of-memory.
+ */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_div(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
-/** @brief Remainder: result = lhs mod rhs. */
+/**
+ * @brief Remainder: result = lhs mod rhs.
+ * @param b    The block the instruction is appended to. Must not be NULL.
+ * @param lhs  The left operand. Must not be NULL.
+ * @param rhs  The right operand. Must not be NULL.
+ * @return The result, or NULL on out-of-memory.
+ */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_mod(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
-/** @brief Negate: result = -value. */
+/**
+ * @brief Negate: result = -value.
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param value  The operand. Must not be NULL.
+ * @return The result, or NULL on out-of-memory.
+ */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_neg(
     woort_IRv2Block* b,
     const woort_IRv2Value* value);
@@ -1007,19 +1042,41 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_cmp(
  *
  * Both operands are BOOL values that have already been computed; the
  * operation does not short-circuit.
+ *
+ * @param b    The block the instruction is appended to. Must not be NULL.
+ * @param lhs  The left operand. Must not be NULL.
+ * @param rhs  The right operand. Must not be NULL.
+ * @return The BOOL result, or NULL on out-of-memory.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_and(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
-/** @brief Logical disjunction: result = lhs || rhs. Operands are BOOL values that have already been computed. */
+/**
+ * @brief Logical disjunction: result = lhs || rhs.
+ *
+ * Operands are BOOL values that have already been computed.
+ *
+ * @param b    The block the instruction is appended to. Must not be NULL.
+ * @param lhs  The left operand. Must not be NULL.
+ * @param rhs  The right operand. Must not be NULL.
+ * @return The BOOL result, or NULL on out-of-memory.
+ */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_or(
     woort_IRv2Block* b,
     const woort_IRv2Value* lhs,
     const woort_IRv2Value* rhs);
 
-/** @brief Logical negation: result = !value. The operand is a BOOL value. */
+/**
+ * @brief Logical negation: result = !value.
+ *
+ * The operand is a BOOL value.
+ *
+ * @param b      The block the instruction is appended to. Must not be NULL.
+ * @param value  The operand. Must not be NULL.
+ * @return The BOOL result, or NULL on out-of-memory.
+ */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_IRv2Value* woort_IRv2_not(
     woort_IRv2Block* b,
     const woort_IRv2Value* value);

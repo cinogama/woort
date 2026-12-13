@@ -12,12 +12,12 @@ Page header layout for the GC memory allocator.
 
 #define WOORT_MEM_NORMAL_PAGE_SIZE ((size_t)32768)
 
-typedef struct woort_mem_PageHead
+typedef struct woort_MemPageHead_t
 {
     _Alignas(8) size_t                     m_page_count_if_huge;
-    _Alignas(8) struct woort_mem_PageHead* m_next_page;
-    _Alignas(8) woort_AtomicUInt8          m_page_just_allocated;
+    _Alignas(8) struct woort_MemPageHead_t* m_next_page;
+    _Alignas(8) woort_AtomicUInt8_t          m_page_just_allocated;
 
-} woort_mem_PageHead;
+} woort_MemPageHead_t;
 
-_Static_assert(sizeof(woort_mem_PageHead) == 24, "PageHead must be 24 bytes");
+_Static_assert(sizeof(woort_MemPageHead_t) == 24, "PageHead must be 24 bytes");

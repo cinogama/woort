@@ -5,12 +5,12 @@
 #include <stdint.h>
 #include <string.h>
 
-typedef enum { CK_INT, CK_REAL, CK_STR, CK_BAD_CAST } CheckKind;
+typedef enum { WOORT_CHECK_KIND_INT, WOORT_CHECK_KIND_REAL, WOORT_CHECK_KIND_STR, WOORT_CHECK_KIND_BAD_CAST } CheckKind;
 
 /* panic：记下原因后中止 */
-static int g_panic_reason;
+static int s_panic_reason;
 
-static woort_PanicHandler_Action _catch_panic(
+WOORT_NODISCARD static woort_PanicHandler_Action _catch_panic(
     woort_VMRuntime* vm,
     const char* funcname,
     const char* location,
@@ -23,7 +23,7 @@ static woort_PanicHandler_Action _catch_panic(
     (void)location;
     (void)line;
     (void)message;
-    g_panic_reason = reason;
+    s_panic_reason = reason;
     return WOORT_PANIC_HANDLER_ACTION_ABORT;
 }
 
@@ -32,7 +32,7 @@ static woort_PanicHandler_Action _catch_panic(
  * is_real_const==1 时常量按 real 设置，否则按 int 设置。
  * CK_BAD_CAST：这次转换应该 panic（bad cast）。
  */
-static int run(
+WOORT_NODISCARD static int _run(
     woort_BoxValueType src_box,
     int is_real_const,
     woort_Real rval,
@@ -88,11 +88,11 @@ static int run(
     woort_CodeEnv_load_const(sv, cenv, c_main);
 
     const woort_PanicHandlerFunction previous = woort_set_panic_callback(&_catch_panic);
-    g_panic_reason = -1;
+    s_panic_reason = -1;
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     (void)woort_set_panic_callback(previous);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL && ck != CK_BAD_CAST)
+    if (st != WOORT_VM_CALL_STATUS_NORMAL && ck != WOORT_CHECK_KIND_BAD_CAST)
     {
         printf("FAIL %s: status=%d\n", label, (int)st);
         ++failures;
@@ -101,29 +101,45 @@ static int run(
     {
         switch (ck)
         {
-        case CK_BAD_CAST:
+        case WOORT_CHECK_KIND_BAD_CAST:
             /* JIT 遇到转不了的类型时回到解释器重跑这一条，由它抛出 bad cast */
-            if (st != WOORT_VM_CALL_STATUS_ABORTED || g_panic_reason != WOORT_PANIC_BAD_TYPE) { printf("FAIL %s: status=%d panic=0x%x, expected bad cast\n", label, (int)st, (unsigned)g_panic_reason); ++failures; }
+            if (st != WOORT_VM_CALL_STATUS_ABORTED || s_panic_reason != WOORT_PANIC_BAD_TYPE)
+            {
+                printf("FAIL %s: status=%d panic=0x%x, expected bad cast\n", label, (int)st, (unsigned)s_panic_reason);
+                ++failures;
+            }
             else printf("ok %s\n", label);
             break;
-        case CK_INT:
+        case WOORT_CHECK_KIND_INT:
         {
             const woort_Int got = woort_int(sv + 1);
-            if (got != ei) { printf("FAIL %s: got %lld expect %lld\n", label, (long long)got, (long long)ei); ++failures; }
+            if (got != ei)
+            {
+                printf("FAIL %s: got %lld expect %lld\n", label, (long long)got, (long long)ei);
+                ++failures;
+            }
             else printf("ok %s\n", label);
             break;
         }
-        case CK_REAL:
+        case WOORT_CHECK_KIND_REAL:
         {
             const double got = woort_real(sv + 1);
-            if (got != er) { printf("FAIL %s: got %g expect %g\n", label, got, er); ++failures; }
+            if (got != er)
+            {
+                printf("FAIL %s: got %g expect %g\n", label, got, er);
+                ++failures;
+            }
             else printf("ok %s\n", label);
             break;
         }
-        case CK_STR:
+        case WOORT_CHECK_KIND_STR:
         {
             const char* got = woort_string(sv + 1);
-            if (got == NULL || strcmp(got, es) != 0) { printf("FAIL %s: got \"%s\" expect \"%s\"\n", label, got ? got : "(null)", es); ++failures; }
+            if (got == NULL || strcmp(got, es) != 0)
+            {
+                printf("FAIL %s: got \"%s\" expect \"%s\"\n", label, got ? got : "(null)", es);
+                ++failures;
+            }
             else printf("ok %s\n", label);
             break;
         }
@@ -150,37 +166,37 @@ int main(int argc, char** argv)
     int failures = 0;
 
     /* INT 源 */
-    failures += run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 42, WOORT_BOX_VALUE_TYPE_INT, CK_INT, 42, 0, NULL, "int->int(42)");
-    failures += run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, -7, WOORT_BOX_VALUE_TYPE_INT, CK_INT, -7, 0, NULL, "int->int(-7)");
-    failures += run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 42, WOORT_BOX_VALUE_TYPE_BOOL, CK_INT, 1, 0, NULL, "int->bool(42)");
-    failures += run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_BOOL, CK_INT, 0, 0, NULL, "int->bool(0)");
-    failures += run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 42, WOORT_BOX_VALUE_TYPE_REAL, CK_REAL, 0, 42.0, NULL, "int->real(42)");
-    failures += run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, -7, WOORT_BOX_VALUE_TYPE_REAL, CK_REAL, 0, -7.0, NULL, "int->real(-7)");
-    failures += run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 42, WOORT_BOX_VALUE_TYPE_STRING, CK_STR, 0, 0, "42", "int->string(42)");
-    failures += run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, -7, WOORT_BOX_VALUE_TYPE_STRING, CK_STR, 0, 0, "-7", "int->string(-7)");
-    failures += run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_STRING, CK_STR, 0, 0, "0", "int->string(0)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 42, WOORT_BOX_VALUE_TYPE_INT, WOORT_CHECK_KIND_INT, 42, 0, NULL, "int->int(42)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, -7, WOORT_BOX_VALUE_TYPE_INT, WOORT_CHECK_KIND_INT, -7, 0, NULL, "int->int(-7)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 42, WOORT_BOX_VALUE_TYPE_BOOL, WOORT_CHECK_KIND_INT, 1, 0, NULL, "int->bool(42)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_BOOL, WOORT_CHECK_KIND_INT, 0, 0, NULL, "int->bool(0)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 42, WOORT_BOX_VALUE_TYPE_REAL, WOORT_CHECK_KIND_REAL, 0, 42.0, NULL, "int->real(42)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, -7, WOORT_BOX_VALUE_TYPE_REAL, WOORT_CHECK_KIND_REAL, 0, -7.0, NULL, "int->real(-7)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 42, WOORT_BOX_VALUE_TYPE_STRING, WOORT_CHECK_KIND_STR, 0, 0, "42", "int->string(42)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, -7, WOORT_BOX_VALUE_TYPE_STRING, WOORT_CHECK_KIND_STR, 0, 0, "-7", "int->string(-7)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_INT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_STRING, WOORT_CHECK_KIND_STR, 0, 0, "0", "int->string(0)");
 
     /* REAL 源 */
-    failures += run(WOORT_BOX_VALUE_TYPE_REAL, 1, 3.14, 0, WOORT_BOX_VALUE_TYPE_REAL, CK_REAL, 0, 3.14, NULL, "real->real(3.14)");
-    failures += run(WOORT_BOX_VALUE_TYPE_REAL, 1, -2.5, 0, WOORT_BOX_VALUE_TYPE_REAL, CK_REAL, 0, -2.5, NULL, "real->real(-2.5)");
-    failures += run(WOORT_BOX_VALUE_TYPE_REAL, 1, 3.9, 0, WOORT_BOX_VALUE_TYPE_INT, CK_INT, 3, 0, NULL, "real->int(3.9)");
-    failures += run(WOORT_BOX_VALUE_TYPE_REAL, 1, -2.7, 0, WOORT_BOX_VALUE_TYPE_INT, CK_INT, -2, 0, NULL, "real->int(-2.7)");
-    failures += run(WOORT_BOX_VALUE_TYPE_REAL, 1, 3.14, 0, WOORT_BOX_VALUE_TYPE_BOOL, CK_INT, 1, 0, NULL, "real->bool(3.14)");
-    failures += run(WOORT_BOX_VALUE_TYPE_REAL, 1, 0.0, 0, WOORT_BOX_VALUE_TYPE_BOOL, CK_INT, 0, 0, NULL, "real->bool(0.0)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_REAL, 1, 3.14, 0, WOORT_BOX_VALUE_TYPE_REAL, WOORT_CHECK_KIND_REAL, 0, 3.14, NULL, "real->real(3.14)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_REAL, 1, -2.5, 0, WOORT_BOX_VALUE_TYPE_REAL, WOORT_CHECK_KIND_REAL, 0, -2.5, NULL, "real->real(-2.5)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_REAL, 1, 3.9, 0, WOORT_BOX_VALUE_TYPE_INT, WOORT_CHECK_KIND_INT, 3, 0, NULL, "real->int(3.9)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_REAL, 1, -2.7, 0, WOORT_BOX_VALUE_TYPE_INT, WOORT_CHECK_KIND_INT, -2, 0, NULL, "real->int(-2.7)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_REAL, 1, 3.14, 0, WOORT_BOX_VALUE_TYPE_BOOL, WOORT_CHECK_KIND_INT, 1, 0, NULL, "real->bool(3.14)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_REAL, 1, 0.0, 0, WOORT_BOX_VALUE_TYPE_BOOL, WOORT_CHECK_KIND_INT, 0, 0, NULL, "real->bool(0.0)");
 
     /* BOOL 源 */
-    failures += run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 1, WOORT_BOX_VALUE_TYPE_INT, CK_INT, 1, 0, NULL, "bool->int(true)");
-    failures += run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 0, WOORT_BOX_VALUE_TYPE_INT, CK_INT, 0, 0, NULL, "bool->int(false)");
-    failures += run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 1, WOORT_BOX_VALUE_TYPE_REAL, CK_REAL, 0, 1.0, NULL, "bool->real(true)");
-    failures += run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 0, WOORT_BOX_VALUE_TYPE_REAL, CK_REAL, 0, 0.0, NULL, "bool->real(false)");
-    failures += run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 1, WOORT_BOX_VALUE_TYPE_STRING, CK_STR, 0, 0, "true", "bool->string(true)");
-    failures += run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 0, WOORT_BOX_VALUE_TYPE_STRING, CK_STR, 0, 0, "false", "bool->string(false)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 1, WOORT_BOX_VALUE_TYPE_INT, WOORT_CHECK_KIND_INT, 1, 0, NULL, "bool->int(true)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 0, WOORT_BOX_VALUE_TYPE_INT, WOORT_CHECK_KIND_INT, 0, 0, NULL, "bool->int(false)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 1, WOORT_BOX_VALUE_TYPE_REAL, WOORT_CHECK_KIND_REAL, 0, 1.0, NULL, "bool->real(true)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 0, WOORT_BOX_VALUE_TYPE_REAL, WOORT_CHECK_KIND_REAL, 0, 0.0, NULL, "bool->real(false)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 1, WOORT_BOX_VALUE_TYPE_STRING, WOORT_CHECK_KIND_STR, 0, 0, "true", "bool->string(true)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_BOOL, 0, 0, 0, WOORT_BOX_VALUE_TYPE_STRING, WOORT_CHECK_KIND_STR, 0, 0, "false", "bool->string(false)");
 
     /* NIL 源：空的 GC 引用装箱后就是 nil。装着 nil 的值转不成 INT / REAL / BOOL（bad cast），能转成 STRING */
-    failures += run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_STRING, CK_STR, 0, 0, "nil", "nil->string");
-    failures += run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_INT, CK_BAD_CAST, 0, 0, NULL, "nil->int(bad cast)");
-    failures += run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_REAL, CK_BAD_CAST, 0, 0, NULL, "nil->real(bad cast)");
-    failures += run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_BOOL, CK_BAD_CAST, 0, 0, NULL, "nil->bool(bad cast)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_STRING, WOORT_CHECK_KIND_STR, 0, 0, "nil", "nil->string");
+    failures += _run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_INT, WOORT_CHECK_KIND_BAD_CAST, 0, 0, NULL, "nil->int(bad cast)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_REAL, WOORT_CHECK_KIND_BAD_CAST, 0, 0, NULL, "nil->real(bad cast)");
+    failures += _run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_BOOL, WOORT_CHECK_KIND_BAD_CAST, 0, 0, NULL, "nil->bool(bad cast)");
 
     woort_shutdown(NULL, NULL);
 

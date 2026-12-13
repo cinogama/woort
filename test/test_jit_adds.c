@@ -13,7 +13,7 @@ typedef bool (*str_binop_builder)(
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-static int run_str_binop(str_binop_builder build, const char* name, const char* a, const char* b, const char* expect)
+WOORT_NODISCARD static int _run_str_binop(str_binop_builder build, const char* name, const char* a, const char* b, const char* expect)
 {
     int failures = 0;
 
@@ -56,11 +56,19 @@ static int run_str_binop(str_binop_builder build, const char* name, const char* 
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL %s(\"%s\",\"%s\"): status=%d\n", name, a, b, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL %s(\"%s\",\"%s\"): status=%d\n", name, a, b, (int)st);
+        ++failures;
+    }
     else
     {
         const char* got = woort_string(sv + 1);
-        if (strcmp(got, expect) != 0) { printf("FAIL %s(\"%s\",\"%s\"): expected \"%s\" got \"%s\"\n", name, a, b, expect, got); ++failures; }
+        if (strcmp(got, expect) != 0)
+        {
+            printf("FAIL %s(\"%s\",\"%s\"): expected \"%s\" got \"%s\"\n", name, a, b, expect, got);
+            ++failures;
+        }
     }
 
     woort_pop(2);
@@ -75,7 +83,7 @@ static int run_str_binop(str_binop_builder build, const char* name, const char* 
 
 /* ===== LTS/GTS/LES/GES/EQS/NES：结果为整数 0/1 ===== */
 
-static int run_str_cmpop(str_binop_builder build, const char* name, const char* a, const char* b, woort_Int expect)
+WOORT_NODISCARD static int _run_str_cmpop(str_binop_builder build, const char* name, const char* a, const char* b, woort_Int expect)
 {
     int failures = 0;
 
@@ -118,11 +126,19 @@ static int run_str_cmpop(str_binop_builder build, const char* name, const char* 
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL %s(\"%s\",\"%s\"): status=%d\n", name, a, b, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL %s(\"%s\",\"%s\"): status=%d\n", name, a, b, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != expect) { printf("FAIL %s(\"%s\",\"%s\"): expected %lld got %lld\n", name, a, b, (long long)expect, (long long)got); ++failures; }
+        if (got != expect)
+        {
+            printf("FAIL %s(\"%s\",\"%s\"): expected %lld got %lld\n", name, a, b, (long long)expect, (long long)got);
+            ++failures;
+        }
     }
 
     woort_pop(2);
@@ -145,45 +161,45 @@ int main(int argc, char** argv)
     int failures = 0;
 
     /* ===== ADDS ===== */
-    failures += run_str_binop(woort_IR_ADDS, "adds", "hello", " world", "hello world");
-    failures += run_str_binop(woort_IR_ADDS, "adds", "", "abc", "abc");
-    failures += run_str_binop(woort_IR_ADDS, "adds", "abc", "", "abc");
-    failures += run_str_binop(woort_IR_ADDS, "adds", "", "", "");
-    failures += run_str_binop(woort_IR_ADDS, "adds", "foo", "bar", "foobar");
+    failures += _run_str_binop(woort_IR_ADDS, "adds", "hello", " world", "hello world");
+    failures += _run_str_binop(woort_IR_ADDS, "adds", "", "abc", "abc");
+    failures += _run_str_binop(woort_IR_ADDS, "adds", "abc", "", "abc");
+    failures += _run_str_binop(woort_IR_ADDS, "adds", "", "", "");
+    failures += _run_str_binop(woort_IR_ADDS, "adds", "foo", "bar", "foobar");
 
     /* ===== LTS ===== */
-    failures += run_str_cmpop(woort_IR_LTS, "lts", "abc", "abd", 1);
-    failures += run_str_cmpop(woort_IR_LTS, "lts", "abd", "abc", 0);
-    failures += run_str_cmpop(woort_IR_LTS, "lts", "abc", "abc", 0);
-    failures += run_str_cmpop(woort_IR_LTS, "lts", "ab", "abc", 1);   /* 前缀 < 完整串 */
+    failures += _run_str_cmpop(woort_IR_LTS, "lts", "abc", "abd", 1);
+    failures += _run_str_cmpop(woort_IR_LTS, "lts", "abd", "abc", 0);
+    failures += _run_str_cmpop(woort_IR_LTS, "lts", "abc", "abc", 0);
+    failures += _run_str_cmpop(woort_IR_LTS, "lts", "ab", "abc", 1);   /* 前缀 < 完整串 */
 
     /* ===== GTS ===== */
-    failures += run_str_cmpop(woort_IR_GTS, "gts", "abd", "abc", 1);
-    failures += run_str_cmpop(woort_IR_GTS, "gts", "abc", "abd", 0);
-    failures += run_str_cmpop(woort_IR_GTS, "gts", "abc", "abc", 0);
-    failures += run_str_cmpop(woort_IR_GTS, "gts", "abc", "ab", 1);
+    failures += _run_str_cmpop(woort_IR_GTS, "gts", "abd", "abc", 1);
+    failures += _run_str_cmpop(woort_IR_GTS, "gts", "abc", "abd", 0);
+    failures += _run_str_cmpop(woort_IR_GTS, "gts", "abc", "abc", 0);
+    failures += _run_str_cmpop(woort_IR_GTS, "gts", "abc", "ab", 1);
 
     /* ===== LES ===== */
-    failures += run_str_cmpop(woort_IR_LES, "les", "abc", "abd", 1);
-    failures += run_str_cmpop(woort_IR_LES, "les", "abc", "abc", 1);
-    failures += run_str_cmpop(woort_IR_LES, "les", "abd", "abc", 0);
+    failures += _run_str_cmpop(woort_IR_LES, "les", "abc", "abd", 1);
+    failures += _run_str_cmpop(woort_IR_LES, "les", "abc", "abc", 1);
+    failures += _run_str_cmpop(woort_IR_LES, "les", "abd", "abc", 0);
 
     /* ===== GES ===== */
-    failures += run_str_cmpop(woort_IR_GES, "ges", "abc", "abc", 1);
-    failures += run_str_cmpop(woort_IR_GES, "ges", "abd", "abc", 1);
-    failures += run_str_cmpop(woort_IR_GES, "ges", "abc", "abd", 0);
+    failures += _run_str_cmpop(woort_IR_GES, "ges", "abc", "abc", 1);
+    failures += _run_str_cmpop(woort_IR_GES, "ges", "abd", "abc", 1);
+    failures += _run_str_cmpop(woort_IR_GES, "ges", "abc", "abd", 0);
 
     /* ===== EQS（不同常量池项走 compare 路径） =====
      * 注意 EQS 语义 = (a==b 指针) || (compare==0)；不同指针时由 compare 决定。 */
-    failures += run_str_cmpop(woort_IR_EQS, "eqs", "abc", "abd", 0);
-    failures += run_str_cmpop(woort_IR_EQS, "eqs", "abc", "abc", 1);  /* 内容相等，compare==0 */
-    failures += run_str_cmpop(woort_IR_EQS, "eqs", "", "", 1);
+    failures += _run_str_cmpop(woort_IR_EQS, "eqs", "abc", "abd", 0);
+    failures += _run_str_cmpop(woort_IR_EQS, "eqs", "abc", "abc", 1);  /* 内容相等，compare==0 */
+    failures += _run_str_cmpop(woort_IR_EQS, "eqs", "", "", 1);
 
     /* ===== NES（语义 = (a!=b 指针) && (compare!=0)，即 EQS 的取反） =====
      * 内容相同的等值串即使指针不同也应判定为“相等” -> NES=0。 */
-    failures += run_str_cmpop(woort_IR_NES, "nes", "abc", "abd", 1);
-    failures += run_str_cmpop(woort_IR_NES, "nes", "abc", "abc", 0);  /* 内容相等 -> 0 */
-    failures += run_str_cmpop(woort_IR_NES, "nes", "foo", "bar", 1);
+    failures += _run_str_cmpop(woort_IR_NES, "nes", "abc", "abd", 1);
+    failures += _run_str_cmpop(woort_IR_NES, "nes", "abc", "abc", 0);  /* 内容相等 -> 0 */
+    failures += _run_str_cmpop(woort_IR_NES, "nes", "foo", "bar", 1);
 
     woort_shutdown(NULL, NULL);
 

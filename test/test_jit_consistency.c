@@ -28,14 +28,14 @@ typedef bool (*unop_builder)(
     woort_IRValue* dst,
     const woort_IRValue* src);
 
-typedef struct { woort_Real a, b; } rpair_t;
-typedef struct { woort_Int a, b; } ipair_t;
+typedef struct { woort_Real m_a, m_b; } Rpair;
+typedef struct { woort_Int m_a, m_b; } Ipair;
 
 /* ------------------------------------------------------------------ */
 /* common helpers                                                      */
 /* ------------------------------------------------------------------ */
 
-static woort_CodeEnv* build_binop_cenv(
+WOORT_NODISCARD static woort_CodeEnv* _build_binop_cenv(
     binop_builder build,
     woort_IRConstantIndex* out_main,
     woort_IRConstantIndex* out_a,
@@ -68,7 +68,7 @@ static woort_CodeEnv* build_binop_cenv(
     return cenv;
 }
 
-static int invoke_and_read_int(woort_CodeEnv* cenv, woort_IRConstantIndex c_main, woort_Int* out)
+WOORT_NODISCARD static int _invoke_and_read_int(woort_CodeEnv* cenv, woort_IRConstantIndex c_main, woort_Int* out)
 {
     woort_VMRuntime* vm;
     (void)woort_VMRuntime_create(&vm);
@@ -95,13 +95,13 @@ static int invoke_and_read_int(woort_CodeEnv* cenv, woort_IRConstantIndex c_main
 /* real-typed operand differential (result is int 0/1)                */
 /* ------------------------------------------------------------------ */
 
-static int diff_real_binop(binop_builder build, const char* name, woort_Real a, woort_Real b)
+WOORT_NODISCARD static int _diff_real_binop(binop_builder build, const char* name, woort_Real a, woort_Real b)
 {
     int failures = 0;
 
     woort_IRConstantIndex c_main, c_a, c_b;
     woort_IRFunction* f;
-    woort_CodeEnv* cenv = build_binop_cenv(build, &c_main, &c_a, &c_b, &f);
+    woort_CodeEnv* cenv = _build_binop_cenv(build, &c_main, &c_a, &c_b, &f);
 
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &main_addr);
@@ -113,7 +113,7 @@ static int diff_real_binop(binop_builder build, const char* name, woort_Real a, 
     if (locked) woort_GC_sync_marking_unlock();
 
     woort_Int got_interp = 0;
-    if (!invoke_and_read_int(cenv, c_main, &got_interp))
+    if (!_invoke_and_read_int(cenv, c_main, &got_interp))
     {
         printf("FAIL %s interp(%g,%g): abnormal status\n", name, a, b);
         ++failures;
@@ -122,7 +122,7 @@ static int diff_real_binop(binop_builder build, const char* name, woort_Real a, 
     woort_CodeEnv_jit(cenv);
 
     woort_Int got_jit = 0;
-    if (!invoke_and_read_int(cenv, c_main, &got_jit))
+    if (!_invoke_and_read_int(cenv, c_main, &got_jit))
     {
         printf("FAIL %s jit(%g,%g): abnormal status\n", name, a, b);
         ++failures;
@@ -144,13 +144,13 @@ static int diff_real_binop(binop_builder build, const char* name, woort_Real a, 
 /* integer-typed operand differential (result is int 0/1)             */
 /* ------------------------------------------------------------------ */
 
-static int diff_int_binop(binop_builder build, const char* name, woort_Int a, woort_Int b)
+WOORT_NODISCARD static int _diff_int_binop(binop_builder build, const char* name, woort_Int a, woort_Int b)
 {
     int failures = 0;
 
     woort_IRConstantIndex c_main, c_a, c_b;
     woort_IRFunction* f;
-    woort_CodeEnv* cenv = build_binop_cenv(build, &c_main, &c_a, &c_b, &f);
+    woort_CodeEnv* cenv = _build_binop_cenv(build, &c_main, &c_a, &c_b, &f);
 
     const woort_Bytecode* main_addr;
     (void)woort_CodeEnv_query_function(cenv, f, &main_addr);
@@ -162,7 +162,7 @@ static int diff_int_binop(binop_builder build, const char* name, woort_Int a, wo
     if (locked) woort_GC_sync_marking_unlock();
 
     woort_Int got_interp = 0;
-    if (!invoke_and_read_int(cenv, c_main, &got_interp))
+    if (!_invoke_and_read_int(cenv, c_main, &got_interp))
     {
         printf("FAIL %s interp(%lld,%lld): abnormal status\n", name, (long long)a, (long long)b);
         ++failures;
@@ -171,7 +171,7 @@ static int diff_int_binop(binop_builder build, const char* name, woort_Int a, wo
     woort_CodeEnv_jit(cenv);
 
     woort_Int got_jit = 0;
-    if (!invoke_and_read_int(cenv, c_main, &got_jit))
+    if (!_invoke_and_read_int(cenv, c_main, &got_jit))
     {
         printf("FAIL %s jit(%lld,%lld): abnormal status\n", name, (long long)a, (long long)b);
         ++failures;
@@ -193,7 +193,7 @@ static int diff_int_binop(binop_builder build, const char* name, woort_Int a, wo
 /* integer unary (LNOT) differential                                  */
 /* ------------------------------------------------------------------ */
 
-static int diff_int_unop(unop_builder build, const char* name, woort_Int a)
+WOORT_NODISCARD static int _diff_int_unop(unop_builder build, const char* name, woort_Int a)
 {
     int failures = 0;
 
@@ -220,7 +220,7 @@ static int diff_int_unop(unop_builder build, const char* name, woort_Int a)
     if (locked) woort_GC_sync_marking_unlock();
 
     woort_Int got_interp = 0;
-    if (!invoke_and_read_int(cenv, c_main, &got_interp))
+    if (!_invoke_and_read_int(cenv, c_main, &got_interp))
     {
         printf("FAIL %s interp(%lld): abnormal status\n", name, (long long)a);
         ++failures;
@@ -229,7 +229,7 @@ static int diff_int_unop(unop_builder build, const char* name, woort_Int a)
     woort_CodeEnv_jit(cenv);
 
     woort_Int got_jit = 0;
-    if (!invoke_and_read_int(cenv, c_main, &got_jit))
+    if (!_invoke_and_read_int(cenv, c_main, &got_jit))
     {
         printf("FAIL %s jit(%lld): abnormal status\n", name, (long long)a);
         ++failures;
@@ -252,7 +252,7 @@ static int diff_int_unop(unop_builder build, const char* name, woort_Int a)
 /* compound integer div/mod (CDIVI/CMODI): dst == src[0]              */
 /* ------------------------------------------------------------------ */
 
-static int diff_compound_divmod(int is_mod, const char* name, woort_Int x, woort_Int y)
+WOORT_NODISCARD static int _diff_compound_divmod(int is_mod, const char* name, woort_Int x, woort_Int y)
 {
     int failures = 0;
 
@@ -287,7 +287,7 @@ static int diff_compound_divmod(int is_mod, const char* name, woort_Int x, woort
     if (locked) woort_GC_sync_marking_unlock();
 
     woort_Int got_interp = 0;
-    if (!invoke_and_read_int(cenv, c_main, &got_interp))
+    if (!_invoke_and_read_int(cenv, c_main, &got_interp))
     {
         printf("FAIL %s interp(%lld,%lld): abnormal status\n", name, (long long)x, (long long)y);
         ++failures;
@@ -296,7 +296,7 @@ static int diff_compound_divmod(int is_mod, const char* name, woort_Int x, woort
     woort_CodeEnv_jit(cenv);
 
     woort_Int got_jit = 0;
-    if (!invoke_and_read_int(cenv, c_main, &got_jit))
+    if (!_invoke_and_read_int(cenv, c_main, &got_jit))
     {
         printf("FAIL %s jit(%lld,%lld): abnormal status\n", name, (long long)x, (long long)y);
         ++failures;
@@ -326,7 +326,7 @@ int main(int argc, char** argv)
 
     int failures = 0;
 
-    static const rpair_t rpairs[] = {
+    static const Rpair rpairs[] = {
         {1.0, 2.0}, {2.0, 1.0}, {1.5, 1.5}, {-3.0, -2.0}, {0.1, 0.2},
         {NAN, 1.0}, {1.0, NAN}, {NAN, NAN}, {NAN, INFINITY}, {INFINITY, NAN},
         {-0.0, 0.0}, {0.0, -0.0}, {-0.0, -0.0},
@@ -345,9 +345,9 @@ int main(int argc, char** argv)
     };
     for (int op = 0; op < 6; ++op)
         for (int i = 0; i < nrpairs; ++i)
-            failures += diff_real_binop(real_ops[op], real_names[op], rpairs[i].a, rpairs[i].b);
+            failures += _diff_real_binop(real_ops[op], real_names[op], rpairs[i].m_a, rpairs[i].m_b);
 
-    static const ipair_t ipairs[] = {
+    static const Ipair ipairs[] = {
         {1, 2}, {2, 1}, {5, 5}, {-5, -3}, {0, 0}, {-1, 0},
         {(1LL << 40), -(1LL << 40)}, {INT64_MIN, INT64_MAX},
         {INT64_MAX, INT64_MAX}, {-7, -7}
@@ -363,32 +363,32 @@ int main(int argc, char** argv)
     };
     for (int op = 0; op < 6; ++op)
         for (int i = 0; i < nipairs; ++i)
-            failures += diff_int_binop(int_ops[op], int_names[op], ipairs[i].a, ipairs[i].b);
+            failures += _diff_int_binop(int_ops[op], int_names[op], ipairs[i].m_a, ipairs[i].m_b);
 
-    static const ipair_t lpairs[] = {
+    static const Ipair lpairs[] = {
         {0, 0}, {0, 1}, {1, 0}, {1, 1}, {5, 0}, {0, 5}, {-3, 7}
     };
     const int nlpairs = (int)(sizeof(lpairs) / sizeof(lpairs[0]));
     for (int i = 0; i < nlpairs; ++i)
     {
-        failures += diff_int_binop(woort_IR_LAND, "LAND", lpairs[i].a, lpairs[i].b);
-        failures += diff_int_binop(woort_IR_LOR, "LOR", lpairs[i].a, lpairs[i].b);
+        failures += _diff_int_binop(woort_IR_LAND, "LAND", lpairs[i].m_a, lpairs[i].m_b);
+        failures += _diff_int_binop(woort_IR_LOR, "LOR", lpairs[i].m_a, lpairs[i].m_b);
     }
     {
         static const woort_Int lnot_vals[] = {0, 1, 5, -3};
         for (int i = 0; i < 4; ++i)
-            failures += diff_int_unop(woort_IR_LNOT, "LNOT", lnot_vals[i]);
+            failures += _diff_int_unop(woort_IR_LNOT, "LNOT", lnot_vals[i]);
     }
 
-    static const ipair_t dpairs[] = {
+    static const Ipair dpairs[] = {
         {10, 3}, {10, -3}, {-10, 3}, {-10, -3}, {7, 1}, {100, 7},
         {INT64_MIN, 1}, {INT64_MIN, 2}, {1, 7}, {0, 5}
     };
     const int ndpairs = (int)(sizeof(dpairs) / sizeof(dpairs[0]));
     for (int i = 0; i < ndpairs; ++i)
     {
-        failures += diff_compound_divmod(0, "CDIVI", dpairs[i].a, dpairs[i].b);
-        failures += diff_compound_divmod(1, "CMODI", dpairs[i].a, dpairs[i].b);
+        failures += _diff_compound_divmod(0, "CDIVI", dpairs[i].m_a, dpairs[i].m_b);
+        failures += _diff_compound_divmod(1, "CMODI", dpairs[i].m_a, dpairs[i].m_b);
     }
 
     woort_shutdown(NULL, NULL);

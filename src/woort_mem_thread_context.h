@@ -9,27 +9,27 @@ Per-thread allocator context. Lazily initialized via TLS.
 
 #include <stdbool.h>
 
-struct woort_mem_GCWorker;
+struct woort_MemGCWorker_t;
 
-typedef struct woort_mem_ThreadContext
+typedef struct woort_MemThreadContext_t
 {
-    woort_mem_ThreadPageCollection m_thread_page_collection;
-    struct woort_mem_ThreadContext** m_this_tls_storage_ptr;
+    woort_MemThreadPageCollection_t m_thread_page_collection;
+    struct woort_MemThreadContext_t** m_this_tls_storage_ptr;
 
-    /* OPTIONAL */ struct woort_mem_GCWorker* m_gc_marking_context;
+    /* OPTIONAL */ struct woort_MemGCWorker_t* m_gc_marking_context;
     bool m_is_gc_worker_context;
 
-} woort_mem_ThreadContext;
+} woort_MemThreadContext_t;
 
-void _woort_mem_thread_context_init(woort_mem_ThreadContext** pself);
-void _woort_mem_thread_context_deinit(woort_mem_ThreadContext* self);
+void _woort_mem_thread_context_init(woort_MemThreadContext_t** pself);
+void _woort_mem_thread_context_deinit(woort_MemThreadContext_t* self);
 
 /*
  * Returns the current thread's ThreadContext, initializing it lazily
  * on first call. The C++ thread_guard ensures _woort_mem_thread_context_on_exit
  * is invoked at thread exit.
  */
-WOORT_NODISCARD woort_mem_ThreadContext* _woort_mem_get_thread_context(void);
+WOORT_NODISCARD woort_MemThreadContext_t* _woort_mem_get_thread_context(void);
 
 /* Called by the C++ thread_guard destructor at thread exit. */
 void _woort_mem_thread_context_on_exit(void);

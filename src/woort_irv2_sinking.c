@@ -15,7 +15,7 @@
 #include <assert.h>
 
 /* 纯粹且不会陷入的指令：结果可以推迟到使用它的地方再算 */
-WOORT_NODISCARD static bool _is_pure(const woort_IRv2Op* op)
+WOORT_NODISCARD static bool _is_pure(const woort_IRv2Op_t* op)
 {
     switch (op->m_kind)
     {
@@ -39,7 +39,7 @@ WOORT_NODISCARD static bool _is_pure(const woort_IRv2Op* op)
     }
 }
 
-WOORT_NODISCARD static bool _is_passthrough(const woort_IRv2Op* op)
+WOORT_NODISCARD static bool _is_passthrough(const woort_IRv2Op_t* op)
 {
     return op->m_kind == WOORT_IRV2_OP_COPY ||
         (op->m_kind == WOORT_IRV2_OP_CAST && _woort_IRv2_cast_is_free(op->m_a->m_type, op->m_type));
@@ -62,16 +62,16 @@ WOORT_NODISCARD static bool _is_passthrough(const woort_IRv2Op* op)
  *   - 调试变量模式下，操作数直接读变量寄存器的定义不能推迟到本块里下一次写这个变量之后：
  *     读取的值是读取点的值，寄存器里只在那之后到下一次写之间还是它。
  */
-WOORT_NODISCARD static bool _mark_sinks(_woort_IRv2LowerFunc* L, woort_Vector* operands)
+WOORT_NODISCARD static bool _mark_sinks(woort_IRv2LowerFunc_t* L, woort_Vector_t* operands)
 {
     const woort_IRv2Block* const b = L->m_block;
-    const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
+    const woort_IRv2Op_t* const ops = (const woort_IRv2Op_t*)b->m_ops.m_data;
     const uint32_t window = L->m_window;
     const bool debug_variables = L->m_compiler->m_debug_variables;
 
     for (size_t i = 0; i < _woort_vector_size(&b->m_ops); ++i)
     {
-        const woort_IRv2Op* const op = &ops[i];
+        const woort_IRv2Op_t* const op = &ops[i];
 
         if (L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL ||
             !_woort_IRv2_is_consumer(op->m_kind) ||
@@ -98,7 +98,7 @@ WOORT_NODISCARD static bool _mark_sinks(_woort_IRv2LowerFunc* L, woort_Vector* o
 
         for (uint32_t pos = count; pos-- > 0;)
         {
-            const _woort_IRv2Item* const item = _woort_IRv2_item(L, pos);
+            const woort_IRv2Item_t* const item = _woort_IRv2_item(L, pos);
             if (item->m_from_spread)
                 continue;
 
@@ -112,7 +112,7 @@ WOORT_NODISCARD static bool _mark_sinks(_woort_IRv2LowerFunc* L, woort_Vector* o
                 if (L->m_op_state[def] != WOORT_IRV2_OP_STATE_NORMAL)
                     break;
 
-                const woort_IRv2OpKind kind = ops[def].m_kind;
+                const woort_IRv2OpKind_t kind = ops[def].m_kind;
                 bool sink;
 
                 /* 融合字段读取的 CAST 留在原位；ALOAD 也留在原位，必须先于后续的内存访问。 */
@@ -180,9 +180,9 @@ WOORT_NODISCARD static bool _mark_sinks(_woort_IRv2LowerFunc* L, woort_Vector* o
     return true;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_sinking(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_sinking(woort_IRv2LowerFunc_t* L)
 {
-    woort_Vector operands;
+    woort_Vector_t operands;
     _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     const bool ok = _mark_sinks(L, &operands);

@@ -5,9 +5,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-static const woort_Int g_elems[4] = { 1000, 1001, 1002, 1003 };
+static const woort_Int WOORT_ELEMS[4] = { 1000, 1001, 1002, 1003 };
 
-static int run_ldidxvec(uint32_t count, woort_Int idx)
+WOORT_NODISCARD static int _run_ldidxvec(uint32_t count, woort_Int idx)
 {
     int failures = 0;
 
@@ -18,6 +18,11 @@ static int run_ldidxvec(uint32_t count, woort_Int idx)
 
     woort_IRConstantIndex* c_elems =
         (woort_IRConstantIndex*)malloc(sizeof(woort_IRConstantIndex) * (count ? count : 1));
+    if (c_elems == NULL)
+    {
+        fprintf(stderr, "out of memory\n");
+        exit(2);
+    }
     for (uint32_t i = 0; i < count; ++i)
         c_elems[i] = woort_IRCompiler_add_constant(irc);
 
@@ -50,7 +55,7 @@ static int run_ldidxvec(uint32_t count, woort_Int idx)
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     woort_CodeEnv_set_const_int(cenv, c_idx, idx);
     for (uint32_t i = 0; i < count; ++i)
-        woort_CodeEnv_set_const_int(cenv, c_elems[i], g_elems[i]);
+        woort_CodeEnv_set_const_int(cenv, c_elems[i], WOORT_ELEMS[i]);
     if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
@@ -72,7 +77,7 @@ static int run_ldidxvec(uint32_t count, woort_Int idx)
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != g_elems[(uint32_t)idx])
+        if (got != WOORT_ELEMS[(uint32_t)idx])
         {
             printf("FAIL ldidxvec(count=%u idx=%lld): got %lld\n", (unsigned)count, (long long)idx, (long long)got);
             ++failures;
@@ -94,7 +99,7 @@ static int run_ldidxvec(uint32_t count, woort_Int idx)
     return failures;
 }
 
-static int run_ldidxvecx(uint32_t count, woort_Int idx)
+WOORT_NODISCARD static int _run_ldidxvecx(uint32_t count, woort_Int idx)
 {
     int failures = 0;
 
@@ -105,6 +110,11 @@ static int run_ldidxvecx(uint32_t count, woort_Int idx)
 
     woort_IRConstantIndex* c_elems =
         (woort_IRConstantIndex*)malloc(sizeof(woort_IRConstantIndex) * (count ? count : 1));
+    if (c_elems == NULL)
+    {
+        fprintf(stderr, "out of memory\n");
+        exit(2);
+    }
     for (uint32_t i = 0; i < count; ++i)
         c_elems[i] = woort_IRCompiler_add_constant(irc);
 
@@ -140,7 +150,7 @@ static int run_ldidxvecx(uint32_t count, woort_Int idx)
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     woort_CodeEnv_set_const_int(cenv, c_idx, idx);
     for (uint32_t i = 0; i < count; ++i)
-        woort_CodeEnv_set_const_int(cenv, c_elems[i], g_elems[i]);
+        woort_CodeEnv_set_const_int(cenv, c_elems[i], WOORT_ELEMS[i]);
     if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
@@ -162,7 +172,7 @@ static int run_ldidxvecx(uint32_t count, woort_Int idx)
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != g_elems[(uint32_t)idx])
+        if (got != WOORT_ELEMS[(uint32_t)idx])
         {
             printf("FAIL ldidxvecx(count=%u idx=%lld): got %lld\n", (unsigned)count, (long long)idx, (long long)got);
             ++failures;
@@ -193,17 +203,17 @@ int main(int argc, char** argv)
 
     int failures = 0;
 
-    failures += run_ldidxvec(1, 0);
-    failures += run_ldidxvec(3, 0);
-    failures += run_ldidxvec(3, 1);
-    failures += run_ldidxvec(3, 2);
-    failures += run_ldidxvec(4, 3);
+    failures += _run_ldidxvec(1, 0);
+    failures += _run_ldidxvec(3, 0);
+    failures += _run_ldidxvec(3, 1);
+    failures += _run_ldidxvec(3, 2);
+    failures += _run_ldidxvec(4, 3);
 
-    failures += run_ldidxvecx(1, 0);
-    failures += run_ldidxvecx(3, 0);
-    failures += run_ldidxvecx(3, 1);
-    failures += run_ldidxvecx(3, 2);
-    failures += run_ldidxvecx(4, 3);
+    failures += _run_ldidxvecx(1, 0);
+    failures += _run_ldidxvecx(3, 0);
+    failures += _run_ldidxvecx(3, 1);
+    failures += _run_ldidxvecx(3, 2);
+    failures += _run_ldidxvecx(4, 3);
 
     woort_shutdown(NULL, NULL);
 

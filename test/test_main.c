@@ -4,24 +4,24 @@
 #include <stdio.h>
 #include <time.h>
 
-woort_api print_int(void)
+static WOORT_NODISCARD woort_Api _print_int(void)
 {
     printf("%lld\n", (long long)woort_int(0));
     return woort_ret_void();
 }
 
-woort_api print_string(void)
+static WOORT_NODISCARD woort_Api _print_string(void)
 {
     printf("%s\n", woort_string(0));
     return woort_ret_void();
 }
 
-woort_api print_current_time(void)
+static WOORT_NODISCARD woort_Api _print_current_time(void)
 {
     return woort_ret_int((woort_Int)clock());
 }
 
-woort_api bar(void)
+static WOORT_NODISCARD woort_Api _bar(void)
 {
     return woort_ret_void();
 }

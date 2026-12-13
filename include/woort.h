@@ -15,7 +15,7 @@ extern "C" {
 #   include <stddef.h>
 #   include <stdint.h>
 #   include <locale.h>
-#endif // __cplusplus
+#endif /* __cplusplus */
 
 #ifdef __cplusplus
 #   if __has_cpp_attribute(nodiscard)
@@ -108,9 +108,9 @@ WOORT_NODISCARD WOORT_LIB_API uint64_t woort_version_int(void);
  * the corresponding setting keeps its default and startup continues.
  *
  * @param argc  Command-line argument count (as passed to main).
- * @param argv  Command-line argument vector (as passed to main).
+ * @param argv  Command-line argument vector (as passed to main). May be NULL when argc is 0.
  */
-WOORT_LIB_API void woort_init(int argc, char** argv);
+WOORT_LIB_API void woort_init(int argc, /* OPTIONAL: argc == 0 */ char** argv);
 #define woort_init(argc, argv)                          \
     do                                                  \
     {                                                   \
@@ -125,9 +125,15 @@ typedef void(*woort_ShutdownPostCallback)(void*);
  *
  * Releases all runtime resources. No woort API functions may be called
  * after this function returns. Must be paired with a prior woort_init() call.
+ *
+ * @param do_after_shutdown  OPTIONAL callback invoked after the GC and the
+ *                           other core subsystems are released; NULL to skip.
+ * @param custom_data        Opaque data passed to do_after_shutdown.
+ *                           May be NULL.
  */
 WOORT_LIB_API void woort_shutdown(
-    /* OPTIONAL */ woort_ShutdownPostCallback do_after_shutdown, void* custom_data);
+    /* OPTIONAL */ woort_ShutdownPostCallback do_after_shutdown,
+    /* OPTIONAL */ void* custom_data);
 
 /* ========== Runtime Options Help API ========== */
 
@@ -268,7 +274,7 @@ typedef enum woort_VmCallStatus
      * accurate result.
      */
     WOORT_VM_CALL_STATUS_RESYNC,
-} woort_VmCallStatus, woort_api;
+} woort_VmCallStatus, woort_Api;
 
 /**
  * @brief Type tags for boxed dynamic values.
@@ -280,7 +286,7 @@ typedef enum woort_BoxValueType
     WOORT_BOX_VALUE_TYPE_INT = 0b010,       /**< @brief Boxed 64-bit signed integer. */
     WOORT_BOX_VALUE_TYPE_BOOL = 0b100,      /**< @brief Boxed boolean. */
 
-    ////
+    /* ---- */
     WOORT_BOX_VALUE_TYPE_NIL = 0b1000,      /**< @brief Nil value. */
     WOORT_BOX_VALUE_TYPE_STRING,            /**< @brief String value. */
     WOORT_BOX_VALUE_TYPE_VEC,               /**< @brief Vector (dynamic array) value. */
@@ -302,7 +308,13 @@ typedef union woort_Value
 #endif
 woort_Value;
 
-/** @brief Index into the VM evaluation stack. The value n addresses the slot 3 + n slots above the current frame base: argument i of the current function has index i, and negative values (such as WOORT_RETURN_SLOT) address the current frame itself. */
+/**
+ * @brief Index into the VM evaluation stack.
+ *
+ * The value n addresses the slot 3 + n slots above the current frame base: argument i of
+ * the current function has index i, and negative values (such as WOORT_RETURN_SLOT)
+ * address the current frame itself.
+ */
 typedef int32_t woort_StackValue;
 
 /**
@@ -335,10 +347,10 @@ typedef int32_t woort_StackValue;
 #define WOORT_DEFAULT_ENTRY "@entry"
 
 /** @brief Signature for native (C) functions callable from Woolang. */
-typedef woort_api(*woort_NativeFunction)(void);
+typedef woort_Api(*woort_NativeFunction)(void);
 
 /** @brief Signature for JIT (C) functions callable from Woolang. */
-typedef woort_api(*woort_JitFunction)(
+typedef woort_Api(*woort_JitFunction)(
     woort_VMRuntime* vm, const woort_Value* bp, const woort_Value* sp);
 
 /** @brief Opaque handle to a compiled code environment containing bytecode and constants. */
@@ -389,7 +401,7 @@ typedef woort_DylibLeaveFunc woort_WooDynLeaveFunc;
  */
 typedef struct woort_ExternLibFunc
 {
-    const char* m_name;          /**< Function name (NULL = end of table). */
+    /* OPTIONAL */ const char* m_name;  /**< Function name (NULL = end of table). */
     /* OPTIONAL */ void* m_func_addr;  /**< Function pointer (NULL = end of table). */
 } woort_ExternLibFunc;
 
@@ -666,7 +678,7 @@ WOORT_LIB_API void woort_GCPin_set(woort_GCPin* pin, size_t idx, woort_StackValu
  * @param pin  The GC pin. Must not be NULL.
  * @param idx  Index within the pin. Must be < count from create.
  */
-WOORT_LIB_API void woort_GCPin_get(woort_StackValue dst, woort_GCPin* pin, size_t idx);
+WOORT_LIB_API void woort_GCPin_get(woort_StackValue dst, const woort_GCPin* pin, size_t idx);
 
 /**
  * @brief Set a value in the GC pin, creating a shallow duplicate of boxed values.
@@ -723,7 +735,7 @@ WOORT_LIB_API void woort_GCPin_get_internal(woort_Value* dst, const woort_GCPin*
  * @param idx  Index within the pin. Must be < count from create.
  */
 WOORT_LIB_API void woort_GCPin_get_internal_without_barrier(
-    woort_Value* dst, woort_GCPin* pin, size_t idx);
+    woort_Value* dst, const woort_GCPin* pin, size_t idx);
 
 /**
  * @brief Same as woort_GCPin_set_dup_boxed, but takes a raw woort_Value pointer.
@@ -934,7 +946,11 @@ typedef enum woort_CodeEnv_RestoreResult
 WOORT_NODISCARD WOORT_LIB_API woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
     woort_VFile* f, woort_CodeEnv** out_code_env);
 
-/** @brief Get a human-readable description for a restore result code. */
+/**
+ * @brief Get a human-readable description for a restore result code.
+ * @param rt  The restore result code returned by woort_CodeEnv_restore_binary.
+ * @return A static description string (never NULL).
+ */
 WOORT_NODISCARD WOORT_LIB_API const char* woort_CodeEnv_restore_failed_desc(
     woort_CodeEnv_RestoreResult rt);
 
@@ -996,6 +1012,24 @@ typedef enum woort_PanicReason
     WOORT_PANIC_ALREADY_CLOSED = 0xD00C,
 } woort_PanicReason;
 
+/**
+ * @brief Trigger a panic and enter the panic callback handling flow. Users can
+ *      register a custom panic callback function via `woort_set_panic_callback`.
+ *
+ * This is the function behind the woort_panic() macro; call the macro instead
+ * of passing __FUNCTION__ / __FILE__ / __LINE__ by hand.
+ *
+ * @param reason    The panic reason code (see woort_PanicReason).
+ * @param funcname  Name of the function where the panic is raised.
+ * @param location  File where the panic is raised.
+ * @param line      Line where the panic is raised.
+ * @param msgfmt    Printf-style format string for the panic message.
+ * @param ...       Arguments for the format string.
+ *
+ * @note Regardless of the user's choice, WooRT makes no guarantees about any
+ *      program behavior after a panic occurs.
+ *      The program may crash even after the user makes a selection.
+ */
 WOORT_LIB_API void woort_raise_panic(
     woort_PanicReason reason,
     const char* funcname,
@@ -1123,22 +1157,37 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_load_extern_const(
  * @{
  */
 
- /** @brief Copy a value from one stack slot to another: dst = src. */
+/**
+ * @brief Copy a value from one stack slot to another: dst = src.
+ * @param dst  Target stack slot index.
+ * @param src  Source stack slot to copy from.
+ */
 WOORT_LIB_API void woort_set_value(
     woort_StackValue dst, woort_StackValue src);
 
-/** @brief Shallow-copy a boxed value: new container for VEC/MAP/STRUCT, direct assign for others. */
+/**
+ * @brief Shallow-copy a boxed value: new container for VEC/MAP/STRUCT, direct assign for others.
+ * @param boxed_dst  Destination stack slot for the copy.
+ * @param boxed_src  Stack slot holding the boxed value to duplicate.
+ */
 WOORT_LIB_API void woort_set_dup_boxed(
     woort_StackValue boxed_dst, woort_StackValue boxed_src);
 
-/** @brief Set a stack slot to nil. */
+/**
+ * @brief Set a stack slot to nil.
+ * @param dst  Target stack slot index.
+ */
 WOORT_LIB_API void woort_set_nil(
     woort_StackValue dst);
 
 /** @brief Alias for woort_set_nil — set a void return slot. */
 #define woort_set_void woort_set_nil
 
-/** @brief Set a stack slot to an integer value. */
+/**
+ * @brief Set a stack slot to an integer value.
+ * @param dst  Target stack slot index.
+ * @param src  The integer value to write.
+ */
 WOORT_LIB_API void woort_set_int(
     woort_StackValue dst, woort_Int src);
 
@@ -1148,23 +1197,44 @@ WOORT_LIB_API void woort_set_int(
 /** @brief Set a stack slot to a boxed pointer (cast to integer). */
 #define woort_set_box_pointer(dst, src) (woort_set_box_int(dst, (woort_Int)(intptr_t)(src)))
 
-/** @brief Set a stack slot to a real (double) value. */
+/**
+ * @brief Set a stack slot to a real (double) value.
+ * @param dst  Target stack slot index.
+ * @param src  The real value to write.
+ */
 WOORT_LIB_API void woort_set_real(
     woort_StackValue dst, woort_Real src);
 
-/** @brief Set a stack slot to a single-precision float value. */
+/**
+ * @brief Set a stack slot to a single-precision float value.
+ * @param dst  Target stack slot index.
+ * @param src  The float value to write.
+ */
 WOORT_LIB_API void woort_set_float(
     woort_StackValue dst, float src);
 
-/** @brief Set a stack slot to a boolean value. */
+/**
+ * @brief Set a stack slot to a boolean value.
+ * @param dst  Target stack slot index.
+ * @param src  The boolean value to write.
+ */
 WOORT_LIB_API void woort_set_bool(
     woort_StackValue dst, bool src);
 
-/** @brief Set a stack slot to a string value (UTF-8, null-terminated). */
+/**
+ * @brief Set a stack slot to a string value (UTF-8, null-terminated).
+ * @param dst  Target stack slot index.
+ * @param src  The null-terminated UTF-8 string to copy.
+ */
 WOORT_LIB_API void woort_set_string(
     woort_StackValue dst, woort_U8CString src);
 
-/** @brief Set a stack slot to a string built from a printf-style @p fmt and arguments. */
+/**
+ * @brief Set a stack slot to a string built from a printf-style @p fmt and arguments.
+ * @param dst  Target stack slot index.
+ * @param fmt  Printf-style format string for the string to build.
+ * @param ...  Arguments for the format string.
+ */
 WOORT_LIB_API void woort_set_string_fmt(
     woort_StackValue dst, woort_U8CString fmt, ...);
 
@@ -1175,17 +1245,27 @@ WOORT_LIB_API void woort_set_string_fmt(
  * @param len Length of the buffer in bytes.
  */
 WOORT_LIB_API void woort_set_buffer(
-    woort_StackValue dst, /* OPTIONAL */ const void* src, size_t len);
+    woort_StackValue dst, /* OPTIONAL: len == 0 */ const void* src, size_t len);
 
-/** @brief Set a stack slot to an empty vector. */
+/**
+ * @brief Set a stack slot to an empty vector.
+ * @param dst  Target stack slot index.
+ */
 WOORT_LIB_API void woort_set_vec(
     woort_StackValue dst);
 
-/** @brief Set a stack slot to an empty map. */
+/**
+ * @brief Set a stack slot to an empty map.
+ * @param dst  Target stack slot index.
+ */
 WOORT_LIB_API void woort_set_map(
     woort_StackValue dst);
 
-/** @brief Set a stack slot to an struct with @p cap fields. */
+/**
+ * @brief Set a stack slot to an struct with @p cap fields.
+ * @param dst  Target stack slot index.
+ * @param cap  Number of fields the new struct can hold.
+ */
 WOORT_LIB_API void woort_set_struct(
     woort_StackValue dst, size_t cap);
 
@@ -1220,11 +1300,19 @@ WOORT_LIB_API void woort_set_gcstruct(
     woort_GCHandle_UserDestructFunction close,
     /* OPTIONAL */ woort_Dylib* dylib);
 
-/** @brief Set a stack slot to a boxed integer. */
+/**
+ * @brief Set a stack slot to a boxed integer.
+ * @param dst  Target stack slot index.
+ * @param src  The integer value to box.
+ */
 WOORT_LIB_API void woort_set_box_int(
     woort_StackValue dst, woort_Int src);
 
-/** @brief Set a stack slot to a boxed real. */
+/**
+ * @brief Set a stack slot to a boxed real.
+ * @param dst  Target stack slot index.
+ * @param src  The real value to box.
+ */
 WOORT_LIB_API void woort_set_box_real(
     woort_StackValue dst, woort_Real src);
 
@@ -1232,7 +1320,11 @@ WOORT_LIB_API void woort_set_box_real(
 #define woort_set_box_float(DST, SRC) \
     woort_set_box_real(DST, (woort_Real)SRC)
 
-/** @brief Set a stack slot to a boxed boolean. */
+/**
+ * @brief Set a stack slot to a boxed boolean.
+ * @param dst  Target stack slot index.
+ * @param src  The boolean value to box.
+ */
 WOORT_LIB_API void woort_set_box_bool(
     woort_StackValue dst, bool src);
 
@@ -1248,61 +1340,126 @@ WOORT_LIB_API void woort_set_box_bool(
  * @{
  */
 
- /** @brief Set union to a variant with no inline payload (unit-like). */
+/**
+ * @brief Set union to a variant with no inline payload (unit-like).
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ */
 WOORT_LIB_API void woort_set_union_without_value(
     woort_StackValue dst, woort_Int id);
 
-/** @brief Set union to a variant carrying a stack value: dst[id] = val. */
+/**
+ * @brief Set union to a variant carrying a stack value: dst[id] = val.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param val  Stack slot holding the value to store.
+ */
 WOORT_LIB_API void woort_set_union_value(
     woort_StackValue dst, woort_Int id, woort_StackValue val);
 
-/** @brief Set union to a nil variant. */
+/**
+ * @brief Set union to a nil variant.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ */
 WOORT_LIB_API void woort_set_union_nil(
     woort_StackValue dst, woort_Int id);
 
 /** @brief Alias for woort_set_union_nil — set union to a void variant. */
 #define woort_set_union_void woort_set_union_nil
 
-/** @brief Set union to an integer variant. */
+/**
+ * @brief Set union to an integer variant.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param src  The integer value to write.
+ */
 WOORT_LIB_API void woort_set_union_int(
     woort_StackValue dst, woort_Int id, woort_Int src);
 
 /** @brief Set union to a pointer variant (cast to integer). */
 #define woort_set_union_pointer(dst, id, src) (woort_set_union_int(dst, id, (woort_Int)(intptr_t)(src)))
 
-/** @brief Set union to a real variant. */
+/**
+ * @brief Set union to a real variant.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param src  The real value to write.
+ */
 WOORT_LIB_API void woort_set_union_real(
     woort_StackValue dst, woort_Int id, woort_Real src);
 
-/** @brief Set union to a float variant. */
+/**
+ * @brief Set union to a float variant.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param src  The float value to write.
+ */
 WOORT_LIB_API void woort_set_union_float(
     woort_StackValue dst, woort_Int id, float src);
 
-/** @brief Set union to a bool variant. */
+/**
+ * @brief Set union to a bool variant.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param src  The boolean value to write.
+ */
 WOORT_LIB_API void woort_set_union_bool(
     woort_StackValue dst, woort_Int id, bool src);
 
-/** @brief Set union to a string variant. */
+/**
+ * @brief Set union to a string variant.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param src  The null-terminated UTF-8 string to copy.
+ */
 WOORT_LIB_API void woort_set_union_string(
     woort_StackValue dst, woort_Int id, woort_U8CString src);
 
-/** @brief Set union to a string variant built from a printf-style @p fmt and arguments. */
+/**
+ * @brief Set union to a string variant built from a printf-style @p fmt and arguments.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param fmt  Printf-style format string for the string to build.
+ * @param ...  Arguments for the format string.
+ */
 WOORT_LIB_API void woort_set_union_string_fmt(
     woort_StackValue dst, woort_Int id, woort_U8CString fmt, ...);
 
-/** @brief Set union to a buffer variant (copied). */
+/**
+ * @brief Set union to a buffer variant (copied).
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param src  Pointer to the buffer data; may be NULL if @p len is 0.
+ * @param len  Length of the buffer in bytes.
+ */
 WOORT_LIB_API void woort_set_union_buffer(
-    woort_StackValue dst, woort_Int id, const void* src, size_t len);
+    woort_StackValue dst, woort_Int id, /* OPTIONAL: len == 0 */ const void* src, size_t len);
 
-/** @brief Set union to a vec variant (new GCVec, pre-sized to @p cap). */
+/**
+ * @brief Set union to a vec variant (new GCVec, pre-sized to @p cap).
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param cap  Number of elements to pre-size the vector to.
+ */
 WOORT_LIB_API void woort_set_union_vec(
     woort_StackValue dst, woort_Int id, size_t cap);
 
-/** @brief Set union to a map variant (new GCMap, pre-reserved to @p reserve). */
+/**
+ * @brief Set union to a map variant (new GCMap, pre-reserved to @p reserve).
+ * @param dst      Target stack slot.
+ * @param id       Variant tag.
+ * @param reserve  Number of entries to reserve space for.
+ */
 WOORT_LIB_API void woort_set_union_map(
     woort_StackValue dst, woort_Int id, size_t reserve);
 
-/** @brief Set union to a struct variant (new GCStruct with @p cap fields). */
+/**
+ * @brief Set union to a struct variant (new GCStruct with @p cap fields).
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param cap  Number of fields the new struct can hold.
+ */
 WOORT_LIB_API void woort_set_union_struct(
     woort_StackValue dst, woort_Int id, size_t cap);
 
@@ -1341,18 +1498,33 @@ WOORT_LIB_API void woort_set_union_gcstruct(
     woort_GCHandle_UserDestructFunction close,
     /* OPTIONAL */ woort_Dylib* dylib);
 
-/** @brief Set union to a boxed integer variant. */
+/**
+ * @brief Set union to a boxed integer variant.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param src  The integer value to box.
+ */
 WOORT_LIB_API void woort_set_union_box_int(
     woort_StackValue dst, woort_Int id, woort_Int src);
 
 /** @brief Set union to a boxed pointer variant (cast to integer). */
 #define woort_set_union_box_pointer(dst, id, src) (woort_set_union_box_int(dst, id, (woort_Int)(intptr_t)(src)))
 
-/** @brief Set union to a boxed real variant. */
+/**
+ * @brief Set union to a boxed real variant.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param src  The real value to box.
+ */
 WOORT_LIB_API void woort_set_union_box_real(
     woort_StackValue dst, woort_Int id, woort_Real src);
 
-/** @brief Set union to a boxed boolean variant. */
+/**
+ * @brief Set union to a boxed boolean variant.
+ * @param dst  Target stack slot.
+ * @param id   Variant tag.
+ * @param src  The boolean value to box.
+ */
 WOORT_LIB_API void woort_set_union_box_bool(
     woort_StackValue dst, woort_Int id, bool src);
 
@@ -1737,19 +1909,23 @@ WOORT_LIB_API void woort_set_union_box_bool(
  *
  * @param fmt  Printf-style format string for the panic message.
  * @param ...  Arguments for the format string.
+ * @return WOORT_VM_CALL_STATUS_RESYNC; when the panic aborts the VM, the
+ *         panic message is placed in the return slot.
  *
  * @note Regardless of the user's choice, WooRT makes no guarantees about any 
  *      program behavior after a panic occurs.
  *      The program may crash even after the user makes a selection.
  */
-WOORT_NODISCARD WOORT_LIB_API woort_api woort_ret_panic(const char* fmt, ...);
+WOORT_NODISCARD WOORT_LIB_API woort_Api woort_ret_panic(const char* fmt, ...);
 
 /**
  * @brief Request to pause VM execution, preserving the state after the current
  *      Native-function call completes. Expects to be resumed later via woort_resume, 
  *      continuing from the preserved state.
+ *
+ * @return WOORT_VM_CALL_STATUS_RESYNC (arms a YIELD request on the current VM).
  */
-WOORT_NODISCARD WOORT_LIB_API woort_api woort_ret_yield(void);
+WOORT_NODISCARD WOORT_LIB_API woort_Api woort_ret_yield(void);
 
 /**
  * @name Stack Value Readers
@@ -1760,34 +1936,83 @@ WOORT_NODISCARD WOORT_LIB_API woort_api woort_ret_yield(void);
  * @{
  */
 
- /** @brief Read a raw integer from a stack slot. */
+/**
+ * @brief Read a raw integer from a stack slot.
+ * @param src  Source stack slot index.
+ * @return The raw integer stored in the slot.
+ */
 WOORT_NODISCARD WOORT_LIB_API woort_Int woort_int(woort_StackValue src);
 /** @brief Read a raw pointer from a stack slot (integer cast to void*). */
 #define woort_pointer(src) ((void*)woort_int(src))
-/** @brief Read a raw real (double) from a stack slot. */
+/**
+ * @brief Read a raw real (double) from a stack slot.
+ * @param src  Source stack slot index.
+ * @return The raw real value stored in the slot.
+ */
 WOORT_NODISCARD WOORT_LIB_API woort_Real woort_real(woort_StackValue src);
-/** @brief Read a single-precision float from a stack slot. */
+/**
+ * @brief Read a single-precision float from a stack slot.
+ * @param src  Source stack slot index.
+ * @return The real stored in the slot, narrowed to float.
+ */
 WOORT_NODISCARD WOORT_LIB_API float woort_float(woort_StackValue src);
-/** @brief Read a boolean from a stack slot. */
+/**
+ * @brief Read a boolean from a stack slot.
+ * @param src  Source stack slot index.
+ * @return true if the slot holds a non-zero integer, false otherwise.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_bool(woort_StackValue src);
-/** @brief Read a string pointer from a stack slot. */
+/**
+ * @brief Read a string pointer from a stack slot.
+ * @param src  Source stack slot index.
+ * @return Pointer to the string's null-terminated UTF-8 content.
+ */
 WOORT_NODISCARD WOORT_LIB_API woort_U8CString woort_string(woort_StackValue src);
-/** @brief Read a buffer pointer and its length from a stack slot. */
+/**
+ * @brief Read a buffer pointer and its length from a stack slot.
+ * @param src      Source stack slot index.
+ * @param out_len  Receives the buffer length in bytes. Must not be NULL.
+ * @return Pointer to the buffer data.
+ */
 WOORT_NODISCARD WOORT_LIB_API const void* woort_buffer(
     woort_StackValue src, size_t* out_len);
-/** @brief Read a raw GC pointer from a stack slot. */
+/**
+ * @brief Read a raw GC pointer from a stack slot.
+ * @param src  Source stack slot index.
+ * @return The user pointer held by the GC handle. Panics if the handle
+ *         has already been closed.
+ */
 WOORT_NODISCARD WOORT_LIB_API void* woort_gcpointer(woort_StackValue src);
-/** @brief Unbox and read an integer from a boxed stack slot. */
+/**
+ * @brief Unbox and read an integer from a boxed stack slot.
+ * @param src  Source stack slot index.
+ * @return The unboxed integer value. Panics if the slot does not hold a
+ *         boxed int.
+ */
 WOORT_NODISCARD WOORT_LIB_API woort_Int woort_unbox_int(woort_StackValue src);
-/** @brief Unbox and read a real from a boxed stack slot. */
+/**
+ * @brief Unbox and read a real from a boxed stack slot.
+ * @param src  Source stack slot index.
+ * @return The unboxed real value. Panics if the slot does not hold a
+ *         boxed real.
+ */
 WOORT_NODISCARD WOORT_LIB_API woort_Real woort_unbox_real(woort_StackValue src);
 /** @brief Unbox and read a float from a boxed stack slot. */
 #define woort_unbox_float(SRC) ((float)woort_unbox_real(SRC))
 /** @brief Unbox and read a pointer from a boxed stack slot. */
 #define woort_unbox_pointer(SRC) ((void*)woort_unbox_int(SRC))
-/** @brief Unbox and read a boolean from a boxed stack slot. */
+/**
+ * @brief Unbox and read a boolean from a boxed stack slot.
+ * @param src  Source stack slot index.
+ * @return The unboxed boolean value. Panics if the slot does not hold a
+ *         boxed bool.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_unbox_bool(woort_StackValue src);
-/** @brief Query the type tag of a boxed dynamic value. */
+/**
+ * @brief Query the type tag of a boxed dynamic value.
+ * @param src  Source stack slot index.
+ * @return The WOORT_BOX_VALUE_TYPE_* tag of the boxed value.
+ */
 WOORT_NODISCARD WOORT_LIB_API woort_BoxValueType woort_unbox_type(
     woort_StackValue src);
 /**
@@ -2071,7 +2296,13 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_map_set(
     woort_StackValue key_boxed,
     woort_StackValue val_boxed);
 
-/** @brief Insert/update with int key. Returns true if newly inserted. */
+/**
+ * @brief Insert/update with int key. Returns true if newly inserted.
+ * @param src        Stack slot holding the map.
+ * @param key        Integer key to look up.
+ * @param val_boxed  Stack slot holding the boxed value.
+ * @return true if the key was newly inserted, false if an existing key was updated.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_set_by_int(
     woort_StackValue src,
     woort_Int key,
@@ -2081,19 +2312,37 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_map_set_by_int(
 #define woort_map_set_by_pointer(src, ptr, val_boxed) \
     woort_map_set_by_int((src), (woort_Int)(intptr_t)(ptr), (val_boxed))
 
-/** @brief Insert/update with real key. Returns true if newly inserted. */
+/**
+ * @brief Insert/update with real key. Returns true if newly inserted.
+ * @param src        Stack slot holding the map.
+ * @param key        Real key to look up.
+ * @param val_boxed  Stack slot holding the boxed value.
+ * @return true if the key was newly inserted, false if an existing key was updated.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_set_by_real(
     woort_StackValue src,
     woort_Real key,
     woort_StackValue val_boxed);
 
-/** @brief Insert/update with bool key. Returns true if newly inserted. */
+/**
+ * @brief Insert/update with bool key. Returns true if newly inserted.
+ * @param src        Stack slot holding the map.
+ * @param key        Boolean key to look up.
+ * @param val_boxed  Stack slot holding the boxed value.
+ * @return true if the key was newly inserted, false if an existing key was updated.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_set_by_bool(
     woort_StackValue src,
     bool key,
     woort_StackValue val_boxed);
 
-/** @brief Insert/update with string key. Returns true if newly inserted. */
+/**
+ * @brief Insert/update with string key. Returns true if newly inserted.
+ * @param src        Stack slot holding the map.
+ * @param key        String key to look up.
+ * @param val_boxed  Stack slot holding the boxed value.
+ * @return true if the key was newly inserted, false if an existing key was updated.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_set_by_string(
     woort_StackValue src,
     woort_U8CString key,
@@ -2112,8 +2361,14 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_map_insert(
     woort_StackValue key_boxed,
     woort_StackValue val_boxed);
 
-/** @brief Insert-only with int key. Returns true if newly inserted,
- *  false if the key already existed (map unmodified). */
+/**
+ * @brief Insert-only with int key. Returns true if newly inserted,
+ *  false if the key already existed (map unmodified).
+ * @param src        Stack slot holding the map.
+ * @param key        Integer key to look up.
+ * @param val_boxed  Stack slot holding the boxed value.
+ * @return true if the key was newly inserted, false if the key already existed.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_insert_by_int(
     woort_StackValue src,
     woort_Int key,
@@ -2124,22 +2379,40 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_map_insert_by_int(
 #define woort_map_insert_by_pointer(src, ptr, val_boxed) \
     woort_map_insert_by_int((src), (woort_Int)(intptr_t)(ptr), (val_boxed))
 
-/** @brief Insert-only with real key. Returns true if newly inserted,
- *  false if the key already existed (map unmodified). */
+/**
+ * @brief Insert-only with real key. Returns true if newly inserted,
+ *  false if the key already existed (map unmodified).
+ * @param src        Stack slot holding the map.
+ * @param key        Real key to look up.
+ * @param val_boxed  Stack slot holding the boxed value.
+ * @return true if the key was newly inserted, false if the key already existed.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_insert_by_real(
     woort_StackValue src,
     woort_Real key,
     woort_StackValue val_boxed);
 
-/** @brief Insert-only with bool key. Returns true if newly inserted,
- *  false if the key already existed (map unmodified). */
+/**
+ * @brief Insert-only with bool key. Returns true if newly inserted,
+ *  false if the key already existed (map unmodified).
+ * @param src        Stack slot holding the map.
+ * @param key        Boolean key to look up.
+ * @param val_boxed  Stack slot holding the boxed value.
+ * @return true if the key was newly inserted, false if the key already existed.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_insert_by_bool(
     woort_StackValue src,
     bool key,
     woort_StackValue val_boxed);
 
-/** @brief Insert-only with string key. Returns true if newly inserted,
- *  false if the key already existed (map unmodified). */
+/**
+ * @brief Insert-only with string key. Returns true if newly inserted,
+ *  false if the key already existed (map unmodified).
+ * @param src        Stack slot holding the map.
+ * @param key        String key to look up.
+ * @param val_boxed  Stack slot holding the boxed value.
+ * @return true if the key was newly inserted, false if the key already existed.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_insert_by_string(
     woort_StackValue src,
     woort_U8CString key,
@@ -2160,27 +2433,50 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_map_erase(
     woort_StackValue src,
     woort_StackValue key_boxed);
 
-/** @brief Erase by int key. Returns true if found and removed. */
+/**
+ * @brief Erase by int key. Returns true if found and removed.
+ * @param src  Stack slot holding the map.
+ * @param key  Integer key to look up.
+ * @return true if the key existed and was removed.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_erase_by_int(
     woort_StackValue src,
     woort_Int key);
 
-/** @brief Erase by real key. Returns true if found and removed. */
+/**
+ * @brief Erase by real key. Returns true if found and removed.
+ * @param src  Stack slot holding the map.
+ * @param key  Real key to look up.
+ * @return true if the key existed and was removed.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_erase_by_real(
     woort_StackValue src,
     woort_Real key);
 
-/** @brief Erase by bool key. Returns true if found and removed. */
+/**
+ * @brief Erase by bool key. Returns true if found and removed.
+ * @param src  Stack slot holding the map.
+ * @param key  Boolean key to look up.
+ * @return true if the key existed and was removed.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_erase_by_bool(
     woort_StackValue src,
     bool key);
 
-/** @brief Erase by string key. Returns true if found and removed. */
+/**
+ * @brief Erase by string key. Returns true if found and removed.
+ * @param src  Stack slot holding the map.
+ * @param key  String key to look up.
+ * @return true if the key existed and was removed.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_erase_by_string(
     woort_StackValue src,
     woort_U8CString key);
 
-/** @brief Clear all key-value pairs from the map. */
+/**
+ * @brief Clear all key-value pairs from the map.
+ * @param src  Stack slot holding the map.
+ */
 WOORT_LIB_API void woort_map_clear(woort_StackValue src);
 
 /**
@@ -2208,27 +2504,52 @@ WOORT_LIB_API void woort_map_swap(
 /** @name Mapping Contains */
 /**@{*/
 
-/** @brief Check if a boxed key exists in the map. */
+/**
+ * @brief Check if a boxed key exists in the map.
+ * @param src        Stack slot holding the map.
+ * @param key_boxed  Stack slot holding the boxed key.
+ * @return true if the key exists in the map.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_contains(
     woort_StackValue src,
     woort_StackValue key_boxed);
 
-/** @brief Check if an int key exists in the map. */
+/**
+ * @brief Check if an int key exists in the map.
+ * @param src  Stack slot holding the map.
+ * @param key  Integer key to look up.
+ * @return true if the key exists in the map.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_contains_int(
     woort_StackValue src,
     woort_Int key);
 
-/** @brief Check if a real key exists in the map. */
+/**
+ * @brief Check if a real key exists in the map.
+ * @param src  Stack slot holding the map.
+ * @param key  Real key to look up.
+ * @return true if the key exists in the map.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_contains_real(
     woort_StackValue src,
     woort_Real key);
 
-/** @brief Check if a bool key exists in the map. */
+/**
+ * @brief Check if a bool key exists in the map.
+ * @param src  Stack slot holding the map.
+ * @param key  Boolean key to look up.
+ * @return true if the key exists in the map.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_contains_bool(
     woort_StackValue src,
     bool key);
 
-/** @brief Check if a string key exists in the map. */
+/**
+ * @brief Check if a string key exists in the map.
+ * @param src  Stack slot holding the map.
+ * @param key  String key to look up.
+ * @return true if the key exists in the map.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_map_contains_string(
     woort_StackValue src,
     woort_U8CString key);
@@ -2506,41 +2827,46 @@ WOORT_LIB_API void woort_struct_set_bool(
  * Path utilities
  * ================================================================ */
 
- /**
-   * @brief Get the directory containing the executable.
-   *
-   * The result is cached after the first call. Fills @p buf following the
-   * bounded-fill contract (shared by every string-buffer API in this header):
-   *  - Returns the path length EXCLUDING the NUL terminator.
-   *  - If @p buf is NULL, nothing is written; @p bufsz must be 0 and only
-   *    the required length is returned.
-   *  - Otherwise at most @p bufsz bytes of the result are written. The NUL
-   *    terminator is appended iff @p bufsz is greater than the returned
-   *    length, so truncated output is NOT NUL-terminated.
-   *  - The output is complete and NUL-terminated iff the returned value is
-   *    less than @p bufsz.
-   *  - Returns 0 on failure (unsupported platform or OS error).
-   *
-   * Typical usage:
-   * @code
-   *   size_t need = woort_exe_path(NULL, 0) + 1;   // +1 for NUL
-   *   char* path = (char*)malloc(need);
-   *   woort_exe_path(path, need);
-   *   ...
-   *   free(path);
-   * @endcode
-   */
+/**
+ * @brief Get the directory containing the executable.
+ *
+ * The result is cached after the first call. Fills @p buf following the
+ * bounded-fill contract (shared by every string-buffer API in this header):
+ *  - Returns the path length EXCLUDING the NUL terminator.
+ *  - If @p buf is NULL, nothing is written; @p bufsz must be 0 and only
+ *    the required length is returned.
+ *  - Otherwise at most @p bufsz bytes of the result are written. The NUL
+ *    terminator is appended iff @p bufsz is greater than the returned
+ *    length, so truncated output is NOT NUL-terminated.
+ *  - The output is complete and NUL-terminated iff the returned value is
+ *    less than @p bufsz.
+ *  - Returns 0 on failure (unsupported platform or OS error).
+ *
+ * Typical usage:
+ * @code
+ *   size_t need = woort_exe_path(NULL, 0) + 1;   // +1 for NUL
+ *   char* path = (char*)malloc(need);
+ *   woort_exe_path(path, need);
+ *   ...
+ *   free(path);
+ * @endcode
+ *
+ * @param buf   Destination buffer. May be NULL (with @p bufsz 0) to query
+ *              the required length.
+ * @param bufsz Capacity of @p buf in bytes.
+ * @return The path length excluding the NUL terminator; 0 on failure.
+ */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_exe_path(/* OPTIONAL */ char* buf, size_t bufsz);
 
 /**
-  * @brief Set the directory containing the executable.
-  *
-  * Overrides the auto-detected value used by @ref woort_exe_path. @p path must
-  * be a directory (not an executable file path) and must not be NULL.
-  *
-  * @param path  The directory containing the executable. Must not be NULL.
-  * @return true on success, false on failure (e.g. out of memory).
-  */
+ * @brief Set the directory containing the executable.
+ *
+ * Overrides the auto-detected value used by @ref woort_exe_path. @p path must
+ * be a directory (not an executable file path) and must not be NULL.
+ *
+ * @param path  The directory containing the executable. Must not be NULL.
+ * @return true on success, false on failure (e.g. out of memory).
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_set_exe_path(const char* path);
 
 /**
@@ -2566,6 +2892,11 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_set_exe_path(const char* path);
  *   ...
  *   free(path);
  * @endcode
+ *
+ * @param buf   Destination buffer. May be NULL (with @p bufsz 0) to query
+ *              the required length.
+ * @param bufsz Capacity of @p buf in bytes.
+ * @return The path length excluding the NUL terminator; 0 on failure.
  */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_work_path(/* OPTIONAL */ char* buf, size_t bufsz);
 
@@ -2766,7 +3097,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_vfile_open_reader(
  */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_vfile_read(
     woort_VFile* file,
-    void* buffer,
+    /* OPTIONAL: size == 0 */ void* buffer,
     size_t size);
 
 /**
@@ -3014,6 +3345,8 @@ WOORT_LIB_API void woort_VMRuntime_Debugger_detach_and_drain(void);
  * @param breakdown_callback  OPTIONAL custom handler invoked whenever a VM
  *                            traps; NULL selects the interactive
  *                            command-line REPL.
+ * @param out_debugger        OPTIONAL receives the new debugger handle on
+ *                            success; ignored on failure.
  * @return WOORT_DEBUGGER_ATTACH_RESULT_SUCCESS on a new attachment,
  *         WOORT_DEBUGGER_ATTACH_RESULT_ALREADY_ATTACHED if one was already attached,
  *         WOORT_DEBUGGER_ATTACH_RESULT_FAILED on out-of-memory.
@@ -3150,7 +3483,7 @@ typedef bool (*woort_WAIPO_Debugger_QueryBreakpointCallback)(
  * @param debugger  The debugger session. Must not be NULL.
  * @return The trapped VM, or NULL when the debugger is not handling a stop.
  */
-WOORT_NODISCARD WOORT_LIB_API woort_VMRuntime* woort_WAIPO_Debugger_do_get_current_vm(
+WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ woort_VMRuntime* woort_WAIPO_Debugger_do_get_current_vm(
     const woort_WAIPO_Debugger* debugger);
 
 /**
@@ -3300,7 +3633,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_WAIPO_Debugger_set_function_breakpoint(
 WOORT_NODISCARD WOORT_LIB_API bool woort_WAIPO_Debugger_query_breakpoints(
     woort_WAIPO_Debugger* debugger,
     woort_WAIPO_Debugger_QueryBreakpointCallback callback,
-    void* userdata);
+    /* OPTIONAL */ void* userdata);
 
 /**
  * @brief Look up one user breakpoint by its stable id.
@@ -3469,6 +3802,8 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_VMRuntime_Debugger_try_terminate_vm(
  *                                  NULL to only query the required length.
  * @param value_content_buf_len     Size of out_value_content; must be 0 when
  *                                  out_value_content is NULL.
+ * @return The content length excluding the NUL terminator; 0 on failure
+ *         (out of memory).
  */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_VMRuntime_Debugger_serialize_value(
     const woort_Value* value,
@@ -3893,34 +4228,74 @@ WOORT_NODISCARD WOORT_LIB_API size_t woort_u32strn_to_str(
 /** @brief Maximum unit length of a single UTF-16 code point. */
 #define WOORT_UTF16MAXLEN 2
 
-/** @brief Length (in bytes) of the UTF-8 character starting at @p u8charp. */
+/**
+ * @brief Length (in bytes) of the UTF-8 character starting at @p u8charp.
+ * @param u8charp  Pointer to the first byte of the UTF-8 character.
+ * @param bytelen  Number of bytes available at @p u8charp.
+ * @return The length of the character in bytes (1 to WOORT_UTF8MAXLEN),
+ *         or 0 if @p bytelen is 0.
+ */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_u8charnlen(const char* u8charp, size_t bytelen);
 
-/** @brief Count the number of UTF-8 characters in a byte range. */
+/**
+ * @brief Count the number of UTF-8 characters in a byte range.
+ * @param u8str    Pointer to the first byte of the range.
+ * @param bytelen  Length of the range in bytes.
+ * @return The number of UTF-8 characters in the range.
+ */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_u8strnlen(const char* u8str, size_t bytelen);
 
 /**
  * @brief Inspect the first UTF-8 character in a byte range.
+ * @param u8str       Pointer to the first byte of the range.
+ * @param bytelen     Number of bytes available at @p u8str.
  * @param out_charsz  Receives the byte length of the character.
  * @return true if the character is well-formed, false if it is an invalid lead byte.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_u8strnchar(
     const char* u8str, size_t bytelen, size_t* out_charsz);
 
-/** @brief Advance @p from UTF-8 characters into @p u8str, returning the sub-pointer and remaining length. */
+/**
+ * @brief Advance @p from UTF-8 characters into @p u8str, returning the sub-pointer and remaining length.
+ * @param u8str    Pointer to the first byte of the range.
+ * @param bytelen  Length of the range in bytes.
+ * @param from     Number of characters to advance.
+ * @param out_len  Receives the remaining length in bytes after advancing.
+ * @return Pointer into @p u8str at the @p from-th character.
+ */
 WOORT_NODISCARD WOORT_LIB_API const char* woort_u8substr(
     const char* u8str, size_t bytelen, size_t from, size_t* out_len);
 
-/** @brief Extract the UTF-8 substring [from, tail]. */
+/**
+ * @brief Extract the UTF-8 substring [from, tail].
+ * @param u8str    Pointer to the first byte of the range.
+ * @param bytelen  Length of the range in bytes.
+ * @param from     Zero-based character index of the first character.
+ * @param tail     Zero-based character index of the last character (inclusive).
+ * @param out_len  Receives the substring length in bytes (0 when @p tail
+ *                 is before @p from).
+ * @return Pointer into @p u8str at the start of the substring.
+ */
 WOORT_NODISCARD WOORT_LIB_API const char* woort_u8substrr(
     const char* u8str, size_t bytelen, size_t from, size_t tail, size_t* out_len);
 
-/** @brief Extract @p length UTF-8 characters starting at @p from. */
+/**
+ * @brief Extract @p length UTF-8 characters starting at @p from.
+ * @param u8str    Pointer to the first byte of the range.
+ * @param bytelen  Length of the range in bytes.
+ * @param from     Zero-based character index to start at.
+ * @param length   Number of characters to extract.
+ * @param out_len  Receives the substring length in bytes.
+ * @return Pointer into @p u8str at the start of the substring.
+ */
 WOORT_NODISCARD WOORT_LIB_API const char* woort_u8substrn(
     const char* u8str, size_t bytelen, size_t from, size_t length, size_t* out_len);
 
 /**
  * @brief Decode the UTF-8 character at @p u8charp into a code point.
+ * @param u8charp  Pointer to the first byte of the UTF-8 character.
+ * @param bytelen  Number of bytes available at @p u8charp.
+ * @param out_c32  Receives the decoded code point.
  * @return The byte length consumed (0 if @p bytelen is 0).
  */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_u8combineu32(
@@ -3974,19 +4349,29 @@ WOORT_NODISCARD WOORT_LIB_API size_t woort_u16exractu8(
     const char16_t* u16charp, size_t charcount,
     char out_c8[WOORT_UTF8MAXLEN], size_t* out_u8len);
 
-/** @brief Return true if @p ch is a UTF-16 high (leading) surrogate. */
+/**
+ * @brief Return true if @p ch is a UTF-16 high (leading) surrogate.
+ * @param ch  The UTF-16 code unit to test.
+ * @return true if @p ch is in [0xD800, 0xDBFF], false otherwise.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_u16hisurrogate(char16_t ch);
 
-/** @brief Return true if @p ch is a UTF-16 low (trailing) surrogate. */
+/**
+ * @brief Return true if @p ch is a UTF-16 low (trailing) surrogate.
+ * @param ch  The UTF-16 code unit to test.
+ * @return true if @p ch is in [0xDC00, 0xDFFF], false otherwise.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_u16losurrogate(char16_t ch);
 
 /**
  * @brief Escape a UTF-8 string into a quoted Woolang string literal.
  *
  * The returned buffer is malloc-allocated and must be freed with woort_free().
- * 
- * @param force_unicode  If non-zero, always emit \uXXXX escapes for non-print 
-        character.
+ *
+ * @param u8str          The UTF-8 input string.
+ * @param bytelen        Length of the input string in bytes.
+ * @param force_unicode  If non-zero, always emit \uXXXX escapes for non-print
+ *                       character.
  * @return NUL-terminated quoted string literal, or NULL on allocation failure.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ char* woort_u8enstring(
@@ -3996,7 +4381,9 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ char* woort_u8enstring(
  * @brief Unescape a Woolang string literal (with or without surrounding quotes).
  *
  * The returned buffer is malloc-allocated and must be freed with woort_free().
- * 
+ *
+ * @param enu8str_zero_term  NUL-terminated escaped string to decode; a
+ *                           surrounding quote pair is optional.
  * @param out_len  Optional receiver for the decoded byte length.
  * @return NUL-terminated decoded string, or NULL on allocation failure.
  */
@@ -4008,6 +4395,12 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ char* woort_u8destring(
  *
  * The returned buffer is malloc-allocated (count units + NUL) and must be
  * freed with woort_free().
+ *
+ * @param u8str    The UTF-8 input string.
+ * @param bytelen  Length of the input string in bytes.
+ * @param out_len  Receives the number of char32_t units written (excluding
+ *                 the terminator).
+ * @return The allocated UTF-32 string, or NULL on allocation failure.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ char32_t* woort_u8strtou32(
     const char* u8str, size_t bytelen, size_t* out_len);
@@ -4016,6 +4409,12 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ char32_t* woort_u8strtou32(
  * @brief Convert a UTF-32 string to a UTF-8 string.
  *
  * The returned buffer is malloc-allocated and must be freed with woort_free().
+ *
+ * @param u32charp  The UTF-32 input string.
+ * @param u32len    Number of char32_t units in the input.
+ * @param out_len   Receives the UTF-8 length in bytes (excluding the
+ *                  terminator).
+ * @return The allocated UTF-8 string, or NULL on allocation failure.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ char* woort_u32strtou8(
     const char32_t* u32charp, size_t u32len, size_t* out_len);
@@ -4024,6 +4423,12 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ char* woort_u32strtou8(
  * @brief Convert a UTF-8 string to a UTF-16 string.
  *
  * The returned buffer is malloc-allocated and must be freed with woort_free().
+ *
+ * @param u8str    The UTF-8 input string.
+ * @param bytelen  Length of the input string in bytes.
+ * @param out_len  Receives the number of char16_t units written (excluding
+ *                 the terminator).
+ * @return The allocated UTF-16 string, or NULL on allocation failure.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ char16_t* woort_u8strtou16(
     const char* u8str, size_t bytelen, size_t* out_len);
@@ -4032,21 +4437,43 @@ WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ char16_t* woort_u8strtou16(
  * @brief Convert a UTF-16 string to a UTF-8 string.
  *
  * The returned buffer is malloc-allocated and must be freed with woort_free().
+ *
+ * @param u16charp  The UTF-16 input string.
+ * @param u16len    Number of char16_t units in the input.
+ * @param out_len   Receives the UTF-8 length in bytes (excluding the
+ *                  terminator).
+ * @return The allocated UTF-8 string, or NULL on allocation failure.
  */
 WOORT_NODISCARD WOORT_LIB_API /* OPTIONAL */ char* woort_u16strtou8(
     const char16_t* u16charp, size_t u16len, size_t* out_len);
 
-/** @brief Count code units in a NUL-terminated UTF-16 string. */
+/**
+ * @brief Count code units in a NUL-terminated UTF-16 string.
+ * @param u16str  The NUL-terminated UTF-16 string.
+ * @return The number of char16_t units before the terminator.
+ */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_u16strcount(const char16_t* u16str);
 
-/** @brief Count code units in a NUL-terminated UTF-32 string. */
+/**
+ * @brief Count code units in a NUL-terminated UTF-32 string.
+ * @param u32str  The NUL-terminated UTF-32 string.
+ * @return The number of char32_t units before the terminator.
+ */
 WOORT_NODISCARD WOORT_LIB_API size_t woort_u32strcount(const char32_t* u32str);
 
-/** @brief Return true if @p ch32 fits in a single UTF-16 unit (BMP). */
+/**
+ * @brief Return true if @p ch32 fits in a single UTF-16 unit (BMP).
+ * @param ch32  The code point to test.
+ * @return true if @p ch32 is at most 0xFFFF, false otherwise.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_u32isu16(char32_t ch32);
 
 /**
  * @brief Get the Unicode code point at a character index in a UTF-8 string.
+ * @param str     The UTF-8 string.
+ * @param size    Length of the string in bytes.
+ * @param index   Zero-based character index.
+ * @param out_ch  Receives the Unicode code point on success.
  * @return true on success, false if @p index is out of range.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_u8stridx(
@@ -4084,7 +4511,10 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_REPLPrinter_create(
     /* OPTIONAL */ void* param,
     woort_REPLPrinter** out_printer);
 
-/** @brief Destroy a REPL printer and release all associated resources. */
+/**
+ * @brief Destroy a REPL printer and release all associated resources.
+ * @param printer  The printer to destroy. Must not be NULL.
+ */
 WOORT_LIB_API void woort_REPLPrinter_destroy(woort_REPLPrinter* printer);
 
 /**
@@ -4277,6 +4707,6 @@ WOORT_NODISCARD WOORT_LIB_API woort_REPLPrinter_FlushResult woort_REPLPrinter_fl
 
 #ifdef __cplusplus
 }
-#endif // __cplusplus
+#endif /* __cplusplus */
 
 #endif /* WOORT_MSVC_RC_INCLUDE */

@@ -6,760 +6,1375 @@
 
 #include <stdint.h>
 
-struct woort_DisassemblyCtx
+struct _woort_DisassemblyCtx_t
 {
-    woort_Disassembly_DumpCallback callback;
-    int printed;
+    woort_Disassembly_DumpCallback m_callback;
+    int m_printed;
 };
 
-#define CTX ((struct woort_DisassemblyCtx*)userdata)
-
-static void _dis_NOP(void* userdata)
-{ CTX->callback("NOP\n"); CTX->printed = 1; }
-
-static void _dis_LOAD(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Global src)
-{ CTX->callback("LOAD        [SB %+d] = G[%u]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_STORE(void* userdata, woort_Opcode_Global dst, woort_Opcode_Stack src)
-{ CTX->callback("STORE       G[%u] = [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_LOADPVALUE(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("LOADPVALUE  [SB %+d] = *[SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_STOREPVALUE(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("STOREPVALUE *[SB %+d] = [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_MOV(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("MOV         [SB %+d] = [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_PUSHRCHK(void* userdata, woort_Opcode_Count n)
-{ CTX->callback("PUSHRCHK    %u\n", n); CTX->printed = 1; }
-
-static void _dis_PUSHSCHK(void* userdata, woort_Opcode_Stack src)
-{ CTX->callback("PUSHSCHK    [SB %+d]\n", src); CTX->printed = 1; }
-
-static void _dis_PUSHCCHK(void* userdata, woort_Opcode_Global src)
-{ CTX->callback("PUSHCCHK    G[%u]\n", src); CTX->printed = 1; }
-
-static void _dis_POPR(void* userdata, woort_Opcode_Count n)
-{ CTX->callback("POPR        %u\n", n); CTX->printed = 1; }
-
-static void _dis_POPS(void* userdata, woort_Opcode_Stack dst)
-{ CTX->callback("POPS        [SB %+d]\n", dst); CTX->printed = 1; }
-
-static void _dis_POPC(void* userdata, woort_Opcode_Global dst)
-{ CTX->callback("POPC        G[%u]\n", dst); CTX->printed = 1; }
-
-static void _dis_ITOR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("ITOR        [SB %+d] -> [SB %+d]\n", src, dst); CTX->printed = 1; }
-
-static void _dis_ITOS(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("ITOS        [SB %+d] -> [SB %+d]\n", src, dst); CTX->printed = 1; }
-
-static void _dis_RTOI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("RTOI        [SB %+d] -> [SB %+d]\n", src, dst); CTX->printed = 1; }
-
-static void _dis_RTOS(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("RTOS        [SB %+d] -> [SB %+d]\n", src, dst); CTX->printed = 1; }
-
-static void _dis_CASTSTO(void* userdata, woort_Opcode_Stack dst, woort_BoxValueType target, woort_Opcode_Stack src)
-{ CTX->callback("CASTSTO     T%u, [SB %+d] -> [SB %+d]\n", target, src, dst); CTX->printed = 1; }
-
-static void _dis_CASTSFROM(void* userdata, woort_Opcode_Stack dst, woort_BoxValueType srctype, woort_Opcode_Stack src)
-{ CTX->callback("CASTSFROM   T%u, [SB %+d] -> [SB %+d]\n", srctype, src, dst); CTX->printed = 1; }
-
-static void _dis_CASTDYN(void* userdata, woort_Opcode_Stack dst, woort_BoxValueType target, woort_Opcode_Stack src)
-{ CTX->callback("CASTDYN     T%u, [SB %+d] -> [SB %+d]\n", target, src, dst); CTX->printed = 1; }
-
-static void _dis_ASSERTDYN(void* userdata, woort_BoxValueType target, woort_Opcode_Stack src)
-{ CTX->callback("ASSERTDYN   T%u, [SB %+d]\n", target, src); CTX->printed = 1; }
-
-static void _dis_CALLNWO(void* userdata, woort_Opcode_Global func)
-{ CTX->callback("CALLNWO     G[%u]\n", func); CTX->printed = 1; }
-
-static void _dis_CALLNFP(void* userdata, woort_Opcode_Global func)
-{ CTX->callback("CALLNFP     G[%u]\n", func); CTX->printed = 1; }
-
-static void _dis_CALLNJIT(void* userdata, woort_Opcode_Global func)
-{ CTX->callback("CALLNJIT    JIT[%u]\n", func); CTX->printed = 1; }
-
-static void _dis_CALLS(void* userdata, woort_Opcode_Stack func)
-{ CTX->callback("CALLS       [SB %+d]\n", func); CTX->printed = 1; }
-
-static void _dis_CALLC(void* userdata, woort_Opcode_Global func)
-{ CTX->callback("CALLC       G[%u]\n", func); CTX->printed = 1; }
-
-static void _dis_RET(void* userdata)
-{ CTX->callback("RET\n"); CTX->printed = 1; }
-
-static void _dis_RETVS(void* userdata, woort_Opcode_Stack src)
-{ CTX->callback("RETVS       [SB %+d]\n", src); CTX->printed = 1; }
-
-static void _dis_RETVC(void* userdata, woort_Opcode_Global src)
-{ CTX->callback("RETVC       G[%u]\n", src); CTX->printed = 1; }
-
-static void _dis_POPRS(void* userdata, woort_Opcode_Stack src)
-{ CTX->callback("POPRS       [SB %+d]\n", src); CTX->printed = 1; }
-
-static void _dis_RESULT(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count n)
-{ CTX->callback("RESULT      [SB %+d], POP %u\n", dst, n); CTX->printed = 1; }
-
-static void _dis_JFWD(void* userdata, woort_Opcode_CodeAbs target)
-{ CTX->callback("JFWD        %u\n", target); CTX->printed = 1; }
-
-static void _dis_JBCK(void* userdata, woort_Opcode_CodeAbs target)
-{ CTX->callback("JBCK        %u\n", target); CTX->printed = 1; }
-
-static void _dis_JFWDNZ(void* userdata, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
-{ CTX->callback("JFWDNZ      +%u IF [SB %+d] != 0\n", off, cond); CTX->printed = 1; }
-
-static void _dis_JFWDZ(void* userdata, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
-{ CTX->callback("JFWDZ       +%u IF [SB %+d] == 0\n", off, cond); CTX->printed = 1; }
-
-static void _dis_JFWDEQ(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JFWDEQ      +%u IF [SB %+d] == [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JFWDNEQ(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JFWDNEQ     +%u IF [SB %+d] != [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JBCKNZ(void* userdata, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
-{ CTX->callback("JBCKNZ      -%u IF [SB %+d] != 0\n", off, cond); CTX->printed = 1; }
-
-static void _dis_JBCKZ(void* userdata, woort_Opcode_Stack cond, woort_Opcode_CodeDiff off)
-{ CTX->callback("JBCKZ       -%u IF [SB %+d] == 0\n", off, cond); CTX->printed = 1; }
-
-static void _dis_JBCKEQ(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JBCKEQ      -%u IF [SB %+d] == [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JBCKNEQ(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JBCKNEQ     -%u IF [SB %+d] != [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JFWDLT(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JFWDLT      +%u IF [SB %+d] < [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JFWDGT(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JFWDGT      +%u IF [SB %+d] > [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JFWDEL(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JFWDEL      +%u IF [SB %+d] <= [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JFWDEG(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JFWDEG      +%u IF [SB %+d] >= [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JBCKLT(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JBCKLT      -%u IF [SB %+d] < [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JBCKGT(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JBCKGT      -%u IF [SB %+d] > [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JBCKEL(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JBCKEL      -%u IF [SB %+d] <= [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_JBCKEG(void* userdata, woort_Opcode_Stack a, woort_Opcode_Stack b, woort_Opcode_CodeDiff off)
-{ CTX->callback("JBCKEG      -%u IF [SB %+d] >= [SB %+d]\n", off, a, b); CTX->printed = 1; }
-
-static void _dis_MKVEC(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count n)
-{ CTX->callback("MKVEC       %u -> [SB %+d]\n", n, dst); CTX->printed = 1; }
-
-static void _dis_MKMAP(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count n)
-{ CTX->callback("MKMAP       %u -> [SB %+d]\n", n, dst); CTX->printed = 1; }
-
-static void _dis_MKSTRUCT(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count n)
-{ CTX->callback("MKSTRUCT    %u -> [SB %+d]\n", n, dst); CTX->printed = 1; }
-
-static void _dis_MKUNION(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack src)
-{ CTX->callback("MKUNION     %u, [SB %+d] -> [SB %+d]\n", idx, src, dst); CTX->printed = 1; }
-
-static void _dis_MKCLOSURE(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count n, woort_Opcode_Global tmpl)
-{ CTX->callback("MKCLOSURE   %u -> [SB %+d], G[%u]\n", n, dst, tmpl); CTX->printed = 1; }
-
-static void _dis_MKVECNP(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count n)
-{ CTX->callback("MKVECNP     %u -> [SB %+d]\n", n, dst); CTX->printed = 1; }
-
-static void _dis_MKMAPNP(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count n)
-{ CTX->callback("MKMAPNP     %u -> [SB %+d]\n", n, dst); CTX->printed = 1; }
-
-static void _dis_MKSTRUCTNP(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count n)
-{ CTX->callback("MKSTRUCTNP  %u -> [SB %+d]\n", n, dst); CTX->printed = 1; }
-
-static void _dis_MKCLOSURENP(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count n, woort_Opcode_Global tmpl)
-{ CTX->callback("MKCLOSURENP %u -> [SB %+d], G[%u]\n", n, dst, tmpl); CTX->printed = 1; }
-
-static void _dis_BOXDYN(void* userdata, woort_Opcode_Stack dst, woort_BoxValueType type, woort_Opcode_Stack src)
-{ CTX->callback("BOXDYN      T%u, [SB %+d] -> [SB %+d]\n", type, src, dst); CTX->printed = 1; }
-
-static void _dis_UNBOXDYN(void* userdata, woort_Opcode_Stack dst, woort_BoxValueType type, woort_Opcode_Stack src)
-{ CTX->callback("UNBOXDYN    T%u, [SB %+d] -> [SB %+d]\n", type, src, dst); CTX->printed = 1; }
-
-static void _dis_CHECKDYN(void* userdata, woort_Opcode_Stack dst, woort_BoxValueType type, woort_Opcode_Stack src)
-{ CTX->callback("CHECKDYN    T%u, [SB %+d] -> [SB %+d]\n", type, src, dst); CTX->printed = 1; }
-
-static void _dis_PUSHBOXDYN(void* userdata, woort_BoxValueType type, woort_Opcode_Stack src)
-{ CTX->callback("PUSHBOXDYN  T%u, [SB %+d]\n", type, src); CTX->printed = 1; }
-
-static void _dis_ADDI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("ADDI        [SB %+d] + [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_SUBI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("SUBI        [SB %+d] - [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_MULI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("MULI        [SB %+d] * [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_DIVI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("DIVI        [SB %+d] / [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_MODI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("MODI        [SB %+d] %% [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_NEGI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("NEGI        -[SB %+d] -> [SB %+d]\n", src, dst); CTX->printed = 1; }
-
-static void _dis_LTI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("LTI         [SB %+d] < [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_GTI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("GTI         [SB %+d] > [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_LEI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("LEI         [SB %+d] <= [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_GEI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("GEI         [SB %+d] >= [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_EQI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("EQI         [SB %+d] == [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_NEI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("NEI         [SB %+d] != [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_ADDR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("ADDR        [SB %+d] + [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_SUBR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("SUBR        [SB %+d] - [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_MULR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("MULR        [SB %+d] * [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_DIVR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("DIVR        [SB %+d] / [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_MODR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("MODR        [SB %+d] %% [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_NEGR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("NEGR        -[SB %+d] -> [SB %+d]\n", src, dst); CTX->printed = 1; }
-
-static void _dis_LTR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("LTR         [SB %+d] < [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_GTR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("GTR         [SB %+d] > [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_LER(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("LER         [SB %+d] <= [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_GER(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("GER         [SB %+d] >= [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_EQR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("EQR         [SB %+d] == [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_NER(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("NER         [SB %+d] != [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_ADDS(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("ADDS        [SB %+d] + [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_LTS(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("LTS         [SB %+d] < [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_GTS(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("GTS         [SB %+d] > [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_LES(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("LES         [SB %+d] <= [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_GES(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("GES         [SB %+d] >= [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_EQS(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("EQS         [SB %+d] == [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_NES(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("NES         [SB %+d] != [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_LAND(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("LAND        [SB %+d] && [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_LOR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack a, woort_Opcode_Stack b)
-{ CTX->callback("LOR         [SB %+d] || [SB %+d] -> [SB %+d]\n", a, b, dst); CTX->printed = 1; }
-
-static void _dis_LNOT(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("LNOT        ![SB %+d] -> [SB %+d]\n", src, dst); CTX->printed = 1; }
-
-static void _dis_CADDI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CADDI       [SB %+d] += [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CSUBI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CSUBI       [SB %+d] -= [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CMULI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CMULI       [SB %+d] *= [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CDIVI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CDIVI       [SB %+d] /= [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CADDR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CADDR       [SB %+d] += [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CSUBR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CSUBR       [SB %+d] -= [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CMULR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CMULR       [SB %+d] *= [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CDIVR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CDIVR       [SB %+d] /= [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CADDS(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CADDS       [SB %+d] += [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CVADDS(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CVADDS      [SB %+d] = [SB %+d] + [SB %+d]\n", dst, src, dst); CTX->printed = 1; }
-
-static void _dis_CMODI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CMODI       [SB %+d] %%= [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CMODR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CMODR       [SB %+d] %%= [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CLAND(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CLAND       [SB %+d] &&= [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CLOR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("CLOR        [SB %+d] ||= [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_CLNOT(void* userdata, woort_Opcode_Stack dst)
-{ CTX->callback("CLNOT       ![SB %+d]\n", dst); CTX->printed = 1; }
-
-static void _dis_MKPVALUE(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack src)
-{ CTX->callback("MKPVALUE    *[SB %+d] = [SB %+d]\n", dst, src); CTX->printed = 1; }
-
-static void _dis_LDIDVEC(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack vec, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDVEC    [SB %+d].[SB %+d] -> [SB %+d]\n", vec, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDVECX(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack vec, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDVECX   [SB %+d].[SB %+d] -> [SB %+d]\n", vec, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDSTRUCT(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
-{ CTX->callback("LDIDSTRUCT  [SB %+d].%u -> [SB %+d]\n", obj, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDSTRING(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack str, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDSTRING  [[SB %+d].[SB %+d]] -> [SB %+d]\n", str, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDSTBOXI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
-{ CTX->callback("LDIDSTBOXI [SB %+d].%u -> [SB %+d]\n", obj, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDSTBOXR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
-{ CTX->callback("LDIDSTBOXR [SB %+d].%u -> [SB %+d]\n", obj, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDSTBOXB(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count idx, woort_Opcode_Stack obj)
-{ CTX->callback("LDIDSTBOXB [SB %+d].%u -> [SB %+d]\n", obj, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDDICTI(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDDICTI  [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDDICTR(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDDICTR  [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDDICTB(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDDICTB  [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDDICTX(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDDICTX  [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDDICTIX(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDDICTIX [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDDICTRX(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDDICTRX [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDDICTBX(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDDICTBX [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst); CTX->printed = 1; }
-
-static void _dis_LDIDDICTXX(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Stack map, woort_Opcode_Stack idx)
-{ CTX->callback("LDIDDICTXX [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst); CTX->printed = 1; }
-
-static void _dis_STIDVECI(void* userdata, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
-{ CTX->callback("STIDVECI   [SB %+d].[SB %+d] = [SB %+d]\n", vec, idx, src); CTX->printed = 1; }
-
-static void _dis_STIDVECR(void* userdata, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
-{ CTX->callback("STIDVECR   [SB %+d].[SB %+d] = [SB %+d]\n", vec, idx, src); CTX->printed = 1; }
-
-static void _dis_STIDVECB(void* userdata, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
-{ CTX->callback("STIDVECB   [SB %+d].[SB %+d] = [SB %+d]\n", vec, idx, src); CTX->printed = 1; }
-
-static void _dis_STIDVECX(void* userdata, woort_Opcode_Stack vec, woort_Opcode_Stack idx, woort_Opcode_Stack src)
-{ CTX->callback("STIDVECX   [SB %+d].[SB %+d] = [SB %+d]\n", vec, idx, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTII(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTII [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTIR(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTIR [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTIB(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTIB [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTIX(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTIX [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTRI(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTRI [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTRR(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTRR [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTRB(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTRB [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTRX(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTRX [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTBI(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTBI [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTBR(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTBR [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTBB(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTBB [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTBX(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTBX [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTXI(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTXI [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTXR(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTXR [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTXB(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTXB [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDDICTXX(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDDICTXX [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPII(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPII  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPIR(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPIR  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPIB(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPIB  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPIX(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPIX  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPRI(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPRI  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPRR(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPRR  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPRB(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPRB  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPRX(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPRX  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPBI(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPBI  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPBR(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPBR  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPBB(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPBB  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPBX(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPBX  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPXI(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPXI  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPXR(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPXR  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPXB(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPXB  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDMAPXX(void* userdata, woort_Opcode_Stack map, woort_Opcode_Stack key, woort_Opcode_Stack src)
-{ CTX->callback("STIDMAPXX  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src); CTX->printed = 1; }
-
-static void _dis_STIDSTRUCT(void* userdata, woort_Opcode_Stack obj, woort_Opcode_Count idx, woort_Opcode_Stack src)
-{ CTX->callback("STIDSTRUCT  [SB %+d].%u = [SB %+d]\n", obj, idx, src); CTX->printed = 1; }
-
-static void _dis_UNPACKVEC(void* userdata, woort_Opcode_Count n, woort_Opcode_Stack vec)
-{ CTX->callback("UNPACKVEC   %u in [SB %+d]\n", n, vec); CTX->printed = 1; }
-
-static void _dis_UNPACKVECX(void* userdata, woort_Opcode_Count n, woort_Opcode_Stack vec)
-{ CTX->callback("UNPACKVECX  %u in [SB %+d]\n", n, vec); CTX->printed = 1; }
-
-static void _dis_UNPACKVECALL(void* userdata, woort_Opcode_Stack count_dst, woort_Opcode_Count n, woort_Opcode_Stack vec)
-{ CTX->callback("UNPACKVECALL %u in [SB %+d] -> [SB %+d]\n", n, vec, count_dst); CTX->printed = 1; }
-
-static void _dis_UNPACKVECXALL(void* userdata, woort_Opcode_Stack count_dst, woort_Opcode_Count n, woort_Opcode_Stack vec)
-{ CTX->callback("UNPACKVECXALL %u in [SB %+d] -> [SB %+d]\n", n, vec, count_dst); CTX->printed = 1; }
-
-static void _dis_PUSHIDSTRUCT(void* userdata, woort_Opcode_Count idx, woort_Opcode_Stack obj)
-{ CTX->callback("PUSHIDSTRUCT [SB %+d].%u\n", obj, idx); CTX->printed = 1; }
-
-static void _dis_PUSHIDSTBOXI(void* userdata, woort_Opcode_Count idx, woort_Opcode_Stack obj)
-{ CTX->callback("PUSHIDSTBOXI [SB %+d].%u\n", obj, idx); CTX->printed = 1; }
-
-static void _dis_PUSHIDSTBOXR(void* userdata, woort_Opcode_Count idx, woort_Opcode_Stack obj)
-{ CTX->callback("PUSHIDSTBOXR [SB %+d].%u\n", obj, idx); CTX->printed = 1; }
-
-static void _dis_PUSHIDSTBOXB(void* userdata, woort_Opcode_Count idx, woort_Opcode_Stack obj)
-{ CTX->callback("PUSHIDSTBOXB [SB %+d].%u\n", obj, idx); CTX->printed = 1; }
-
-static void _dis_PACKARG(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Count skip)
-{ CTX->callback("PACKARG     %u -> [SB %+d]\n", skip, dst); CTX->printed = 1; }
-
-static void _dis_ASTORE(void* userdata, woort_Opcode_Global storage, woort_Opcode_Stack src)
-{ CTX->callback("ASTORE      G[%u] = [SB %+d]\n", storage, src); CTX->printed = 1; }
-
-static void _dis_ALOAD(void* userdata, woort_Opcode_Stack dst, woort_Opcode_Global storage)
-{ CTX->callback("ALOAD       [SB %+d] = G[%u]\n", dst, storage); CTX->printed = 1; }
-
-static void _dis_CAS(void* userdata, woort_Opcode_Global storage, woort_Opcode_Stack desired, woort_Opcode_Stack expected)
-{ CTX->callback("CAS         DESIRED=[SB %+d] EXPECTED=[SB %+d], G[%u]\n", desired, expected, storage); CTX->printed = 1; }
-
-static void _dis_JIFINITED(void* userdata, woort_Opcode_Global flag, woort_Opcode_CodeAbs target)
-{ CTX->callback("JIFINITED   %u, IF ALOAD G[%u] != 0\n", target, flag); CTX->printed = 1; }
-
-static void _dis_PANICS(void* userdata, woort_Opcode_Stack src)
-{ CTX->callback("PANICS      [SB %+d]\n", src); CTX->printed = 1; }
-
-static void _dis_PANICC(void* userdata, woort_Opcode_Global src)
-{ CTX->callback("PANICC      G[%u]\n", src); CTX->printed = 1; }
-
-static void _dis_CHKDIVIL(void* userdata, woort_Opcode_Stack src)
-{ CTX->callback("CHKDIVIL    [SB %+d]\n", src); CTX->printed = 1; }
-
-static void _dis_CHKDIVIR(void* userdata, woort_Opcode_Stack src)
-{ CTX->callback("CHKDIVIR    [SB %+d]\n", src); CTX->printed = 1; }
-
-static void _dis_CHKDIVIRZ(void* userdata, woort_Opcode_Stack src)
-{ CTX->callback("CHKDIVIRZ   [SB %+d]\n", src); CTX->printed = 1; }
-
-static void _dis_CHKDIVILR(void* userdata, woort_Opcode_Stack divisor, woort_Opcode_Stack dividend)
-{ CTX->callback("CHKDIVILR   [SB %+d], [SB %+d]\n", divisor, dividend); CTX->printed = 1; }
-
-static void _dis_DEBUGTRAP(void* userdata)
-{ CTX->callback("DEBUGTRAP\n"); CTX->printed = 1; }
+#define CTX ((struct _woort_DisassemblyCtx_t*)userdata)
+
+static void _dis_nop(void* userdata)
+{
+    CTX->m_callback("NOP\n");
+    CTX->m_printed = 1;
+}
+
+static void _dis_load(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    CTX->m_callback("LOAD        [SB %+d] = G[%u]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_store(void* userdata, woort_OpcodeGlobal_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STORE       G[%u] = [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_loadpvalue(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("LOADPVALUE  [SB %+d] = *[SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_storepvalue(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STOREPVALUE *[SB %+d] = [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mov(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("MOV         [SB %+d] = [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_pushrchk(void* userdata, woort_OpcodeCount_t n)
+{
+    CTX->m_callback("PUSHRCHK    %u\n", n);
+    CTX->m_printed = 1;
+}
+
+static void _dis_pushschk(void* userdata, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("PUSHSCHK    [SB %+d]\n", src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_pushcchk(void* userdata, woort_OpcodeGlobal_t src)
+{
+    CTX->m_callback("PUSHCCHK    G[%u]\n", src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_popr(void* userdata, woort_OpcodeCount_t n)
+{
+    CTX->m_callback("POPR        %u\n", n);
+    CTX->m_printed = 1;
+}
+
+static void _dis_pops(void* userdata, woort_OpcodeStack_t dst)
+{
+    CTX->m_callback("POPS        [SB %+d]\n", dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_popc(void* userdata, woort_OpcodeGlobal_t dst)
+{
+    CTX->m_callback("POPC        G[%u]\n", dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_itor(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("ITOR        [SB %+d] -> [SB %+d]\n", src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_itos(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("ITOS        [SB %+d] -> [SB %+d]\n", src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_rtoi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("RTOI        [SB %+d] -> [SB %+d]\n", src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_rtos(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("RTOS        [SB %+d] -> [SB %+d]\n", src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_caststo(
+    void* userdata, woort_OpcodeStack_t dst, woort_BoxValueType target, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CASTSTO     T%u, [SB %+d] -> [SB %+d]\n", target, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_castsfrom(
+    void* userdata, woort_OpcodeStack_t dst, woort_BoxValueType srctype, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CASTSFROM   T%u, [SB %+d] -> [SB %+d]\n", srctype, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_castdyn(
+    void* userdata, woort_OpcodeStack_t dst, woort_BoxValueType target, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CASTDYN     T%u, [SB %+d] -> [SB %+d]\n", target, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_assertdyn(void* userdata, woort_BoxValueType target, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("ASSERTDYN   T%u, [SB %+d]\n", target, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_callnwo(void* userdata, woort_OpcodeGlobal_t func)
+{
+    CTX->m_callback("CALLNWO     G[%u]\n", func);
+    CTX->m_printed = 1;
+}
+
+static void _dis_callnfp(void* userdata, woort_OpcodeGlobal_t func)
+{
+    CTX->m_callback("CALLNFP     G[%u]\n", func);
+    CTX->m_printed = 1;
+}
+
+static void _dis_callnjit(void* userdata, woort_OpcodeGlobal_t func)
+{
+    CTX->m_callback("CALLNJIT    JIT[%u]\n", func);
+    CTX->m_printed = 1;
+}
+
+static void _dis_calls(void* userdata, woort_OpcodeStack_t func)
+{
+    CTX->m_callback("CALLS       [SB %+d]\n", func);
+    CTX->m_printed = 1;
+}
+
+static void _dis_callc(void* userdata, woort_OpcodeGlobal_t func)
+{
+    CTX->m_callback("CALLC       G[%u]\n", func);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ret(void* userdata)
+{
+    CTX->m_callback("RET\n");
+    CTX->m_printed = 1;
+}
+
+static void _dis_retvs(void* userdata, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("RETVS       [SB %+d]\n", src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_retvc(void* userdata, woort_OpcodeGlobal_t src)
+{
+    CTX->m_callback("RETVC       G[%u]\n", src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_poprs(void* userdata, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("POPRS       [SB %+d]\n", src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_result(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t n)
+{
+    CTX->m_callback("RESULT      [SB %+d], POP %u\n", dst, n);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jfwd(void* userdata, woort_OpcodeCodeAbs_t target)
+{
+    CTX->m_callback("JFWD        %u\n", target);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jbck(void* userdata, woort_OpcodeCodeAbs_t target)
+{
+    CTX->m_callback("JBCK        %u\n", target);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jfwdnz(void* userdata, woort_OpcodeStack_t cond, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JFWDNZ      +%u IF [SB %+d] != 0\n", off, cond);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jfwdz(void* userdata, woort_OpcodeStack_t cond, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JFWDZ       +%u IF [SB %+d] == 0\n", off, cond);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jfwdeq(void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JFWDEQ      +%u IF [SB %+d] == [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jfwdneq(
+    void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JFWDNEQ     +%u IF [SB %+d] != [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jbcknz(void* userdata, woort_OpcodeStack_t cond, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JBCKNZ      -%u IF [SB %+d] != 0\n", off, cond);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jbckz(void* userdata, woort_OpcodeStack_t cond, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JBCKZ       -%u IF [SB %+d] == 0\n", off, cond);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jbckeq(void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JBCKEQ      -%u IF [SB %+d] == [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jbckneq(
+    void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JBCKNEQ     -%u IF [SB %+d] != [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jfwdlt(void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JFWDLT      +%u IF [SB %+d] < [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jfwdgt(void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JFWDGT      +%u IF [SB %+d] > [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jfwdel(void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JFWDEL      +%u IF [SB %+d] <= [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jfwdeg(void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JFWDEG      +%u IF [SB %+d] >= [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jbcklt(void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JBCKLT      -%u IF [SB %+d] < [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jbckgt(void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JBCKGT      -%u IF [SB %+d] > [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jbckel(void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JBCKEL      -%u IF [SB %+d] <= [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jbckeg(void* userdata, woort_OpcodeStack_t a, woort_OpcodeStack_t b, woort_OpcodeCodeDiff_t off)
+{
+    CTX->m_callback("JBCKEG      -%u IF [SB %+d] >= [SB %+d]\n", off, a, b);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mkvec(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t n)
+{
+    CTX->m_callback("MKVEC       %u -> [SB %+d]\n", n, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mkmap(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t n)
+{
+    CTX->m_callback("MKMAP       %u -> [SB %+d]\n", n, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mkstruct(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t n)
+{
+    CTX->m_callback("MKSTRUCT    %u -> [SB %+d]\n", n, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mkunion(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("MKUNION     %u, [SB %+d] -> [SB %+d]\n", idx, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mkclosure(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t n, woort_OpcodeGlobal_t tmpl)
+{
+    CTX->m_callback("MKCLOSURE   %u -> [SB %+d], G[%u]\n", n, dst, tmpl);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mkvecnp(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t n)
+{
+    CTX->m_callback("MKVECNP     %u -> [SB %+d]\n", n, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mkmapnp(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t n)
+{
+    CTX->m_callback("MKMAPNP     %u -> [SB %+d]\n", n, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mkstructnp(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t n)
+{
+    CTX->m_callback("MKSTRUCTNP  %u -> [SB %+d]\n", n, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mkclosurenp(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t n, woort_OpcodeGlobal_t tmpl)
+{
+    CTX->m_callback("MKCLOSURENP %u -> [SB %+d], G[%u]\n", n, dst, tmpl);
+    CTX->m_printed = 1;
+}
+
+static void _dis_boxdyn(
+    void* userdata, woort_OpcodeStack_t dst, woort_BoxValueType type, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("BOXDYN      T%u, [SB %+d] -> [SB %+d]\n", type, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_unboxdyn(
+    void* userdata, woort_OpcodeStack_t dst, woort_BoxValueType type, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("UNBOXDYN    T%u, [SB %+d] -> [SB %+d]\n", type, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_checkdyn(
+    void* userdata, woort_OpcodeStack_t dst, woort_BoxValueType type, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CHECKDYN    T%u, [SB %+d] -> [SB %+d]\n", type, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_pushboxdyn(void* userdata, woort_BoxValueType type, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("PUSHBOXDYN  T%u, [SB %+d]\n", type, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_addi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("ADDI        [SB %+d] + [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_subi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("SUBI        [SB %+d] - [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_muli(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("MULI        [SB %+d] * [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_divi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("DIVI        [SB %+d] / [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_modi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("MODI        [SB %+d] %% [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_negi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("NEGI        -[SB %+d] -> [SB %+d]\n", src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_lti(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("LTI         [SB %+d] < [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_gti(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("GTI         [SB %+d] > [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_lei(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("LEI         [SB %+d] <= [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_gei(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("GEI         [SB %+d] >= [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_eqi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("EQI         [SB %+d] == [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_nei(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("NEI         [SB %+d] != [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_addr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("ADDR        [SB %+d] + [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_subr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("SUBR        [SB %+d] - [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mulr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("MULR        [SB %+d] * [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_divr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("DIVR        [SB %+d] / [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_modr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("MODR        [SB %+d] %% [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_negr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("NEGR        -[SB %+d] -> [SB %+d]\n", src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ltr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("LTR         [SB %+d] < [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_gtr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("GTR         [SB %+d] > [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ler(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("LER         [SB %+d] <= [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ger(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("GER         [SB %+d] >= [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_eqr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("EQR         [SB %+d] == [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ner(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("NER         [SB %+d] != [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_adds(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("ADDS        [SB %+d] + [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_lts(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("LTS         [SB %+d] < [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_gts(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("GTS         [SB %+d] > [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_les(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("LES         [SB %+d] <= [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ges(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("GES         [SB %+d] >= [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_eqs(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("EQS         [SB %+d] == [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_nes(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("NES         [SB %+d] != [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_land(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("LAND        [SB %+d] && [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_lor(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("LOR         [SB %+d] || [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_lnot(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("LNOT        ![SB %+d] -> [SB %+d]\n", src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_caddi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CADDI       [SB %+d] += [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_csubi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CSUBI       [SB %+d] -= [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_cmuli(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CMULI       [SB %+d] *= [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_cdivi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CDIVI       [SB %+d] /= [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_caddr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CADDR       [SB %+d] += [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_csubr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CSUBR       [SB %+d] -= [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_cmulr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CMULR       [SB %+d] *= [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_cdivr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CDIVR       [SB %+d] /= [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_cadds(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CADDS       [SB %+d] += [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_cvadds(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CVADDS      [SB %+d] = [SB %+d] + [SB %+d]\n", dst, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_cmodi(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CMODI       [SB %+d] %%= [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_cmodr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CMODR       [SB %+d] %%= [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_cland(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CLAND       [SB %+d] &&= [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_clor(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CLOR        [SB %+d] ||= [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_clnot(void* userdata, woort_OpcodeStack_t dst)
+{
+    CTX->m_callback("CLNOT       ![SB %+d]\n", dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mkpvalue(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("MKPVALUE    *[SB %+d] = [SB %+d]\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidvec(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t vec, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDVEC    [SB %+d].[SB %+d] -> [SB %+d]\n", vec, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidvecx(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t vec, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDVECX   [SB %+d].[SB %+d] -> [SB %+d]\n", vec, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidstruct(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj)
+{
+    CTX->m_callback("LDIDSTRUCT  [SB %+d].%u -> [SB %+d]\n", obj, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidstring(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t str, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDSTRING  [[SB %+d].[SB %+d]] -> [SB %+d]\n", str, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidstboxi(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj)
+{
+    CTX->m_callback("LDIDSTBOXI [SB %+d].%u -> [SB %+d]\n", obj, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidstboxr(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj)
+{
+    CTX->m_callback("LDIDSTBOXR [SB %+d].%u -> [SB %+d]\n", obj, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidstboxb(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj)
+{
+    CTX->m_callback("LDIDSTBOXB [SB %+d].%u -> [SB %+d]\n", obj, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldiddicti(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t map, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDDICTI  [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldiddictr(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t map, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDDICTR  [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldiddictb(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t map, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDDICTB  [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldiddictx(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t map, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDDICTX  [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldiddictix(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t map, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDDICTIX [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldiddictrx(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t map, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDDICTRX [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldiddictbx(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t map, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDDICTBX [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldiddictxx(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t map, woort_OpcodeStack_t idx)
+{
+    CTX->m_callback("LDIDDICTXX [SB %+d].[SB %+d] -> [SB %+d]\n", map, idx, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidveci(
+    void* userdata, woort_OpcodeStack_t vec, woort_OpcodeStack_t idx, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDVECI   [SB %+d].[SB %+d] = [SB %+d]\n", vec, idx, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidvecr(
+    void* userdata, woort_OpcodeStack_t vec, woort_OpcodeStack_t idx, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDVECR   [SB %+d].[SB %+d] = [SB %+d]\n", vec, idx, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidvecb(
+    void* userdata, woort_OpcodeStack_t vec, woort_OpcodeStack_t idx, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDVECB   [SB %+d].[SB %+d] = [SB %+d]\n", vec, idx, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidvecx(
+    void* userdata, woort_OpcodeStack_t vec, woort_OpcodeStack_t idx, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDVECX   [SB %+d].[SB %+d] = [SB %+d]\n", vec, idx, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictii(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTII [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictir(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTIR [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictib(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTIB [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictix(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTIX [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictri(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTRI [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictrr(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTRR [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictrb(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTRB [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictrx(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTRX [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictbi(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTBI [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictbr(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTBR [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictbb(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTBB [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictbx(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTBX [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictxi(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTXI [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictxr(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTXR [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictxb(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTXB [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stiddictxx(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDDICTXX [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapii(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPII  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapir(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPIR  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapib(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPIB  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapix(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPIX  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapri(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPRI  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmaprr(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPRR  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmaprb(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPRB  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmaprx(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPRX  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapbi(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPBI  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapbr(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPBR  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapbb(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPBB  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapbx(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPBX  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapxi(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPXI  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapxr(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPXR  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapxb(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPXB  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidmapxx(
+    void* userdata, woort_OpcodeStack_t map, woort_OpcodeStack_t key, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDMAPXX  [SB %+d].[SB %+d] = [SB %+d]\n", map, key, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_stidstruct(
+    void* userdata, woort_OpcodeStack_t obj, woort_OpcodeCount_t idx, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STIDSTRUCT  [SB %+d].%u = [SB %+d]\n", obj, idx, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_unpackvec(void* userdata, woort_OpcodeCount_t n, woort_OpcodeStack_t vec)
+{
+    CTX->m_callback("UNPACKVEC   %u in [SB %+d]\n", n, vec);
+    CTX->m_printed = 1;
+}
+
+static void _dis_unpackvecx(void* userdata, woort_OpcodeCount_t n, woort_OpcodeStack_t vec)
+{
+    CTX->m_callback("UNPACKVECX  %u in [SB %+d]\n", n, vec);
+    CTX->m_printed = 1;
+}
+
+static void _dis_unpackvecall(
+    void* userdata, woort_OpcodeStack_t count_dst, woort_OpcodeCount_t n, woort_OpcodeStack_t vec)
+{
+    CTX->m_callback("UNPACKVECALL %u in [SB %+d] -> [SB %+d]\n", n, vec, count_dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_unpackvecxall(
+    void* userdata, woort_OpcodeStack_t count_dst, woort_OpcodeCount_t n, woort_OpcodeStack_t vec)
+{
+    CTX->m_callback("UNPACKVECXALL %u in [SB %+d] -> [SB %+d]\n", n, vec, count_dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_pushidstruct(void* userdata, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj)
+{
+    CTX->m_callback("PUSHIDSTRUCT [SB %+d].%u\n", obj, idx);
+    CTX->m_printed = 1;
+}
+
+static void _dis_pushidstboxi(void* userdata, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj)
+{
+    CTX->m_callback("PUSHIDSTBOXI [SB %+d].%u\n", obj, idx);
+    CTX->m_printed = 1;
+}
+
+static void _dis_pushidstboxr(void* userdata, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj)
+{
+    CTX->m_callback("PUSHIDSTBOXR [SB %+d].%u\n", obj, idx);
+    CTX->m_printed = 1;
+}
+
+static void _dis_pushidstboxb(void* userdata, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj)
+{
+    CTX->m_callback("PUSHIDSTBOXB [SB %+d].%u\n", obj, idx);
+    CTX->m_printed = 1;
+}
+
+static void _dis_packarg(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t skip)
+{
+    CTX->m_callback("PACKARG     %u -> [SB %+d]\n", skip, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_astore(void* userdata, woort_OpcodeGlobal_t storage, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("ASTORE      G[%u] = [SB %+d]\n", storage, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_aload(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t storage)
+{
+    CTX->m_callback("ALOAD       [SB %+d] = G[%u]\n", dst, storage);
+    CTX->m_printed = 1;
+}
+
+static void _dis_cas(
+    void* userdata, woort_OpcodeGlobal_t storage, woort_OpcodeStack_t desired, woort_OpcodeStack_t expected)
+{
+    CTX->m_callback("CAS         DESIRED=[SB %+d] EXPECTED=[SB %+d], G[%u]\n", desired, expected, storage);
+    CTX->m_printed = 1;
+}
+
+static void _dis_jifinited(void* userdata, woort_OpcodeGlobal_t flag, woort_OpcodeCodeAbs_t target)
+{
+    CTX->m_callback("JIFINITED   %u, IF ALOAD G[%u] != 0\n", target, flag);
+    CTX->m_printed = 1;
+}
+
+static void _dis_panics(void* userdata, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("PANICS      [SB %+d]\n", src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_panicc(void* userdata, woort_OpcodeGlobal_t src)
+{
+    CTX->m_callback("PANICC      G[%u]\n", src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_chkdivil(void* userdata, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CHKDIVIL    [SB %+d]\n", src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_chkdivir(void* userdata, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CHKDIVIR    [SB %+d]\n", src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_chkdivirz(void* userdata, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("CHKDIVIRZ   [SB %+d]\n", src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_chkdivilr(void* userdata, woort_OpcodeStack_t divisor, woort_OpcodeStack_t dividend)
+{
+    CTX->m_callback("CHKDIVILR   [SB %+d], [SB %+d]\n", divisor, dividend);
+    CTX->m_printed = 1;
+}
+
+static void _dis_debugtrap(void* userdata)
+{
+    CTX->m_callback("DEBUGTRAP\n");
+    CTX->m_printed = 1;
+}
 
 #undef CTX
 
-static const woort_OpcodeDispatchers g_disasm_dispatchers = {
-    .m_NOP = _dis_NOP,
-    .m_LOAD = _dis_LOAD,
-    .m_STORE = _dis_STORE,
-    .m_LOADPVALUE = _dis_LOADPVALUE,
-    .m_STOREPVALUE = _dis_STOREPVALUE,
-    .m_MOV = _dis_MOV,
-    .m_PUSHRCHK = _dis_PUSHRCHK,
-    .m_PUSHSCHK = _dis_PUSHSCHK,
-    .m_PUSHCCHK = _dis_PUSHCCHK,
-    .m_POPR = _dis_POPR,
-    .m_POPS = _dis_POPS,
-    .m_POPC = _dis_POPC,
-    .m_ITOR = _dis_ITOR,
-    .m_ITOS = _dis_ITOS,
-    .m_RTOI = _dis_RTOI,
-    .m_RTOS = _dis_RTOS,
-    .m_CASTSTO = _dis_CASTSTO,
-    .m_CASTSFROM = _dis_CASTSFROM,
-    .m_CASTDYN = _dis_CASTDYN,
-    .m_ASSERTDYN = _dis_ASSERTDYN,
-    .m_CALLNWO = _dis_CALLNWO,
-    .m_CALLNFP = _dis_CALLNFP,
-    .m_CALLNJIT = _dis_CALLNJIT,
-    .m_CALLS = _dis_CALLS,
-    .m_CALLC = _dis_CALLC,
-    .m_RET = _dis_RET,
-    .m_RETVS = _dis_RETVS,
-    .m_RETVC = _dis_RETVC,
-    .m_POPRS = _dis_POPRS,
-    .m_RESULT = _dis_RESULT,
-    .m_JFWD = _dis_JFWD,
-    .m_JBCK = _dis_JBCK,
-    .m_JFWDNZ = _dis_JFWDNZ,
-    .m_JFWDZ = _dis_JFWDZ,
-    .m_JFWDEQ = _dis_JFWDEQ,
-    .m_JFWDNEQ = _dis_JFWDNEQ,
-    .m_JBCKNZ = _dis_JBCKNZ,
-    .m_JBCKZ = _dis_JBCKZ,
-    .m_JBCKEQ = _dis_JBCKEQ,
-    .m_JBCKNEQ = _dis_JBCKNEQ,
-    .m_JFWDLT = _dis_JFWDLT,
-    .m_JFWDGT = _dis_JFWDGT,
-    .m_JFWDEL = _dis_JFWDEL,
-    .m_JFWDEG = _dis_JFWDEG,
-    .m_JBCKLT = _dis_JBCKLT,
-    .m_JBCKGT = _dis_JBCKGT,
-    .m_JBCKEL = _dis_JBCKEL,
-    .m_JBCKEG = _dis_JBCKEG,
-    .m_MKVEC = _dis_MKVEC,
-    .m_MKMAP = _dis_MKMAP,
-    .m_MKSTRUCT = _dis_MKSTRUCT,
-    .m_MKUNION = _dis_MKUNION,
-    .m_MKCLOSURE = _dis_MKCLOSURE,
-    .m_MKVECNP = _dis_MKVECNP,
-    .m_MKMAPNP = _dis_MKMAPNP,
-    .m_MKSTRUCTNP = _dis_MKSTRUCTNP,
-    .m_MKCLOSURENP = _dis_MKCLOSURENP,
-    .m_BOXDYN = _dis_BOXDYN,
-    .m_UNBOXDYN = _dis_UNBOXDYN,
-    .m_CHECKDYN = _dis_CHECKDYN,
-    .m_PUSHBOXDYN = _dis_PUSHBOXDYN,
-    .m_ADDI = _dis_ADDI,
-    .m_SUBI = _dis_SUBI,
-    .m_MULI = _dis_MULI,
-    .m_DIVI = _dis_DIVI,
-    .m_MODI = _dis_MODI,
-    .m_NEGI = _dis_NEGI,
-    .m_LTI = _dis_LTI,
-    .m_GTI = _dis_GTI,
-    .m_LEI = _dis_LEI,
-    .m_GEI = _dis_GEI,
-    .m_EQI = _dis_EQI,
-    .m_NEI = _dis_NEI,
-    .m_ADDR = _dis_ADDR,
-    .m_SUBR = _dis_SUBR,
-    .m_MULR = _dis_MULR,
-    .m_DIVR = _dis_DIVR,
-    .m_MODR = _dis_MODR,
-    .m_NEGR = _dis_NEGR,
-    .m_LTR = _dis_LTR,
-    .m_GTR = _dis_GTR,
-    .m_LER = _dis_LER,
-    .m_GER = _dis_GER,
-    .m_EQR = _dis_EQR,
-    .m_NER = _dis_NER,
-    .m_ADDS = _dis_ADDS,
-    .m_LTS = _dis_LTS,
-    .m_GTS = _dis_GTS,
-    .m_LES = _dis_LES,
-    .m_GES = _dis_GES,
-    .m_EQS = _dis_EQS,
-    .m_NES = _dis_NES,
-    .m_LAND = _dis_LAND,
-    .m_LOR = _dis_LOR,
-    .m_LNOT = _dis_LNOT,
-    .m_CADDI = _dis_CADDI,
-    .m_CSUBI = _dis_CSUBI,
-    .m_CMULI = _dis_CMULI,
-    .m_CDIVI = _dis_CDIVI,
-    .m_CADDR = _dis_CADDR,
-    .m_CSUBR = _dis_CSUBR,
-    .m_CMULR = _dis_CMULR,
-    .m_CDIVR = _dis_CDIVR,
-    .m_CADDS = _dis_CADDS,
-    .m_CVADDS = _dis_CVADDS,
-    .m_CMODI = _dis_CMODI,
-    .m_CMODR = _dis_CMODR,
-    .m_CLAND = _dis_CLAND,
-    .m_CLOR = _dis_CLOR,
-    .m_CLNOT = _dis_CLNOT,
-    .m_MKPVALUE = _dis_MKPVALUE,
-    .m_LDIDVEC = _dis_LDIDVEC,
-    .m_LDIDVECX = _dis_LDIDVECX,
-    .m_LDIDSTRUCT = _dis_LDIDSTRUCT,
-    .m_LDIDSTRING = _dis_LDIDSTRING,
-    .m_LDIDSTBOXI = _dis_LDIDSTBOXI,
-    .m_LDIDSTBOXR = _dis_LDIDSTBOXR,
-    .m_LDIDSTBOXB = _dis_LDIDSTBOXB,
-    .m_LDIDDICTI = _dis_LDIDDICTI,
-    .m_LDIDDICTR = _dis_LDIDDICTR,
-    .m_LDIDDICTB = _dis_LDIDDICTB,
-    .m_LDIDDICTX = _dis_LDIDDICTX,
-    .m_LDIDDICTIX = _dis_LDIDDICTIX,
-    .m_LDIDDICTRX = _dis_LDIDDICTRX,
-    .m_LDIDDICTBX = _dis_LDIDDICTBX,
-    .m_LDIDDICTXX = _dis_LDIDDICTXX,
-    .m_STIDVECI = _dis_STIDVECI,
-    .m_STIDVECR = _dis_STIDVECR,
-    .m_STIDVECB = _dis_STIDVECB,
-    .m_STIDVECX = _dis_STIDVECX,
-    .m_STIDDICTII = _dis_STIDDICTII,
-    .m_STIDDICTIR = _dis_STIDDICTIR,
-    .m_STIDDICTIB = _dis_STIDDICTIB,
-    .m_STIDDICTIX = _dis_STIDDICTIX,
-    .m_STIDDICTRI = _dis_STIDDICTRI,
-    .m_STIDDICTRR = _dis_STIDDICTRR,
-    .m_STIDDICTRB = _dis_STIDDICTRB,
-    .m_STIDDICTRX = _dis_STIDDICTRX,
-    .m_STIDDICTBI = _dis_STIDDICTBI,
-    .m_STIDDICTBR = _dis_STIDDICTBR,
-    .m_STIDDICTBB = _dis_STIDDICTBB,
-    .m_STIDDICTBX = _dis_STIDDICTBX,
-    .m_STIDDICTXI = _dis_STIDDICTXI,
-    .m_STIDDICTXR = _dis_STIDDICTXR,
-    .m_STIDDICTXB = _dis_STIDDICTXB,
-    .m_STIDDICTXX = _dis_STIDDICTXX,
-    .m_STIDMAPII = _dis_STIDMAPII,
-    .m_STIDMAPIR = _dis_STIDMAPIR,
-    .m_STIDMAPIB = _dis_STIDMAPIB,
-    .m_STIDMAPIX = _dis_STIDMAPIX,
-    .m_STIDMAPRI = _dis_STIDMAPRI,
-    .m_STIDMAPRR = _dis_STIDMAPRR,
-    .m_STIDMAPRB = _dis_STIDMAPRB,
-    .m_STIDMAPRX = _dis_STIDMAPRX,
-    .m_STIDMAPBI = _dis_STIDMAPBI,
-    .m_STIDMAPBR = _dis_STIDMAPBR,
-    .m_STIDMAPBB = _dis_STIDMAPBB,
-    .m_STIDMAPBX = _dis_STIDMAPBX,
-    .m_STIDMAPXI = _dis_STIDMAPXI,
-    .m_STIDMAPXR = _dis_STIDMAPXR,
-    .m_STIDMAPXB = _dis_STIDMAPXB,
-    .m_STIDMAPXX = _dis_STIDMAPXX,
-    .m_STIDSTRUCT = _dis_STIDSTRUCT,
-    .m_UNPACKVEC = _dis_UNPACKVEC,
-    .m_UNPACKVECX = _dis_UNPACKVECX,
-    .m_UNPACKVECALL = _dis_UNPACKVECALL,
-    .m_UNPACKVECXALL = _dis_UNPACKVECXALL,
-    .m_PUSHIDSTRUCT = _dis_PUSHIDSTRUCT,
-    .m_PUSHIDSTBOXI = _dis_PUSHIDSTBOXI,
-    .m_PUSHIDSTBOXR = _dis_PUSHIDSTBOXR,
-    .m_PUSHIDSTBOXB = _dis_PUSHIDSTBOXB,
-    .m_PACKARG = _dis_PACKARG,
-    .m_ASTORE = _dis_ASTORE,
-    .m_ALOAD = _dis_ALOAD,
-    .m_CAS = _dis_CAS,
-    .m_JIFINITED = _dis_JIFINITED,
-    .m_DEBUGTRAP = _dis_DEBUGTRAP,
-    .m_PANICS = _dis_PANICS,
-    .m_PANICC = _dis_PANICC,
-    .m_CHKDIVIL = _dis_CHKDIVIL,
-    .m_CHKDIVIR = _dis_CHKDIVIR,
-    .m_CHKDIVIRZ = _dis_CHKDIVIRZ,
-    .m_CHKDIVILR = _dis_CHKDIVILR,
+static const woort_OpcodeDispatchers_t WOORT_DISASM_DISPATCHERS = {
+    .m_NOP = _dis_nop,
+    .m_LOAD = _dis_load,
+    .m_STORE = _dis_store,
+    .m_LOADPVALUE = _dis_loadpvalue,
+    .m_STOREPVALUE = _dis_storepvalue,
+    .m_MOV = _dis_mov,
+    .m_PUSHRCHK = _dis_pushrchk,
+    .m_PUSHSCHK = _dis_pushschk,
+    .m_PUSHCCHK = _dis_pushcchk,
+    .m_POPR = _dis_popr,
+    .m_POPS = _dis_pops,
+    .m_POPC = _dis_popc,
+    .m_ITOR = _dis_itor,
+    .m_ITOS = _dis_itos,
+    .m_RTOI = _dis_rtoi,
+    .m_RTOS = _dis_rtos,
+    .m_CASTSTO = _dis_caststo,
+    .m_CASTSFROM = _dis_castsfrom,
+    .m_CASTDYN = _dis_castdyn,
+    .m_ASSERTDYN = _dis_assertdyn,
+    .m_CALLNWO = _dis_callnwo,
+    .m_CALLNFP = _dis_callnfp,
+    .m_CALLNJIT = _dis_callnjit,
+    .m_CALLS = _dis_calls,
+    .m_CALLC = _dis_callc,
+    .m_RET = _dis_ret,
+    .m_RETVS = _dis_retvs,
+    .m_RETVC = _dis_retvc,
+    .m_POPRS = _dis_poprs,
+    .m_RESULT = _dis_result,
+    .m_JFWD = _dis_jfwd,
+    .m_JBCK = _dis_jbck,
+    .m_JFWDNZ = _dis_jfwdnz,
+    .m_JFWDZ = _dis_jfwdz,
+    .m_JFWDEQ = _dis_jfwdeq,
+    .m_JFWDNEQ = _dis_jfwdneq,
+    .m_JBCKNZ = _dis_jbcknz,
+    .m_JBCKZ = _dis_jbckz,
+    .m_JBCKEQ = _dis_jbckeq,
+    .m_JBCKNEQ = _dis_jbckneq,
+    .m_JFWDLT = _dis_jfwdlt,
+    .m_JFWDGT = _dis_jfwdgt,
+    .m_JFWDEL = _dis_jfwdel,
+    .m_JFWDEG = _dis_jfwdeg,
+    .m_JBCKLT = _dis_jbcklt,
+    .m_JBCKGT = _dis_jbckgt,
+    .m_JBCKEL = _dis_jbckel,
+    .m_JBCKEG = _dis_jbckeg,
+    .m_MKVEC = _dis_mkvec,
+    .m_MKMAP = _dis_mkmap,
+    .m_MKSTRUCT = _dis_mkstruct,
+    .m_MKUNION = _dis_mkunion,
+    .m_MKCLOSURE = _dis_mkclosure,
+    .m_MKVECNP = _dis_mkvecnp,
+    .m_MKMAPNP = _dis_mkmapnp,
+    .m_MKSTRUCTNP = _dis_mkstructnp,
+    .m_MKCLOSURENP = _dis_mkclosurenp,
+    .m_BOXDYN = _dis_boxdyn,
+    .m_UNBOXDYN = _dis_unboxdyn,
+    .m_CHECKDYN = _dis_checkdyn,
+    .m_PUSHBOXDYN = _dis_pushboxdyn,
+    .m_ADDI = _dis_addi,
+    .m_SUBI = _dis_subi,
+    .m_MULI = _dis_muli,
+    .m_DIVI = _dis_divi,
+    .m_MODI = _dis_modi,
+    .m_NEGI = _dis_negi,
+    .m_LTI = _dis_lti,
+    .m_GTI = _dis_gti,
+    .m_LEI = _dis_lei,
+    .m_GEI = _dis_gei,
+    .m_EQI = _dis_eqi,
+    .m_NEI = _dis_nei,
+    .m_ADDR = _dis_addr,
+    .m_SUBR = _dis_subr,
+    .m_MULR = _dis_mulr,
+    .m_DIVR = _dis_divr,
+    .m_MODR = _dis_modr,
+    .m_NEGR = _dis_negr,
+    .m_LTR = _dis_ltr,
+    .m_GTR = _dis_gtr,
+    .m_LER = _dis_ler,
+    .m_GER = _dis_ger,
+    .m_EQR = _dis_eqr,
+    .m_NER = _dis_ner,
+    .m_ADDS = _dis_adds,
+    .m_LTS = _dis_lts,
+    .m_GTS = _dis_gts,
+    .m_LES = _dis_les,
+    .m_GES = _dis_ges,
+    .m_EQS = _dis_eqs,
+    .m_NES = _dis_nes,
+    .m_LAND = _dis_land,
+    .m_LOR = _dis_lor,
+    .m_LNOT = _dis_lnot,
+    .m_CADDI = _dis_caddi,
+    .m_CSUBI = _dis_csubi,
+    .m_CMULI = _dis_cmuli,
+    .m_CDIVI = _dis_cdivi,
+    .m_CADDR = _dis_caddr,
+    .m_CSUBR = _dis_csubr,
+    .m_CMULR = _dis_cmulr,
+    .m_CDIVR = _dis_cdivr,
+    .m_CADDS = _dis_cadds,
+    .m_CVADDS = _dis_cvadds,
+    .m_CMODI = _dis_cmodi,
+    .m_CMODR = _dis_cmodr,
+    .m_CLAND = _dis_cland,
+    .m_CLOR = _dis_clor,
+    .m_CLNOT = _dis_clnot,
+    .m_MKPVALUE = _dis_mkpvalue,
+    .m_LDIDVEC = _dis_ldidvec,
+    .m_LDIDVECX = _dis_ldidvecx,
+    .m_LDIDSTRUCT = _dis_ldidstruct,
+    .m_LDIDSTRING = _dis_ldidstring,
+    .m_LDIDSTBOXI = _dis_ldidstboxi,
+    .m_LDIDSTBOXR = _dis_ldidstboxr,
+    .m_LDIDSTBOXB = _dis_ldidstboxb,
+    .m_LDIDDICTI = _dis_ldiddicti,
+    .m_LDIDDICTR = _dis_ldiddictr,
+    .m_LDIDDICTB = _dis_ldiddictb,
+    .m_LDIDDICTX = _dis_ldiddictx,
+    .m_LDIDDICTIX = _dis_ldiddictix,
+    .m_LDIDDICTRX = _dis_ldiddictrx,
+    .m_LDIDDICTBX = _dis_ldiddictbx,
+    .m_LDIDDICTXX = _dis_ldiddictxx,
+    .m_STIDVECI = _dis_stidveci,
+    .m_STIDVECR = _dis_stidvecr,
+    .m_STIDVECB = _dis_stidvecb,
+    .m_STIDVECX = _dis_stidvecx,
+    .m_STIDDICTII = _dis_stiddictii,
+    .m_STIDDICTIR = _dis_stiddictir,
+    .m_STIDDICTIB = _dis_stiddictib,
+    .m_STIDDICTIX = _dis_stiddictix,
+    .m_STIDDICTRI = _dis_stiddictri,
+    .m_STIDDICTRR = _dis_stiddictrr,
+    .m_STIDDICTRB = _dis_stiddictrb,
+    .m_STIDDICTRX = _dis_stiddictrx,
+    .m_STIDDICTBI = _dis_stiddictbi,
+    .m_STIDDICTBR = _dis_stiddictbr,
+    .m_STIDDICTBB = _dis_stiddictbb,
+    .m_STIDDICTBX = _dis_stiddictbx,
+    .m_STIDDICTXI = _dis_stiddictxi,
+    .m_STIDDICTXR = _dis_stiddictxr,
+    .m_STIDDICTXB = _dis_stiddictxb,
+    .m_STIDDICTXX = _dis_stiddictxx,
+    .m_STIDMAPII = _dis_stidmapii,
+    .m_STIDMAPIR = _dis_stidmapir,
+    .m_STIDMAPIB = _dis_stidmapib,
+    .m_STIDMAPIX = _dis_stidmapix,
+    .m_STIDMAPRI = _dis_stidmapri,
+    .m_STIDMAPRR = _dis_stidmaprr,
+    .m_STIDMAPRB = _dis_stidmaprb,
+    .m_STIDMAPRX = _dis_stidmaprx,
+    .m_STIDMAPBI = _dis_stidmapbi,
+    .m_STIDMAPBR = _dis_stidmapbr,
+    .m_STIDMAPBB = _dis_stidmapbb,
+    .m_STIDMAPBX = _dis_stidmapbx,
+    .m_STIDMAPXI = _dis_stidmapxi,
+    .m_STIDMAPXR = _dis_stidmapxr,
+    .m_STIDMAPXB = _dis_stidmapxb,
+    .m_STIDMAPXX = _dis_stidmapxx,
+    .m_STIDSTRUCT = _dis_stidstruct,
+    .m_UNPACKVEC = _dis_unpackvec,
+    .m_UNPACKVECX = _dis_unpackvecx,
+    .m_UNPACKVECALL = _dis_unpackvecall,
+    .m_UNPACKVECXALL = _dis_unpackvecxall,
+    .m_PUSHIDSTRUCT = _dis_pushidstruct,
+    .m_PUSHIDSTBOXI = _dis_pushidstboxi,
+    .m_PUSHIDSTBOXR = _dis_pushidstboxr,
+    .m_PUSHIDSTBOXB = _dis_pushidstboxb,
+    .m_PACKARG = _dis_packarg,
+    .m_ASTORE = _dis_astore,
+    .m_ALOAD = _dis_aload,
+    .m_CAS = _dis_cas,
+    .m_JIFINITED = _dis_jifinited,
+    .m_DEBUGTRAP = _dis_debugtrap,
+    .m_PANICS = _dis_panics,
+    .m_PANICC = _dis_panicc,
+    .m_CHKDIVIL = _dis_chkdivil,
+    .m_CHKDIVIR = _dis_chkdivir,
+    .m_CHKDIVIRZ = _dis_chkdivirz,
+    .m_CHKDIVILR = _dis_chkdivilr,
 };
 
 WOORT_NODISCARD const woort_Bytecode* _woort_disassembly(
     const woort_Bytecode* c, woort_Disassembly_DumpCallback callback)
 {
-    struct woort_DisassemblyCtx ctx = { callback, 0 };
+    struct _woort_DisassemblyCtx_t ctx = { .m_callback = callback, .m_printed = 0 };
 
     const woort_Bytecode* next =
-        _woort_OpcodeDispatcher_decode(c, &g_disasm_dispatchers, &ctx);
+        _woort_OpcodeDispatcher_decode(c, &WOORT_DISASM_DISPATCHERS, &ctx);
 
-    if (!ctx.printed)
+    if (!ctx.m_printed)
         callback("UNKNOWN_OPCODE(%u)\n", (uint8_t)WOORT_BYTECODE(OP6, c[0]));
 
     return next;

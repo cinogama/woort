@@ -1,6 +1,6 @@
 # 垃圾回收（GC）
 
-本文档介绍 WooRT 的 GC 架构：内存分配层（`woort_mem`，源自独立的 woomem 项目，现已内置到 `src/`）、`woort_GCUnit` 对象模型、两阶段分配模式、写屏障，以及 root set 与标记同步。权威定义见 [`src/woort_mem.h`](../src/woort_mem.h)、[`src/woort_gc.h`](../src/woort_gc.h)、[`src/woort_gc_units.h`](../src/woort_gc_units.h)、[`src/woort_gc.c`](../src/woort_gc.c)。
+本文档介绍 WooRT 的 GC 架构：内存分配层（`woort_mem`，源自独立的 woomem 项目，现已内置到 `src/`）、`woort_GCUnit_t` 对象模型、两阶段分配模式、写屏障，以及 root set 与标记同步。权威定义见 [`src/woort_mem.h`](../src/woort_mem.h)、[`src/woort_gc.h`](../src/woort_gc.h)、[`src/woort_gc_units.h`](../src/woort_gc_units.h)、[`src/woort_gc.c`](../src/woort_gc.c)。
 
 > **历史**：woomem 原本是独立的 git 子模块（`3rd/woomem/`）。自 v1.0.6.x 起，woomem 已整体内置到仓库 `src/woort_mem*.{h,c}` 中，所有公开符号由 `woomem_*` 改名为 `woort_mem_*`，旧路径不再存在。
 
@@ -11,7 +11,7 @@
 │  应用 / Woolang 前端                          │
 ├─────────────────────────────────────────────┤
 │  WooRT 运行时（VM、容器、IR）                  │
-│  ├─ woort_GCUnit / woort_GCUnitProxy（类型表）│
+│  ├─ woort_GCUnit_t / woort_GCUnitProxy_t（类型表）│
 │  ├─ 写屏障（src/woort_gc.h，static inline）   │
 │  └─ GC 生命周期（bootup/shutdown/root VM）    │
 ├─────────────────────────────────────────────┤
@@ -23,17 +23,17 @@
 ```
 
 * **woort_mem** 拥有堆、执行 mark/sweep、维护全局 marking 状态，并通过回调通知 WooRT。
-* **WooRT** 在分配层之上加了「类型表」（`woort_GCUnitProxy`）和「写屏障」，使具体对象类型（string/vec/map/...）可被正确标记与析构。
+* **WooRT** 在分配层之上加了「类型表」（`woort_GCUnitProxy_t`）和「写屏障」，使具体对象类型（string/vec/map/...）可被正确标记与析构。
 
 ## 全局状态（woort_mem）
 
 ```c
-extern uint8_t  woort_mem_gc_marking_round_counter;                 /* mark 轮次计数 */
-extern bool     woort_mem_gc_marking_state_flag;                    /* true = 当前处于 mark 阶段 */
-extern size_t   woort_mem_gc_memory_size_after_last_round_sweep;
+extern uint8_t  g_woort_mem_gc_marking_round_counter;                 /* mark 轮次计数 */
+extern bool     g_woort_mem_gc_marking_state_flag;                    /* true = 当前处于 mark 阶段 */
+extern size_t   g_woort_mem_gc_memory_size_after_last_round_sweep;
 ```
 
-`woort_mem_gc_marking_state_flag` 是**所有写屏障的门控**——mark 阶段之外，写屏障退化为普通赋值，零开销。
+`g_woort_mem_gc_marking_state_flag` 是**所有写屏障的门控**——mark 阶段之外，写屏障退化为普通赋值，零开销。
 
 ### 分配属性（woort_mem_Attrib）
 
@@ -56,32 +56,32 @@ WooRT 的封装宏（`src/woort_gc_units.h`）：
 
 ---
 
-## woort_GCUnit：对象模型
+## woort_GCUnit_t：对象模型
 
-所有 GC 对象都以 `woort_GCUnit` 为**首成员**：
+所有 GC 对象都以 `woort_GCUnit_t` 为**首成员**：
 
 ```c
-typedef struct woort_GCUnitProxy {
+typedef struct woort_GCUnitProxy_t {
     /* OPTIONAL */ woort_GCUnitProxy_MarkCallback   m_marker;     /* mark 回调 */
     /* OPTIONAL */ woort_GCUnitProxy_DestructCallback m_destructor; /* 析构回调 */
-} woort_GCUnitProxy;
+} woort_GCUnitProxy_t;
 
-struct woort_GCUnit {
-    const woort_GCUnitProxy* m_proxy;   /* 指向静态类型表 */
+struct woort_GCUnit_t {
+    const woort_GCUnitProxy_t* m_proxy;   /* 指向静态类型表 */
 };
 ```
 
-`m_proxy` 是该类型的「虚表」：一个指向静态分配的 `woort_GCUnitProxy` 常量的指针，携带该类型的 mark + 析构回调。因为 `woort_GCUnit` 总是首成员，任何 `woort_GCUnit*` 都能向上转型为具体类型。
+`m_proxy` 是该类型的「虚表」：一个指向静态分配的 `woort_GCUnitProxy_t` 常量的指针，携带该类型的 mark + 析构回调。因为 `woort_GCUnit_t` 总是首成员，任何 `woort_GCUnit_t*` 都能向上转型为具体类型。
 
 woort_mem 通过两个 trampoline 回调到 WooRT，再由 proxy 分派（`src/woort_gc.c`）：
 
 ```c
 static void _gc_marker_callback(void* unit) {
-    woort_GCUnit* gcunit = unit;
+    woort_GCUnit_t* gcunit = unit;
     gcunit->m_proxy->m_marker(gcunit);
 }
 static void _woort_GC_destroier_callback(void* unit) {
-    woort_GCUnit* gcunit = unit;
+    woort_GCUnit_t* gcunit = unit;
     gcunit->m_proxy->m_destructor(gcunit);
 }
 ```
@@ -90,13 +90,13 @@ static void _woort_GC_destroier_callback(void* unit) {
 
 | 类型 | Proxy 常量 | 定义 |
 |------|-----------|------|
-| `woort_GCString` | `WOORT_GCSTRING_UNIT_PROXY` | `src/woort_gc_string.h` |
-| `woort_GCVec` | `WOORT_GCVEC_UNIT_PROXY` | `src/woort_gc_vec.h` |
-| `woort_GCMap` | `WOORT_GCMAP_UNIT_PROXY` | `src/woort_gc_map.h` |
-| `woort_GCStruct` | `WOORT_GCSTRUCT_UNIT_PROXY` | `src/woort_gc_struct.h` |
-| `woort_GCClosure` | `WOORT_GCCLOSURE_UNIT_PROXY` | `src/woort_gc_closure.h` |
-| `woort_GCHandle` | `WOORT_GCHANDLE_UNIT_PROXY` | `src/woort_gc_gchandle.h` |
-| `woort_BoxedExValue` | `WOORT_EX_BOX_PROXY`（mark=NULL，析构=NULL） | `src/woort_value.h` |
+| `woort_GCString_t` | `WOORT_GCSTRING_UNIT_PROXY` | `src/woort_gc_string.h` |
+| `woort_GCVec_t` | `WOORT_GCVEC_UNIT_PROXY` | `src/woort_gc_vec.h` |
+| `woort_GCMap_t` | `WOORT_GCMAP_UNIT_PROXY` | `src/woort_gc_map.h` |
+| `woort_GCStruct_t` | `WOORT_GCSTRUCT_UNIT_PROXY` | `src/woort_gc_struct.h` |
+| `woort_GCClosure_t` | `WOORT_GCCLOSURE_UNIT_PROXY` | `src/woort_gc_closure.h` |
+| `woort_GCHandle_t` | `WOORT_GCHANDLE_UNIT_PROXY` | `src/woort_gc_gchandle.h` |
+| `woort_BoxedExValue_t` | `WOORT_EX_BOX_PROXY`（mark=NULL，析构=NULL） | `src/woort_value.h` |
 
 ---
 
@@ -129,7 +129,7 @@ _woort_GCUnit_init_delay_alloc(ATTRIB, obj);
 
 ## 写屏障（Write Barriers）
 
-写屏障保证在 mark 阶段「被覆盖的旧值」与「写入的新值」都不会被错误回收。所有写屏障都在 `src/woort_gc.h` 中以 `static inline` 定义，**由 `woort_mem_gc_marking_state_flag` 门控**——非 mark 阶段时退化为普通赋值。
+写屏障保证在 mark 阶段「被覆盖的旧值」与「写入的新值」都不会被错误回收。所有写屏障都在 `src/woort_gc.h` 中以 `static inline` 定义，**由 `g_woort_mem_gc_marking_state_flag` 门控**——非 mark 阶段时退化为普通赋值。
 
 > AGENTS.md 规定：**写入 GC 引用时必须使用写屏障**。这是硬性要求。
 
@@ -146,9 +146,9 @@ _woort_GCUnit_init_delay_alloc(ATTRIB, obj);
 | 后缀 | 槽位类型 | 标记方式 |
 |------|----------|----------|
 | `_gcaddr` | 裸 `void*`，可能指向对象内部（内部指针） | `_woort_mem_mark_fuzzy_unit`（src 与 old 都用 fuzzy） |
-| `_gcunit` | 裸 `void*`，指向对象**头部**（`woort_GCUnit`） | src 用 `mark_unit_head`（精确），old 用 `mark_fuzzy_unit_head` |
+| `_gcunit` | 裸 `void*`，指向对象**头部**（`woort_GCUnit_t`） | src 用 `mark_unit_head`（精确），old 用 `mark_fuzzy_unit_head` |
 | `_value` | `woort_Value` 联合体 | 经 `m_gcinstance` 字段 fuzzy 标记 |
-| `_dynbox` | `woort_DynBox`（装箱值） | 仅当 `boxed != 0 && (boxed & 0b111) == 0`（即 GCUNIT 标签）时标记 |
+| `_dynbox` | `woort_DynBox_t`（装箱值） | 仅当 `boxed != 0 && (boxed & 0b111) == 0`（即 GCUNIT 标签）时标记 |
 
 ### 使用场景
 
@@ -307,16 +307,16 @@ if (locked) woort_GC_sync_marking_unlock();
 
 `src/` 中还有两个**非 GC** 的容器原语，用于 GC 上下文、CodeEnv 等内部数据结构，**不**通过 `woort.h` 公开：
 
-* **`woort_HashMap`**（`src/woort_hashmap.h`）：桶数组哈希表，键/值为任意定长 blob（由 `hash_fn`/`equal_fn` 配置）。
-* **`woort_OrderMap`**（`src/woort_ordermap.h`）：有序红黑树，支持范围查询（`lower_bound`/`upper_bound`/`find_le`）。
+* **`woort_HashMap_t`**（`src/woort_hashmap.h`）：桶数组哈希表，键/值为任意定长 blob（由 `hash_fn`/`equal_fn` 配置）。
+* **`woort_OrderMap_t`**（`src/woort_ordermap.h`）：有序红黑树，支持范围查询（`lower_bound`/`upper_bound`/`find_le`）。
 
-> 这些**不是** Woolang 层的 map。Woolang 的 map 是 GC 对象 `woort_GCMap`（键/值为 `woort_DynBox`），见 [values.md](./values.md)。
+> 这些**不是** Woolang 层的 map。Woolang 的 map 是 GC 对象 `woort_GCMap_t`（键/值为 `woort_DynBox_t`），见 [values.md](./values.md)。
 
 ---
 
 ## 内部实现要点（开发者）
 
 * 写入 GC 引用必须配写屏障——这是 AGENTS.md 的硬性要求。选错屏障类别（mixed/init/delete）或槽位后缀（gcaddr/gcunit/value/dynbox）会导致 GC 丢失对象或误标。
-* 新增 GC 类型时：(1) 定义以 `woort_GCUnit m_gc_unit` 为首成员的结构；(2) 实现 mark/destructor；(3) 导出单例 `woort_GCUnitProxy`；(4) 用两阶段分配构造。
+* 新增 GC 类型时：(1) 定义以 `woort_GCUnit_t m_gc_unit` 为首成员的结构；(2) 实现 mark/destructor；(3) 导出单例 `woort_GCUnitProxy_t`；(4) 用两阶段分配构造。
 * mark 回调中若需要访问其他 VM（如弱 VM），使用 `woort_GC_mark_weak_vm_manually` 等手动标记 API。
-* `woort_DynBox` 的 GCUNIT 判定：`boxed != 0 && (boxed & 0b111) == 0`（低 3 位全 0）。这是 `_dynbox` 系写屏障判断是否需要标记的依据。
+* `woort_DynBox_t` 的 GCUNIT 判定：`boxed != 0 && (boxed & 0b111) == 0`（低 3 位全 0）。这是 `_dynbox` 系写屏障判断是否需要标记的依据。

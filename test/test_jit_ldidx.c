@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-static int run_ldidxdict_int(int boxed_result)
+WOORT_NODISCARD static int _run_ldidxdict_int(int boxed_result)
 {
     int failures = 0;
 
@@ -67,11 +67,19 @@ static int run_ldidxdict_int(int boxed_result)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL ldidxdict_int(%d): status=%d\n", boxed_result, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL ldidxdict_int(%d): status=%d\n", boxed_result, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != 2000) { printf("FAIL ldidxdict_int(%d): got %lld\n", boxed_result, (long long)got); ++failures; }
+        if (got != 2000)
+        {
+            printf("FAIL ldidxdict_int(%d): got %lld\n", boxed_result, (long long)got);
+            ++failures;
+        }
         else printf("ok ldidxdict_int(%d)\n", boxed_result);
     }
 
@@ -85,7 +93,7 @@ static int run_ldidxdict_int(int boxed_result)
     return failures;
 }
 
-static int run_ldidxdict_real(int boxed_result)
+WOORT_NODISCARD static int _run_ldidxdict_real(int boxed_result)
 {
     int failures = 0;
 
@@ -147,11 +155,19 @@ static int run_ldidxdict_real(int boxed_result)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL ldidxdict_real(%d): status=%d\n", boxed_result, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL ldidxdict_real(%d): status=%d\n", boxed_result, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != 7000) { printf("FAIL ldidxdict_real(%d): got %lld\n", boxed_result, (long long)got); ++failures; }
+        if (got != 7000)
+        {
+            printf("FAIL ldidxdict_real(%d): got %lld\n", boxed_result, (long long)got);
+            ++failures;
+        }
         else printf("ok ldidxdict_real(%d)\n", boxed_result);
     }
 
@@ -165,7 +181,7 @@ static int run_ldidxdict_real(int boxed_result)
     return failures;
 }
 
-static int run_ldidxdict_bool(int boxed_result)
+WOORT_NODISCARD static int _run_ldidxdict_bool(int boxed_result)
 {
     int failures = 0;
 
@@ -227,11 +243,19 @@ static int run_ldidxdict_bool(int boxed_result)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL ldidxdict_bool(%d): status=%d\n", boxed_result, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL ldidxdict_bool(%d): status=%d\n", boxed_result, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != 8000) { printf("FAIL ldidxdict_bool(%d): got %lld\n", boxed_result, (long long)got); ++failures; }
+        if (got != 8000)
+        {
+            printf("FAIL ldidxdict_bool(%d): got %lld\n", boxed_result, (long long)got);
+            ++failures;
+        }
         else printf("ok ldidxdict_bool(%d)\n", boxed_result);
     }
 
@@ -245,7 +269,7 @@ static int run_ldidxdict_bool(int boxed_result)
     return failures;
 }
 
-static int run_ldidxdict_dyn(int boxed_result)
+WOORT_NODISCARD static int _run_ldidxdict_dyn(int boxed_result)
 {
     int failures = 0;
 
@@ -307,11 +331,19 @@ static int run_ldidxdict_dyn(int boxed_result)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL ldidxdict_dyn(%d): status=%d\n", boxed_result, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL ldidxdict_dyn(%d): status=%d\n", boxed_result, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != 2000) { printf("FAIL ldidxdict_dyn(%d): got %lld\n", boxed_result, (long long)got); ++failures; }
+        if (got != 2000)
+        {
+            printf("FAIL ldidxdict_dyn(%d): got %lld\n", boxed_result, (long long)got);
+            ++failures;
+        }
         else printf("ok ldidxdict_dyn(%d)\n", boxed_result);
     }
 
@@ -325,7 +357,7 @@ static int run_ldidxdict_dyn(int boxed_result)
     return failures;
 }
 
-static int run_ldidstruct(void)
+WOORT_NODISCARD static int _run_ldidstruct(void)
 {
     int failures = 0;
 
@@ -375,11 +407,19 @@ static int run_ldidstruct(void)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL ldidstruct: status=%d\n", (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL ldidstruct: status=%d\n", (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != 20) { printf("FAIL ldidstruct: got %lld\n", (long long)got); ++failures; }
+        if (got != 20)
+        {
+            printf("FAIL ldidstruct: got %lld\n", (long long)got);
+            ++failures;
+        }
         else printf("ok ldidstruct\n");
     }
 
@@ -402,15 +442,15 @@ int main(int argc, char** argv)
 
     int failures = 0;
 
-    failures += run_ldidxdict_int(0);
-    failures += run_ldidxdict_int(1);
-    failures += run_ldidxdict_real(0);
-    failures += run_ldidxdict_real(1);
-    failures += run_ldidxdict_bool(0);
-    failures += run_ldidxdict_bool(1);
-    failures += run_ldidxdict_dyn(0);
-    failures += run_ldidxdict_dyn(1);
-    failures += run_ldidstruct();
+    failures += _run_ldidxdict_int(0);
+    failures += _run_ldidxdict_int(1);
+    failures += _run_ldidxdict_real(0);
+    failures += _run_ldidxdict_real(1);
+    failures += _run_ldidxdict_bool(0);
+    failures += _run_ldidxdict_bool(1);
+    failures += _run_ldidxdict_dyn(0);
+    failures += _run_ldidxdict_dyn(1);
+    failures += _run_ldidstruct();
 
     woort_shutdown(NULL, NULL);
 

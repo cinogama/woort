@@ -14,49 +14,49 @@
 #include <assert.h>
 #include <stdbool.h>
 
-typedef struct woort_VMRuntime_Debugger
+typedef struct _woort_VMRuntimeDebugger_t
 {
     woort_VMRuntime_DebuggerCallback m_break_callback;
     /* OPTIONAL */ woort_VMRuntime_DebuggerContextDestroyCallback m_context_destroy_callback;
     /* OPTIONAL */ void* m_debugger_context;
 
-    woort_AtomicUInt32 m_ref_count;
+    woort_AtomicUInt32_t m_ref_count;
 
-} woort_VMRuntime_Debugger;
+} _woort_VMRuntimeDebugger_t;
 
-static /* OPTIONAL */ woort_VMRuntime_Debugger* g_debugger;
-static woort_RWSpinlock g_debugger_rwspin;
-static woort_Mutex* g_debugger_execute_mx;
-static woort_Mutex* g_debugger_external_race_mx;
+static /* OPTIONAL */ _woort_VMRuntimeDebugger_t* s_debugger;
+static woort_RWSpinlock_t s_debugger_rwspin;
+static woort_Mutex_t* s_debugger_execute_mx;
+static woort_Mutex_t* s_debugger_external_race_mx;
 
 WOORT_NODISCARD bool _woort_VMRuntime_Debugger_bootup(void)
 {
-    if (!_woort_mutex_create(&g_debugger_execute_mx))
+    if (!_woort_mutex_create(&s_debugger_execute_mx))
         return false;
 
-    if (!_woort_mutex_create(&g_debugger_external_race_mx))
+    if (!_woort_mutex_create(&s_debugger_external_race_mx))
     {
-        _woort_mutex_destroy(g_debugger_execute_mx);
+        _woort_mutex_destroy(s_debugger_execute_mx);
         return false;
     }
 
-    g_debugger = NULL;
-    _woort_rwspinlock_init(&g_debugger_rwspin);
+    s_debugger = NULL;
+    _woort_rwspinlock_init(&s_debugger_rwspin);
     return true;
 }
 
 void _woort_VMRuntime_Debugger_shutdown(void)
 {
     woort_VMRuntime_Debugger_detach();
-    _woort_rwspinlock_deinit(&g_debugger_rwspin);
-    _woort_mutex_destroy(g_debugger_execute_mx);
-    _woort_mutex_destroy(g_debugger_external_race_mx);
+    _woort_rwspinlock_deinit(&s_debugger_rwspin);
+    _woort_mutex_destroy(s_debugger_execute_mx);
+    _woort_mutex_destroy(s_debugger_external_race_mx);
 
-    g_debugger_execute_mx = NULL;
-    g_debugger_external_race_mx = NULL;
+    s_debugger_execute_mx = NULL;
+    s_debugger_external_race_mx = NULL;
 }
 
-static void _vm_runtime_debugger_release_impl(woort_VMRuntime_Debugger* debugger)
+static void _vm_runtime_debugger_release_impl(_woort_VMRuntimeDebugger_t* debugger)
 {
     if (debugger->m_context_destroy_callback != NULL)
         debugger->m_context_destroy_callback(debugger->m_debugger_context);
@@ -64,7 +64,7 @@ static void _vm_runtime_debugger_release_impl(woort_VMRuntime_Debugger* debugger
     free(debugger);
 }
 
-static void _vm_runtime_debugger_disref(woort_VMRuntime_Debugger* debugger)
+static void _vm_runtime_debugger_disref(_woort_VMRuntimeDebugger_t* debugger)
 {
     if (_woort_atomic_fetch_sub_explicit(
         &debugger->m_ref_count,
@@ -76,7 +76,7 @@ static void _vm_runtime_debugger_disref(woort_VMRuntime_Debugger* debugger)
 }
 
 static void _vm_runtime_debugger_drain_and_release(
-    woort_VMRuntime_Debugger* debugger)
+    _woort_VMRuntimeDebugger_t* debugger)
 {
     do
     {
@@ -97,23 +97,23 @@ static void _vm_runtime_debugger_drain_and_release(
 }
 
 WOORT_NODISCARD
-static /* OPTIONAL */ woort_VMRuntime_Debugger*
+static /* OPTIONAL */ _woort_VMRuntimeDebugger_t*
 _vm_runtime_debugger_detach(void)
 {
-    woort_VMRuntime_Debugger* origin_debugger;
-    _woort_rwspinlock_write_lock(&g_debugger_rwspin);
+    _woort_VMRuntimeDebugger_t* origin_debugger;
+    _woort_rwspinlock_write_lock(&s_debugger_rwspin);
     {
-        origin_debugger = g_debugger;
-        g_debugger = NULL;
+        origin_debugger = s_debugger;
+        s_debugger = NULL;
     }
-    _woort_rwspinlock_write_unlock(&g_debugger_rwspin);
+    _woort_rwspinlock_write_unlock(&s_debugger_rwspin);
 
     return origin_debugger;
 }
 
 void woort_VMRuntime_Debugger_detach(void)
 {
-    /* OPTIONAL */ woort_VMRuntime_Debugger* const origin_debugger =
+    /* OPTIONAL */ _woort_VMRuntimeDebugger_t* const origin_debugger =
         _vm_runtime_debugger_detach();
 
     if (origin_debugger != NULL)
@@ -124,7 +124,7 @@ void woort_VMRuntime_Debugger_detach(void)
 
 void woort_VMRuntime_Debugger_detach_and_drain(void)
 {
-    /* OPTIONAL */ woort_VMRuntime_Debugger* const origin_debugger =
+    /* OPTIONAL */ _woort_VMRuntimeDebugger_t* const origin_debugger =
         _vm_runtime_debugger_detach();
 
     if (origin_debugger != NULL)
@@ -136,12 +136,12 @@ void woort_VMRuntime_Debugger_detach_and_drain(void)
 
 WOORT_NODISCARD woort_DebuggerAttachResult _woort_VMRuntime_Debugger_attach(
     woort_VMRuntime_DebuggerCallback callback,
-    void* context,
+    /* OPTIONAL */ void* context,
     /* OPTIONAL */ woort_VMRuntime_DebuggerContextDestroyCallback destroy_callback)
 {
     assert(callback != NULL);
 
-    woort_VMRuntime_Debugger* new_debugger = malloc(sizeof(woort_VMRuntime_Debugger));
+    _woort_VMRuntimeDebugger_t* new_debugger = malloc(sizeof(_woort_VMRuntimeDebugger_t));
     if (new_debugger == NULL)
     {
         if (destroy_callback != NULL)
@@ -156,21 +156,21 @@ WOORT_NODISCARD woort_DebuggerAttachResult _woort_VMRuntime_Debugger_attach(
     _woort_atomic_init(&new_debugger->m_ref_count, 1);
 
     woort_DebuggerAttachResult result;
-    _woort_rwspinlock_write_lock(&g_debugger_rwspin);
+    _woort_rwspinlock_write_lock(&s_debugger_rwspin);
     {
-        if (g_debugger != NULL)
+        if (s_debugger != NULL)
         {
             _vm_runtime_debugger_release_impl(new_debugger);
             result = WOORT_DEBUGGER_ATTACH_RESULT_ALREADY_ATTACHED;
         }
         else
         {
-            g_debugger = new_debugger;
+            s_debugger = new_debugger;
             result = WOORT_DEBUGGER_ATTACH_RESULT_SUCCESS;
         }
 
     }
-    _woort_rwspinlock_write_unlock(&g_debugger_rwspin);
+    _woort_rwspinlock_write_unlock(&s_debugger_rwspin);
 
     if (result == WOORT_DEBUGGER_ATTACH_RESULT_SUCCESS)
         _woort_JIT_unjit_all_codeenv();
@@ -180,10 +180,10 @@ WOORT_NODISCARD woort_DebuggerAttachResult _woort_VMRuntime_Debugger_attach(
 
 WOORT_NODISCARD bool _woort_VMRuntime_Debugger_try_trap(bool breakdown_by_request)
 {
-    woort_VMRuntime_Debugger* current_debugger;
-    _woort_rwspinlock_read_lock(&g_debugger_rwspin);
+    _woort_VMRuntimeDebugger_t* current_debugger;
+    _woort_rwspinlock_read_lock(&s_debugger_rwspin);
     {
-        current_debugger = g_debugger;
+        current_debugger = s_debugger;
 
         if (current_debugger != NULL)
         {
@@ -193,21 +193,21 @@ WOORT_NODISCARD bool _woort_VMRuntime_Debugger_try_trap(bool breakdown_by_reques
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         }
     }
-    _woort_rwspinlock_read_unlock(&g_debugger_rwspin);
+    _woort_rwspinlock_read_unlock(&s_debugger_rwspin);
 
     if (current_debugger != NULL)
     {
         woort_VMRuntime* const running_vm = woort_VMRuntime_swap(NULL);
         assert(running_vm != NULL);
         {
-            _woort_mutex_lock(g_debugger_execute_mx);
+            _woort_mutex_lock(s_debugger_execute_mx);
             {
                 current_debugger->m_break_callback(
                     running_vm,
                     current_debugger->m_debugger_context,
                     breakdown_by_request);
             }
-            _woort_mutex_unlock(g_debugger_execute_mx);
+            _woort_mutex_unlock(s_debugger_execute_mx);
         }
         (void)woort_VMRuntime_swap(running_vm);
 
@@ -230,18 +230,18 @@ WOORT_NODISCARD static bool _vm_runtime_debugger_reset_vm_external_debug_break_r
 }
 
 
-typedef struct _woort_VMRuntime_Debugger_QueryVMsContext
+typedef struct _woort_DebuggerQueryVMsContext_t
 {
     /* OPTIONAL */ woort_VMRuntime** m_out_vms;
     size_t m_buffer_count;
     size_t m_vm_count;
-} _woort_VMRuntime_Debugger_QueryVMsContext;
+} _woort_DebuggerQueryVMsContext_t;
 
 WOORT_NODISCARD static bool _vm_runtime_debugger_query_vms_callback(
     woort_VMRuntime* vm, void* user_data)
 {
-    _woort_VMRuntime_Debugger_QueryVMsContext* const ctx =
-        (_woort_VMRuntime_Debugger_QueryVMsContext*)user_data;
+    _woort_DebuggerQueryVMsContext_t* const ctx =
+        (_woort_DebuggerQueryVMsContext_t*)user_data;
 
     if (ctx->m_vm_count < ctx->m_buffer_count)
         ctx->m_out_vms[ctx->m_vm_count] = vm;
@@ -256,7 +256,7 @@ WOORT_NODISCARD size_t woort_VMRuntime_Debugger_query_vms(
 {
     assert(out_vms != NULL || vms_buffer_count == 0);
 
-    _woort_VMRuntime_Debugger_QueryVMsContext ctx = {
+    _woort_DebuggerQueryVMsContext_t ctx = {
         .m_out_vms = out_vms,
         .m_buffer_count = vms_buffer_count,
         .m_vm_count = 0,
@@ -275,7 +275,7 @@ void woort_VMRuntime_Debugger_try_breakdown_any_vm(void)
 
 typedef void(*woort_VMRuntime_Debugger_VerifyVmDoCallback)(woort_VMRuntime*, void*);
 
-typedef struct woort_VMRuntime_Debugger_VerifyVmCheckContext
+typedef struct _woort_VMRuntimeDebuggerVerifyVmCheckContext_t
 {
     woort_VMRuntime* m_vm_may_invalid;
     woort_VMRuntime_Debugger_VerifyVmDoCallback m_check_do_callback;
@@ -283,12 +283,12 @@ typedef struct woort_VMRuntime_Debugger_VerifyVmCheckContext
 
     bool m_done;
 
-}woort_VMRuntime_Debugger_VerifyVmCheckContext;
+}_woort_VMRuntimeDebuggerVerifyVmCheckContext_t;
 
 WOORT_NODISCARD static bool _vm_runtime_debugger_verify_vm_callback(
     woort_VMRuntime* vm, void* user_data)
 {
-    woort_VMRuntime_Debugger_VerifyVmCheckContext* const ctx = user_data;
+    _woort_VMRuntimeDebuggerVerifyVmCheckContext_t* const ctx = user_data;
     if (vm == ctx->m_vm_may_invalid)
     {
         ctx->m_done = true;
@@ -303,7 +303,7 @@ WOORT_NODISCARD static bool _vm_runtime_debugger_verify_vm_and_do_in_lock(
     woort_VMRuntime_Debugger_VerifyVmDoCallback callback,
     void* userdata)
 {
-    woort_VMRuntime_Debugger_VerifyVmCheckContext ctx = {
+    _woort_VMRuntimeDebuggerVerifyVmCheckContext_t ctx = {
         .m_vm_may_invalid = vm_may_invalid,
         .m_check_do_callback = callback,
         .m_userdata = userdata,
@@ -332,7 +332,7 @@ WOORT_NODISCARD bool _woort_VMRuntime_Debugger_handle_external_debug_break_race(
     woort_VMRuntime* vm)
 {
     bool race_succeed = false;
-    _woort_mutex_lock(g_debugger_external_race_mx);
+    _woort_mutex_lock(s_debugger_external_race_mx);
     {
         if (_woort_VMRuntime_request_accept(
             vm, WOORT_VMRUNTIME_CHECK_REQUEST_EXTERNAL_DEBUG_BREAK))
@@ -342,21 +342,21 @@ WOORT_NODISCARD bool _woort_VMRuntime_Debugger_handle_external_debug_break_race(
                 _vm_runtime_debugger_reset_vm_external_debug_break_request, NULL);
 
             /* Check whether a debugger is already in operation. */
-            if (_woort_mutex_trylock(g_debugger_execute_mx))
+            if (_woort_mutex_trylock(s_debugger_execute_mx))
             {
                 /*
-                NOTE: The approach of using the lock status of g_debugger_execute_mx
+                NOTE: The approach of using the lock status of s_debugger_execute_mx
                     to infer whether the debugger is active is not particularly precise;
                     nevertheless, external debugging requests do not demand stringent
                     conditions.
                 */
-                _woort_mutex_unlock(g_debugger_execute_mx);
+                _woort_mutex_unlock(s_debugger_execute_mx);
                 race_succeed = true;
             }
         }
         /* else: Another VM has reached, failed */
     }
-    _woort_mutex_unlock(g_debugger_external_race_mx);
+    _woort_mutex_unlock(s_debugger_external_race_mx);
     return race_succeed;
 }
 
@@ -398,13 +398,13 @@ WOORT_NODISCARD size_t woort_VMRuntime_Debugger_serialize_value(
     assert(value != NULL);
     assert(out_value_content != NULL || value_content_buf_len == 0);
 
-    woort_Vector buf;
+    woort_Vector_t buf;
     _woort_vector_init(&buf, sizeof(char));
 
-    woort_HashMap visited_set;
+    woort_HashMap_t visited_set;
     _woort_hashmap_init(
         &visited_set,
-        sizeof(const woort_GCUnit*),
+        sizeof(const woort_GCUnit_t*),
         0,
         _woort_util_ptr_hash,
         _woort_util_ptr_equal);

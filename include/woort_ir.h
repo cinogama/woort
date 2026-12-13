@@ -158,7 +158,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_CodeEnv_foreach_offset_by_srcloc(
     const char* filepath,
     uint32_t line,
     woort_CodeEnv_OffsetCallback callback,
-    void* user_data);
+    /* OPTIONAL */ void* user_data);
 
 /**
  * @brief Look up the function name for a given bytecode offset.
@@ -520,41 +520,88 @@ WOORT_LIB_API void woort_IRCompiler_record_static_var(
  /** @name Data Movement */
  /**@{*/
 
- /** @brief No-operation: occupies a code slot but has no runtime effect. */
+/**
+ * @brief No-operation: occupies a code slot but has no runtime effect.
+ *
+ * @param f  The function receiving the instruction.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NOP(
     woort_IRFunction* f);
 
-/** @brief Move: dst = src. */
+/**
+ * @brief Move: dst = src.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param src  Source value.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MOV(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* src);
 
-/** @brief Load static: dst = Static[idx]. */
+/**
+ * @brief Load static: dst = Static[idx].
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param idx  Static storage index to load from.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LOAD(
     woort_IRFunction* f,
     woort_IRValue* dst,
     woort_IRStaticIndex idx);
 
-/** @brief Store static: Static[idx] = src. */
+/**
+ * @brief Store static: Static[idx] = src.
+ *
+ * @param f    The function receiving the instruction.
+ * @param idx  Static storage index to store into.
+ * @param src  Value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STORE(
     woort_IRFunction* f,
     woort_IRStaticIndex idx,
     const woort_IRValue* src);
 
-/** @brief Load through pvalue pointer: dst = *ptr. */
+/**
+ * @brief Load through pvalue pointer: dst = *ptr.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param ptr  Register holding the pvalue pointer to read.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LOADPVALUE(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* ptr);
 
-/** @brief Store through pvalue pointer (with write barrier): *ptr = src. */
+/**
+ * @brief Store through pvalue pointer (with write barrier): *ptr = src.
+ *
+ * @param f    The function receiving the instruction.
+ * @param ptr  Register holding the pvalue pointer to write through.
+ * @param src  Value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STOREPVALUE(
     woort_IRFunction* f,
     const woort_IRValue* ptr,
     const woort_IRValue* src);
 
-/** @brief Box src into a new pvalue pointer: dst = new box(src). */
+/**
+ * @brief Box src into a new pvalue pointer: dst = new box(src).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param src  Value to box.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKPVALUE(
     woort_IRFunction* f,
     woort_IRValue* dst,
@@ -565,28 +612,59 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKPVALUE(
 /** @name Stack Operations */
 /**@{*/
 
-/** @brief Push value onto stack with overflow check. */
+/**
+ * @brief Push value onto stack with overflow check.
+ *
+ * @param f    The function receiving the instruction.
+ * @param src  Value to push.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_PUSHCHK(
     woort_IRFunction* f,
     const woort_IRValue* src);
 
-/** @brief Push static storage value onto stack with overflow check.
- *  Equivalent to LOAD + PUSHCHK but without intermediate vreg. */
+/**
+ * @brief Push static storage value onto stack with overflow check.
+ *
+ * Equivalent to LOAD + PUSHCHK but without intermediate vreg.
+ *
+ * @param f    The function receiving the instruction.
+ * @param src  Static storage index of the value to push.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_PUSHSTATICCHK(
     woort_IRFunction* f,
     woort_IRStaticIndex src);
 
-/** @brief Pop top of stack into dst. */
+/**
+ * @brief Pop top of stack into dst.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_POP(
     woort_IRFunction* f,
     woort_IRValue* dst);
 
-/** @brief Pop count items from stack (discard). */
+/**
+ * @brief Pop count items from stack (discard).
+ *
+ * @param f      The function receiving the instruction.
+ * @param count  Number of items to pop. Nothing is emitted when it is zero.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_POPR(
     woort_IRFunction* f,
     uint32_t count);
 
-/** @brief Pop count_src items from stack (discard, count from register). */
+/**
+ * @brief Pop count_src items from stack (discard, count from register).
+ *
+ * @param f          The function receiving the instruction.
+ * @param count_src  Register holding the number of items to pop.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_POPRS(
     woort_IRFunction* f,
     const woort_IRValue* count_src);
@@ -596,25 +674,53 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_POPRS(
 /** @name Type Conversions */
 /**@{*/
 
-/** @brief Convert integer to real: dst = (woort_Real)src. */
+/**
+ * @brief Convert integer to real: dst = (woort_Real)src.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param src  Value to convert.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_ITOR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* src);
 
-/** @brief Convert integer to string: dst = tostring(src). */
+/**
+ * @brief Convert integer to string: dst = tostring(src).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param src  Value to convert.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_ITOS(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* src);
 
-/** @brief Convert real to integer: dst = (woort_Int)src. */
+/**
+ * @brief Convert real to integer: dst = (woort_Int)src.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param src  Value to convert.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_RTOI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* src);
 
-/** @brief Convert real to string: dst = tostring(src). */
+/**
+ * @brief Convert real to string: dst = tostring(src).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param src  Value to convert.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_RTOS(
     woort_IRFunction* f,
     woort_IRValue* dst,
@@ -631,6 +737,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_RTOS(
  * @param target  Constant pool index of the callee.
  * @param argc    Number of arguments already pushed onto the stack.
  * @param dst     Destination register for the return value (may be NULL for void calls).
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CALLNWO(
     woort_IRFunction* f,
@@ -644,6 +751,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CALLNWO(
  * @param target  Constant pool index of the callee.
  * @param argc    Number of arguments already pushed onto the stack.
  * @param dst     Destination register for the return value (may be NULL for void calls).
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CALLNFP(
     woort_IRFunction* f,
@@ -657,6 +765,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CALLNFP(
  * @param target  Constant pool index of the callee.
  * @param argc    Number of arguments already pushed onto the stack.
  * @param dst     Destination register for the return value (may be NULL for void calls).
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CALLNJIT(
     woort_IRFunction* f,
@@ -670,6 +779,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CALLNJIT(
  * @param func_val Register holding the callable value.
  * @param argc     Number of arguments already pushed onto the stack.
  * @param dst      Destination register for the return value (may be NULL for void calls).
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CALL(
     woort_IRFunction* f,
@@ -688,6 +798,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CALL(
  * @param dst        Destination register for the new closure.
  * @param elem_count Number of captured upvalues on the stack.
  * @param func_idx   Constant pool index of the enclosed function.
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKCLOSURE(
     woort_IRFunction* f,
@@ -700,6 +811,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKCLOSURE(
  * @param f          The IR function being compiled.
  * @param dst        Destination register for the new vector.
  * @param elem_count Number of elements already pushed onto the stack.
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKVEC(
     woort_IRFunction* f,
@@ -711,6 +823,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKVEC(
  * @param f            The IR function being compiled.
  * @param dst          Destination register for the new map.
  * @param kvpair_count Number of key-value pairs already pushed onto the stack.
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKMAP(
     woort_IRFunction* f,
@@ -722,6 +835,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKMAP(
  * @param f          The IR function being compiled.
  * @param dst        Destination register for the new struct.
  * @param elem_count Number of field values already pushed onto the stack.
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKSTRUCT(
     woort_IRFunction* f,
@@ -735,6 +849,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKSTRUCT(
  * @param f          The IR function being compiled.
  * @param dst        Destination register for the new vector.
  * @param elem_count Number of elements at the top of the stack. At most 255.
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKVECNP(
     woort_IRFunction* f,
@@ -748,6 +863,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKVECNP(
  * @param f            The IR function being compiled.
  * @param dst          Destination register for the new map.
  * @param kvpair_count Number of key-value pairs at the top of the stack. At most 255.
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKMAPNP(
     woort_IRFunction* f,
@@ -761,6 +877,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKMAPNP(
  * @param f          The IR function being compiled.
  * @param dst        Destination register for the new struct.
  * @param elem_count Number of field values at the top of the stack. At most 255.
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKSTRUCTNP(
     woort_IRFunction* f,
@@ -775,6 +892,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKSTRUCTNP(
  * @param dst        Destination register for the new closure.
  * @param elem_count Number of captured upvalues on the stack. At most 255.
  * @param func_idx   Constant pool index of the enclosed function.
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKCLOSURENP(
     woort_IRFunction* f,
@@ -788,6 +906,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKCLOSURENP(
  * @param dst       Destination register for the new union value.
  * @param src       Source register holding the union payload value.
  * @param union_id  Variant tag identifying which union case this is.
+ * @return true on success, false on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKUNION(
     woort_IRFunction* f,
@@ -800,28 +919,59 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MKUNION(
 /** @name Dynamic Typing (Boxing / Unboxing) */
 /**@{*/
 
-/** @brief Box a value into a dynamic container: dst = Box(typ, src). */
+/**
+ * @brief Box a value into a dynamic container: dst = Box(typ, src).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param typ  Type tag stored in the box.
+ * @param src  Value to box.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_BOXDYN(
     woort_IRFunction* f,
     woort_IRValue* dst,
     uint8_t typ,
     const woort_IRValue* src);
 
-/** @brief Unbox a dynamic value: dst = unbox(src, typ). Panics if type mismatches. */
+/**
+ * @brief Unbox a dynamic value: dst = unbox(src, typ). Panics if type mismatches.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param typ  Type tag expected inside the box.
+ * @param src  Register holding the dynamic value to unbox.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_UNBOXDYN(
     woort_IRFunction* f,
     woort_IRValue* dst,
     uint8_t typ,
     const woort_IRValue* src);
 
-/** @brief Check dynamic type: dst = (unbox_type(src) == typ). */
+/**
+ * @brief Check dynamic type: dst = (unbox_type(src) == typ).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param typ  Type tag to compare against.
+ * @param src  Register holding the dynamic value to check.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CHECKDYN(
     woort_IRFunction* f,
     woort_IRValue* dst,
     uint8_t typ,
     const woort_IRValue* src);
 
-/** @brief Box and push a dynamic value onto the stack. */
+/**
+ * @brief Box and push a dynamic value onto the stack.
+ *
+ * @param f    The function receiving the instruction.
+ * @param typ  Type tag stored in the box.
+ * @param src  Value to box and push.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_PUSHBOXDYN(
     woort_IRFunction* f,
     uint8_t typ,
@@ -832,28 +982,62 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_PUSHBOXDYN(
 /** @name String / Boxed Conversions */
 /**@{*/
 
-/** @brief Convert string value to T8-specified type: dst = cast_to<T>(src). */
+/**
+ * @brief Convert string value to T8-specified type: dst = cast_to<T>(src).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param typ  Target T8 type to cast to.
+ * @param src  Source string value.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CASTSTO(
     woort_IRFunction* f,
     woort_IRValue* dst,
     uint8_t typ,
     const woort_IRValue* src);
 
-/** @brief Convert T8-typed value to string: dst = tostring(src). */
+/**
+ * @brief Convert T8-typed value to string: dst = tostring(src).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param typ  T8 type of the source value.
+ * @param src  Source value.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CASTSFROM(
     woort_IRFunction* f,
     woort_IRValue* dst,
     uint8_t typ,
     const woort_IRValue* src);
 
-/** @brief Unbox a BOXED value to T8-specified type: dst = unbox_to<T>(src). A boxed nil converts to STRING only (or unboxes as NIL); any other type panics (bad cast). */
+/**
+ * @brief Unbox a BOXED value to T8-specified type: dst = unbox_to<T>(src).
+ *
+ * A boxed nil converts to STRING only (or unboxes as NIL); any other type panics
+ * (bad cast).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param typ  Target T8 type to unbox to.
+ * @param src  Source boxed value.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CASTDYN(
     woort_IRFunction* f,
     woort_IRValue* dst,
     uint8_t typ,
     const woort_IRValue* src);
 
-/** @brief Assert BOXED value is of T8-specified type; panic if not. */
+/**
+ * @brief Assert BOXED value is of T8-specified type; panic if not.
+ *
+ * @param f    The function receiving the instruction.
+ * @param typ  T8 type the value must have.
+ * @param src  Source boxed value.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_ASSERTDYN(
     woort_IRFunction* f,
     uint8_t typ,
@@ -864,60 +1048,132 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_ASSERTDYN(
 /** @name Integer Arithmetic (dst = a OP b) */
 /**@{*/
 
-/** @brief Integer addition: dst = a + b. */
+/**
+ * @brief Integer addition: dst = a + b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_ADDI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer subtraction: dst = a - b. */
+/**
+ * @brief Integer subtraction: dst = a - b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_SUBI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer multiplication: dst = a * b. */
+/**
+ * @brief Integer multiplication: dst = a * b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MULI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer division overflow check: panics if a == INT64_MIN. */
+/**
+ * @brief Integer division overflow check: panics if a == INT64_MIN.
+ *
+ * @param f  The function receiving the instruction.
+ * @param a  Dividend to check.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CHKDIVIL(
     woort_IRFunction* f,
     const woort_IRValue* a);
-/** @brief Integer division guard: panics if a == 0 or a == -1. */
+/**
+ * @brief Integer division guard: panics if a == 0 or a == -1.
+ *
+ * @param f  The function receiving the instruction.
+ * @param a  Divisor to check.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CHKDIVIR(
     woort_IRFunction* f,
     const woort_IRValue* a);
-/** @brief Integer division zero guard: panics if a == 0. */
+/**
+ * @brief Integer division zero guard: panics if a == 0.
+ *
+ * @param f  The function receiving the instruction.
+ * @param a  Divisor to check.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CHKDIVIRZ(
     woort_IRFunction* f,
     const woort_IRValue* a);
-/** @brief Integer division full check: panics if b == 0 or (b == -1 and a == INT64_MIN). */
+/**
+ * @brief Integer division full check: panics if b == 0 or (b == -1 and a == INT64_MIN).
+ *
+ * @param f  The function receiving the instruction.
+ * @param a  Dividend.
+ * @param b  Divisor.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CHKDIVILR(
     woort_IRFunction* f,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer division: dst = a / b. */
+/**
+ * @brief Integer division: dst = a / b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_DIVI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer modulo: dst = a % b. */
+/**
+ * @brief Integer modulo: dst = a % b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MODI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer negation: dst = -src. */
+/**
+ * @brief Integer negation: dst = -src.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param src  Value to negate.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NEGI(
     woort_IRFunction* f,
     woort_IRValue* dst,
@@ -928,42 +1184,90 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NEGI(
 /** @name Integer Comparison (dst = (a OP b) ? 1 : 0) */
 /**@{*/
 
-/** @brief Integer less-than: dst = (a < b). */
+/**
+ * @brief Integer less-than: dst = (a < b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LTI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer greater-than: dst = (a > b). */
+/**
+ * @brief Integer greater-than: dst = (a > b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_GTI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer less-or-equal: dst = (a <= b). */
+/**
+ * @brief Integer less-or-equal: dst = (a <= b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LEI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer greater-or-equal: dst = (a >= b). */
+/**
+ * @brief Integer greater-or-equal: dst = (a >= b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_GEI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer equal: dst = (a == b). */
+/**
+ * @brief Integer equal: dst = (a == b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_EQI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Integer not-equal: dst = (a != b). */
+/**
+ * @brief Integer not-equal: dst = (a != b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NEI(
     woort_IRFunction* f,
     woort_IRValue* dst,
@@ -975,42 +1279,89 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NEI(
 /** @name Real Arithmetic (dst = a OP b) */
 /**@{*/
 
-/** @brief Real addition: dst = a + b. */
+/**
+ * @brief Real addition: dst = a + b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_ADDR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Real subtraction: dst = a - b. */
+/**
+ * @brief Real subtraction: dst = a - b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_SUBR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Real multiplication: dst = a * b. */
+/**
+ * @brief Real multiplication: dst = a * b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MULR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Real division: dst = a / b. */
+/**
+ * @brief Real division: dst = a / b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_DIVR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Real modulo: dst = fmod(a, b). */
+/**
+ * @brief Real modulo: dst = fmod(a, b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MODR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Real negation: dst = -src. */
+/**
+ * @brief Real negation: dst = -src.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param src  Value to negate.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NEGR(
     woort_IRFunction* f,
     woort_IRValue* dst,
@@ -1021,42 +1372,90 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NEGR(
 /** @name Real Comparison (dst = (a OP b) ? 1 : 0) */
 /**@{*/
 
-/** @brief Real less-than: dst = (a < b). */
+/**
+ * @brief Real less-than: dst = (a < b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LTR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Real greater-than: dst = (a > b). */
+/**
+ * @brief Real greater-than: dst = (a > b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_GTR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Real less-or-equal: dst = (a <= b). */
+/**
+ * @brief Real less-or-equal: dst = (a <= b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LER(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Real greater-or-equal: dst = (a >= b). */
+/**
+ * @brief Real greater-or-equal: dst = (a >= b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_GER(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Real equal: dst = (a == b). */
+/**
+ * @brief Real equal: dst = (a == b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_EQR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Real not-equal: dst = (a != b). */
+/**
+ * @brief Real not-equal: dst = (a != b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NER(
     woort_IRFunction* f,
     woort_IRValue* dst,
@@ -1068,49 +1467,105 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NER(
 /** @name String Operations */
 /**@{*/
 
-/** @brief String concatenation: dst = a .. b. */
+/**
+ * @brief String concatenation: dst = a .. b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_ADDS(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief String less-than (lexicographic): dst = (a < b). */
+/**
+ * @brief String less-than (lexicographic): dst = (a < b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LTS(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief String greater-than (lexicographic): dst = (a > b). */
+/**
+ * @brief String greater-than (lexicographic): dst = (a > b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_GTS(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief String less-or-equal (lexicographic): dst = (a <= b). */
+/**
+ * @brief String less-or-equal (lexicographic): dst = (a <= b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LES(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief String greater-or-equal (lexicographic): dst = (a >= b). */
+/**
+ * @brief String greater-or-equal (lexicographic): dst = (a >= b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_GES(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief String equal: dst = (a == b). */
+/**
+ * @brief String equal: dst = (a == b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_EQS(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief String not-equal: dst = (a != b). */
+/**
+ * @brief String not-equal: dst = (a != b).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NES(
     woort_IRFunction* f,
     woort_IRValue* dst,
@@ -1122,21 +1577,44 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NES(
 /** @name Logical Operations */
 /**@{*/
 
-/** @brief Logical AND: dst = a && b. */
+/**
+ * @brief Logical AND: dst = a && b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LAND(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Logical OR: dst = a || b. */
+/**
+ * @brief Logical OR: dst = a || b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param a    Left operand.
+ * @param b    Right operand.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LOR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-/** @brief Logical NOT: dst = !src. */
+/**
+ * @brief Logical NOT: dst = !src.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register.
+ * @param src  Value to negate.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LNOT(
     woort_IRFunction* f,
     woort_IRValue* dst,
@@ -1147,105 +1625,225 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LNOT(
 /** @name Index Load (Read element from container) */
 /**@{*/
 
-/** @brief Load vector element by integer index (bounds-checked): dst = container[idx]. */
+/**
+ * @brief Load vector element by integer index (bounds-checked): dst = container[idx].
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register.
+ * @param container  Register holding the vector value.
+ * @param idx        Register holding the element index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDVEC(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     const woort_IRValue* idx);
 
-/** @brief Load vector element by integer index (bounds-checked): dst = container[idx]. */
+/**
+ * @brief Load vector element by integer index (bounds-checked): dst = container[idx].
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register (receives a DynBox).
+ * @param container  Register holding the vector value.
+ * @param idx        Register holding the element index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDVECX(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     const woort_IRValue* idx);
 
-/** @brief Load struct field by constant index: dst = container[idx]. */
+/**
+ * @brief Load struct field by constant index: dst = container[idx].
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register.
+ * @param container  Register holding the struct value.
+ * @param idx        Constant field index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDSTRUCT(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     uint32_t idx);
 
-/** @brief Load struct field by constant index, boxed as int (DynBox result): dst = box_int(container[idx]). */
+/**
+ * @brief Load struct field by constant index, boxed as int (DynBox result): dst = box_int(container[idx]).
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register.
+ * @param container  Register holding the struct value.
+ * @param idx        Constant field index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDSTBOXI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     uint32_t idx);
 
-/** @brief Load struct field by constant index, boxed as real (DynBox result): dst = box_real(container[idx]). */
+/**
+ * @brief Load struct field by constant index, boxed as real (DynBox result): dst = box_real(container[idx]).
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register.
+ * @param container  Register holding the struct value.
+ * @param idx        Constant field index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDSTBOXR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     uint32_t idx);
 
-/** @brief Load struct field by constant index, boxed as bool (DynBox result): dst = box_bool(container[idx]). */
+/**
+ * @brief Load struct field by constant index, boxed as bool (DynBox result): dst = box_bool(container[idx]).
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register.
+ * @param container  Register holding the struct value.
+ * @param idx        Constant field index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDSTBOXB(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     uint32_t idx);
 
-/** @brief Load string character by integer index: dst = container[idx]. */
+/**
+ * @brief Load string character by integer index: dst = container[idx].
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register.
+ * @param container  Register holding the string value.
+ * @param idx        Register holding the character index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDSTRING(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     const woort_IRValue* idx);
 
-/** @brief Load map element by integer key: dst = container[key]. */
+/**
+ * @brief Load map element by integer key: dst = container[key].
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register.
+ * @param container  Register holding the map value.
+ * @param idx        Register holding the integer key.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDDICTI(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     const woort_IRValue* idx);
 
-/** @brief Load map element by real key: dst = container[key]. */
+/**
+ * @brief Load map element by real key: dst = container[key].
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register.
+ * @param container  Register holding the map value.
+ * @param idx        Register holding the real key.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDDICTR(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     const woort_IRValue* idx);
 
-/** @brief Load map element by bool key: dst = container[key]. */
+/**
+ * @brief Load map element by bool key: dst = container[key].
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register.
+ * @param container  Register holding the map value.
+ * @param idx        Register holding the bool key.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDDICTB(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     const woort_IRValue* idx);
 
-/** @brief Load map element by boxed (dynamic) key: dst = container[key]. */
+/**
+ * @brief Load map element by boxed (dynamic) key: dst = container[key].
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register.
+ * @param container  Register holding the map value.
+ * @param idx        Register holding the boxed (dynamic) key.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDDICTX(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     const woort_IRValue* idx);
 
-/** @brief Load map element by integer key (boxed result): dst = box(container[key]). */
+/**
+ * @brief Load map element by integer key (boxed result): dst = box(container[key]).
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register (receives a DynBox).
+ * @param container  Register holding the map value.
+ * @param idx        Register holding the integer key.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDDICTIX(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     const woort_IRValue* idx);
 
-/** @brief Load map element by real key (boxed result): dst = box(container[key]). */
+/**
+ * @brief Load map element by real key (boxed result): dst = box(container[key]).
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register (receives a DynBox).
+ * @param container  Register holding the map value.
+ * @param idx        Register holding the real key.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDDICTRX(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     const woort_IRValue* idx);
 
-/** @brief Load map element by bool key (boxed result): dst = box(container[key]). */
+/**
+ * @brief Load map element by bool key (boxed result): dst = box(container[key]).
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register (receives a DynBox).
+ * @param container  Register holding the map value.
+ * @param idx        Register holding the bool key.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDDICTBX(
     woort_IRFunction* f,
     woort_IRValue* dst,
     const woort_IRValue* container,
     const woort_IRValue* idx);
 
-/** @brief Load map element by dynamic key (boxed result): dst = box(container[key]). */
+/**
+ * @brief Load map element by dynamic key (boxed result): dst = box(container[key]).
+ *
+ * @param f          The function receiving the instruction.
+ * @param dst        Destination virtual register (receives a DynBox).
+ * @param container  Register holding the map value.
+ * @param idx        Register holding the boxed (dynamic) key.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDDICTXX(
     woort_IRFunction* f,
     woort_IRValue* dst,
@@ -1257,28 +1855,60 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDDICTXX(
 /** @name Index Store — Vector (container[idx] = val) */
 /**@{*/
 
-/** @brief Store integer value into vector at index. */
+/**
+ * @brief Store integer value into vector at index.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the vector value.
+ * @param idx  Register holding the element index.
+ * @param val  Integer value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDVECI(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Store real value into vector at index. */
+/**
+ * @brief Store real value into vector at index.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the vector value.
+ * @param idx  Register holding the element index.
+ * @param val  Real value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDVECR(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Store bool value into vector at index. */
+/**
+ * @brief Store bool value into vector at index.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the vector value.
+ * @param idx  Register holding the element index.
+ * @param val  Bool value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDVECB(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Store boxed (dynamic) value into vector at index. */
+/**
+ * @brief Store boxed (dynamic) value into vector at index.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the vector value.
+ * @param idx  Register holding the element index.
+ * @param val  Boxed (dynamic) value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDVECX(
     woort_IRFunction* f,
     const woort_IRValue* c,
@@ -1293,112 +1923,240 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDVECX(
  * I=int, R=real, B=bool, X=boxed(dynamic).
  * @{*/
 
- /** @brief Dict[int] = int. */
+/**
+ * @brief Dict[int] = int.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the integer key.
+ * @param val  Integer value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTII(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[int] = real. */
+/**
+ * @brief Dict[int] = real.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the integer key.
+ * @param val  Real value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTIR(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[int] = bool. */
+/**
+ * @brief Dict[int] = bool.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the integer key.
+ * @param val  Bool value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTIB(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[int] = boxed. */
+/**
+ * @brief Dict[int] = boxed.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the integer key.
+ * @param val  Boxed (dynamic) value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTIX(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[real] = int. */
+/**
+ * @brief Dict[real] = int.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the real key.
+ * @param val  Integer value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTRI(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[real] = real. */
+/**
+ * @brief Dict[real] = real.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the real key.
+ * @param val  Real value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTRR(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[real] = bool. */
+/**
+ * @brief Dict[real] = bool.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the real key.
+ * @param val  Bool value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTRB(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[real] = boxed. */
+/**
+ * @brief Dict[real] = boxed.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the real key.
+ * @param val  Boxed (dynamic) value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTRX(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[bool] = int. */
+/**
+ * @brief Dict[bool] = int.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the bool key.
+ * @param val  Integer value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTBI(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[bool] = real. */
+/**
+ * @brief Dict[bool] = real.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the bool key.
+ * @param val  Real value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTBR(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[bool] = bool. */
+/**
+ * @brief Dict[bool] = bool.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the bool key.
+ * @param val  Bool value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTBB(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[bool] = boxed. */
+/**
+ * @brief Dict[bool] = boxed.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the bool key.
+ * @param val  Boxed (dynamic) value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTBX(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[boxed] = int. */
+/**
+ * @brief Dict[boxed] = int.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the boxed (dynamic) key.
+ * @param val  Integer value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTXI(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[boxed] = real. */
+/**
+ * @brief Dict[boxed] = real.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the boxed (dynamic) key.
+ * @param val  Real value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTXR(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[boxed] = bool. */
+/**
+ * @brief Dict[boxed] = bool.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the boxed (dynamic) key.
+ * @param val  Bool value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTXB(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Dict[boxed] = boxed. */
+/**
+ * @brief Dict[boxed] = boxed.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the boxed (dynamic) key.
+ * @param val  Boxed (dynamic) value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTXX(
     woort_IRFunction* f,
     const woort_IRValue* c,
@@ -1412,112 +2170,240 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDDICTXX(
  * Same key/value type convention as Dict: I=int, R=real, B=bool, X=boxed(dynamic).
  * @{*/
 
- /** @brief Map[int] = int. */
+/**
+ * @brief Map[int] = int.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the integer key.
+ * @param val  Integer value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPII(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[int] = real. */
+/**
+ * @brief Map[int] = real.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the integer key.
+ * @param val  Real value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPIR(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[int] = bool. */
+/**
+ * @brief Map[int] = bool.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the integer key.
+ * @param val  Bool value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPIB(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[int] = boxed. */
+/**
+ * @brief Map[int] = boxed.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the integer key.
+ * @param val  Boxed (dynamic) value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPIX(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[real] = int. */
+/**
+ * @brief Map[real] = int.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the real key.
+ * @param val  Integer value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPRI(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[real] = real. */
+/**
+ * @brief Map[real] = real.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the real key.
+ * @param val  Real value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPRR(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[real] = bool. */
+/**
+ * @brief Map[real] = bool.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the real key.
+ * @param val  Bool value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPRB(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[real] = boxed. */
+/**
+ * @brief Map[real] = boxed.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the real key.
+ * @param val  Boxed (dynamic) value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPRX(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[bool] = int. */
+/**
+ * @brief Map[bool] = int.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the bool key.
+ * @param val  Integer value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPBI(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[bool] = real. */
+/**
+ * @brief Map[bool] = real.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the bool key.
+ * @param val  Real value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPBR(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[bool] = bool. */
+/**
+ * @brief Map[bool] = bool.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the bool key.
+ * @param val  Bool value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPBB(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[bool] = boxed. */
+/**
+ * @brief Map[bool] = boxed.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the bool key.
+ * @param val  Boxed (dynamic) value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPBX(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[boxed] = int. */
+/**
+ * @brief Map[boxed] = int.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the boxed (dynamic) key.
+ * @param val  Integer value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPXI(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[boxed] = real. */
+/**
+ * @brief Map[boxed] = real.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the boxed (dynamic) key.
+ * @param val  Real value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPXR(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[boxed] = bool. */
+/**
+ * @brief Map[boxed] = bool.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the boxed (dynamic) key.
+ * @param val  Bool value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPXB(
     woort_IRFunction* f,
     const woort_IRValue* c,
     const woort_IRValue* idx,
     const woort_IRValue* val);
 
-/** @brief Map[boxed] = boxed. */
+/**
+ * @brief Map[boxed] = boxed.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the container value.
+ * @param idx  Register holding the boxed (dynamic) key.
+ * @param val  Boxed (dynamic) value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPXX(
     woort_IRFunction* f,
     const woort_IRValue* c,
@@ -1529,7 +2415,15 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDMAPXX(
 /** @name Index Store — Struct (container[idx] = val, idx is a constant) */
 /**@{*/
 
-/** @brief Store value into struct field at constant index. */
+/**
+ * @brief Store value into struct field at constant index.
+ *
+ * @param f    The function receiving the instruction.
+ * @param c    Register holding the struct value.
+ * @param idx  Constant field index.
+ * @param val  Value to store.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STIDSTRUCT(
     woort_IRFunction* f,
     const woort_IRValue* c,
@@ -1602,25 +2496,53 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_UNPACKVECXALL(
 /** @name Struct Field Push to Stack */
 /**@{*/
 
-/** @brief Push struct field at constant index onto the stack. */
+/**
+ * @brief Push struct field at constant index onto the stack.
+ *
+ * @param f    The function receiving the instruction.
+ * @param src  Register holding the struct value.
+ * @param idx  Constant field index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_PUSHIDSTRUCT(
     woort_IRFunction* f,
     const woort_IRValue* src,
     uint32_t idx);
 
-/** @brief Push boxed int struct field at index onto stack. */
+/**
+ * @brief Push boxed int struct field at index onto stack.
+ *
+ * @param f    The function receiving the instruction.
+ * @param src  Register holding the struct value.
+ * @param idx  Constant field index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_PUSHIDSTBOXI(
     woort_IRFunction* f,
     const woort_IRValue* src,
     uint32_t idx);
 
-/** @brief Push boxed real struct field at index onto stack. */
+/**
+ * @brief Push boxed real struct field at index onto stack.
+ *
+ * @param f    The function receiving the instruction.
+ * @param src  Register holding the struct value.
+ * @param idx  Constant field index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_PUSHIDSTBOXR(
     woort_IRFunction* f,
     const woort_IRValue* src,
     uint32_t idx);
 
-/** @brief Push boxed bool struct field at index onto stack. */
+/**
+ * @brief Push boxed bool struct field at index onto stack.
+ *
+ * @param f    The function receiving the instruction.
+ * @param src  Register holding the struct value.
+ * @param idx  Constant field index.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_PUSHIDSTBOXB(
     woort_IRFunction* f,
     const woort_IRValue* src,
@@ -1669,7 +2591,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_CAS(
  * @param f                The IR function. Must not be NULL.
  * @param named_param_count Number of named parameters to skip (arguments already bound).
  * @param dst              The destination to store the packed argument array.
- * @return true on success, false on OOM.
+ * @return true on success, false if named_param_count exceeds 1023 or on OOM.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_PACKARG(
     woort_IRFunction* f,
@@ -1750,42 +2672,90 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_jccz(
  * @return true on success, false on OOM.
  * @{ */
 
- /** @brief Jump if a < b. */
+/**
+ * @brief Jump if a < b.
+ *
+ * @param f       The IR function. Must not be NULL.
+ * @param a       Left operand.
+ * @param b       Right operand.
+ * @param target  The label to jump to when the comparison holds. Must not be NULL.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_jcc_lt(
     woort_IRFunction* f,
     const woort_IRValue* a,
     const woort_IRValue* b,
     woort_IRLabel* target);
 
-/** @brief Jump if a <= b. */
+/**
+ * @brief Jump if a <= b.
+ *
+ * @param f       The IR function. Must not be NULL.
+ * @param a       Left operand.
+ * @param b       Right operand.
+ * @param target  The label to jump to when the comparison holds. Must not be NULL.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_jcc_le(
     woort_IRFunction* f,
     const woort_IRValue* a,
     const woort_IRValue* b,
     woort_IRLabel* target);
 
-/** @brief Jump if a == b. */
+/**
+ * @brief Jump if a == b.
+ *
+ * @param f       The IR function. Must not be NULL.
+ * @param a       Left operand.
+ * @param b       Right operand.
+ * @param target  The label to jump to when the comparison holds. Must not be NULL.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_jcc_eq(
     woort_IRFunction* f,
     const woort_IRValue* a,
     const woort_IRValue* b,
     woort_IRLabel* target);
 
-/** @brief Jump if a > b. */
+/**
+ * @brief Jump if a > b.
+ *
+ * @param f       The IR function. Must not be NULL.
+ * @param a       Left operand.
+ * @param b       Right operand.
+ * @param target  The label to jump to when the comparison holds. Must not be NULL.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_jcc_gt(
     woort_IRFunction* f,
     const woort_IRValue* a,
     const woort_IRValue* b,
     woort_IRLabel* target);
 
-/** @brief Jump if a >= b. */
+/**
+ * @brief Jump if a >= b.
+ *
+ * @param f       The IR function. Must not be NULL.
+ * @param a       Left operand.
+ * @param b       Right operand.
+ * @param target  The label to jump to when the comparison holds. Must not be NULL.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_jcc_ge(
     woort_IRFunction* f,
     const woort_IRValue* a,
     const woort_IRValue* b,
     woort_IRLabel* target);
 
-/** @brief Jump if a != b. */
+/**
+ * @brief Jump if a != b.
+ *
+ * @param f       The IR function. Must not be NULL.
+ * @param a       Left operand.
+ * @param b       Right operand.
+ * @param target  The label to jump to when the comparison holds. Must not be NULL.
+ * @return true on success, false on OOM.
+ */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_jcc_ne(
     woort_IRFunction* f,
     const woort_IRValue* a,
@@ -1930,7 +2900,7 @@ WOORT_LIB_API void woort_CodeEnv_set_const_script_function(
  * @param lib_name  Library name recorded for serialization.
  * @param func_name Function name recorded for serialization.
  *
- * @note The native function must follow the woort_api calling convention
+ * @note The native function must follow the woort_Api calling convention
  *       and return woort_VmCallStatus.
  *
  * @note lib_name/func_name correspond to _woort_CodeEnv_set_const_record().
@@ -2073,13 +3043,13 @@ WOORT_LIB_API void woort_CodeEnv_set_static_value(
  *
  * @param code_env  The code environment. Must not be NULL.
  * @param sidx      The static storage index.
- * @return The value stored in the slot.
+ * @param[out] out_val  Receives the value stored in the slot. Must not be NULL.
  *
  * @note A plain read of the slot: woort takes no lock here, the caller
  *       synchronizes with whatever may be writing the slot at the same time.
  */
 WOORT_LIB_API void woort_CodeEnv_get_static_value(
-    woort_CodeEnv* code_env,
+    const woort_CodeEnv* code_env,
     woort_IRStaticIndex sidx,
     woort_Value* out_val);
 

@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 
-static int run_pushbox_int(woort_Int value)
+WOORT_NODISCARD static int _run_pushbox_int(woort_Int value)
 {
     int failures = 0;
 
@@ -45,13 +45,25 @@ static int run_pushbox_int(woort_Int value)
     (void)woort_push_reserve(3, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL pushbox_int(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL pushbox_int(%lld): status=%d\n", (long long)value, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_BoxValueType t = woort_unbox(sv + 2, sv + 1);
-        if (t != WOORT_BOX_VALUE_TYPE_INT) { printf("FAIL pushbox_int(%lld): type=%d\n", (long long)value, (int)t); ++failures; }
+        if (t != WOORT_BOX_VALUE_TYPE_INT)
+        {
+            printf("FAIL pushbox_int(%lld): type=%d\n", (long long)value, (int)t);
+            ++failures;
+        }
         const woort_Int got = woort_int(sv + 2);
-        if (got != value) { printf("FAIL pushbox_int(%lld): got %lld\n", (long long)value, (long long)got); ++failures; }
+        if (got != value)
+        {
+            printf("FAIL pushbox_int(%lld): got %lld\n", (long long)value, (long long)got);
+            ++failures;
+        }
         else printf("ok pushbox_int(%lld)\n", (long long)value);
     }
 
@@ -65,7 +77,7 @@ static int run_pushbox_int(woort_Int value)
     return failures;
 }
 
-static int run_pushbox_real(double value)
+WOORT_NODISCARD static int _run_pushbox_real(double value)
 {
     int failures = 0;
 
@@ -106,13 +118,25 @@ static int run_pushbox_real(double value)
     (void)woort_push_reserve(3, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL pushbox_real(%g): status=%d\n", value, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL pushbox_real(%g): status=%d\n", value, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_BoxValueType t = woort_unbox(sv + 2, sv + 1);
-        if (t != WOORT_BOX_VALUE_TYPE_REAL) { printf("FAIL pushbox_real(%g): type=%d\n", value, (int)t); ++failures; }
+        if (t != WOORT_BOX_VALUE_TYPE_REAL)
+        {
+            printf("FAIL pushbox_real(%g): type=%d\n", value, (int)t);
+            ++failures;
+        }
         const double got = woort_real(sv + 2);
-        if (got != value) { printf("FAIL pushbox_real(%g): got %g\n", value, got); ++failures; }
+        if (got != value)
+        {
+            printf("FAIL pushbox_real(%g): got %g\n", value, got);
+            ++failures;
+        }
         else printf("ok pushbox_real(%g)\n", value);
     }
 
@@ -126,7 +150,7 @@ static int run_pushbox_real(double value)
     return failures;
 }
 
-static int run_pushbox_bool(woort_Int value)
+WOORT_NODISCARD static int _run_pushbox_bool(woort_Int value)
 {
     int failures = 0;
 
@@ -167,12 +191,20 @@ static int run_pushbox_bool(woort_Int value)
     (void)woort_push_reserve(3, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL pushbox_bool(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL pushbox_bool(%lld): status=%d\n", (long long)value, (int)st);
+        ++failures;
+    }
     else
     {
         const bool got = woort_unbox_bool(sv + 1);
         const bool expect = (value != 0);
-        if (got != expect) { printf("FAIL pushbox_bool(%lld): got %d\n", (long long)value, (int)got); ++failures; }
+        if (got != expect)
+        {
+            printf("FAIL pushbox_bool(%lld): got %d\n", (long long)value, (int)got);
+            ++failures;
+        }
         else printf("ok pushbox_bool(%lld)\n", (long long)value);
     }
 
@@ -195,19 +227,19 @@ int main(int argc, char** argv)
 
     int failures = 0;
 
-    failures += run_pushbox_int(0);
-    failures += run_pushbox_int(42);
-    failures += run_pushbox_int(-7);
-    failures += run_pushbox_int((1LL << 61) - 1);
-    failures += run_pushbox_int(1LL << 61);
-    failures += run_pushbox_int(-(1LL << 61) - 1);
+    failures += _run_pushbox_int(0);
+    failures += _run_pushbox_int(42);
+    failures += _run_pushbox_int(-7);
+    failures += _run_pushbox_int((1LL << 61) - 1);
+    failures += _run_pushbox_int(1LL << 61);
+    failures += _run_pushbox_int(-(1LL << 61) - 1);
 
-    failures += run_pushbox_real(3.14);
-    failures += run_pushbox_real(-2.5);
-    failures += run_pushbox_real(1.7976931348623157e308);
+    failures += _run_pushbox_real(3.14);
+    failures += _run_pushbox_real(-2.5);
+    failures += _run_pushbox_real(1.7976931348623157e308);
 
-    failures += run_pushbox_bool(0);
-    failures += run_pushbox_bool(1);
+    failures += _run_pushbox_bool(0);
+    failures += _run_pushbox_bool(1);
 
     woort_shutdown(NULL, NULL);
 

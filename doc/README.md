@@ -9,11 +9,11 @@ WooRT（Woolang Runtime）是 Woolang 脚本语言的 C11 运行时，包含字�
 | 文档 | 内容 | 建议读者 |
 |------|------|----------|
 | [runtime.md](./runtime.md) | **运行时使用指南**：初始化、CodeEnv、VM 生命周期、调用约定、原生函数编写 | 所有使用者（先读） |
-| [values.md](./values.md) | **值与装箱**：`woort_Value`/`woort_DynBox` 表示、Float63/Int62/Bool 内联装箱、容器类型、union/option/result | 使用者 / 前端实现者 |
+| [values.md](./values.md) | **值与装箱**：`woort_Value`/`woort_DynBox_t` 表示、Float63/Int62/Bool 内联装箱、容器类型、union/option/result | 使用者 / 前端实现者 |
 | [ir.md](./ir.md) | **IR（中间表示）**：无限虚拟寄存器 + Label 的字节码构建 API、`finish()` 流程、源码位置 | 前端实现者 |
 | [irv2.md](./irv2.md) | **IRv2**：LIR 之上带类型的 SSA 中间表示：类型、基本块与块参数、调用与展开、操作数窗口的 lowering、指令选择、变量提升与出 SSA、调用内联、层级框架（可逐项开关的优化插槽） | 前端实现者 |
 | [opcodes.md](./opcodes.md) | **指令集参考**：全部字节码指令、编码格式、操作数语义 | 前端实现者 / 调试 |
-| [gc.md](./gc.md) | **垃圾回收**：woort_mem 分层、`woort_GCUnit` 对象模型、两阶段分配、写屏障、root set | 内部实现者 / 扩展 GC 类型 |
+| [gc.md](./gc.md) | **垃圾回收**：woort_mem 分层、`woort_GCUnit_t` 对象模型、两阶段分配、写屏障、root set | 内部实现者 / 扩展 GC 类型 |
 | [subsystems.md](./subsystems.md) | **子系统**：二进制序列化、VFS、Dylib、WAIPO 调试器与陷阱、线程与协程 | 进阶使用者 |
 
 ## 推荐阅读路径
@@ -30,7 +30,7 @@ WooRT（Woolang Runtime）是 Woolang 脚本语言的 C11 运行时，包含字�
 #include "woort_ir.h"
 #include <stdio.h>
 
-woort_api my_print(void) {
+woort_Api my_print(void) {
     printf("%lld\n", (long long)woort_int(0));   /* 读第 0 个参数 */
     return woort_ret_void();
 }

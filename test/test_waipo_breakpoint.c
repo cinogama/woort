@@ -33,36 +33,36 @@
 
 /* ===================================================================== */
 
-static woort_WAIPO_Debugger* g_dbg = NULL;
+static woort_WAIPO_Debugger* s_dbg = NULL;
 
-static size_t g_trap_count = 0;
-static uint32_t g_trap_lines[16] = { 0 };
+static size_t s_trap_count = 0;
+static uint32_t s_trap_lines[16] = { 0 };
 
 /* 置位后下一次 TrapCallback 返回 STEPOVER（进入步越），随后恢复 CONTINUE */
-static bool g_stepover_once = false;
+static bool s_stepover_once = false;
 
-static woort_WAIPO_TrapEndBehavior trap_counter_cb(
+WOORT_NODISCARD static woort_WAIPO_TrapEndBehavior _trap_counter_cb(
     woort_WAIPO_Debugger* debugger, woort_VMRuntime* vm)
 {
     (void)debugger;
 
-    if (g_trap_count < 16)
+    if (s_trap_count < 16)
     {
-        g_trap_lines[g_trap_count] = UINT32_MAX;
+        s_trap_lines[s_trap_count] = UINT32_MAX;
         woort_SourceLocation loc;
         if (woort_CodeEnv_find_srcloc_by_offset(
                 vm->m_env,
                 (uint32_t)(vm->m_ip - vm->m_env->m_code_begin),
                 &loc))
         {
-            g_trap_lines[g_trap_count] = loc.m_begin_line;
+            s_trap_lines[s_trap_count] = loc.m_begin_line;
         }
     }
-    ++g_trap_count;
+    ++s_trap_count;
 
-    if (g_stepover_once)
+    if (s_stepover_once)
     {
-        g_stepover_once = false;
+        s_stepover_once = false;
         return WOORT_WAIPO_TRAP_STEPOVER;
     }
     return WOORT_WAIPO_TRAP_CONTINUE;
@@ -70,7 +70,7 @@ static woort_WAIPO_TrapEndBehavior trap_counter_cb(
 
 /* ===================================================================== */
 
-static int g_failures = 0;
+static int s_failures = 0;
 
 #define CHECK(cond)                                                     \
     do                                                                  \
@@ -78,7 +78,7 @@ static int g_failures = 0;
         if (!(cond))                                                    \
         {                                                               \
             printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);      \
-            ++g_failures;                                               \
+            ++s_failures;                                               \
         }                                                               \
     } while (0)
 
@@ -90,7 +90,7 @@ typedef struct LineIpsContext
     size_t m_count;
 } LineIpsContext;
 
-static bool collect_line_ip_callback(uint32_t bytecode_offset, void* user_data)
+WOORT_NODISCARD static bool _collect_line_ip_callback(uint32_t bytecode_offset, void* user_data)
 {
     LineIpsContext* ctx = (LineIpsContext*)user_data;
     if (ctx->m_count < 16)
@@ -104,7 +104,7 @@ typedef struct QueryCountContext
     size_t m_count;
 } QueryCountContext;
 
-static bool count_breakpoint_callback(
+WOORT_NODISCARD static bool _count_breakpoint_callback(
     const woort_WAIPO_Debugger_BreakpointInfo* info, void* user_data)
 {
     (void)info;
@@ -113,17 +113,17 @@ static bool count_breakpoint_callback(
     return true;
 }
 
-static size_t query_breakpoint_count(void)
+WOORT_NODISCARD static size_t _query_breakpoint_count(void)
 {
     QueryCountContext ctx;
     ctx.m_count = 0;
     (void)woort_WAIPO_Debugger_query_breakpoints(
-        g_dbg, &count_breakpoint_callback, &ctx);
+        s_dbg, &_count_breakpoint_callback, &ctx);
     return ctx.m_count;
 }
 
 /* 运行一次 main 闭包，返回执行结果（调用失败时为 -1） */
-static woort_Int run_main_once(
+WOORT_NODISCARD static woort_Int _run_main_once(
     woort_CodeEnv* cenv, woort_IRConstantIndex c_main, woort_VmCallStatus* out_status)
 {
     woort_VMRuntime* vm;
@@ -225,35 +225,35 @@ int main(int argc, char** argv)
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
-    CHECK(woort_WAIPO_Debugger_attach(&trap_counter_cb, &g_dbg)
+    CHECK(woort_WAIPO_Debugger_attach(&_trap_counter_cb, &s_dbg)
         == WOORT_DEBUGGER_ATTACH_RESULT_SUCCESS);
 
     /* ===== 1. 未设断点：不中断，结果正确 ===== */
     {
         woort_VmCallStatus st;
-        const woort_Int r = run_main_once(cenv, c_main, &st);
+        const woort_Int r = _run_main_once(cenv, c_main, &st);
         CHECK(st == WOORT_VM_CALL_STATUS_NORMAL);
         CHECK(r == 43);
-        CHECK(g_trap_count == 0);
+        CHECK(s_trap_count == 0);
     }
 
     /* ===== 2. 设断点：f2 入口地址进入无条件断点表 ===== */
     woort_WAIPO_Debugger_BreakpointId id1 = 0;
     CHECK(woort_WAIPO_Debugger_set_source_breakpoint(
-        g_dbg, TEST_FILE, LINE_FUNC, &id1));
+        s_dbg, TEST_FILE, LINE_FUNC, &id1));
     CHECK(id1 != 0);
-    CHECK(query_breakpoint_count() == 1);
+    CHECK(_query_breakpoint_count() == 1);
 
     LineIpsContext line_ips;
     line_ips.m_cenv = cenv;
     line_ips.m_count = 0;
     CHECK(woort_CodeEnv_foreach_offset_by_srcloc(
-        cenv, TEST_FILE, LINE_FUNC, &collect_line_ip_callback, &line_ips));
+        cenv, TEST_FILE, LINE_FUNC, &_collect_line_ip_callback, &line_ips));
     CHECK(line_ips.m_count >= 1); /* f2 入口与 RET 各成一条 srcloc 段 */
     for (size_t i = 0; i < line_ips.m_count; ++i)
     {
         CHECK(_woort_WAIPO_BreakpointCollection_contains_debug_break_at(
-            &g_dbg->m_breakpoint_collection, line_ips.m_ips[i]));
+            &s_dbg->m_breakpoint_collection, line_ips.m_ips[i]));
     }
 
     /*
@@ -263,55 +263,55 @@ int main(int argc, char** argv)
      */
     {
         woort_VmCallStatus st;
-        const woort_Int r = run_main_once(cenv, c_main, &st);
+        const woort_Int r = _run_main_once(cenv, c_main, &st);
         CHECK(st == WOORT_VM_CALL_STATUS_NORMAL);
         CHECK(r == 43);
-        CHECK(g_trap_count == 4);
-        CHECK(g_trap_lines[0] == LINE_FUNC);
-        CHECK(g_trap_lines[1] == LINE_FUNC);
-        CHECK(g_trap_lines[2] == LINE_FUNC);
-        CHECK(g_trap_lines[3] == LINE_FUNC);
+        CHECK(s_trap_count == 4);
+        CHECK(s_trap_lines[0] == LINE_FUNC);
+        CHECK(s_trap_lines[1] == LINE_FUNC);
+        CHECK(s_trap_lines[2] == LINE_FUNC);
+        CHECK(s_trap_lines[3] == LINE_FUNC);
     }
 
     /* ===== 4. 地址共享计数：删一条留一条仍中断，删空后不再中断 ===== */
     woort_WAIPO_Debugger_BreakpointId id2 = 0;
     CHECK(woort_WAIPO_Debugger_set_source_breakpoint(
-        g_dbg, TEST_FILE, LINE_FUNC, &id2));
-    CHECK(query_breakpoint_count() == 2);
+        s_dbg, TEST_FILE, LINE_FUNC, &id2));
+    CHECK(_query_breakpoint_count() == 2);
 
-    CHECK(woort_WAIPO_Debugger_delete_breakpoint(g_dbg, id1));
-    CHECK(query_breakpoint_count() == 1);
+    CHECK(woort_WAIPO_Debugger_delete_breakpoint(s_dbg, id1));
+    CHECK(_query_breakpoint_count() == 1);
     for (size_t i = 0; i < line_ips.m_count; ++i)
     {
         /* 仍有一条断点持有地址，无条件断点表不得摘除 */
         CHECK(_woort_WAIPO_BreakpointCollection_contains_debug_break_at(
-            &g_dbg->m_breakpoint_collection, line_ips.m_ips[i]));
+            &s_dbg->m_breakpoint_collection, line_ips.m_ips[i]));
     }
-    CHECK(!woort_WAIPO_Debugger_delete_breakpoint(g_dbg, id1)); /* 编号不复用 */
+    CHECK(!woort_WAIPO_Debugger_delete_breakpoint(s_dbg, id1)); /* 编号不复用 */
 
     {
         woort_VmCallStatus st;
-        const woort_Int r = run_main_once(cenv, c_main, &st);
+        const woort_Int r = _run_main_once(cenv, c_main, &st);
         CHECK(st == WOORT_VM_CALL_STATUS_NORMAL);
         CHECK(r == 43);
-        CHECK(g_trap_count == 8);
+        CHECK(s_trap_count == 8);
         for (size_t i = 4; i < 8; ++i)
-            CHECK(g_trap_lines[i] == LINE_FUNC);
+            CHECK(s_trap_lines[i] == LINE_FUNC);
     }
 
-    CHECK(woort_WAIPO_Debugger_delete_breakpoint(g_dbg, id2));
+    CHECK(woort_WAIPO_Debugger_delete_breakpoint(s_dbg, id2));
     for (size_t i = 0; i < line_ips.m_count; ++i)
     {
         CHECK(!_woort_WAIPO_BreakpointCollection_contains_debug_break_at(
-            &g_dbg->m_breakpoint_collection, line_ips.m_ips[i]));
+            &s_dbg->m_breakpoint_collection, line_ips.m_ips[i]));
     }
 
     {
         woort_VmCallStatus st;
-        const woort_Int r = run_main_once(cenv, c_main, &st);
+        const woort_Int r = _run_main_once(cenv, c_main, &st);
         CHECK(st == WOORT_VM_CALL_STATUS_NORMAL);
         CHECK(r == 43);
-        CHECK(g_trap_count == 8); /* TRAP 已清，不再中断 */
+        CHECK(s_trap_count == 8); /* TRAP 已清，不再中断 */
     }
 
     /* ===== 5. 无条件中断优先于步越的续走 ===== */
@@ -328,28 +328,28 @@ int main(int argc, char** argv)
     woort_WAIPO_Debugger_BreakpointId id_main = 0;
     woort_WAIPO_Debugger_BreakpointId id_f2 = 0;
     CHECK(woort_WAIPO_Debugger_set_source_breakpoint(
-        g_dbg, TEST_FILE, LINE_MAIN, &id_main));
+        s_dbg, TEST_FILE, LINE_MAIN, &id_main));
     CHECK(woort_WAIPO_Debugger_set_source_breakpoint(
-        g_dbg, TEST_FILE, LINE_FUNC, &id_f2));
+        s_dbg, TEST_FILE, LINE_FUNC, &id_f2));
 
-    g_stepover_once = true;
+    s_stepover_once = true;
     {
         woort_VmCallStatus st;
-        const woort_Int r = run_main_once(cenv, c_main, &st);
+        const woort_Int r = _run_main_once(cenv, c_main, &st);
         CHECK(st == WOORT_VM_CALL_STATUS_NORMAL);
         CHECK(r == 43);
-        CHECK(g_trap_count == 14);
-        CHECK(g_trap_lines[8] == LINE_MAIN);  /* STEPOVER 起点 */
-        CHECK(g_trap_lines[9] == LINE_MAIN);  /* 步越续走被用户断点压下 */
-        CHECK(g_trap_lines[10] == LINE_FUNC); /* f2 第一次入口/RET */
-        CHECK(g_trap_lines[11] == LINE_FUNC);
-        CHECK(g_trap_lines[12] == LINE_FUNC); /* f2 第二次入口/RET */
-        CHECK(g_trap_lines[13] == LINE_FUNC);
+        CHECK(s_trap_count == 14);
+        CHECK(s_trap_lines[8] == LINE_MAIN);  /* STEPOVER 起点 */
+        CHECK(s_trap_lines[9] == LINE_MAIN);  /* 步越续走被用户断点压下 */
+        CHECK(s_trap_lines[10] == LINE_FUNC); /* f2 第一次入口/RET */
+        CHECK(s_trap_lines[11] == LINE_FUNC);
+        CHECK(s_trap_lines[12] == LINE_FUNC); /* f2 第二次入口/RET */
+        CHECK(s_trap_lines[13] == LINE_FUNC);
     }
 
-    CHECK(woort_WAIPO_Debugger_delete_breakpoint(g_dbg, id_main));
-    CHECK(woort_WAIPO_Debugger_delete_breakpoint(g_dbg, id_f2));
-    CHECK(query_breakpoint_count() == 0);
+    CHECK(woort_WAIPO_Debugger_delete_breakpoint(s_dbg, id_main));
+    CHECK(woort_WAIPO_Debugger_delete_breakpoint(s_dbg, id_f2));
+    CHECK(_query_breakpoint_count() == 0);
 
     /* ===== 清理 ===== */
     woort_CodeEnv_drop(cenv);
@@ -357,14 +357,14 @@ int main(int argc, char** argv)
 
     woort_shutdown(NULL, NULL);
 
-    if (g_failures == 0)
+    if (s_failures == 0)
     {
         printf("test_waipo_breakpoint: ALL PASS\n");
         return 0;
     }
-    printf("test_waipo_breakpoint: %d FAILURES, trap lines:", g_failures);
-    for (size_t i = 0; i < g_trap_count && i < 16; ++i)
-        printf(" %u", g_trap_lines[i]);
+    printf("test_waipo_breakpoint: %d FAILURES, trap lines:", s_failures);
+    for (size_t i = 0; i < s_trap_count && i < 16; ++i)
+        printf(" %u", s_trap_lines[i]);
     printf("\n");
     return 1;
 }

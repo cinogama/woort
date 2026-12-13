@@ -555,38 +555,38 @@
 
 /* 导出表要点名已废弃的 woort_CodeEnv_lock / unlock，取它们的地址会触发废弃警告；
    GCC 的语法分析器不接受出现在初始化列表里的 #pragma，屏蔽包在整个声明外面 */
-#if defined(_MSC_VER)
+#if defined(WOORT_COMPILER_MSVC)
 #pragma warning(push)
 #pragma warning(disable : 4996)
-#elif defined(__clang__) || defined(__GNUC__)
+#elif defined(WOORT_COMPILER_GCC_COMPAT)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
 
-static woort_Dylib* _s_libwoort_woodyn = NULL;
-static const woort_ExternLibFunc _s_libwoort_woodyn_funcs[] = {
+static woort_Dylib* s_libwoort_woodyn = NULL;
+static const woort_ExternLibFunc WOORT_LIBWOORT_WOODYN_FUNCS[] = {
 #define WOODYN_WRAP(F) {#F, (void*)&F},
     WOODYN_WOORT_FUNCTION_LIST
 #undef WOODYN_WRAP
     WOORT_EXTERN_LIB_FUNC_END
 };
 
-#if defined(_MSC_VER)
+#if defined(WOORT_COMPILER_MSVC)
 #pragma warning(pop)
-#elif defined(__clang__) || defined(__GNUC__)
+#elif defined(WOORT_COMPILER_GCC_COMPAT)
 #pragma GCC diagnostic pop
 #endif
 
 WOORT_NODISCARD bool _woort_woodyn_init(void)
 {
-    if (_s_libwoort_woodyn == NULL)
+    if (s_libwoort_woodyn == NULL)
     {
         if (!_woort_dylib_bootup())
             return false;
 
-        _s_libwoort_woodyn = woort_dylib_fake(
+        s_libwoort_woodyn = woort_dylib_fake(
             "libwoort_woodyn",
-            _s_libwoort_woodyn_funcs,
+            WOORT_LIBWOORT_WOODYN_FUNCS,
             NULL);
     }
     return true;
@@ -594,13 +594,13 @@ WOORT_NODISCARD bool _woort_woodyn_init(void)
 
 void _woort_woodyn_shutdown(void)
 {
-    if (_s_libwoort_woodyn != NULL)
+    if (s_libwoort_woodyn != NULL)
     {
         woort_dylib_unload(
-            _s_libwoort_woodyn,
+            s_libwoort_woodyn,
             WOORT_DYLIB_UNREF_AND_BURY);
 
-        _s_libwoort_woodyn = NULL;
+        s_libwoort_woodyn = NULL;
 
         _woort_dylib_shutdown();
     }

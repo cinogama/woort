@@ -11,7 +11,7 @@
 
 #include <stdint.h>
 
-typedef enum _woort_IRv2Pass
+typedef enum woort_IRv2Pass_t
 {
     WOORT_IRV2_PASS_SIMPLIFY = 0,        /* 化简：折叠常量、剪掉常量条件分支、削减平凡的块参数、合并直线块 */
     WOORT_IRV2_PASS_TAIL_RECURSION,      /* 尾递归消除：直接自尾调用换成回边 */
@@ -28,7 +28,7 @@ typedef enum _woort_IRv2Pass
 
     WOORT_IRV2_PASS_COUNT
 
-} _woort_IRv2Pass;
+} woort_IRv2Pass_t;
 
 /* 插槽 pass 对应的位 */
 #define WOORT_IRV2_PASS_BIT(pass) (UINT32_C(1) << (pass))

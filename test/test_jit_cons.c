@@ -5,23 +5,28 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-static woort_IRConstantIndex* alloc_consts(woort_IRCompiler* irc, size_t count)
+WOORT_NODISCARD static woort_IRConstantIndex* _alloc_consts(woort_IRCompiler* irc, size_t count)
 {
     woort_IRConstantIndex* arr =
         (woort_IRConstantIndex*)malloc(sizeof(woort_IRConstantIndex) * (count ? count : 1));
+    if (arr == NULL)
+    {
+        fprintf(stderr, "out of memory\n");
+        exit(2);
+    }
     for (size_t i = 0; i < count; ++i)
         arr[i] = woort_IRCompiler_add_constant(irc);
     return arr;
 }
 
-static int run_mkstruct_case(uint32_t fields)
+WOORT_NODISCARD static int _run_mkstruct_case(uint32_t fields)
 {
     int failures = 0;
 
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
     woort_IRConstantIndex c_main = woort_IRCompiler_add_constant(irc);
-    woort_IRConstantIndex* c_fields = alloc_consts(irc, fields);
+    woort_IRConstantIndex* c_fields = _alloc_consts(irc, fields);
 
     woort_IRFunction* f_main;
     (void)woort_IRCompiler_add_function(irc, 0, 0, &f_main);
@@ -57,12 +62,20 @@ static int run_mkstruct_case(uint32_t fields)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     printf("mkstruct fields=%u: status=%d\n", (unsigned)fields, (int)st);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL: status not NORMAL\n"); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL: status not NORMAL\n");
+        ++failures;
+    }
 
     if (failures == 0)
     {
         const size_t len = woort_struct_len(sv + 1);
-        if (len != fields) { printf("FAIL: expected len %u got %llu\n", (unsigned)fields, (unsigned long long)len); ++failures; }
+        if (len != fields)
+        {
+            printf("FAIL: expected len %u got %llu\n", (unsigned)fields, (unsigned long long)len);
+            ++failures;
+        }
 
         for (uint32_t i = 0; i < fields && failures == 0; ++i)
         {
@@ -90,7 +103,7 @@ static int run_mkstruct_case(uint32_t fields)
     return failures;
 }
 
-static int run_mkunion_case(uint32_t union_id)
+WOORT_NODISCARD static int _run_mkunion_case(uint32_t union_id)
 {
     int failures = 0;
 
@@ -129,22 +142,38 @@ static int run_mkunion_case(uint32_t union_id)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     printf("mkunion id=%u: status=%d\n", (unsigned)union_id, (int)st);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL: status not NORMAL\n"); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL: status not NORMAL\n");
+        ++failures;
+    }
 
     if (failures == 0)
     {
         const size_t len = woort_struct_len(sv + 1);
-        if (len != 2) { printf("FAIL: union must have 2 fields, got %llu\n", (unsigned long long)len); ++failures; }
+        if (len != 2)
+        {
+            printf("FAIL: union must have 2 fields, got %llu\n", (unsigned long long)len);
+            ++failures;
+        }
 
         woort_StackValue elem;
         (void)woort_push_reserve(1, &elem);
         woort_struct_get(elem, sv + 1, 0);
         const woort_Int got_id = woort_int(elem);
-        if (got_id != (woort_Int)union_id) { printf("FAIL: union id expected %u got %lld\n", (unsigned)union_id, (long long)got_id); ++failures; }
+        if (got_id != (woort_Int)union_id)
+        {
+            printf("FAIL: union id expected %u got %lld\n", (unsigned)union_id, (long long)got_id);
+            ++failures;
+        }
 
         woort_struct_get(elem, sv + 1, 1);
         const woort_Int got_payload = woort_int(elem);
-        if (got_payload != 7777) { printf("FAIL: union payload expected 7777 got %lld\n", (long long)got_payload); ++failures; }
+        if (got_payload != 7777)
+        {
+            printf("FAIL: union payload expected 7777 got %lld\n", (long long)got_payload);
+            ++failures;
+        }
         woort_pop(1);
     }
 
@@ -158,7 +187,7 @@ static int run_mkunion_case(uint32_t union_id)
     return failures;
 }
 
-static int run_mkclosure_case(void)
+WOORT_NODISCARD static int _run_mkclosure_case(void)
 {
     int failures = 0;
 
@@ -209,7 +238,11 @@ static int run_mkclosure_case(void)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     printf("mkclosure: status=%d\n", (int)st);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL: status not NORMAL\n"); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL: status not NORMAL\n");
+        ++failures;
+    }
 
     woort_pop(2);
 
@@ -229,12 +262,12 @@ int main(int argc, char** argv)
     woort_init(0, NULL);
 
     int failures = 0;
-    failures += run_mkstruct_case(0);
-    failures += run_mkstruct_case(1);
-    failures += run_mkstruct_case(3);
-    failures += run_mkunion_case(0);
-    failures += run_mkunion_case(5);
-    failures += run_mkclosure_case();
+    failures += _run_mkstruct_case(0);
+    failures += _run_mkstruct_case(1);
+    failures += _run_mkstruct_case(3);
+    failures += _run_mkunion_case(0);
+    failures += _run_mkunion_case(5);
+    failures += _run_mkclosure_case();
 
     woort_shutdown(NULL, NULL);
 

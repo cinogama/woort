@@ -14,8 +14,8 @@
  *  Global VFS State
  * ================================================================ */
 
-static woort_HashMap    g_vfs_entries;   /* hashmap of filepath -> woort_VFSEntry* */
-static woort_RWSpinlock g_vfs_lock;      /* read-write spinlock        */
+static woort_HashMap_t    s_vfs_entries;   /* hashmap of filepath -> woort_VFSEntry_t* */
+static woort_RWSpinlock_t s_vfs_lock;      /* read-write spinlock        */
 
 /* ================================================================
  *  Lifecycle
@@ -24,12 +24,12 @@ static woort_RWSpinlock g_vfs_lock;      /* read-write spinlock        */
 void _woort_vfs_bootup(void)
 {
     _woort_hashmap_init(
-        &g_vfs_entries,
+        &s_vfs_entries,
         sizeof(const char*),
-        sizeof(woort_VFSEntry*),
+        sizeof(woort_VFSEntry_t*),
         _woort_util_cstr_hash,
         _woort_util_cstr_equal);
-    _woort_rwspinlock_init(&g_vfs_lock);
+    _woort_rwspinlock_init(&s_vfs_lock);
 }
 
 WOORT_NODISCARD static bool _vfs_shutdown_foreach_callback(
@@ -39,7 +39,7 @@ WOORT_NODISCARD static bool _vfs_shutdown_foreach_callback(
 {
     (void)key;
     (void)user_data;
-    woort_VFSEntry* entry = *(woort_VFSEntry**)value;
+    woort_VFSEntry_t* entry = *(woort_VFSEntry_t**)value;
     free(entry->m_filepath);
     free(entry->m_data);
     free(entry);
@@ -48,12 +48,12 @@ WOORT_NODISCARD static bool _vfs_shutdown_foreach_callback(
 
 void _woort_vfs_shutdown(void)
 {
-    _woort_rwspinlock_write_lock(&g_vfs_lock);
-    (void)_woort_hashmap_foreach(&g_vfs_entries, _vfs_shutdown_foreach_callback, NULL);
-    _woort_rwspinlock_write_unlock(&g_vfs_lock);
+    _woort_rwspinlock_write_lock(&s_vfs_lock);
+    (void)_woort_hashmap_foreach(&s_vfs_entries, _vfs_shutdown_foreach_callback, NULL);
+    _woort_rwspinlock_write_unlock(&s_vfs_lock);
 
-    _woort_hashmap_deinit(&g_vfs_entries);
-    _woort_rwspinlock_deinit(&g_vfs_lock);
+    _woort_hashmap_deinit(&s_vfs_entries);
+    _woort_rwspinlock_deinit(&s_vfs_lock);
 }
 
 /* ================================================================
@@ -65,12 +65,12 @@ void _woort_vfs_shutdown(void)
  Must be called with at least a read lock held.
  Returns the entry pointer, or NULL if not found.
  */
-WOORT_NODISCARD static /* OPTIONAL */ woort_VFSEntry* _vfs_find_entry(
+WOORT_NODISCARD static /* OPTIONAL */ woort_VFSEntry_t* _vfs_find_entry(
     const char* filepath)
 {
     void* value_addr;
-    if (_woort_hashmap_find(&g_vfs_entries, &filepath, &value_addr))
-        return *(woort_VFSEntry**)value_addr;
+    if (_woort_hashmap_find(&s_vfs_entries, &filepath, &value_addr))
+        return *(woort_VFSEntry_t**)value_addr;
     return NULL;
 }
 
@@ -79,7 +79,7 @@ Free the storage owned by an entry (filepath, data, and the entry itself).
 The entry must already have been removed from the registry and have a
 reference count of zero.
 */
-static void _vfs_entry_free(woort_VFSEntry* entry)
+static void _vfs_entry_free(woort_VFSEntry_t* entry)
 {
     assert(entry != NULL);
     free(entry->m_filepath);
@@ -89,11 +89,11 @@ static void _vfs_entry_free(woort_VFSEntry* entry)
 
 /*
 Drop one reference to an entry.  If the reference count falls to zero the
-entry is freed immediately.  Safe to call with or without @p g_vfs_lock held:
+entry is freed immediately.  Safe to call with or without @p s_vfs_lock held:
 when the count reaches zero no other thread can hold a reference, so the
 entry is unreachable and freeing without the lock is safe.
 */
-static void _vfs_entry_unref(woort_VFSEntry* entry)
+static void _vfs_entry_unref(woort_VFSEntry_t* entry)
 {
     assert(entry != NULL);
     uint64_t old = _woort_atomic_fetch_sub(&entry->m_refcount, 1);
@@ -107,20 +107,20 @@ static void _vfs_entry_unref(woort_VFSEntry* entry)
 
 WOORT_NODISCARD bool woort_vfs_create(
     const char* filepath,
-    const void* data,
+    /* OPTIONAL */ const void* data,
     size_t length,
     bool enable_modify)
 {
     assert(filepath != NULL);
 
-    _woort_rwspinlock_write_lock(&g_vfs_lock);
+    _woort_rwspinlock_write_lock(&s_vfs_lock);
 
-    woort_VFSEntry* existing = _vfs_find_entry(filepath);
+    woort_VFSEntry_t* existing = _vfs_find_entry(filepath);
     if (existing != NULL)
     {
         if (!existing->m_enable_modify)
         {
-            _woort_rwspinlock_write_unlock(&g_vfs_lock);
+            _woort_rwspinlock_write_unlock(&s_vfs_lock);
             return false;
         }
 
@@ -129,15 +129,15 @@ WOORT_NODISCARD bool woort_vfs_create(
         reference.  The entry survives if open handles still hold refs,
         so existing readers keep their data snapshot.
         */
-        (void)_woort_hashmap_remove(&g_vfs_entries, &filepath);
+        (void)_woort_hashmap_remove(&s_vfs_entries, &filepath);
         _vfs_entry_unref(existing);
     }
 
     /* Create new entry */
-    woort_VFSEntry* entry = (woort_VFSEntry*)calloc(1, sizeof(woort_VFSEntry));
+    woort_VFSEntry_t* entry = (woort_VFSEntry_t*)calloc(1, sizeof(woort_VFSEntry_t));
     if (entry == NULL)
     {
-        _woort_rwspinlock_write_unlock(&g_vfs_lock);
+        _woort_rwspinlock_write_unlock(&s_vfs_lock);
         return false;
     }
 
@@ -145,7 +145,7 @@ WOORT_NODISCARD bool woort_vfs_create(
     if (entry->m_filepath == NULL)
     {
         free(entry);
-        _woort_rwspinlock_write_unlock(&g_vfs_lock);
+        _woort_rwspinlock_write_unlock(&s_vfs_lock);
         return false;
     }
     strcpy(entry->m_filepath, filepath);
@@ -157,7 +157,7 @@ WOORT_NODISCARD bool woort_vfs_create(
         {
             free(entry->m_filepath);
             free(entry);
-            _woort_rwspinlock_write_unlock(&g_vfs_lock);
+            _woort_rwspinlock_write_unlock(&s_vfs_lock);
             return false;
         }
         if (data != NULL)
@@ -168,16 +168,16 @@ WOORT_NODISCARD bool woort_vfs_create(
     entry->m_enable_modify = enable_modify;
     _woort_atomic_init(&entry->m_refcount, 1);   /* registry reference */
 
-    woort_hashmap_Result result = _woort_hashmap_insert(
-        &g_vfs_entries, &entry->m_filepath, &entry);
+    woort_HashmapResult_t result = _woort_hashmap_insert(
+        &s_vfs_entries, &entry->m_filepath, &entry);
     if (result != WOORT_HASHMAP_RESULT_OK)
     {
         _vfs_entry_free(entry);
-        _woort_rwspinlock_write_unlock(&g_vfs_lock);
+        _woort_rwspinlock_write_unlock(&s_vfs_lock);
         return false;
     }
 
-    _woort_rwspinlock_write_unlock(&g_vfs_lock);
+    _woort_rwspinlock_write_unlock(&s_vfs_lock);
     return true;
 }
 
@@ -185,34 +185,34 @@ WOORT_NODISCARD bool woort_vfs_remove(const char* filepath)
 {
     assert(filepath != NULL);
 
-    _woort_rwspinlock_write_lock(&g_vfs_lock);
+    _woort_rwspinlock_write_lock(&s_vfs_lock);
 
-    woort_VFSEntry* entry = _vfs_find_entry(filepath);
+    woort_VFSEntry_t* entry = _vfs_find_entry(filepath);
     if (entry == NULL)
     {
-        _woort_rwspinlock_write_unlock(&g_vfs_lock);
+        _woort_rwspinlock_write_unlock(&s_vfs_lock);
         return false;
     }
 
     if (!entry->m_enable_modify)
     {
-        _woort_rwspinlock_write_unlock(&g_vfs_lock);
+        _woort_rwspinlock_write_unlock(&s_vfs_lock);
         return false;
     }
 
-    if (!_woort_hashmap_remove(&g_vfs_entries, &filepath))
+    if (!_woort_hashmap_remove(&s_vfs_entries, &filepath))
     {
-        _woort_rwspinlock_write_unlock(&g_vfs_lock);
+        _woort_rwspinlock_write_unlock(&s_vfs_lock);
         return false;
     }
 
     _vfs_entry_unref(entry);   /* drop registry reference */
 
-    _woort_rwspinlock_write_unlock(&g_vfs_lock);
+    _woort_rwspinlock_write_unlock(&s_vfs_lock);
     return true;
 }
 
-WOORT_NODISCARD bool woort_vfs_is_virtual_uri(const char* uri)
+WOORT_NODISCARD bool woort_vfs_is_virtual_uri(/* OPTIONAL */ const char* uri)
 {
     if (uri == NULL)
         return false;
@@ -234,7 +234,7 @@ WOORT_NODISCARD bool woort_vfs_is_virtual_uri(const char* uri)
  */
 WOORT_NODISCARD static bool _vfs_open(
     const char* filepath,
-    woort_VFSEntry** out_vfsentry)
+    woort_VFSEntry_t** out_vfsentry)
 {
     assert(filepath != NULL);
     assert(out_vfsentry != NULL);
@@ -243,12 +243,12 @@ WOORT_NODISCARD static bool _vfs_open(
     if (woort_vfs_is_virtual_uri(filepath))
         lookup_path = filepath + WOORT_VFS_SCHEME_LEN;
 
-    _woort_rwspinlock_read_lock(&g_vfs_lock);
+    _woort_rwspinlock_read_lock(&s_vfs_lock);
 
-    woort_VFSEntry* const entry = _vfs_find_entry(lookup_path);
+    woort_VFSEntry_t* const entry = _vfs_find_entry(lookup_path);
     if (entry == NULL)
     {
-        _woort_rwspinlock_read_unlock(&g_vfs_lock);
+        _woort_rwspinlock_read_unlock(&s_vfs_lock);
         return false;
     }
 
@@ -257,10 +257,10 @@ WOORT_NODISCARD static bool _vfs_open(
     a concurrent woort_vfs_remove / woort_vfs_create cannot free the
     entry between the lookup and the increment.
     */
-    _woort_atomic_fetch_add(&entry->m_refcount, 1);
+    (void)_woort_atomic_fetch_add(&entry->m_refcount, 1);
     *out_vfsentry = entry;
 
-    _woort_rwspinlock_read_unlock(&g_vfs_lock);
+    _woort_rwspinlock_read_unlock(&s_vfs_lock);
     return true;
 }
 
@@ -272,7 +272,7 @@ WOORT_NODISCARD static bool _vfs_open(
  *
  * @param entry  The entry pointer returned by _vfs_open().
  */
-static void _vfs_close(woort_VFSEntry* entry)
+static void _vfs_close(woort_VFSEntry_t* entry)
 {
     assert(entry != NULL);
     _vfs_entry_unref(entry);
@@ -286,22 +286,22 @@ WOORT_NODISCARD bool woort_vfs_exists(const char* filepath)
     if (woort_vfs_is_virtual_uri(filepath))
         lookup_path = filepath + WOORT_VFS_SCHEME_LEN;
 
-    _woort_rwspinlock_read_lock(&g_vfs_lock);
+    _woort_rwspinlock_read_lock(&s_vfs_lock);
 
-    woort_VFSEntry* entry = _vfs_find_entry(lookup_path);
+    woort_VFSEntry_t* entry = _vfs_find_entry(lookup_path);
 
-    _woort_rwspinlock_read_unlock(&g_vfs_lock);
+    _woort_rwspinlock_read_unlock(&s_vfs_lock);
 
     return entry != NULL;
 }
 
-typedef struct _woort_vfs_get_all_paths_context
+typedef struct _woort_VfsGetAllPathsContext_t
 {
     char** m_paths;
     size_t m_count;
     bool m_ok;
 
-} _woort_vfs_get_all_paths_context;
+} _woort_VfsGetAllPathsContext_t;
 
 WOORT_NODISCARD static bool _vfs_get_all_paths_foreach(
     const void* key,
@@ -309,8 +309,8 @@ WOORT_NODISCARD static bool _vfs_get_all_paths_foreach(
     /* OPTIONAL */ void* user_data)
 {
     (void)value;
-    _woort_vfs_get_all_paths_context* const ctx =
-        (_woort_vfs_get_all_paths_context*)user_data;
+    _woort_VfsGetAllPathsContext_t* const ctx =
+        (_woort_VfsGetAllPathsContext_t*)user_data;
     const char* filepath = *(const char**)key;
 
     char* const path = (char*)malloc(strlen(filepath) + 1);
@@ -328,13 +328,13 @@ WOORT_NODISCARD static bool _vfs_get_all_paths_foreach(
 WOORT_NODISCARD size_t woort_vfs_get_all_paths(
     /* OPTIONAL */ char*** out_paths)
 {
-    _woort_rwspinlock_read_lock(&g_vfs_lock);
+    _woort_rwspinlock_read_lock(&s_vfs_lock);
 
-    size_t count = _woort_hashmap_size(&g_vfs_entries);
+    size_t count = _woort_hashmap_size(&s_vfs_entries);
 
     if (out_paths == NULL)
     {
-        _woort_rwspinlock_read_unlock(&g_vfs_lock);
+        _woort_rwspinlock_read_unlock(&s_vfs_lock);
         return count;
     }
 
@@ -342,17 +342,17 @@ WOORT_NODISCARD size_t woort_vfs_get_all_paths(
     char** paths = (char**)calloc(count + 1, sizeof(char*));
     if (paths == NULL)
     {
-        _woort_rwspinlock_read_unlock(&g_vfs_lock);
+        _woort_rwspinlock_read_unlock(&s_vfs_lock);
         return 0;
     }
 
-    _woort_vfs_get_all_paths_context ctx;
+    _woort_VfsGetAllPathsContext_t ctx;
     ctx.m_paths = paths;
     ctx.m_count = 0;
     ctx.m_ok = true;
-    (void)_woort_hashmap_foreach(&g_vfs_entries, _vfs_get_all_paths_foreach, &ctx);
+    (void)_woort_hashmap_foreach(&s_vfs_entries, _vfs_get_all_paths_foreach, &ctx);
 
-    _woort_rwspinlock_read_unlock(&g_vfs_lock);
+    _woort_rwspinlock_read_unlock(&s_vfs_lock);
 
     if (!ctx.m_ok)
     {
@@ -367,7 +367,7 @@ WOORT_NODISCARD size_t woort_vfs_get_all_paths(
     return ctx.m_count;
 }
 
-WOORT_NODISCARD bool woort_fs_is_file_readable(const char* path)
+WOORT_NODISCARD bool woort_fs_is_file_readable(/* OPTIONAL */ const char* path)
 {
     if (path == NULL || path[0] == '\0')
         return false;
@@ -611,7 +611,7 @@ WOORT_NODISCARD bool woort_vfile_open(
     {
         file->m_type = WOORT_VFILE_TYPE_VIRTUAL;
 
-        woort_VFSEntry* entry = NULL;
+        woort_VFSEntry_t* entry = NULL;
         if (!_vfs_open(filepath, &entry))
         {
             free(file);
@@ -638,7 +638,7 @@ WOORT_NODISCARD bool woort_vfile_open(
 
 WOORT_NODISCARD size_t woort_vfile_read(
     woort_VFile* file,
-    /* OPTIONAL */ void* buffer,
+    /* OPTIONAL: size == 0 */ void* buffer,
     size_t size)
 {
     size_t total_read = 0;
@@ -774,7 +774,7 @@ WOORT_NODISCARD int64_t woort_vfile_size(woort_VFile* file)
 
         int64_t size = _WOORT_VFILE_FTELL(file->m_real_file);
 
-        _WOORT_VFILE_FSEEK(file->m_real_file, saved, SEEK_SET);
+        (void)_WOORT_VFILE_FSEEK(file->m_real_file, saved, SEEK_SET);
 
         return size;
     }

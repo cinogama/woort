@@ -15,7 +15,7 @@
 #include <assert.h>
 
 /* 结果没有人用时可以整条去掉的指令：不写内存、不会陷入 */
-WOORT_NODISCARD static bool _is_removable(const woort_IRv2Op* op)
+WOORT_NODISCARD static bool _is_removable(const woort_IRv2Op_t* op)
 {
     switch (op->m_kind)
     {
@@ -50,13 +50,13 @@ WOORT_NODISCARD static bool _is_removable(const woort_IRv2Op* op)
  * 从后往前删掉结果没人用的指令；它们用过的操作数随之少一次使用。
  */
 WOORT_NODISCARD static bool _remove_dead(
-    _woort_IRv2LowerFunc* L,
-    woort_Vector* operands)
+    woort_IRv2LowerFunc_t* L,
+    woort_Vector_t* operands)
 {
     const woort_IRv2Block* const b = L->m_block;
     for (size_t i = _woort_vector_size(&b->m_ops); i-- > 0;)
     {
-        const woort_IRv2Op* const op = (const woort_IRv2Op*)_woort_vector_at(&b->m_ops, i);
+        const woort_IRv2Op_t* const op = (const woort_IRv2Op_t*)_woort_vector_at(&b->m_ops, i);
 
         if (L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL ||
             op->m_result == NULL || op->m_result->m_use_count != 0 || !_is_removable(op))
@@ -81,9 +81,9 @@ WOORT_NODISCARD static bool _remove_dead(
     return true;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_dead_code(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_dead_code(woort_IRv2LowerFunc_t* L)
 {
-    woort_Vector operands;
+    woort_Vector_t operands;
     _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     const bool ok = _remove_dead(L, &operands);

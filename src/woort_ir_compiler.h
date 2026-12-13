@@ -18,18 +18,18 @@
 
 struct woort_IRCompiler
 {
-    woort_LinkList /* woort_IRFunction */ m_ir_functions;
+    woort_LinkList_t /* woort_IRFunction */ m_ir_functions;
 
     uint32_t m_constant_alloc_count;
     uint32_t m_static_storage_alloc_count;
 
-    woort_Vector /* woort_Bytecode */ m_committed_codes;
+    woort_Vector_t /* woort_Bytecode */ m_committed_codes;
 
     /* 源码路径字符串池（intern 去重） */
-    woort_StringPool m_string_pool;
+    woort_StringPool_t m_string_pool;
 
     /* 静态变量记录（编译期记录，finish 阶段转移到 CodeEnv） */
-    woort_Vector /* woort_StaticVarRecord */ m_static_var_records;
+    woort_Vector_t /* _woort_StaticVarRecord_t */ m_static_var_records;
 
 };
 

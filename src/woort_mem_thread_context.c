@@ -7,9 +7,9 @@ woort_mem_thread_context.c
 #include "woort_mem_gc.h"
 #include "woort_threads.h"
 
-void _woort_mem_thread_context_init(woort_mem_ThreadContext** pself)
+void _woort_mem_thread_context_init(woort_MemThreadContext_t** pself)
 {
-    woort_mem_ThreadContext* const self = *pself;
+    woort_MemThreadContext_t* const self = *pself;
 
     _woort_mem_tpc_init(
         &self->m_thread_page_collection,
@@ -27,19 +27,19 @@ void _woort_mem_thread_context_init(woort_mem_ThreadContext** pself)
     _woort_mem_global_context_thread_entries_insert(self);
 }
 
-void _woort_mem_thread_context_deinit(woort_mem_ThreadContext* self)
+void _woort_mem_thread_context_deinit(woort_MemThreadContext_t* self)
 {
     _woort_mem_global_context_thread_entries_remove(self);
 
     _woort_mem_tpc_shutdown_manually(&self->m_thread_page_collection);
 }
 
-static WOORT_THREAD_LOCAL woort_mem_ThreadContext t_woort_mem_thread_context;
-static WOORT_THREAD_LOCAL woort_mem_ThreadContext* t_woort_mem_thread_context_inited = NULL;
+static WOORT_THREAD_LOCAL woort_MemThreadContext_t t_woort_mem_thread_context;
+static WOORT_THREAD_LOCAL woort_MemThreadContext_t* t_woort_mem_thread_context_inited = NULL;
 
-WOORT_NODISCARD woort_mem_ThreadContext* _woort_mem_get_thread_context(void)
+WOORT_NODISCARD woort_MemThreadContext_t* _woort_mem_get_thread_context(void)
 {
-    woort_mem_ThreadContext* const tls_ctx = t_woort_mem_thread_context_inited;
+    woort_MemThreadContext_t* const tls_ctx = t_woort_mem_thread_context_inited;
     if (tls_ctx == NULL)
     {
         t_woort_mem_thread_context_inited = &t_woort_mem_thread_context;
@@ -54,7 +54,7 @@ WOORT_NODISCARD woort_mem_ThreadContext* _woort_mem_get_thread_context(void)
 
 void _woort_mem_thread_context_on_exit(void)
 {
-    woort_mem_ThreadContext* const tls_ctx = t_woort_mem_thread_context_inited;
+    woort_MemThreadContext_t* const tls_ctx = t_woort_mem_thread_context_inited;
     if (tls_ctx != NULL)
     {
         _woort_mem_thread_context_deinit(tls_ctx);

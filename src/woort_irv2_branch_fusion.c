@@ -20,7 +20,7 @@
  * 比较的两个操作数不能是目标块的参数：它们可能是边上搬运的目的地，而搬运在跳转之前执行。
  * 调试变量模式下，操作数直接读变量寄存器时，块里读取点之后不能再写这个变量：操作数是在块尾读的。
  */
-WOORT_NODISCARD bool _woort_IRv2_branch_fusion(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_branch_fusion(woort_IRv2LowerFunc_t* L)
 {
     const woort_IRv2Block* const b = L->m_block;
 
@@ -40,8 +40,8 @@ WOORT_NODISCARD bool _woort_IRv2_branch_fusion(_woort_IRv2LowerFunc* L)
     }
 
     /* 条件不一定来自比较：一次调用、一个 and / not 的结果也只在这里用一次 */
-    const woort_IRv2Op* const cmp =
-        (const woort_IRv2Op*)b->m_ops.m_data + cond->m_def_op;
+    const woort_IRv2Op_t* const cmp =
+        (const woort_IRv2Op_t*)b->m_ops.m_data + cond->m_def_op;
 
     /* 能融的是整数比较，以及整数转成 BOOL 的 cast（它只有一个操作数） */
     const bool cast = cmp->m_kind == WOORT_IRV2_OP_CAST && cmp->m_type == WOORT_IRv2_TYPE_BOOL;

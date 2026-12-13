@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-static int run_mkvec_case(uint32_t count)
+WOORT_NODISCARD static int _run_mkvec_case(uint32_t count)
 {
     int failures = 0;
 
@@ -111,10 +111,10 @@ int main(int argc, char** argv)
     woort_init(0, NULL);
 
     int failures = 0;
-    failures += run_mkvec_case(0);
-    failures += run_mkvec_case(1);
-    failures += run_mkvec_case(3);
-    failures += run_mkvec_case(8);
+    failures += _run_mkvec_case(0);
+    failures += _run_mkvec_case(1);
+    failures += _run_mkvec_case(3);
+    failures += _run_mkvec_case(8);
 
     woort_shutdown(NULL, NULL);
 

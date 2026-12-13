@@ -173,7 +173,7 @@ static void _build_containers(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 39));
 }
 
-static const long long g_expected_containers[39] = {
+static const long long WOORT_EXPECTED_CONTAINERS[39] = {
     42, 2, 0, 1, 1, 104, 105,
     10, 20, 30, 11, 22, 12, 50, 60, 70,
     1, 41, 1, 88, 66,
@@ -185,7 +185,7 @@ static const long long g_expected_containers[39] = {
 /* ========== 2. 展开 ========== */
 
 /* func mix(a: int, b: real, c: bool) -> int */
-static woort_IRv2Function* _make_mix(woort_IRv2Compiler* c)
+WOORT_NODISCARD static woort_IRv2Function* _make_mix(woort_IRv2Compiler* c)
 {
     static const woort_IRv2Type params[3] = {
         WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_REAL, WOORT_IRv2_TYPE_BOOL
@@ -193,7 +193,7 @@ static woort_IRv2Function* _make_mix(woort_IRv2Compiler* c)
 
     woort_IRv2Block* entry = NULL;
     woort_IRv2Function* const f = woort_IRv2_function(c, "mix", params, 3, false,
-        NULL, 0, &g_type_int, &entry);
+        NULL, 0, &WOORT_TYPE_INT, &entry);
     _NOT_NULL(f);
 
     if (f != NULL)
@@ -305,7 +305,7 @@ static void _build_spreads(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 17));
 }
 
-static const long long g_expected_spreads[17] = { 4, 11, 7, 2, 1, 5, 6, 0, 21, 108, 10, 1, 10, 5, 6, 0, 99 };
+static const long long WOORT_EXPECTED_SPREADS[17] = { 4, 11, 7, 2, 1, 5, 6, 0, 21, 108, 10, 1, 10, 5, 6, 0, 99 };
 
 /* ========== 3. 转换 ========== */
 
@@ -423,7 +423,7 @@ static void _build_casts(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 38));
 }
 
-static const long long g_expected_casts[38] = {
+static const long long WOORT_EXPECTED_CASTS[38] = {
     7, 1, 0, 0, 0, 1, 1, 1, 0, 1,
     123, 12, 1, 0, 0, 1, 54, 1, 116, 102,
     42, 42, 1, 0, 2, 1, 1, 1, 98, 1,
@@ -449,7 +449,7 @@ static void _build_const_box(woort_IRv2Compiler* c)
     const woort_IRv2Type t_closure = WOORT_IRv2_TYPE_CLOSURE;
 
     woort_IRv2Block* entry = NULL;
-    woort_IRv2Function* const inc = _function(c, "inc", g_one_int, 1, WOORT_IRv2_TYPE_INT, &entry);
+    woort_IRv2Function* const inc = _function(c, "inc", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &entry);
     (void)woort_IRv2_ret(entry, _add2(entry, woort_IRv2_param(inc, 0), _int(c, 1)));
 
     const woort_IRv2Value* const text = _string(c, "ab");
@@ -492,7 +492,7 @@ static void _build_const_box(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 14));
 }
 
-static const long long g_expected_const_box[14] = {
+static const long long WOORT_EXPECTED_CONST_BOX[14] = {
     1, 97, 1, 1, 1, 1, 7, 1, 8, 1, 1, 1, 1, 1,
 };
 
@@ -546,7 +546,7 @@ static void _build_memory(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(after, woort_IRv2_mk_vec(after, results, 9));
 }
 
-static const long long g_expected_memory[9] = { 6, 5, 6, 10, 10, 20, 20, 20, 7 };
+static const long long WOORT_EXPECTED_MEMORY[9] = { 6, 5, 6, 10, 10, 20, 20, 20, 7 };
 
 /*
  * 入口跑完后：静态区恰好 4 格（每个全局一格，与构建配置无关），各槽是入口留下的终值
@@ -663,7 +663,7 @@ static void _build_misc(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 25));
 }
 
-static const long long g_expected_misc[25] = {
+static const long long WOORT_EXPECTED_MISC[25] = {
     0, 1, 1, 14, 2, 1, 0, -5, -2, 3, 1, -3, -1, 3, 1, 99, 1, 1, 1, 1, 1, 300, 1, 3, 0
 };
 
@@ -710,7 +710,7 @@ static void _build_never_read(woort_IRv2Compiler* c)
     }
 }
 
-static const long long g_expected_never_read[1] = { 12 };
+static const long long WOORT_EXPECTED_NEVER_READ[1] = { 12 };
 
 /* ========== 4d. 源码位置 ========== */
 
@@ -750,7 +750,7 @@ static void _build_srcloc(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_srcloc[2] = { 6, 12 };
+static const long long WOORT_EXPECTED_SRCLOC[2] = { 6, 12 };
 
 /* 入口跑完之后查源码映射：两行都找得到，位置对得上，别的文件找不到 */
 static void _check_srcloc(woort_CodeEnv* cenv)
@@ -784,7 +784,7 @@ static void _check_srcloc(woort_CodeEnv* cenv)
 #define N300 300u
 
 /* func many_caps(p: int; 捕获 300 个 INT) -> int { return 最后一个捕获; } */
-static woort_IRv2Function* _make_many_caps(woort_IRv2Compiler* c)
+WOORT_NODISCARD static woort_IRv2Function* _make_many_caps(woort_IRv2Compiler* c)
 {
     static const woort_IRv2Type params[1] = { WOORT_IRv2_TYPE_INT };
 
@@ -800,7 +800,7 @@ static woort_IRv2Function* _make_many_caps(woort_IRv2Compiler* c)
 
     woort_IRv2Block* entry = NULL;
     woort_IRv2Function* const f =
-        woort_IRv2_function(c, "many_caps", params, 1, false, types, N300, &g_type_int, &entry);
+        woort_IRv2_function(c, "many_caps", params, 1, false, types, N300, &WOORT_TYPE_INT, &entry);
     free(types);
 
     if (f != NULL)
@@ -852,7 +852,7 @@ static void _build_large(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 5));
 }
 
-static const long long g_expected_large[5] = { 300, 1, 256, 1299, 300 };
+static const long long WOORT_EXPECTED_LARGE[5] = { 300, 1, 256, 1299, 300 };
 
 static void _build_wide_fields(woort_IRv2Compiler* c)
 {
@@ -884,7 +884,7 @@ static void _build_wide_fields(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 5));
 }
 
-static const long long g_expected_wide_fields[5] = { 255, 256, 17, 29, 0 };
+static const long long WOORT_EXPECTED_WIDE_FIELDS[5] = { 255, 256, 17, 29, 0 };
 
 /* ========== 4f. 前端直接用到的接口 ========== */
 
@@ -902,27 +902,27 @@ static const long long g_expected_wide_fields[5] = { 255, 256, 17, 29, 0 };
  */
 static const char* const g_frontend_library = "test_irv2_values";
 
-static woort_IRv2Global* g_frontend_real_global;
-static woort_IRv2Global* g_frontend_int_global;
+static woort_IRv2Global* s_frontend_real_global;
+static woort_IRv2Global* s_frontend_int_global;
 
-static long long g_void_sum;     /* 不返回值的原生函数收到的实参之和 */
-static long long g_closure_hits; /* 原生闭包被调用的次数 */
+static long long s_void_sum;     /* 不返回值的原生函数收到的实参之和 */
+static long long s_closure_hits; /* 原生闭包被调用的次数 */
 
 /* 闭包：被调用一次记一次，返回实参的 2 倍 */
-static woort_api _closure_native(void)
+WOORT_NODISCARD static woort_Api _closure_native(void)
 {
-    ++g_closure_hits;
+    ++s_closure_hits;
     return woort_ret_int(woort_int(0) * 2);
 }
 
 /* real(x: int) -> real：x / 2 */
-static woort_api _real_native(void)
+WOORT_NODISCARD static woort_Api _real_native(void)
 {
     return woort_ret_real((woort_Real)woort_int(0) / 2);
 }
 
 /* vec() -> vec：[1, 2, 3]，元素是装箱的整数 */
-static woort_api _vec_native(void)
+WOORT_NODISCARD static woort_Api _vec_native(void)
 {
     woort_set_vec(WOORT_RETURN_SLOT);
 
@@ -940,15 +940,15 @@ static woort_api _vec_native(void)
 }
 
 /* dyn(x: int) -> dyn：装箱的 2x */
-static woort_api _dyn_native(void)
+WOORT_NODISCARD static woort_Api _dyn_native(void)
 {
     return woort_ret_box_int(woort_int(0) * 2);
 }
 
 /* void(x: int)：把实参累加到 C 这边的计数器 */
-static woort_api _void_native(void)
+WOORT_NODISCARD static woort_Api _void_native(void)
 {
-    g_void_sum += (long long)woort_int(0);
+    s_void_sum += (long long)woort_int(0);
     return woort_ret_void();
 }
 
@@ -959,15 +959,15 @@ static void _build_frontend(woort_IRv2Compiler* c)
     if (e == NULL)
         return;
 
-    g_void_sum = 0;
-    g_closure_hits = 0;
+    s_void_sum = 0;
+    s_closure_hits = 0;
 
     /* 库名与符号名随常量记录下来，保存成二进制时按名字重新解析 */
-    woort_IRv2Native* const real_fn = woort_IRv2_native(c, &_real_native, &g_type_real,
+    woort_IRv2Native* const real_fn = woort_IRv2_native(c, &_real_native, &WOORT_TYPE_REAL,
         g_frontend_library, "real_native");
-    woort_IRv2Native* const vec_fn = woort_IRv2_native(c, &_vec_native, &g_type_vec,
+    woort_IRv2Native* const vec_fn = woort_IRv2_native(c, &_vec_native, &WOORT_TYPE_VEC,
         g_frontend_library, "vec_native");
-    woort_IRv2Native* const dyn_fn = woort_IRv2_native(c, &_dyn_native, &g_type_dyn,
+    woort_IRv2Native* const dyn_fn = woort_IRv2_native(c, &_dyn_native, &WOORT_TYPE_DYN,
         g_frontend_library, "dyn_native");
     woort_IRv2Native* const void_fn = woort_IRv2_native(c, &_void_native, NULL,
         g_frontend_library, "void_native");
@@ -994,15 +994,15 @@ static void _build_frontend(woort_IRv2Compiler* c)
         closure != NULL && closure_anonymous != NULL && closure_anonymous != closure, 1);
 
     /* 下标是创建顺序 */
-    g_frontend_real_global = woort_IRv2_global(c, WOORT_IRv2_TYPE_REAL, "r");
-    g_frontend_int_global = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "i");
-    _NOT_NULL(g_frontend_real_global);
-    _NOT_NULL(g_frontend_int_global);
+    s_frontend_real_global = woort_IRv2_global(c, WOORT_IRv2_TYPE_REAL, "r");
+    s_frontend_int_global = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "i");
+    _NOT_NULL(s_frontend_real_global);
+    _NOT_NULL(s_frontend_int_global);
 
-    if (g_frontend_real_global != NULL && g_frontend_int_global != NULL)
+    if (s_frontend_real_global != NULL && s_frontend_int_global != NULL)
     {
-        _check_int("global_index(r)", (long long)woort_IRv2_global_index(g_frontend_real_global), 0);
-        _check_int("global_index(i)", (long long)woort_IRv2_global_index(g_frontend_int_global), 1);
+        _check_int("global_index(r)", (long long)woort_IRv2_global_index(s_frontend_real_global), 0);
+        _check_int("global_index(i)", (long long)woort_IRv2_global_index(s_frontend_int_global), 1);
     }
 
     const woort_IRv2Value* const four = _int(c, 4);
@@ -1012,7 +1012,7 @@ static void _build_frontend(woort_IRv2Compiler* c)
     /* 公共的调用形态：结果经出参交出，返回 true */
     woort_IRv2Value* doubled = NULL;
     _check_int("call_value: result through the out-parameter", closure != NULL &&
-        woort_IRv2_call_value(e, closure, &g_type_int, &five, 1, &doubled) && doubled != NULL, 1);
+        woort_IRv2_call_value(e, closure, &WOORT_TYPE_INT, &five, 1, &doubled) && doubled != NULL, 1);
     woort_IRv2Value* halved = NULL;
     _check_int("call_native: result through the out-parameter", real_fn != NULL &&
         woort_IRv2_call_native(e, real_fn, &seven, 1, &halved) && halved != NULL, 1);
@@ -1043,18 +1043,18 @@ static void _build_frontend(woort_IRv2Compiler* c)
         woort_IRv2_call_native(e, void_fn, &four, 1, NULL) &&
         woort_IRv2_call_native(e, void_again, &five, 1, NULL), 1);
 
-    if (g_frontend_real_global != NULL && g_frontend_int_global != NULL)
+    if (s_frontend_real_global != NULL && s_frontend_int_global != NULL)
     {
-        (void)woort_IRv2_store(e, g_frontend_real_global,
-            woort_IRv2_add(e, woort_IRv2_load(e, g_frontend_real_global), _real(c, 1.5)));
-        (void)woort_IRv2_store(e, g_frontend_int_global,
-            woort_IRv2_mul(e, woort_IRv2_load(e, g_frontend_int_global), _int(c, 3)));
+        (void)woort_IRv2_store(e, s_frontend_real_global,
+            woort_IRv2_add(e, woort_IRv2_load(e, s_frontend_real_global), _real(c, 1.5)));
+        (void)woort_IRv2_store(e, s_frontend_int_global,
+            woort_IRv2_mul(e, woort_IRv2_load(e, s_frontend_int_global), _int(c, 3)));
 
         /* 两个全局槽在程序里的终值：4.0 与 60 */
         const woort_IRv2Value* const final[8] = {
             results[0], results[1], results[2], results[3], results[4], results[5],
-            _to_int(e, woort_IRv2_load(e, g_frontend_real_global)),
-            woort_IRv2_load(e, g_frontend_int_global),
+            _to_int(e, woort_IRv2_load(e, s_frontend_real_global)),
+            woort_IRv2_load(e, s_frontend_int_global),
         };
         (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, final, 8));
     }
@@ -1071,9 +1071,9 @@ static void _fill_frontend_statics(woort_CodeEnv* cenv)
 
     woort_Value value;
     value.m_real = 2.5;
-    woort_CodeEnv_set_static_value(cenv, woort_IRv2_global_index(g_frontend_real_global), &value);
+    woort_CodeEnv_set_static_value(cenv, woort_IRv2_global_index(s_frontend_real_global), &value);
     value.m_integer = 20;
-    woort_CodeEnv_set_static_value(cenv, woort_IRv2_global_index(g_frontend_int_global), &value);
+    woort_CodeEnv_set_static_value(cenv, woort_IRv2_global_index(s_frontend_int_global), &value);
 
     if (locked) woort_GC_sync_marking_unlock();
 }
@@ -1093,8 +1093,8 @@ static void _after_frontend(woort_CodeEnv* cenv)
 
     for (size_t i = 0; i < _woort_vector_size(&cenv->m_const_records); ++i)
     {
-        const woort_ConstRecord* const record =
-            (const woort_ConstRecord*)_woort_vector_at(&cenv->m_const_records, i);
+        const woort_ConstRecord_t* const record =
+            (const woort_ConstRecord_t*)_woort_vector_at(&cenv->m_const_records, i);
 
         if (record->m_lib_name == NULL || strcmp(record->m_lib_name, g_frontend_library) != 0)
             continue;
@@ -1114,13 +1114,13 @@ static void _after_frontend(woort_CodeEnv* cenv)
     for (size_t k = 0; k < 5; ++k)
         _check_int(expected_names[k], (long long)hits[k], 1);
 
-    _check_int("void native: sum of arguments", g_void_sum, 9);
-    _check_int("native closure: calls", g_closure_hits, 2);
+    _check_int("void native: sum of arguments", s_void_sum, 9);
+    _check_int("native closure: calls", s_closure_hits, 2);
 
     woort_Value value;
-    woort_CodeEnv_get_static_value(cenv, woort_IRv2_global_index(g_frontend_real_global), &value);
+    woort_CodeEnv_get_static_value(cenv, woort_IRv2_global_index(s_frontend_real_global), &value);
     const woort_Real real = value.m_real;
-    woort_CodeEnv_get_static_value(cenv, woort_IRv2_global_index(g_frontend_int_global), &value);
+    woort_CodeEnv_get_static_value(cenv, woort_IRv2_global_index(s_frontend_int_global), &value);
     const woort_Int integer = value.m_integer;
 
     if (real != 4.0)
@@ -1128,7 +1128,7 @@ static void _after_frontend(woort_CodeEnv* cenv)
     _check_int("static i", (long long)integer, 60);
 }
 
-static const long long g_expected_frontend[8] = { 10, 10, 7, 3, 3, 10, 4, 60 };
+static const long long WOORT_EXPECTED_FRONTEND[8] = { 10, 10, 7, 3, 3, 10, 4, 60 };
 
 /* ========== 4g. 跨 CodeEnv 的调用：woort_IRv2_function_address ========== */
 
@@ -1138,7 +1138,7 @@ static const long long g_expected_frontend[8] = { 10, 10, 7, 3, 3, 10, 4, 60 };
  *   B：以 A 中 double 的字节码地址建闭包常量，入口经 call_value 调用它：double(21) = 42
  */
 
-static woort_IRv2Function* _build_library(woort_IRv2Compiler* c)
+WOORT_NODISCARD static woort_IRv2Function* _build_library(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* entry = NULL;
     woort_IRv2Function* const main = _function(c, "main", NULL, 0, WOORT_IRv2_TYPE_INT, &entry);
@@ -1147,7 +1147,7 @@ static woort_IRv2Function* _build_library(woort_IRv2Compiler* c)
     (void)woort_IRv2_set_entry(c, main);
 
     woort_IRv2Block* body = NULL;
-    woort_IRv2Function* const f = _function(c, "double", g_one_int, 1, WOORT_IRv2_TYPE_INT, &body);
+    woort_IRv2Function* const f = _function(c, "double", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &body);
     if (f == NULL)
         return NULL;
 
@@ -1180,12 +1180,12 @@ static void _build_caller(woort_IRv2Compiler* c, const woort_Bytecode* address)
 
 static void _run_address(int jit)
 {
-    const int failures_before = g_failures;
+    const int failures_before = s_failures;
     int jit_linked = 0;
 
     char run_tag[64];
     (void)snprintf(run_tag, sizeof(run_tag), "address(%s)", jit ? "jit" : "interpreter");
-    g_run_tag = run_tag;
+    WOORT_RUN_TAG = run_tag;
 
     woort_IRv2Compiler* const library = woort_IRv2_compiler(WOORT_IRv2_DEBUG_FULL);
     woort_IRv2Compiler* const caller = woort_IRv2_compiler(WOORT_IRv2_DEBUG_FULL);
@@ -1403,7 +1403,7 @@ static void _build_panic_short_rest(woort_IRv2Compiler* c)
     if (e == NULL)
         return;
 
-    woort_IRv2Native* const native = woort_IRv2_native(c, &_void_native, &g_type_int, NULL, NULL);
+    woort_IRv2Native* const native = woort_IRv2_native(c, &_void_native, &WOORT_TYPE_INT, NULL, NULL);
     _NOT_NULL(native);
     if (native == NULL)
         return;
@@ -1515,17 +1515,17 @@ int main(int argc, char** argv)
 
     (void)printf("\n=== IRv2 (high-level typed SSA IR): values ===\n\n");
 
-    _run_both("containers", _build_containers, NULL, NULL, g_expected_containers, 39);
-    _run_both("spreads", _build_spreads, NULL, NULL, g_expected_spreads, 17);
-    _run_both("casts", _build_casts, NULL, NULL, g_expected_casts, 38);
-    _run_both("const box", _build_const_box, NULL, NULL, g_expected_const_box, 14);
-    _run_both("memory", _build_memory, NULL, &_after_memory, g_expected_memory, 9);
-    _run_both("misc", _build_misc, NULL, NULL, g_expected_misc, 25);
-    _run_both("never read", _build_never_read, NULL, NULL, g_expected_never_read, 1);
-    _run_both("srcloc", _build_srcloc, NULL, &_check_srcloc, g_expected_srcloc, 2);
-    _run_both("large", _build_large, NULL, NULL, g_expected_large, 5);
-    _run_both("wide fields", _build_wide_fields, NULL, NULL, g_expected_wide_fields, 5);
-    _run_both("frontend", _build_frontend, &_fill_frontend_statics, &_after_frontend, g_expected_frontend, 8);
+    _run_both("containers", _build_containers, NULL, NULL, WOORT_EXPECTED_CONTAINERS, 39);
+    _run_both("spreads", _build_spreads, NULL, NULL, WOORT_EXPECTED_SPREADS, 17);
+    _run_both("casts", _build_casts, NULL, NULL, WOORT_EXPECTED_CASTS, 38);
+    _run_both("const box", _build_const_box, NULL, NULL, WOORT_EXPECTED_CONST_BOX, 14);
+    _run_both("memory", _build_memory, NULL, &_after_memory, WOORT_EXPECTED_MEMORY, 9);
+    _run_both("misc", _build_misc, NULL, NULL, WOORT_EXPECTED_MISC, 25);
+    _run_both("never read", _build_never_read, NULL, NULL, WOORT_EXPECTED_NEVER_READ, 1);
+    _run_both("srcloc", _build_srcloc, NULL, &_check_srcloc, WOORT_EXPECTED_SRCLOC, 2);
+    _run_both("large", _build_large, NULL, NULL, WOORT_EXPECTED_LARGE, 5);
+    _run_both("wide fields", _build_wide_fields, NULL, NULL, WOORT_EXPECTED_WIDE_FIELDS, 5);
+    _run_both("frontend", _build_frontend, &_fill_frontend_statics, &_after_frontend, WOORT_EXPECTED_FRONTEND, 8);
     for (int jit = 0; jit < 2; ++jit)
         _run_address(jit);
 
@@ -1547,16 +1547,16 @@ int main(int argc, char** argv)
     _expect_panic("panic(message)", _build_panic_message, WOORT_PANIC_ABORTED);
     _expect_panic("panic(never-read return)", _build_panic_never_read, WOORT_PANIC_ABORTED);
 
-    (void)printf("\n  %d failure(s).\n\n", g_failures);
+    (void)printf("\n  %d failure(s).\n\n", s_failures);
 
     woort_shutdown(NULL, NULL);
 
-    if (g_failures == 0)
+    if (s_failures == 0)
     {
         (void)printf("test_irv2_values: ALL PASS\n");
         return 0;
     }
 
-    (void)printf("test_irv2_values: %d FAILURES\n", g_failures);
+    (void)printf("test_irv2_values: %d FAILURES\n", s_failures);
     return 1;
 }

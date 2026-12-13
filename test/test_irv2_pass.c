@@ -65,21 +65,21 @@ typedef struct Module
 
 } Module;
 
-static char g_text[128];
-static size_t g_text_length;
+static char s_text[128];
+static size_t s_text_length;
 
-static int _text_callback(const char* fmt, ...)
+WOORT_NODISCARD static int _text_callback(const char* fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    const int n = vsnprintf(g_text + g_text_length, sizeof(g_text) - g_text_length, fmt, ap);
+    const int n = vsnprintf(s_text + s_text_length, sizeof(s_text) - s_text_length, fmt, ap);
     va_end(ap);
 
     if (n > 0)
     {
-        g_text_length += (size_t)n;
-        if (g_text_length >= sizeof(g_text))
-            g_text_length = sizeof(g_text) - 1;
+        s_text_length += (size_t)n;
+        if (s_text_length >= sizeof(s_text))
+            s_text_length = sizeof(s_text) - 1;
     }
 
     return n;
@@ -96,24 +96,24 @@ static void _decode(const woort_CodeEnv* cenv, const woort_IRv2Function* f, Fn* 
 
     while (p < end && fn->m_count < MAX_INSTRUCTIONS)
     {
-        g_text_length = 0;
-        g_text[0] = '\0';
+        s_text_length = 0;
+        s_text[0] = '\0';
 
         const woort_Bytecode* const next = _woort_disassembly(p, &_text_callback);
 
         /* 反汇编文本带着行尾的换行，去掉 */
-        if (g_text_length > 0 && g_text[g_text_length - 1] == '\n')
-            g_text[--g_text_length] = '\0';
+        if (s_text_length > 0 && s_text[s_text_length - 1] == '\n')
+            s_text[--s_text_length] = '\0';
 
         Ins* const ins = &fn->m_ins[fn->m_count++];
         ins->m_op = WOORT_BYTECODE(OP6, p[0]);
-        memcpy(ins->m_text, g_text, g_text_length + 1);
+        memcpy(ins->m_text, s_text, s_text_length + 1);
 
         size_t length = 0;
-        while (g_text[length] != '\0' && g_text[length] != ' ' && length < sizeof(ins->m_mnemonic) - 1)
+        while (s_text[length] != '\0' && s_text[length] != ' ' && length < sizeof(ins->m_mnemonic) - 1)
             ++length;
 
-        memcpy(ins->m_mnemonic, g_text, length);
+        memcpy(ins->m_mnemonic, s_text, length);
         ins->m_mnemonic[length] = '\0';
 
         p = next;
@@ -175,7 +175,7 @@ static void _dispose(Module* m)
         woort_IRv2_close(m->m_compiler);
 }
 
-static const Fn* _decoded(const Module* m, const char* name)
+WOORT_NODISCARD static const Fn* _decoded(const Module* m, const char* name)
 {
     for (size_t i = 0; i < m->m_count; ++i)
     {
@@ -190,7 +190,7 @@ static const Fn* _decoded(const Module* m, const char* name)
 /* ========== 数指令 ========== */
 
 /* fn 里助记符恰好是 mnemonic 的指令条数 */
-static size_t _count(const Fn* fn, const char* mnemonic)
+WOORT_NODISCARD static size_t _count(const Fn* fn, const char* mnemonic)
 {
     size_t count = 0;
     for (size_t i = 0; i < fn->m_count; ++i)
@@ -199,7 +199,7 @@ static size_t _count(const Fn* fn, const char* mnemonic)
 }
 
 /* fn 里助记符以 prefix 开头的指令条数 */
-static size_t _count_prefix(const Fn* fn, const char* prefix)
+WOORT_NODISCARD static size_t _count_prefix(const Fn* fn, const char* prefix)
 {
     size_t count = 0;
     for (size_t i = 0; i < fn->m_count; ++i)
@@ -208,7 +208,7 @@ static size_t _count_prefix(const Fn* fn, const char* prefix)
 }
 
 /* fn 里这种主操作码的指令条数 */
-static size_t _count_op(const Fn* fn, uint32_t opcode)
+WOORT_NODISCARD static size_t _count_op(const Fn* fn, uint32_t opcode)
 {
     size_t count = 0;
     for (size_t i = 0; i < fn->m_count; ++i)
@@ -217,44 +217,44 @@ static size_t _count_op(const Fn* fn, uint32_t opcode)
 }
 
 /* 调用指令：直接调用与经闭包的调用 */
-static size_t _calls(const Fn* fn)
+WOORT_NODISCARD static size_t _calls(const Fn* fn)
 {
     return _count_prefix(fn, "CALL");
 }
 
 /* 无条件跳转 */
-static size_t _jumps(const Fn* fn)
+WOORT_NODISCARD static size_t _jumps(const Fn* fn)
 {
     return _count_op(fn, WOORT_OPCODE_JFWD) + _count_op(fn, WOORT_OPCODE_JBCK);
 }
 
 /* 比较融在里面的条件跳转（JFWDLT、JFWDEL、JBCKLT 一类） */
-static size_t _compare_jumps(const Fn* fn)
+WOORT_NODISCARD static size_t _compare_jumps(const Fn* fn)
 {
     return _count_op(fn, WOORT_OPCODE_JFDCMP) + _count_op(fn, WOORT_OPCODE_JBCKCMP);
 }
 
 /* 看一个寄存器的条件跳转（JFWDZ、JFWDNZ 一类） */
-static size_t _register_jumps(const Fn* fn)
+WOORT_NODISCARD static size_t _register_jumps(const Fn* fn)
 {
     return _count_op(fn, WOORT_OPCODE_JFWDCND) + _count_op(fn, WOORT_OPCODE_JBCKCND);
 }
 
 /* 比较指令：单独算出布尔值的比较（融进跳转的不算）：LTI、LT、LTR 一族 */
-static size_t _compares(const Fn* fn)
+WOORT_NODISCARD static size_t _compares(const Fn* fn)
 {
     return _count_prefix(fn, "LT") + _count_prefix(fn, "LE") + _count_prefix(fn, "GT") + _count_prefix(fn, "GE") +
         _count_prefix(fn, "EQ") + _count_prefix(fn, "NE");
 }
 
 /* 乘法指令：MULI、CMULI、MUL、CMUL */
-static size_t _multiplies(const Fn* fn)
+WOORT_NODISCARD static size_t _multiplies(const Fn* fn)
 {
     return _count(fn, "MUL") + _count(fn, "MULI") + _count(fn, "CMUL") + _count(fn, "CMULI");
 }
 
 /* 入口预留的格数（PUSHRCHK 的操作数）；没有 PUSHRCHK 时是 -1 */
-static long long _frame(const Fn* fn)
+WOORT_NODISCARD static long long _frame(const Fn* fn)
 {
     if (fn->m_count == 0 || strcmp(fn->m_ins[0].m_mnemonic, "PUSHRCHK") != 0)
         return -1;
@@ -269,7 +269,7 @@ typedef void (*Check)(const char* tag, const Fn* on, const Fn* off);
 typedef struct Case
 {
     const char* m_name;                 /* 插槽在命令行里的名字 */
-    _woort_IRv2Pass m_pass;
+    woort_IRv2Pass_t m_pass;
     Build m_build;
     const char* m_function;             /* 看哪个函数的指令 */
     Check m_check;
@@ -311,11 +311,11 @@ static void _dump(const char* tag, const char* which, const Fn* fn)
 static void _run_case(const Case* const k)
 {
     const uint32_t all = WOORT_IRV2_PASS_ALL;
-    const int failures_before = g_failures;
+    const int failures_before = s_failures;
 
     char tag[64];
     (void)snprintf(tag, sizeof(tag), "%s(shape)", k->m_name);
-    g_run_tag = tag;
+    WOORT_RUN_TAG = tag;
     _woort_setting_set_optimize_inline_call(WOORT_SETTING_INLINE_CALL_OFF);
 
     Module on;
@@ -346,11 +346,11 @@ static void _run_case(const Case* const k)
     {
         char run_tag[64];
         (void)snprintf(run_tag, sizeof(run_tag), "%s(%s)", k->m_name, enabled ? "on" : "off");
-        g_run_tag = run_tag;
+        WOORT_RUN_TAG = run_tag;
 
         _woort_setting_set_optimize_passes(enabled ? all : all & ~WOORT_IRV2_PASS_BIT(k->m_pass));
 
-        const int run_failures = g_failures;
+        const int run_failures = s_failures;
         int jit_linked = 0;
         for (int jit = 0; jit < 2; ++jit)
             jit_linked = _run_program(jit, k->m_build, NULL, NULL, k->m_expected, k->m_count) || jit_linked;
@@ -368,7 +368,7 @@ static void _run_case(const Case* const k)
 static void _build_simplify(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "fold", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "fold", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &e);
     woort_IRv2Block* const yes = f != NULL ? _block(f) : NULL;
     woort_IRv2Block* const no = f != NULL ? _block(f) : NULL;
     if (no == NULL)
@@ -388,7 +388,7 @@ static void _build_simplify(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_simplify[2] = { 16, 35 };
+static const long long WOORT_EXPECTED_SIMPLIFY[2] = { 16, 35 };
 
 static void _check_simplify(const char* tag, const Fn* on, const Fn* off)
 {
@@ -404,7 +404,7 @@ static void _check_simplify(const char* tag, const Fn* on, const Fn* off)
 static void _build_tail(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "sum", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "sum", WOORT_TWO_INTS, 2, WOORT_IRv2_TYPE_INT, &e);
     woort_IRv2Block* const base = f != NULL ? _block(f) : NULL;
     woort_IRv2Block* const step = f != NULL ? _block(f) : NULL;
     if (step == NULL)
@@ -430,7 +430,7 @@ static void _build_tail(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
 }
 
-static const long long g_expected_tail[1] = { 4501500 };
+static const long long WOORT_EXPECTED_TAIL[1] = { 4501500 };
 
 static void _check_tail(const char* tag, const Fn* on, const Fn* off)
 {
@@ -449,7 +449,7 @@ static void _check_tail(const char* tag, const Fn* on, const Fn* off)
 static void _build_loop(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "total", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "total", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &e);
     if (f == NULL)
         return;
 
@@ -483,7 +483,7 @@ static void _build_loop(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_loop[2] = { 10, 0 };
+static const long long WOORT_EXPECTED_LOOP[2] = { 10, 0 };
 
 static void _check_rotation(const char* tag, const Fn* on, const Fn* off)
 {
@@ -505,7 +505,7 @@ static void _check_direct_write(const char* tag, const Fn* on, const Fn* off)
 static void _build_prune(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "both", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "both", WOORT_TWO_INTS, 2, WOORT_IRv2_TYPE_INT, &e);
     if (f == NULL)
         return;
 
@@ -539,7 +539,7 @@ static void _build_prune(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_prune[2] = { 13, 14 };
+static const long long WOORT_EXPECTED_PRUNE[2] = { 13, 14 };
 
 static void _check_prune(const char* tag, const Fn* on, const Fn* off)
 {
@@ -557,7 +557,7 @@ static void _check_prune(const char* tag, const Fn* on, const Fn* off)
 static void _build_coalesce(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "nest", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "nest", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &e);
     if (f == NULL)
         return;
 
@@ -608,7 +608,7 @@ static void _build_coalesce(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_coalesce[2] = { 9, 0 };
+static const long long WOORT_EXPECTED_COALESCE[2] = { 9, 0 };
 
 static void _check_coalesce(const char* tag, const Fn* on, const Fn* off)
 {
@@ -622,7 +622,7 @@ static void _check_coalesce(const char* tag, const Fn* on, const Fn* off)
 static void _build_dead(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "unused", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "unused", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &e);
     if (f == NULL)
         return;
 
@@ -642,7 +642,7 @@ static void _build_dead(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
 }
 
-static const long long g_expected_dead[1] = { 6 };
+static const long long WOORT_EXPECTED_DEAD[1] = { 6 };
 
 static void _check_dead(const char* tag, const Fn* on, const Fn* off)
 {
@@ -687,7 +687,7 @@ static void _build_box(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_box[2] = { 7, 12 };
+static const long long WOORT_EXPECTED_BOX[2] = { 7, 12 };
 
 static void _check_box(const char* tag, const Fn* on, const Fn* off)
 {
@@ -706,17 +706,17 @@ static void _check_box(const char* tag, const Fn* on, const Fn* off)
 static void _build_sinking(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* body = NULL;
-    woort_IRv2Function* const twice = _function(c, "twice", g_one_int, 1, WOORT_IRv2_TYPE_INT, &body);
+    woort_IRv2Function* const twice = _function(c, "twice", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &body);
     if (twice != NULL)
         (void)woort_IRv2_ret(body, _mul2(body, woort_IRv2_param(twice, 0), _int(c, 2)));
 
     body = NULL;
-    woort_IRv2Function* const pair = _function(c, "pair", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &body);
+    woort_IRv2Function* const pair = _function(c, "pair", WOORT_TWO_INTS, 2, WOORT_IRv2_TYPE_INT, &body);
     if (pair != NULL)
         (void)woort_IRv2_ret(body, _add2(body, _mul2(body, woort_IRv2_param(pair, 0), _int(c, 10)), woort_IRv2_param(pair, 1)));
 
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "sink", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "sink", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &e);
     if (f == NULL)
         return;
 
@@ -734,7 +734,7 @@ static void _build_sinking(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_sinking[2] = { 46, 10 };
+static const long long WOORT_EXPECTED_SINKING[2] = { 46, 10 };
 
 static void _check_sinking(const char* tag, const Fn* on, const Fn* off)
 {
@@ -748,7 +748,7 @@ static void _check_sinking(const char* tag, const Fn* on, const Fn* off)
 static void _build_branch(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "pick", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "pick", WOORT_TWO_INTS, 2, WOORT_IRv2_TYPE_INT, &e);
     woort_IRv2Block* const yes = f != NULL ? _block(f) : NULL;
     woort_IRv2Block* const no = f != NULL ? _block(f) : NULL;
     if (no == NULL)
@@ -769,7 +769,7 @@ static void _build_branch(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_branch[2] = { 1, 2 };
+static const long long WOORT_EXPECTED_BRANCH[2] = { 1, 2 };
 
 static void _check_branch(const char* tag, const Fn* on, const Fn* off)
 {
@@ -791,7 +791,7 @@ static void _check_branch(const char* tag, const Fn* on, const Fn* off)
 static void _build_hoist(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "carry", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "carry", WOORT_TWO_INTS, 2, WOORT_IRv2_TYPE_INT, &e);
     if (f == NULL)
         return;
 
@@ -827,7 +827,7 @@ static void _build_hoist(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_hoist[2] = { 20, 5 };
+static const long long WOORT_EXPECTED_HOIST[2] = { 20, 5 };
 
 static void _check_hoist(const char* tag, const Fn* on, const Fn* off)
 {
@@ -842,7 +842,7 @@ static void _check_hoist(const char* tag, const Fn* on, const Fn* off)
 static void _build_hoist_conflict(woort_IRv2Compiler* c, bool direct)
 {
     woort_IRv2Block* p = NULL;
-    woort_IRv2Function* const f = _function(c, "conflict", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &p);
+    woort_IRv2Function* const f = _function(c, "conflict", WOORT_TWO_INTS, 2, WOORT_IRv2_TYPE_INT, &p);
     if (f == NULL)
         return;
 
@@ -925,7 +925,7 @@ static void _run_hoist_conflicts(void)
 static void _build_div(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "third", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "third", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &e);
     if (f == NULL)
         return;
 
@@ -940,7 +940,7 @@ static void _build_div(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 2));
 }
 
-static const long long g_expected_div[2] = { 2, -2 };
+static const long long WOORT_EXPECTED_DIV[2] = { 2, -2 };
 
 static void _check_div(const char* tag, const Fn* on, const Fn* off)
 {
@@ -966,11 +966,11 @@ enum
     DIRECT_SINK_SAFE,
     DIRECT_SINK_CASES
 };
-static const char* const g_direct_sink_names[DIRECT_SINK_CASES] =
+static const char* const WOORT_DIRECT_SINK_NAMES[DIRECT_SINK_CASES] =
 {
     "direct_sink", "direct_sink_dead", "direct_sink_cast_dyn", "direct_sink_safe"
 };
-static DirectSink g_direct_sink[DIRECT_SINK_CASES];
+static DirectSink s_direct_sink[DIRECT_SINK_CASES];
 
 /*
  * loop(p): old = p + 1; inner = struct(old); [boxed = cast(inner, DYN);] next = p + 10;
@@ -980,7 +980,7 @@ static DirectSink g_direct_sink[DIRECT_SINK_CASES];
  * 逐块死代码删除后才只用一次。第三个用例经自由 CAST 到 DYN 透传下沉。
  * 最后一个用例把 next 移到调用之后：两级下沉仍发生，但不再跨过写点。
  */
-static woort_IRv2Function* _direct_sink_loop(
+WOORT_NODISCARD static woort_IRv2Function* _direct_sink_loop(
     woort_IRv2Compiler* c,
     const char* name,
     const woort_IRv2Function* callee,
@@ -990,7 +990,7 @@ static woort_IRv2Function* _direct_sink_loop(
     DirectSink* values)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, name, g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, name, WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &e);
     if (f == NULL)
         return NULL;
 
@@ -1023,7 +1023,7 @@ static void _build_direct_sinks(woort_IRv2Compiler* c)
 {
     static const woort_IRv2Type params[1] = { WOORT_IRv2_TYPE_STRUCT };
     static const woort_IRv2Type dyn_params[1] = { WOORT_IRv2_TYPE_DYN };
-    memset(g_direct_sink, 0, sizeof(g_direct_sink));
+    memset(s_direct_sink, 0, sizeof(s_direct_sink));
 
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const field = _function(c, "field", params, 1, WOORT_IRv2_TYPE_INT, &e);
@@ -1042,8 +1042,8 @@ static void _build_direct_sinks(woort_IRv2Compiler* c)
     for (size_t i = 0; i < DIRECT_SINK_CASES; ++i)
     {
         const bool cast_dyn = i == DIRECT_SINK_CAST_DYN;
-        loops[i] = _direct_sink_loop(c, g_direct_sink_names[i], cast_dyn ? field_dyn : field,
-            i != DIRECT_SINK_SAFE, i == DIRECT_SINK_DEAD, cast_dyn, &g_direct_sink[i]);
+        loops[i] = _direct_sink_loop(c, WOORT_DIRECT_SINK_NAMES[i], cast_dyn ? field_dyn : field,
+            i != DIRECT_SINK_SAFE, i == DIRECT_SINK_DEAD, cast_dyn, &s_direct_sink[i]);
         if (loops[i] == NULL)
             return;
     }
@@ -1077,25 +1077,25 @@ static void _run_direct_sinks(void)
 
             char tag[80];
             (void)snprintf(tag, sizeof(tag), "direct-sinking (direct=%d, sink=%d)", direct, sink);
-            g_run_tag = tag;
+            WOORT_RUN_TAG = tag;
             Module m;
             _compile(&_build_direct_sinks, &m);
             for (size_t i = 0; i < DIRECT_SINK_CASES; ++i)
             {
-                const Fn* const fn = _decoded(&m, g_direct_sink_names[i]);
-                if (fn == NULL || g_direct_sink[i].m_next == NULL)
+                const Fn* const fn = _decoded(&m, WOORT_DIRECT_SINK_NAMES[i]);
+                if (fn == NULL || s_direct_sink[i].m_next == NULL)
                 {
-                    _fail("function %s not decoded", g_direct_sink_names[i]);
+                    _fail("function %s not decoded", WOORT_DIRECT_SINK_NAMES[i]);
                     continue;
                 }
 
-                _dump(tag, g_direct_sink_names[i], fn);
-                _check_int(g_direct_sink_names[i], (g_direct_sink[i].m_next->m_flags & WOORT_IRV2_VALUE_DIRECT) != 0,
+                _dump(tag, WOORT_DIRECT_SINK_NAMES[i], fn);
+                _check_int(WOORT_DIRECT_SINK_NAMES[i], (s_direct_sink[i].m_next->m_flags & WOORT_IRV2_VALUE_DIRECT) != 0,
                     direct && (!sink || i == DIRECT_SINK_SAFE));
-                _check_int("old sunk", (g_direct_sink[i].m_old->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
-                _check_int("inner sunk", (g_direct_sink[i].m_inner->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
-                if (g_direct_sink[i].m_boxed != NULL)
-                    _check_int("boxed sunk", (g_direct_sink[i].m_boxed->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
+                _check_int("old sunk", (s_direct_sink[i].m_old->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
+                _check_int("inner sunk", (s_direct_sink[i].m_inner->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
+                if (s_direct_sink[i].m_boxed != NULL)
+                    _check_int("boxed sunk", (s_direct_sink[i].m_boxed->m_flags & WOORT_IRV2_VALUE_SUNK) != 0, sink);
             }
             _dispose(&m);
             _run_both(tag, &_build_direct_sinks, NULL, NULL, expected, DIRECT_SINK_CASES);
@@ -1115,24 +1115,24 @@ int main(int argc, char** argv)
 
     (void)printf("\n=== IRv2 (high-level typed SSA IR): optimization slots, each switched off ===\n\n");
 
-    const _woort_SettingInlineCall saved_inline_call = _woort_setting_get_optimize_inline_call();
+    const woort_SettingInlineCall_t saved_inline_call = _woort_setting_get_optimize_inline_call();
     const uint32_t saved_passes = _woort_setting_get_optimize_passes();
 
     static const Case cases[] =
     {
-        { "simplify", WOORT_IRV2_PASS_SIMPLIFY, &_build_simplify, "fold", &_check_simplify, g_expected_simplify, 2 },
-        { "tail-recursion", WOORT_IRV2_PASS_TAIL_RECURSION, &_build_tail, "sum", &_check_tail, g_expected_tail, 1 },
-        { "loop-rotation", WOORT_IRV2_PASS_LOOP_ROTATION, &_build_loop, "total", &_check_rotation, g_expected_loop, 2 },
-        { "param-pruning", WOORT_IRV2_PASS_PARAM_PRUNING, &_build_prune, "both", &_check_prune, g_expected_prune, 2 },
+        { "simplify", WOORT_IRV2_PASS_SIMPLIFY, &_build_simplify, "fold", &_check_simplify, WOORT_EXPECTED_SIMPLIFY, 2 },
+        { "tail-recursion", WOORT_IRV2_PASS_TAIL_RECURSION, &_build_tail, "sum", &_check_tail, WOORT_EXPECTED_TAIL, 1 },
+        { "loop-rotation", WOORT_IRV2_PASS_LOOP_ROTATION, &_build_loop, "total", &_check_rotation, WOORT_EXPECTED_LOOP, 2 },
+        { "param-pruning", WOORT_IRV2_PASS_PARAM_PRUNING, &_build_prune, "both", &_check_prune, WOORT_EXPECTED_PRUNE, 2 },
         { "param-coalescing", WOORT_IRV2_PASS_PARAM_COALESCING, &_build_coalesce, "nest", &_check_coalesce,
-            g_expected_coalesce, 2 },
-        { "direct-write", WOORT_IRV2_PASS_DIRECT_WRITE, &_build_loop, "total", &_check_direct_write, g_expected_loop, 2 },
-        { "dead-code", WOORT_IRV2_PASS_DEAD_CODE, &_build_dead, "unused", &_check_dead, g_expected_dead, 1 },
-        { "load-box-fusion", WOORT_IRV2_PASS_LOAD_BOX_FUSION, &_build_box, "boxed", &_check_box, g_expected_box, 2 },
-        { "sinking", WOORT_IRV2_PASS_SINKING, &_build_sinking, "sink", &_check_sinking, g_expected_sinking, 2 },
-        { "branch-fusion", WOORT_IRV2_PASS_BRANCH_FUSION, &_build_branch, "pick", &_check_branch, g_expected_branch, 2 },
-        { "copy-hoisting", WOORT_IRV2_PASS_COPY_HOISTING, &_build_hoist, "carry", &_check_hoist, g_expected_hoist, 2 },
-        { "div-check", WOORT_IRV2_PASS_DIV_CHECK, &_build_div, "third", &_check_div, g_expected_div, 2 },
+            WOORT_EXPECTED_COALESCE, 2 },
+        { "direct-write", WOORT_IRV2_PASS_DIRECT_WRITE, &_build_loop, "total", &_check_direct_write, WOORT_EXPECTED_LOOP, 2 },
+        { "dead-code", WOORT_IRV2_PASS_DEAD_CODE, &_build_dead, "unused", &_check_dead, WOORT_EXPECTED_DEAD, 1 },
+        { "load-box-fusion", WOORT_IRV2_PASS_LOAD_BOX_FUSION, &_build_box, "boxed", &_check_box, WOORT_EXPECTED_BOX, 2 },
+        { "sinking", WOORT_IRV2_PASS_SINKING, &_build_sinking, "sink", &_check_sinking, WOORT_EXPECTED_SINKING, 2 },
+        { "branch-fusion", WOORT_IRV2_PASS_BRANCH_FUSION, &_build_branch, "pick", &_check_branch, WOORT_EXPECTED_BRANCH, 2 },
+        { "copy-hoisting", WOORT_IRV2_PASS_COPY_HOISTING, &_build_hoist, "carry", &_check_hoist, WOORT_EXPECTED_HOIST, 2 },
+        { "div-check", WOORT_IRV2_PASS_DIV_CHECK, &_build_div, "third", &_check_div, WOORT_EXPECTED_DIV, 2 },
     };
 
     for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); ++k)
@@ -1146,15 +1146,15 @@ int main(int argc, char** argv)
     _woort_setting_set_optimize_inline_call(saved_inline_call);
     _woort_setting_set_optimize_passes(saved_passes);
 
-    (void)printf("\n  %d failure(s).\n\n", g_failures);
+    (void)printf("\n  %d failure(s).\n\n", s_failures);
     woort_shutdown(NULL, NULL);
 
-    if (g_failures == 0)
+    if (s_failures == 0)
     {
         (void)printf("test_irv2_pass: ALL PASS\n");
         return 0;
     }
 
-    (void)printf("test_irv2_pass: %d FAILURES\n", g_failures);
+    (void)printf("test_irv2_pass: %d FAILURES\n", s_failures);
     return 1;
 }

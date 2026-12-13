@@ -20,19 +20,19 @@
 
 /* ========== 测试基础设施 ========== */
 
-static int g_tests_run = 0;
-static int g_tests_passed = 0;
+static int s_tests_run = 0;
+static int s_tests_passed = 0;
 
 #define TEST_BEGIN(name)                                        \
     do {                                                        \
         const char* _test_name = (name);                        \
-        g_tests_run++;                                          \
+        s_tests_run++;                                          \
         (void)printf("  [TEST] %-50s ", _test_name);            \
         fflush(stdout);
 
 #define TEST_END()                                              \
         (void)printf("PASS\n");                                 \
-        g_tests_passed++;                                       \
+        s_tests_passed++;                                       \
     } while(0)
 
 #define TEST_ASSERT(cond)                                       \
@@ -47,21 +47,21 @@ static int g_tests_passed = 0;
 
 /* 构建的默认值：与 src/woort_setting.c 保持一致 */
 #ifdef NDEBUG
-static const bool                     g_default_enable_jit    = true;
-static const _woort_SettingInlineCall g_default_inline_call   = WOORT_SETTING_INLINE_CALL_HEURISTIC;
-static const uint32_t                 g_default_passes        = WOORT_IRV2_PASS_ALL;
-static const woort_IRv2DebugLevel     g_default_debug_level   = WOORT_IRv2_DEBUG_LOCATIONS;
+static const bool                     WOORT_DEFAULT_ENABLE_JIT    = true;
+static const woort_SettingInlineCall_t WOORT_DEFAULT_INLINE_CALL   = WOORT_SETTING_INLINE_CALL_HEURISTIC;
+static const uint32_t                 WOORT_DEFAULT_PASSES        = WOORT_IRV2_PASS_ALL;
+static const woort_IRv2DebugLevel     WOORT_DEFAULT_DEBUG_LEVEL   = WOORT_IRv2_DEBUG_LOCATIONS;
 #else
-static const bool                     g_default_enable_jit    = false;
-static const _woort_SettingInlineCall g_default_inline_call   = WOORT_SETTING_INLINE_CALL_OFF;
-static const uint32_t                 g_default_passes        =
+static const bool                     WOORT_DEFAULT_ENABLE_JIT    = false;
+static const woort_SettingInlineCall_t WOORT_DEFAULT_INLINE_CALL   = WOORT_SETTING_INLINE_CALL_OFF;
+static const uint32_t                 WOORT_DEFAULT_PASSES        =
     WOORT_IRV2_PASS_ALL & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION);
-static const woort_IRv2DebugLevel     g_default_debug_level   = WOORT_IRv2_DEBUG_FULL;
+static const woort_IRv2DebugLevel     WOORT_DEFAULT_DEBUG_LEVEL   = WOORT_IRv2_DEBUG_FULL;
 #endif
 
 /* ========== 测试 1: 非法取值与不认识的选项都保持默认值 ========== */
 
-static void test_cli_invalid_keeps_defaults(void)
+static void _test_cli_invalid_keeps_defaults(void)
 {
     TEST_BEGIN("cli_invalid_keeps_defaults");
 
@@ -69,7 +69,7 @@ static void test_cli_invalid_keeps_defaults(void)
     TEST_ASSERT(_woort_setting_get_hook_ctrl_c_bring_up_debugger());
 
     /* --woort-enable-jit yes：不是十进制整数 */
-    TEST_ASSERT(_woort_setting_get_enable_jit() == g_default_enable_jit);
+    TEST_ASSERT(_woort_setting_get_enable_jit() == WOORT_DEFAULT_ENABLE_JIT);
 
     /* --woort-halt-panic-vm 9：超出 [0, 3] */
     TEST_ASSERT(_woort_setting_get_halt_panic_vm_mode() == WOORT_HALT_PANIC_VM_MODE_DONOT_HALT);
@@ -96,7 +96,7 @@ static void test_cli_invalid_keeps_defaults(void)
 
 /* ========== 测试 2: 缺值的选项消耗后一个参数；其余合法的选项照常生效 ========== */
 
-static void test_cli_valid_applies(void)
+static void _test_cli_valid_applies(void)
 {
     TEST_BEGIN("cli_valid_applies");
 
@@ -104,7 +104,7 @@ static void test_cli_valid_applies(void)
        它自己的值 0 就落单了，所以 dead-code 没有被关掉，两项都不生效 */
     TEST_ASSERT(_woort_setting_get_halt_panic_vm_mode() == WOORT_HALT_PANIC_VM_MODE_DONOT_HALT);
     TEST_ASSERT(_woort_setting_get_optimize_passes()
-        == (g_default_passes | WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DEAD_CODE)));
+        == (WOORT_DEFAULT_PASSES | WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DEAD_CODE)));
 
     /* 合法的选项照常生效 */
     TEST_ASSERT(_woort_setting_get_optimize_inline_call() == WOORT_SETTING_INLINE_CALL_MARKED);
@@ -116,14 +116,14 @@ static void test_cli_valid_applies(void)
 
 /* ========== 测试 3: 不认识的选项只是报错，不影响后面的选项 ========== */
 
-static void test_cli_unknown_option_ignored(void)
+static void _test_cli_unknown_option_ignored(void)
 {
     TEST_BEGIN("cli_unknown_option_ignored");
 
     /* --woort-no-such-option 与 --woort-optimize-no-such-pass 都不消耗后一个参数：
        落单的 "1" 不以 --woort- 开头而被跳过，没有成为任何选项的值，后面合法的调试等级照常生效 */
     TEST_ASSERT(_woort_setting_get_default_debug_level() == WOORT_IRv2_DEBUG_FUNCTIONS);
-    TEST_ASSERT(_woort_setting_get_enable_jit() == g_default_enable_jit);
+    TEST_ASSERT(_woort_setting_get_enable_jit() == WOORT_DEFAULT_ENABLE_JIT);
 
     TEST_END();
 }
@@ -177,14 +177,14 @@ int main(int argc, char** argv)
     (void)printf("\n=== Runtime Command Line Tests ===\n\n");
     (void)printf("  (stderr lines above are expected: bad options are reported and ignored)\n\n");
 
-    test_cli_invalid_keeps_defaults();
-    test_cli_valid_applies();
-    test_cli_unknown_option_ignored();
+    _test_cli_invalid_keeps_defaults();
+    _test_cli_valid_applies();
+    _test_cli_unknown_option_ignored();
 
     (void)printf("\n=== Results: %d/%d passed ===\n\n",
-        g_tests_passed, g_tests_run);
+        s_tests_passed, s_tests_run);
 
     woort_shutdown(NULL, NULL);
 
-    return (g_tests_passed == g_tests_run) ? 0 : 1;
+    return (s_tests_passed == s_tests_run) ? 0 : 1;
 }

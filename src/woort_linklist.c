@@ -8,28 +8,28 @@
 #include <memory.h>
 #include <assert.h>
 
-void _woort_linklist_init(woort_LinkList* list, size_t storage_size)
+void _woort_linklist_init(woort_LinkList_t* list, size_t storage_size)
 {
     list->m_head = NULL;
     list->m_tail = NULL;
 
     list->m_element_size = storage_size;
 }
-void _woort_linklist_deinit(const woort_LinkList* list)
+void _woort_linklist_deinit(const woort_LinkList_t* list)
 {
-    woort_LinkList_Node* node = list->m_head;
+    woort_LinkListNode_t* node = list->m_head;
     while (node)
     {
-        woort_LinkList_Node* next = node->m_next;
+        woort_LinkListNode_t* next = node->m_next;
         free(node);
         node = next;
     }
 }
 
-WOORT_NODISCARD bool _woort_linklist_emplace_back(woort_LinkList* list, void** out_storage)
+WOORT_NODISCARD bool _woort_linklist_emplace_back(woort_LinkList_t* list, void** out_storage)
 {
-    woort_LinkList_Node* new_node =
-        malloc(sizeof(woort_LinkList_Node) + list->m_element_size);
+    woort_LinkListNode_t* new_node =
+        malloc(sizeof(woort_LinkListNode_t) + list->m_element_size);
 
     if (NULL == new_node)
     {
@@ -59,7 +59,7 @@ WOORT_NODISCARD bool _woort_linklist_emplace_back(woort_LinkList* list, void** o
     return true;
 }
 
-WOORT_NODISCARD bool _woort_linklist_push_back(woort_LinkList* list, const void* data)
+WOORT_NODISCARD bool _woort_linklist_push_back(woort_LinkList_t* list, const void* data)
 {
     void* storage;
     if (!_woort_linklist_emplace_back(list, &storage))
@@ -69,10 +69,10 @@ WOORT_NODISCARD bool _woort_linklist_push_back(woort_LinkList* list, const void*
     return true;
 }
 
-WOORT_NODISCARD bool _woort_linklist_emplace_front(woort_LinkList* list, void** out_storage)
+WOORT_NODISCARD bool _woort_linklist_emplace_front(woort_LinkList_t* list, void** out_storage)
 {
-    woort_LinkList_Node* new_node =
-        malloc(sizeof(woort_LinkList_Node) + list->m_element_size);
+    woort_LinkListNode_t* new_node =
+        malloc(sizeof(woort_LinkListNode_t) + list->m_element_size);
 
     if (NULL == new_node)
     {
@@ -101,7 +101,7 @@ WOORT_NODISCARD bool _woort_linklist_emplace_front(woort_LinkList* list, void** 
     *out_storage = new_node->m_storage;
     return true;
 }
-WOORT_NODISCARD bool _woort_linklist_push_front(woort_LinkList* list, const void* data)
+WOORT_NODISCARD bool _woort_linklist_push_front(woort_LinkList_t* list, const void* data)
 {
     void* storage;
     if (!_woort_linklist_emplace_front(list, &storage))
@@ -111,15 +111,15 @@ WOORT_NODISCARD bool _woort_linklist_push_front(woort_LinkList* list, const void
     return true;
 }
 
-void _woort_linklist_clear(woort_LinkList* list)
+void _woort_linklist_clear(woort_LinkList_t* list)
 {
     _woort_linklist_deinit(list);
     list->m_head = NULL;
     list->m_tail = NULL;
 }
-WOORT_NODISCARD bool _woort_linklist_index(const woort_LinkList* list, size_t index, void** out_storage)
+WOORT_NODISCARD bool _woort_linklist_index(const woort_LinkList_t* list, size_t index, void** out_storage)
 {
-    woort_LinkList_Node* current = list->m_head;
+    woort_LinkListNode_t* current = list->m_head;
     while (index--)
     {
         if (current == NULL)
@@ -137,11 +137,11 @@ WOORT_NODISCARD bool _woort_linklist_index(const woort_LinkList* list, size_t in
     return true;
 }
 
-void _woort_linklist_erase(woort_LinkList* list, void* storage)
+void _woort_linklist_erase(woort_LinkList_t* list, void* storage)
 {
-    const woort_LinkList_Node* const erasing_node = 
-        (const woort_LinkList_Node*)(
-            (char*)storage - offsetof(woort_LinkList_Node, m_storage));
+    const woort_LinkListNode_t* const erasing_node = 
+        (const woort_LinkListNode_t*)(
+            (char*)storage - offsetof(woort_LinkListNode_t, m_storage));
 
     if (erasing_node->m_next == NULL)
     {
@@ -164,7 +164,7 @@ void _woort_linklist_erase(woort_LinkList* list, void* storage)
     free((void*)erasing_node);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ void* _woort_linklist_iter(const woort_LinkList* list)
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_linklist_iter(const woort_LinkList_t* list)
 {
     if (list->m_head == NULL)
         return NULL;
@@ -173,16 +173,16 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_linklist_iter(const woort_LinkList* 
 }
 WOORT_NODISCARD /* OPTIONAL */ void* _woort_linklist_next(void* iterator)
 {
-    woort_LinkList_Node* const current_node =
-        (woort_LinkList_Node*)(
-            (char*)iterator - offsetof(woort_LinkList_Node, m_storage));
+    woort_LinkListNode_t* const current_node =
+        (woort_LinkListNode_t*)(
+            (char*)iterator - offsetof(woort_LinkListNode_t, m_storage));
 
     if (current_node->m_next == NULL)
         return NULL;
     return current_node->m_next->m_storage;
 }
 
-WOORT_NODISCARD bool _woort_linklist_front(woort_LinkList* list, void** out_storage)
+WOORT_NODISCARD bool _woort_linklist_front(woort_LinkList_t* list, void** out_storage)
 {
     if (list->m_head == NULL)
         return false;
@@ -190,7 +190,7 @@ WOORT_NODISCARD bool _woort_linklist_front(woort_LinkList* list, void** out_stor
     *out_storage = list->m_head->m_storage;
     return true;
 }
-WOORT_NODISCARD bool _woort_linklist_back(woort_LinkList* list, void** out_storage)
+WOORT_NODISCARD bool _woort_linklist_back(woort_LinkList_t* list, void** out_storage)
 {
     if (list->m_tail == NULL)
         return false;
@@ -199,9 +199,9 @@ WOORT_NODISCARD bool _woort_linklist_back(woort_LinkList* list, void** out_stora
     return true;
 }
 
-WOORT_NODISCARD bool _woort_linklist_pop_front(woort_LinkList* list)
+WOORT_NODISCARD bool _woort_linklist_pop_front(woort_LinkList_t* list)
 {
-    /* OPTIONAL */ woort_LinkList_Node* const head = list->m_head;
+    /* OPTIONAL */ woort_LinkListNode_t* const head = list->m_head;
     if (head == NULL)
         return false;
 
@@ -217,9 +217,9 @@ WOORT_NODISCARD bool _woort_linklist_pop_front(woort_LinkList* list)
     free(head);
     return true;
 }
-WOORT_NODISCARD bool _woort_linklist_pop_back(woort_LinkList* list)
+WOORT_NODISCARD bool _woort_linklist_pop_back(woort_LinkList_t* list)
 {
-    /* OPTIONAL */ woort_LinkList_Node* const tail = list->m_tail;
+    /* OPTIONAL */ woort_LinkListNode_t* const tail = list->m_tail;
     if (tail == NULL)
         return false;
 

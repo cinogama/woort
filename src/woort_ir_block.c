@@ -2,7 +2,7 @@
  * woort_ir_block.c
  *
  * 新 IR 指令发射函数实现。
- * 所有 woort_IR_* 函数向 IRFunction 的 m_instructions (woort_Vector of woort_IROp)
+ * 所有 woort_IR_* 函数向 IRFunction 的 m_instructions (woort_Vector_t of woort_IROp_t)
  * 追加一条指令，返回 false 表示 OOM。
  */
 
@@ -16,9 +16,9 @@
 
 /* ========== IRBlock 初始化/析构 ========== */
 
-void _woort_IRBlock_init(woort_IRBlock* block)
+void _woort_IRBlock_init(woort_IRBlock_t* block)
 {
-    memset(block, 0, sizeof(woort_IRBlock));
+    memset(block, 0, sizeof(woort_IRBlock_t));
 
     block->m_begin = 0;
     block->m_end = 0;
@@ -27,10 +27,10 @@ void _woort_IRBlock_init(woort_IRBlock* block)
     _woort_vector_init(&block->m_predecessors, sizeof(uint32_t));
 
     /* Bitset 零初始化，finish 阶段按需 _woort_bitset_init */
-    memset(&block->m_use, 0, sizeof(woort_Bitset));
-    memset(&block->m_def, 0, sizeof(woort_Bitset));
-    memset(&block->m_live_in, 0, sizeof(woort_Bitset));
-    memset(&block->m_live_out, 0, sizeof(woort_Bitset));
+    memset(&block->m_use, 0, sizeof(woort_Bitset_t));
+    memset(&block->m_def, 0, sizeof(woort_Bitset_t));
+    memset(&block->m_live_in, 0, sizeof(woort_Bitset_t));
+    memset(&block->m_live_out, 0, sizeof(woort_Bitset_t));
 
     block->m_idom = -1;
     block->m_dom_depth = 0;
@@ -38,11 +38,11 @@ void _woort_IRBlock_init(woort_IRBlock* block)
     block->m_is_in_loop = false;
     block->m_loop_header = -1;
 
-    _woort_vector_init(&block->m_const_loads, sizeof(_woort_ConstLoadInfo));
+    _woort_vector_init(&block->m_const_loads, sizeof(woort_ConstLoadInfo_t));
     _woort_vector_init(&block->m_bytecodes, sizeof(uint32_t));
 }
 
-void _woort_IRBlock_deinit(woort_IRBlock* block)
+void _woort_IRBlock_deinit(woort_IRBlock_t* block)
 {
     _woort_vector_deinit(&block->m_successors);
     _woort_vector_deinit(&block->m_predecessors);
@@ -59,18 +59,18 @@ void _woort_IRBlock_deinit(woort_IRBlock* block)
 /* ========== 内部辅助宏 ========== */
 
 /*
- * _EMIT_BEGIN: 在 f->m_instructions 末尾分配一条 woort_IROp 并清零，
+ * _EMIT_BEGIN: 在 f->m_instructions 末尾分配一条 woort_IROp_t 并清零，
  *              设置 m_op 和 m_srcloc_index（从栈顶获取当前源码位置索引）。
  *              成功时局部变量 op_ 指向新指令，失败时返回 false。
  */
 #define _EMIT_BEGIN(f, kind)                                                    \
-    woort_IROp* op_;                                                            \
+    woort_IROp_t* op_;                                                            \
     {                                                                           \
         void* _storage_;                                                        \
         if (!_woort_vector_emplace_back(&(f)->m_instructions, 1, &_storage_))    \
             return false;                                                       \
-        op_ = (woort_IROp*)_storage_;                                           \
-        memset(op_, 0, sizeof(woort_IROp));                                     \
+        op_ = (woort_IROp_t*)_storage_;                                           \
+        memset(op_, 0, sizeof(woort_IROp_t));                                     \
         op_->m_op = (kind);                                                     \
         op_->m_srcloc_index = _woort_IRFunction_current_srcloc_index(f);        \
     }

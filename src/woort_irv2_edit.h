@@ -62,10 +62,10 @@ void _woort_IRv2_touch_operand(
  * 本函数的值在 _woort_IRv2_recompute 里按可达块重算，这里不管。返回 false 表示 OOM。
  */
 WOORT_NODISCARD bool _woort_IRv2_touch_operands(
-    const woort_IRv2Op* op,
-    woort_IRv2Terminator terminator,
+    const woort_IRv2Op_t* op,
+    woort_IRv2Terminator_t terminator,
     bool count,
-    woort_Vector* operands);
+    woort_Vector_t* operands);
 
 /*
  * 改动之后统一重算：
@@ -102,7 +102,7 @@ WOORT_NODISCARD bool _woort_IRv2_recount_constants(
 WOORT_NODISCARD bool _woort_IRv2_remove_unreachable(
     woort_IRv2Function* f,
     const bool* reach,
-    woort_Vector* operands);
+    woort_Vector_t* operands);
 
 /*
  * 压缩块里要删掉的指令（delete_flags 按指令下标）。留下的指令挪到前面，
@@ -112,7 +112,7 @@ WOORT_NODISCARD bool _woort_IRv2_erase_ops(
     const woort_IRv2Function* f,
     woort_IRv2Block* b,
     const uint8_t* delete_flags,
-    woort_Vector* operands);
+    woort_Vector_t* operands);
 
 /*
  * 块 b 并入块 a：a 以无条件跳转到 b 结尾，b 只有 a 这一个前驱、没有参数。
@@ -122,24 +122,24 @@ WOORT_NODISCARD bool _woort_IRv2_merge_block(
     woort_IRv2Function* f,
     uint32_t a_index,
     uint32_t b_index,
-    woort_Vector* operands);
+    woort_Vector_t* operands);
 
 /*
  * 值替换映射（from -> to）及操作数重写：
  * 收集一批被消除/解析的旧值到替代值的映射后，统一改写函数内所有指令、终结指令与展开值的操作数指针。
  */
 void _woort_IRv2_replace_init(
-    woort_HashMap* map);
+    woort_HashMap_t* map);
 
 WOORT_NODISCARD bool _woort_IRv2_replace_put(
-    woort_HashMap* map,
+    woort_HashMap_t* map,
     const woort_IRv2Value* from,
     const woort_IRv2Value* to);
 
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* _woort_IRv2_replace_resolve(
-    const woort_HashMap* map,
+    const woort_HashMap_t* map,
     /* OPTIONAL */ const woort_IRv2Value* v);
 
 void _woort_IRv2_rewrite_uses(
     woort_IRv2Function* f,
-    const woort_HashMap* map);
+    const woort_HashMap_t* map);

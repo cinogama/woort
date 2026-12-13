@@ -72,7 +72,7 @@
 
 /* ===================================================================== */
 
-static int g_failures = 0;
+static int s_failures = 0;
 
 #define CHECK(cond)                                                     \
     do                                                                  \
@@ -80,7 +80,7 @@ static int g_failures = 0;
         if (!(cond))                                                    \
         {                                                               \
             printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);      \
-            ++g_failures;                                               \
+            ++s_failures;                                               \
         }                                                               \
     } while (0)
 
@@ -102,24 +102,24 @@ enum
 #define HEADER_INDENT INDENT_LEVEL
 #define FRAME_INDENT  HEADER_INDENT INDENT_LEVEL
 
-static const char SUMMARY_LINE[] =
+static const char WOORT_SUMMARY_LINE[] =
     "WOORT: 4 VM(s) have not been closed during shutdown.\n";
 
-static char g_output[16384];
+static char s_output[16384];
 
-static woort_CodeEnv*        g_cenv = NULL;
-static woort_IRConstantIndex g_c_main;
+static woort_CodeEnv*        s_cenv = NULL;
+static woort_IRConstantIndex s_c_main;
 
-static woort_AtomicUInt32 g_parked_count;      /* 已停进 park 的 VM 数 */
-static woort_AtomicInt32  g_give_up;           /* 置位后 park 不再等放行 */
-static woort_AtomicInt32  g_park_unreleased;   /* park 等到超时仍未被放行 */
+static woort_AtomicUInt32_t s_parked_count;      /* 已停进 park 的 VM 数 */
+static woort_AtomicInt32_t  s_give_up;           /* 置位后 park 不再等放行 */
+static woort_AtomicInt32_t  s_park_unreleased;   /* park 等到超时仍未被放行 */
 
-static woort_VmCallStatus g_status[VM_COUNT];
+static woort_VmCallStatus s_status[VM_COUNT];
 
 /* ===================================================================== */
 
 /* 把 s 的前 n 个字符转义后存入 out（换行、回车显示为 \n、\r），用于打印比对失败的现场 */
-static void escape_into(char* out, size_t cap, const char* s, size_t n)
+static void _escape_into(char* out, size_t cap, const char* s, size_t n)
 {
     size_t o = 0;
     for (size_t i = 0; i < n && o + 2 < cap; ++i)
@@ -141,7 +141,7 @@ static void escape_into(char* out, size_t cap, const char* s, size_t n)
 }
 
 /* 断言 expected 自 *cursor 起按序出现，并把 *cursor 推进到其后 */
-static bool expect_text(const char** cursor, const char* expected)
+WOORT_NODISCARD static bool _expect_text(const char** cursor, const char* expected)
 {
     const size_t len = strlen(expected);
     if (strncmp(*cursor, expected, len) == 0)
@@ -152,15 +152,15 @@ static bool expect_text(const char** cursor, const char* expected)
 
     char want[512];
     char got[512];
-    escape_into(want, sizeof(want), expected, len);
-    escape_into(got, sizeof(got), *cursor, 100);
+    _escape_into(want, sizeof(want), expected, len);
+    _escape_into(got, sizeof(got), *cursor, 100);
     printf("FAIL: expected \"%s\"\n"
            "     got      \"%s\"\n", want, got);
     return false;
 }
 
 /* 断言 marker 出现（忽略 *cursor 与它之间的输出），并把 *cursor 推进到其后 */
-static bool expect_marker(const char** cursor, const char* marker)
+WOORT_NODISCARD static bool _expect_marker(const char** cursor, const char* marker)
 {
     const char* const found = strstr(*cursor, marker);
     if (found != NULL)
@@ -170,36 +170,36 @@ static bool expect_marker(const char** cursor, const char* marker)
     }
 
     char got[512];
-    escape_into(got, sizeof(got), *cursor, 100);
+    _escape_into(got, sizeof(got), *cursor, 100);
     printf("FAIL: expected ...\"%s\"\n"
            "     got      \"%s\"\n", marker, got);
     return false;
 }
 
 /* 断言一帧行：位置落在 func 的 srcloc 上 */
-static bool expect_frame(const char** cursor, const char* func, unsigned line)
+WOORT_NODISCARD static bool _expect_frame(const char** cursor, const char* func, unsigned line)
 {
     char expected[256];
     (void)snprintf(expected, sizeof(expected),
         FRAME_INDENT "at %s (%s:%u:1)\n", func, TEST_FILE, line + 1);
-    return expect_text(cursor, expected);
+    return _expect_text(cursor, expected);
 }
 
 /*
  * 断言一个 VM 的清单段：缩进一级的标题行（地址不关心），后随缩进两级的帧行。
  * 每一项都比对，不因前面某项不符就跳过后面的。
  */
-static bool expect_vm_block(const char** cursor)
+WOORT_NODISCARD static bool _expect_vm_block(const char** cursor)
 {
-    bool ok = expect_text(cursor, HEADER_INDENT "VM ")
-        && expect_marker(cursor, " trace:\n");
+    bool ok = _expect_text(cursor, HEADER_INDENT "VM ")
+        && _expect_marker(cursor, " trace:\n");
 
     /* 栈顶是 native 函数 park：没有注册到任何库，解析不出名字 */
-    ok = expect_text(cursor, FRAME_INDENT "at <unknown>\n") && ok;
-    ok = expect_frame(cursor, "f3", LINE_F3) && ok;
-    ok = expect_frame(cursor, "f2", LINE_F2) && ok;
-    ok = expect_frame(cursor, "f1", LINE_F1) && ok;
-    ok = expect_text(cursor, FRAME_INDENT "... (1 more frames not shown)\n") && ok;
+    ok = _expect_text(cursor, FRAME_INDENT "at <unknown>\n") && ok;
+    ok = _expect_frame(cursor, "f3", LINE_F3) && ok;
+    ok = _expect_frame(cursor, "f2", LINE_F2) && ok;
+    ok = _expect_frame(cursor, "f1", LINE_F1) && ok;
+    ok = _expect_text(cursor, FRAME_INDENT "... (1 more frames not shown)\n") && ok;
     return ok;
 }
 
@@ -208,12 +208,12 @@ static bool expect_vm_block(const char** cursor)
 /*
  * 停在这里不返回，直到关机清单输出完毕（见文件头）。
  */
-woort_api park_until_dumped(void)
+static WOORT_NODISCARD woort_Api _park_until_dumped(void)
 {
     woort_VMRuntime* const vm = woort_VMRuntime_current();
 
     (void)_woort_atomic_fetch_add_explicit(
-        &g_parked_count, 1, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+        &s_parked_count, 1, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
 
     bool released = false;
     uint32_t waited_ms = 0;
@@ -239,7 +239,7 @@ woort_api park_until_dumped(void)
 
         if (released
             || _woort_atomic_load_explicit(
-                &g_give_up, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) != 0
+                &s_give_up, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) != 0
             || waited_ms >= WAIT_TIMEOUT_MS)
             break;
 
@@ -249,13 +249,13 @@ woort_api park_until_dumped(void)
 
     if (!released)
         _woort_atomic_store_explicit(
-            &g_park_unreleased, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+            &s_park_unreleased, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
     return woort_ret_int(0);
 }
 
 /* 建一个 VM 运行 main：它会一路调到 f3，停进 park；关机清单输出完毕后 park 返回，运行结束 */
-static void vm_thread_entry(void* user_data)
+static void _vm_thread_entry(void* user_data)
 {
     const uintptr_t index = (uintptr_t)user_data;
     woort_VmCallStatus status = WOORT_VM_CALL_STATUS_ABORTED;
@@ -268,7 +268,7 @@ static void vm_thread_entry(void* user_data)
         woort_StackValue sv;
         if (woort_push_reserve(2, &sv))
         {
-            woort_CodeEnv_load_const(sv, g_cenv, g_c_main);
+            woort_CodeEnv_load_const(sv, s_cenv, s_c_main);
             status = woort_invoke(sv + 1, sv);
             woort_pop(2);
         }
@@ -277,15 +277,15 @@ static void vm_thread_entry(void* user_data)
         woort_VMRuntime_destroy(vm);
     }
 
-    g_status[index] = status;
+    s_status[index] = status;
 }
 
 /* 等所有 VM 停进 park，返回停住的个数（超时则可能不足） */
-static uint32_t wait_all_parked(void)
+WOORT_NODISCARD static uint32_t _wait_all_parked(void)
 {
     uint32_t waited_ms = 0;
     while (_woort_atomic_load_explicit(
-               &g_parked_count, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) < VM_COUNT
+               &s_parked_count, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) < VM_COUNT
         && waited_ms < WAIT_TIMEOUT_MS)
     {
         _woort_thread_sleep_ms(1);
@@ -293,14 +293,14 @@ static uint32_t wait_all_parked(void)
     }
 
     return (uint32_t)_woort_atomic_load_explicit(
-        &g_parked_count, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+        &s_parked_count, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 }
 
 /*
  * 关机。_woort_log 写标准错误，把它接到临时文件，读回输出（去掉可能随文本模式写入的
- * 回车）存入 g_output。返回是否捕获到了输出；无论成败都会执行关机。
+ * 回车）存入 s_output。返回是否捕获到了输出；无论成败都会执行关机。
  */
-static bool shutdown_and_capture(void)
+WOORT_NODISCARD static bool _shutdown_and_capture(void)
 {
     FILE* const capture = tmpfile();
 
@@ -319,17 +319,17 @@ static bool shutdown_and_capture(void)
         (void)TEST_CLOSE(saved_stderr);
     }
 
-    g_output[0] = '\0';
+    s_output[0] = '\0';
     if (ok && fseek(capture, 0, SEEK_SET) == 0)
     {
-        const size_t len = fread(g_output, 1, sizeof(g_output) - 1, capture);
+        const size_t len = fread(s_output, 1, sizeof(s_output) - 1, capture);
         size_t kept = 0;
         for (size_t i = 0; i < len; ++i)
         {
-            if (g_output[i] != '\r')
-                g_output[kept++] = g_output[i];
+            if (s_output[i] != '\r')
+                s_output[kept++] = s_output[i];
         }
-        g_output[kept] = '\0';
+        s_output[kept] = '\0';
     }
     else
         ok = false;
@@ -341,23 +341,23 @@ static bool shutdown_and_capture(void)
 
 /* ===================================================================== */
 
-static void check_shutdown_output(void)
+static void _check_shutdown_output(void)
 {
     /* 清单之前可能还有别的输出，先定位到总览行 */
-    const char* const found = strstr(g_output, SUMMARY_LINE);
+    const char* const found = strstr(s_output, WOORT_SUMMARY_LINE);
     CHECK(found != NULL);
     if (found == NULL)
         return;
 
-    const char* p = found + sizeof(SUMMARY_LINE) - 1;
+    const char* p = found + sizeof(WOORT_SUMMARY_LINE) - 1;
 
     /* 清单配额 3 个 VM：各以标题起头，后随它自己的调用栈 */
-    CHECK(expect_vm_block(&p));
-    CHECK(expect_vm_block(&p));
-    CHECK(expect_vm_block(&p));
+    CHECK(_expect_vm_block(&p));
+    CHECK(_expect_vm_block(&p));
+    CHECK(_expect_vm_block(&p));
 
     /* 第 4 个 VM 只给数量，与标题对齐 */
-    CHECK(expect_text(&p, HEADER_INDENT "... 1 more VM(s) not shown\n"));
+    CHECK(_expect_text(&p, HEADER_INDENT "... 1 more VM(s) not shown\n"));
 }
 
 /* ===================================================================== */
@@ -437,52 +437,52 @@ int main(int argc, char** argv)
     woort_CodeEnv_set_const_script_function(cenv, c_f3, f3_addr);
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
     (void)woort_CodeEnv_set_const_extern_function(
-        cenv, c_park, park_until_dumped, NULL, NULL);
+        cenv, c_park, _park_until_dumped, NULL, NULL);
     if (locked) woort_GC_sync_marking_unlock();
 
     /* CodeEnv 在 finish 时已把函数名与源码路径收进自己的字符串池，不再依赖编译器 */
     (void)woort_IRCompiler_close(irc);
 
-    g_cenv = cenv;
-    g_c_main = c_main;
+    s_cenv = cenv;
+    s_c_main = c_main;
 
     /* ===== 4 个 VM 各自停进 park ===== */
-    woort_Thread* threads[VM_COUNT] = { NULL };
+    woort_Thread_t* threads[VM_COUNT] = { NULL };
     for (uintptr_t i = 0; i < VM_COUNT; ++i)
-        CHECK(_woort_thread_start(&vm_thread_entry, (void*)i, &threads[i]));
+        CHECK(_woort_thread_start(&_vm_thread_entry, (void*)i, &threads[i]));
 
-    const uint32_t parked = wait_all_parked();
+    const uint32_t parked = _wait_all_parked();
     CHECK(parked == VM_COUNT); /* 清单里的 VM 数、各 VM 的调用栈都以全部停住为准 */
     if (parked != VM_COUNT)
         _woort_atomic_store_explicit(
-            &g_give_up, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+            &s_give_up, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
     /* ===== 关机并捕获标准错误 ===== */
-    const bool captured = shutdown_and_capture();
+    const bool captured = _shutdown_and_capture();
     CHECK(captured);
 
     for (uintptr_t i = 0; i < VM_COUNT; ++i)
     {
         if (threads[i] != NULL)
             _woort_thread_join(threads[i]);
-        printf("vm %" PRIuPTR ": status=%d\n", i, (int)g_status[i]);
+        printf("vm %" PRIuPTR ": status=%d\n", i, (int)s_status[i]);
     }
 
     CHECK(_woort_atomic_load_explicit(
-        &g_park_unreleased, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) == 0);
+        &s_park_unreleased, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE) == 0);
 
     /* 清单原样打印，便于直接运行时查看实际版式 */
     printf("---- shutdown output ----\n%s"
-           "---- shutdown output end ----\n", g_output);
+           "---- shutdown output end ----\n", s_output);
 
-    check_shutdown_output();
+    _check_shutdown_output();
 
-    if (g_failures == 0)
+    if (s_failures == 0)
     {
         printf("test_gc_shutdown_trace: ALL PASS\n");
         return 0;
     }
-    printf("test_gc_shutdown_trace: %d FAILURES\n", g_failures);
+    printf("test_gc_shutdown_trace: %d FAILURES\n", s_failures);
     return 1;
 }
 

@@ -40,7 +40,7 @@
  *      u32 script_path_off / u32 script_path_len   (off == STRREF_NULL 表示无)
  *
  *    per const (const_count 个，无计数前缀；计数由 header 给出):
- *      u8 type             woort_ConstRecordType
+ *      u8 type             woort_ConstRecordType_t
  *      type 特定负载（见 save / restore 的 switch）
  *
  *    u64 extern_count      外部常量映射条目数
@@ -106,12 +106,12 @@
  *  自定义 hash/equal 按 (len, bytes) 比较（二进制安全）。
  * ======================================================================== */
 
-typedef struct CodeEnvBinStrPool
+typedef struct _woort_CodeEnvBinStrPool_t
 {
-    woort_Vector m_data;      /* length-prefix 拼接字节流（最终写入的池数据） */
-    woort_Vector m_keys;      /* char*：每个唯一字符串的独立 length-prefix 缓冲区 */
-    woort_HashMap m_map;      /* char*（指向 m_keys 中缓冲区起始）-> uint32_t offset */
-} CodeEnvBinStrPool;
+    woort_Vector_t m_data;      /* length-prefix 拼接字节流（最终写入的池数据） */
+    woort_Vector_t m_keys;      /* char*：每个唯一字符串的独立 length-prefix 缓冲区 */
+    woort_HashMap_t m_map;      /* char*（指向 m_keys 中缓冲区起始）-> uint32_t offset */
+} _woort_CodeEnvBinStrPool_t;
 
 /* 自定义 hashmap 回调：key 指向某 length-prefix 缓冲区起始。 */
 WOORT_NODISCARD static size_t _strpool_hash_cb(const void* key)
@@ -134,7 +134,7 @@ WOORT_NODISCARD static bool _strpool_equal_cb(const void* key1, const void* key2
     return memcmp(p1 + sizeof(uint32_t), p2 + sizeof(uint32_t), len1) == 0;
 }
 
-static void _bin_strpool_init(CodeEnvBinStrPool* sp)
+static void _bin_strpool_init(_woort_CodeEnvBinStrPool_t* sp)
 {
     _woort_vector_init(&sp->m_data, sizeof(char));
     _woort_vector_init(&sp->m_keys, sizeof(char*));
@@ -142,7 +142,7 @@ static void _bin_strpool_init(CodeEnvBinStrPool* sp)
         &_strpool_hash_cb, &_strpool_equal_cb);
 }
 
-static void _bin_strpool_deinit(CodeEnvBinStrPool* sp)
+static void _bin_strpool_deinit(_woort_CodeEnvBinStrPool_t* sp)
 {
     _woort_hashmap_deinit(&sp->m_map);
     {
@@ -162,7 +162,7 @@ static void _bin_strpool_deinit(CodeEnvBinStrPool* sp)
  * 返回 false 仅在 OOM。
  */
 WOORT_NODISCARD static bool _bin_strpool_insert(
-    CodeEnvBinStrPool* sp,
+    _woort_CodeEnvBinStrPool_t* sp,
     /* OPTIONAL */ const char* str,
     size_t len,
     /* OPTIONAL */ uint32_t* out_offset)
@@ -244,7 +244,7 @@ WOORT_NODISCARD static bool _bin_strpool_insert(
      * 此时 key_buf 地址稳定（仅 m_keys 存其指针；m_data 后续 realloc 不影响它）。
      * 插入 hashmap：key = &key_buf（hashmap 复制该 const char* 指针值）。
      */
-    const woort_hashmap_Result ir = _woort_hashmap_insert(&sp->m_map, &key_buf, &data_offset);
+    const woort_HashmapResult_t ir = _woort_hashmap_insert(&sp->m_map, &key_buf, &data_offset);
     if (ir != WOORT_HASHMAP_RESULT_OK)
     {
         /* 回滚 m_keys 与 m_data。ALREADY_EXIST 不应发生（前面已查过），按 OOM 处理。 */
@@ -284,49 +284,49 @@ WOORT_NODISCARD static /* OPTIONAL */ const char* _bin_strpool_get(
  * 第二部分：缓冲写入器
  * ================================================================ */
 
-typedef struct BinWriter
+typedef struct _woort_BinWriter_t
 {
-    woort_Vector m_buf;  /* unsigned char */
-} BinWriter;
+    woort_Vector_t m_buf;  /* unsigned char */
+} _woort_BinWriter_t;
 
-static void _bin_writer_init(BinWriter* w)
+static void _bin_writer_init(_woort_BinWriter_t* w)
 {
     _woort_vector_init(&w->m_buf, sizeof(unsigned char));
 }
 
-static void _bin_writer_deinit(BinWriter* w)
+static void _bin_writer_deinit(_woort_BinWriter_t* w)
 {
     _woort_vector_deinit(&w->m_buf);
 }
 
-WOORT_NODISCARD static bool _bin_write_raw(BinWriter* w, const void* data, size_t len)
+WOORT_NODISCARD static bool _bin_write_raw(_woort_BinWriter_t* w, const void* data, size_t len)
 {
     if (len == 0)
         return true;
     return _woort_vector_push_back(&w->m_buf, len, data);
 }
 
-WOORT_NODISCARD static bool _bin_write_u8(BinWriter* w, uint8_t v)
+WOORT_NODISCARD static bool _bin_write_u8(_woort_BinWriter_t* w, uint8_t v)
 {
     return _bin_write_raw(w, &v, sizeof(v));
 }
 
-WOORT_NODISCARD static bool _bin_write_u32(BinWriter* w, uint32_t v)
+WOORT_NODISCARD static bool _bin_write_u32(_woort_BinWriter_t* w, uint32_t v)
 {
     return _bin_write_raw(w, &v, sizeof(v));
 }
 
-WOORT_NODISCARD static bool _bin_write_u64(BinWriter* w, uint64_t v)
+WOORT_NODISCARD static bool _bin_write_u64(_woort_BinWriter_t* w, uint64_t v)
 {
     return _bin_write_raw(w, &v, sizeof(v));
 }
 
-WOORT_NODISCARD static bool _bin_write_i64(BinWriter* w, int64_t v)
+WOORT_NODISCARD static bool _bin_write_i64(_woort_BinWriter_t* w, int64_t v)
 {
     return _bin_write_raw(w, &v, sizeof(v));
 }
 
-WOORT_NODISCARD static bool _bin_write_f64(BinWriter* w, double v)
+WOORT_NODISCARD static bool _bin_write_f64(_woort_BinWriter_t* w, double v)
 {
     return _bin_write_raw(w, &v, sizeof(v));
 }
@@ -335,7 +335,7 @@ WOORT_NODISCARD static bool _bin_write_f64(BinWriter* w, double v)
  * 分离出最终 buffer。malloc(0) 行为未定义，对空 buffer 显式返回非 NULL 的零长度分配。
  * 调用方负责 free()。
  */
-WOORT_NODISCARD static /* OPTIONAL */ void* _bin_writer_detach(const BinWriter* w, size_t* out_len)
+WOORT_NODISCARD static /* OPTIONAL */ void* _bin_writer_detach(const _woort_BinWriter_t* w, size_t* out_len)
 {
     const size_t sz = _woort_vector_size(&w->m_buf);
     *out_len = sz;
@@ -349,16 +349,16 @@ WOORT_NODISCARD static /* OPTIONAL */ void* _bin_writer_detach(const BinWriter* 
  * 第三部分：缓冲读取器（支持内存缓冲与 VFile 流式两种模式）
  * ================================================================ */
 
-typedef struct BinReader
+typedef struct _woort_BinReader_t
 {
     /* OPTIONAL */ const unsigned char* m_data;   /* 内存模式 */
     size_t            m_size;
     size_t            m_pos;
     /* OPTIONAL */ woort_VFile* m_file;            /* VFile 流式模式（m_data 为 NULL） */
-} BinReader;
+} _woort_BinReader_t;
 
 static void _bin_reader_init_memory(
-    BinReader* r, const void* data, size_t size)
+    _woort_BinReader_t* r, const void* data, size_t size)
 {
     r->m_data = (const unsigned char*)data;
     r->m_size = size;
@@ -367,7 +367,7 @@ static void _bin_reader_init_memory(
 }
 
 static void _bin_reader_init_vfile(
-    BinReader* r, woort_VFile* f, size_t remaining)
+    _woort_BinReader_t* r, woort_VFile* f, size_t remaining)
 {
     r->m_data = NULL;
     r->m_size = remaining;
@@ -375,7 +375,7 @@ static void _bin_reader_init_vfile(
     r->m_file = f;
 }
 
-WOORT_NODISCARD static bool _bin_read_raw(BinReader* r, void* out, size_t len)
+WOORT_NODISCARD static bool _bin_read_raw(_woort_BinReader_t* r, void* out, size_t len)
 {
     if (r->m_pos + len > r->m_size)
         return false;
@@ -393,27 +393,27 @@ WOORT_NODISCARD static bool _bin_read_raw(BinReader* r, void* out, size_t len)
     return true;
 }
 
-WOORT_NODISCARD static bool _bin_read_u8(BinReader* r, uint8_t* out)
+WOORT_NODISCARD static bool _bin_read_u8(_woort_BinReader_t* r, uint8_t* out)
 {
     return _bin_read_raw(r, out, sizeof(*out));
 }
 
-WOORT_NODISCARD static bool _bin_read_u32(BinReader* r, uint32_t* out)
+WOORT_NODISCARD static bool _bin_read_u32(_woort_BinReader_t* r, uint32_t* out)
 {
     return _bin_read_raw(r, out, sizeof(*out));
 }
 
-WOORT_NODISCARD static bool _bin_read_u64(BinReader* r, uint64_t* out)
+WOORT_NODISCARD static bool _bin_read_u64(_woort_BinReader_t* r, uint64_t* out)
 {
     return _bin_read_raw(r, out, sizeof(*out));
 }
 
-WOORT_NODISCARD static bool _bin_read_i64(BinReader* r, int64_t* out)
+WOORT_NODISCARD static bool _bin_read_i64(_woort_BinReader_t* r, int64_t* out)
 {
     return _bin_read_raw(r, out, sizeof(*out));
 }
 
-WOORT_NODISCARD static bool _bin_read_f64(BinReader* r, double* out)
+WOORT_NODISCARD static bool _bin_read_f64(_woort_BinReader_t* r, double* out)
 {
     return _bin_read_raw(r, out, sizeof(*out));
 }
@@ -427,7 +427,7 @@ WOORT_NODISCARD static bool _bin_read_f64(BinReader* r, double* out)
  * ================================================================ */
 
 WOORT_NODISCARD static bool _save_resolve_extern_names(
-    woort_ConstRecordType type,
+    woort_ConstRecordType_t type,
     const woort_Value* val,
     /* OUT */ const char** out_lib_name,
     /* OUT */ const char** out_func_name)
@@ -435,7 +435,7 @@ WOORT_NODISCARD static bool _save_resolve_extern_names(
     woort_NativeFunction nf;
     if (type == WOORT_CONST_TYPE_EXTERN_CLOSURE)
     {
-        const woort_GCClosure* closure = val->m_closure;
+        const woort_GCClosure_t* closure = val->m_closure;
         assert(closure != NULL && closure->m_script_function == NULL);
 
         nf = closure->m_native_function;
@@ -450,7 +450,7 @@ WOORT_NODISCARD static bool _save_resolve_extern_names(
         return false;
 
     const char* resolved_name = NULL;
-    if (!_woort_Dylib_get_function_name(found_lib, (void*)nf, &resolved_name))
+    if (!_woort_Dylib_get_function_name(found_lib, nf, &resolved_name))
         return false;
 
     *out_lib_name = found_lib->m_name;
@@ -463,7 +463,7 @@ WOORT_NODISCARD static bool _save_resolve_extern_names(
  * 成功返回 true 并输出两个非 NULL 指针（指向 record 或 dylib 内的稳定内存）。
  */
 WOORT_NODISCARD static bool _save_get_extern_names(
-    const woort_ConstRecord* rec,
+    const woort_ConstRecord_t* rec,
     const woort_Value* val,
     /* OUT */ const char** out_lib_name,
     /* OUT */ const char** out_func_name)
@@ -487,7 +487,7 @@ WOORT_NODISCARD static bool _save_get_extern_names(
  * ================================================================ */
 
 WOORT_NODISCARD static bool _const_value_matches(
-    const woort_ConstRecord* rec, const woort_Value* cv, const woort_Value* mv)
+    const woort_ConstRecord_t* rec, const woort_Value* cv, const woort_Value* mv)
 {
     switch (rec->m_type)
     {
@@ -525,8 +525,8 @@ WOORT_NODISCARD static bool _find_const_index_for_value(
 {
     for (size_t j = 0; j < const_count; ++j)
     {
-        const woort_ConstRecord* rec_j = (const woort_ConstRecord*)_woort_vector_at(
-            (woort_Vector*)&code_env->m_const_records, j);
+        const woort_ConstRecord_t* rec_j = (const woort_ConstRecord_t*)_woort_vector_at(
+            &code_env->m_const_records, j);
         const woort_Value* cv = &code_env->m_data_begin[j];
         if (_const_value_matches(rec_j, cv, mv))
         {
@@ -540,21 +540,21 @@ WOORT_NODISCARD static bool _find_const_index_for_value(
 /* ================================================================
  * 第六部分：HashMap foreach 回调上下文与回调（save 侧）
  *
- *  woort_HashMap 没有迭代器，必须用 foreach 模式。这里为各处使用
+ *  woort_HashMap_t 没有迭代器，必须用 foreach 模式。这里为各处使用
  *  （extern 常量名收集、extern 常量写入、trap 写入、局部变量调试信息）
  *  定义统一的 ctx。
  * ================================================================ */
 
  /* 收集 extern 常量名到字符串池（collect 阶段）。 */
-struct StrpoolCollectCtx {
-    CodeEnvBinStrPool* m_sp;
+struct _woort_StrpoolCollectCtx_t {
+    _woort_CodeEnvBinStrPool_t* m_sp;
     bool* m_ok;
 };
 
 WOORT_NODISCARD static bool _strpool_collect_key_cb(const void* key, void* value, void* user_data)
 {
     (void)value;
-    struct StrpoolCollectCtx* ctx = (struct StrpoolCollectCtx*)user_data;
+    struct _woort_StrpoolCollectCtx_t* ctx = (struct _woort_StrpoolCollectCtx_t*)user_data;
     const char* name = *(const char**)key;
     *ctx->m_ok = *ctx->m_ok
         && _bin_strpool_insert(ctx->m_sp, name, strlen(name), NULL);
@@ -566,13 +566,13 @@ WOORT_NODISCARD static bool _strpool_collect_local_var_names_cb(
     const void* key, void* value, void* user_data)
 {
     (void)key;
-    struct StrpoolCollectCtx* ctx = (struct StrpoolCollectCtx*)user_data;
-    const woort_Vector* bucket = (const woort_Vector*)value;
+    struct _woort_StrpoolCollectCtx_t* ctx = (struct _woort_StrpoolCollectCtx_t*)user_data;
+    const woort_Vector_t* bucket = (const woort_Vector_t*)value;
 
     for (size_t i = 0; i < _woort_vector_size(bucket); ++i)
     {
-        const woort_VarLocation* info =
-            (const woort_VarLocation*)_woort_vector_at(bucket, i);
+        const woort_VarLocation_t* info =
+            (const woort_VarLocation_t*)_woort_vector_at(bucket, i);
         *ctx->m_ok = *ctx->m_ok
             && _bin_strpool_insert(ctx->m_sp, info->m_name, strlen(info->m_name), NULL);
     }
@@ -581,42 +581,42 @@ WOORT_NODISCARD static bool _strpool_collect_local_var_names_cb(
 }
 
 /* 统计局部变量调试信息总条目数（跨函数桶求和，emit 前先写 count 用）。 */
-struct LocalVarCountCtx {
+struct _woort_LocalVarCountCtx_t {
     size_t* m_total;
 };
 
 WOORT_NODISCARD static bool _local_var_count_cb(const void* key, void* value, void* user_data)
 {
     (void)key;
-    const woort_Vector* bucket = (const woort_Vector*)value;
-    struct LocalVarCountCtx* ctx = (struct LocalVarCountCtx*)user_data;
+    const woort_Vector_t* bucket = (const woort_Vector_t*)value;
+    struct _woort_LocalVarCountCtx_t* ctx = (struct _woort_LocalVarCountCtx_t*)user_data;
     *ctx->m_total += _woort_vector_size(bucket);
     return true;
 }
 
 /* 写入单个函数桶内的局部变量位置区间（emit 阶段）。 */
-struct WriteLocalVarCtx {
-    CodeEnvBinStrPool* m_sp;
-    BinWriter* m_w;
-    const woort_Vector* m_boundaries;
+struct _woort_WriteLocalVarCtx_t {
+    _woort_CodeEnvBinStrPool_t* m_sp;
+    _woort_BinWriter_t* m_w;
+    const woort_Vector_t* m_boundaries;
     bool* m_ok;
 };
 
 WOORT_NODISCARD static bool _write_local_var_cb(const void* key, void* value, void* user_data)
 {
-    struct WriteLocalVarCtx* ctx = (struct WriteLocalVarCtx*)user_data;
-    const woort_FunctionBoundary* const boundary =
-        *(const woort_FunctionBoundary* const*)key;
-    const woort_Vector* bucket = (const woort_Vector*)value;
+    struct _woort_WriteLocalVarCtx_t* ctx = (struct _woort_WriteLocalVarCtx_t*)user_data;
+    const woort_FunctionBoundary_t* const boundary =
+        *(const woort_FunctionBoundary_t* const*)key;
+    const woort_Vector_t* bucket = (const woort_Vector_t*)value;
 
     /* key 指向边界表内部，按下标差换算所属函数的边界索引。 */
     const uint32_t fb_index = (uint32_t)(boundary
-        - (const woort_FunctionBoundary*)ctx->m_boundaries->m_data);
+        - (const woort_FunctionBoundary_t*)ctx->m_boundaries->m_data);
 
     for (size_t i = 0; *ctx->m_ok && i < _woort_vector_size(bucket); ++i)
     {
-        const woort_VarLocation* info =
-            (const woort_VarLocation*)_woort_vector_at(bucket, i);
+        const woort_VarLocation_t* info =
+            (const woort_VarLocation_t*)_woort_vector_at(bucket, i);
 
         uint32_t name_off, name_len = (uint32_t)strlen(info->m_name);
         *ctx->m_ok = *ctx->m_ok
@@ -638,15 +638,15 @@ WOORT_NODISCARD static bool _write_local_var_cb(const void* key, void* value, vo
 }
 
 /* 写入 extern 常量条目（emit 阶段）。 */
-struct WriteExternConstCtx {
-    CodeEnvBinStrPool* m_sp;
-    BinWriter* m_w;
+struct _woort_WriteExternConstCtx_t {
+    _woort_CodeEnvBinStrPool_t* m_sp;
+    _woort_BinWriter_t* m_w;
     bool* m_ok;
 };
 
 WOORT_NODISCARD static bool _write_extern_const_cb(const void* key, void* value, void* user_data)
 {
-    struct WriteExternConstCtx* ctx = (struct WriteExternConstCtx*)user_data;
+    struct _woort_WriteExternConstCtx_t* ctx = (struct _woort_WriteExternConstCtx_t*)user_data;
     const char* name = *(const char**)key;
     uint32_t name_len = (uint32_t)strlen(name);
     uint32_t name_off = WOORT_STRREF_NULL;
@@ -659,15 +659,15 @@ WOORT_NODISCARD static bool _write_extern_const_cb(const void* key, void* value,
 }
 
 /* 写入 trap 记录条目（emit 阶段）。 */
-struct WriteTrapCtx {
+struct _woort_WriteTrapCtx_t {
     const woort_Bytecode* m_code_begin;
-    BinWriter* m_w;
+    _woort_BinWriter_t* m_w;
     bool* m_ok;
 };
 
 WOORT_NODISCARD static bool _write_trap_cb(const void* key, void* value, void* user_data)
 {
-    struct WriteTrapCtx* ctx = (struct WriteTrapCtx*)user_data;
+    struct _woort_WriteTrapCtx_t* ctx = (struct _woort_WriteTrapCtx_t*)user_data;
     const woort_Bytecode* addr = *(const woort_Bytecode**)key;
     woort_Bytecode orig = *(woort_Bytecode*)value;
     uint32_t off = (uint32_t)(addr - ctx->m_code_begin);
@@ -701,10 +701,10 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
 
     _woort_CodeEnv_lock_state(code_env);
 
-    BinWriter w;
+    _woort_BinWriter_t w;
     _bin_writer_init(&w);
 
-    CodeEnvBinStrPool strpool;
+    _woort_CodeEnvBinStrPool_t strpool;
     _bin_strpool_init(&strpool);
 
     bool ok = true;
@@ -735,14 +735,14 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
      /* 常量数据中的字符串/库名/函数名 */
     for (size_t i = 0; ok && i < const_count; ++i)
     {
-        const woort_ConstRecord* rec = (const woort_ConstRecord*)_woort_vector_at(
+        const woort_ConstRecord_t* rec = (const woort_ConstRecord_t*)_woort_vector_at(
             &code_env->m_const_records, i);
 
         switch (rec->m_type)
         {
         case WOORT_CONST_TYPE_STRING:
         {
-            const woort_GCString* gcs = code_env->m_data_begin[i].m_string;
+            const woort_GCString_t* gcs = code_env->m_data_begin[i].m_string;
             assert(gcs != NULL);
             ok = ok && _bin_strpool_insert(&strpool,
                 gcs->m_content, gcs->m_length, NULL);
@@ -771,7 +771,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
     /* extern 常量映射表名称 */
     if (ok)
     {
-        struct StrpoolCollectCtx ctx = { &strpool, &ok };
+        struct _woort_StrpoolCollectCtx_t ctx = { &strpool, &ok };
         (void)_woort_hashmap_foreach(&code_env->m_extern_constants,
             &_strpool_collect_key_cb, &ctx);
     }
@@ -789,7 +789,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
     /* 函数边界名称 */
     for (size_t i = 0; ok && i < _woort_vector_size(&code_env->m_function_boundaries); ++i)
     {
-        const woort_FunctionBoundary* fb = (const woort_FunctionBoundary*)_woort_vector_at(
+        const woort_FunctionBoundary_t* fb = (const woort_FunctionBoundary_t*)_woort_vector_at(
             &code_env->m_function_boundaries, i);
         if (fb->m_name != NULL)
             ok = ok && _bin_strpool_insert(&strpool, fb->m_name, strlen(fb->m_name), NULL);
@@ -798,7 +798,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
     /* 源码映射文件路径 */
     for (uint32_t i = 0; ok && i < code_env->m_pdb.m_source_map.m_entry_count; ++i)
     {
-        const woort_SourceMap_Entry* entry = &code_env->m_pdb.m_source_map.m_entries[i];
+        const woort_SourceMapEntry_t* entry = &code_env->m_pdb.m_source_map.m_entries[i];
         if (entry->m_location.m_filepath != NULL)
             ok = ok && _bin_strpool_insert(&strpool,
                 entry->m_location.m_filepath, strlen(entry->m_location.m_filepath), NULL);
@@ -807,7 +807,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
     /* 局部变量调试信息名称（按函数分桶存储，逐桶收集） */
     if (ok)
     {
-        struct StrpoolCollectCtx ctx = { &strpool, &ok };
+        struct _woort_StrpoolCollectCtx_t ctx = { &strpool, &ok };
         (void)_woort_hashmap_foreach(
             &code_env->m_pdb.m_local_var_debug_info,
             &_strpool_collect_local_var_names_cb, &ctx);
@@ -816,7 +816,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
     /* 静态变量调试信息名称 */
     for (size_t i = 0; ok && i < _woort_vector_size(&code_env->m_pdb.m_static_var_debug_info); ++i)
     {
-        const woort_StaticVarDebugInfo* info = (const woort_StaticVarDebugInfo*)_woort_vector_at(
+        const woort_StaticVarDebugInfo_t* info = (const woort_StaticVarDebugInfo_t*)_woort_vector_at(
             &code_env->m_pdb.m_static_var_debug_info, i);
         ok = ok && _bin_strpool_insert(&strpool, info->m_name, strlen(info->m_name), NULL);
     }
@@ -870,7 +870,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
     {
         for (size_t i = 0; ok && i < const_count; ++i)
         {
-            const woort_ConstRecord* rec = (const woort_ConstRecord*)_woort_vector_at(
+            const woort_ConstRecord_t* rec = (const woort_ConstRecord_t*)_woort_vector_at(
                 &code_env->m_const_records, i);
             const woort_Value* val = &code_env->m_data_begin[i];
 
@@ -891,7 +891,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
 
             case WOORT_CONST_TYPE_STRING:
             {
-                const woort_GCString* gcs = val->m_string;
+                const woort_GCString_t* gcs = val->m_string;
                 assert(gcs != NULL);
 
                 uint32_t off = WOORT_STRREF_NULL;
@@ -939,7 +939,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
 
             case WOORT_CONST_TYPE_SCRIPT_CLOSURE:
             {
-                const woort_GCClosure* closure = val->m_closure;
+                const woort_GCClosure_t* closure = val->m_closure;
 
                 assert(closure != NULL && closure->m_script_function != NULL);
                 const uint32_t off = 
@@ -954,7 +954,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
                 woort_Int unboxed_int_val;
                 if (val->m_dynamic.m_boxed & 0b0111)
                     unboxed_int_val = _woort_unbox_int64(
-                        (woort_BoxedInt62)val->m_dynamic.m_boxed);
+                        (woort_BoxedInt62_t)val->m_dynamic.m_boxed);
                 else
                     unboxed_int_val = _woort_boxed_to_exvalue(val->m_dynamic.m_boxed)->m_int;
 
@@ -966,7 +966,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
                 woort_Real unboxed_real_val;
                 if (val->m_dynamic.m_boxed & 0b0111)
                     unboxed_real_val = _woort_unbox_float64(
-                        (woort_BoxedFloat63)val->m_dynamic.m_boxed);
+                        (woort_BoxedFloat63_t)val->m_dynamic.m_boxed);
                 else
                     unboxed_real_val = _woort_boxed_to_exvalue(val->m_dynamic.m_boxed)->m_real;
 
@@ -980,7 +980,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
 
             case WOORT_CONST_TYPE_STRUCT:
             {
-                woort_GCStruct* s = val->m_struct;
+                woort_GCStruct_t* s = val->m_struct;
 
                 assert(s != NULL);
                 const uint32_t member_count = (uint32_t)s->m_size;
@@ -1015,7 +1015,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
         ok = ok && _bin_write_u64(&w, (uint64_t)_woort_hashmap_size(&code_env->m_extern_constants));
         if (ok && !_woort_hashmap_is_empty(&code_env->m_extern_constants))
         {
-            struct WriteExternConstCtx ctx = { &strpool, &w, &ok };
+            struct _woort_WriteExternConstCtx_t ctx = { &strpool, &w, &ok };
             (void)_woort_hashmap_foreach(&code_env->m_extern_constants,
                 &_write_extern_const_cb, &ctx);
         }
@@ -1027,7 +1027,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
         ok = ok && _bin_write_u64(&w, (uint64_t)_woort_vector_size(&code_env->m_function_boundaries));
         for (size_t i = 0; ok && i < _woort_vector_size(&code_env->m_function_boundaries); ++i)
         {
-            const woort_FunctionBoundary* fb = (const woort_FunctionBoundary*)_woort_vector_at(
+            const woort_FunctionBoundary_t* fb = (const woort_FunctionBoundary_t*)_woort_vector_at(
                 &code_env->m_function_boundaries, i);
             ok = ok && _bin_write_u32(&w, fb->m_offset_begin);
             ok = ok && _bin_write_u32(&w, fb->m_code_length);
@@ -1049,7 +1049,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
         ok = ok && _bin_write_u64(&w, (uint64_t)code_env->m_pdb.m_source_map.m_entry_count);
         for (uint32_t i = 0; ok && i < code_env->m_pdb.m_source_map.m_entry_count; ++i)
         {
-            const woort_SourceMap_Entry* entry = &code_env->m_pdb.m_source_map.m_entries[i];
+            const woort_SourceMapEntry_t* entry = &code_env->m_pdb.m_source_map.m_entries[i];
             ok = ok && _bin_write_u32(&w, entry->m_bytecode_offset);
 
             uint32_t fp_off = WOORT_STRREF_NULL, fp_len = 0;
@@ -1075,7 +1075,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
         ok = ok && _bin_write_u64(&w, (uint64_t)_woort_hashmap_size(&code_env->m_trap_records));
         if (ok && !_woort_hashmap_is_empty(&code_env->m_trap_records))
         {
-            struct WriteTrapCtx ctx = { code_env->m_code_begin, &w, &ok };
+            struct _woort_WriteTrapCtx_t ctx = { code_env->m_code_begin, &w, &ok };
             (void)_woort_hashmap_foreach(&code_env->m_trap_records,
                 &_write_trap_cb, &ctx);
         }
@@ -1089,14 +1089,14 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
          * 先求总条目数写出，再逐桶写出（字段与顺序和旧版格式一致）。
          */
         size_t local_var_total = 0;
-        struct LocalVarCountCtx cctx = { &local_var_total };
+        struct _woort_LocalVarCountCtx_t cctx = { &local_var_total };
         (void)_woort_hashmap_foreach(
             &code_env->m_pdb.m_local_var_debug_info,
             &_local_var_count_cb, &cctx);
 
         ok = ok && _bin_write_u64(&w, (uint64_t)local_var_total);
 
-        struct WriteLocalVarCtx ctx = {
+        struct _woort_WriteLocalVarCtx_t ctx = {
             &strpool, &w, &code_env->m_function_boundaries, &ok };
         (void)_woort_hashmap_foreach(
             &code_env->m_pdb.m_local_var_debug_info,
@@ -1109,7 +1109,7 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
         ok = ok && _bin_write_u64(&w, (uint64_t)_woort_vector_size(&code_env->m_pdb.m_static_var_debug_info));
         for (size_t i = 0; ok && i < _woort_vector_size(&code_env->m_pdb.m_static_var_debug_info); ++i)
         {
-            const woort_StaticVarDebugInfo* info = (const woort_StaticVarDebugInfo*)_woort_vector_at(
+            const woort_StaticVarDebugInfo_t* info = (const woort_StaticVarDebugInfo_t*)_woort_vector_at(
                 &code_env->m_pdb.m_static_var_debug_info, i);
 
             uint32_t name_off, name_len = (uint32_t)strlen(info->m_name);
@@ -1145,19 +1145,19 @@ WOORT_NODISCARD bool woort_CodeEnv_save_binary(
  *  本追踪器收集所有副本，统一释放，并跟踪 OOM。
  * ================================================================ */
 
-typedef struct RestoreStrTracker
+typedef struct _woort_RestoreStrTracker_t
 {
-    woort_Vector m_copies;  /* char* 列表 */
+    woort_Vector_t m_copies;  /* char* 列表 */
     bool m_oom;
-} RestoreStrTracker;
+} _woort_RestoreStrTracker_t;
 
-static void _rst_strtracker_init(RestoreStrTracker* t)
+static void _rst_strtracker_init(_woort_RestoreStrTracker_t* t)
 {
     _woort_vector_init(&t->m_copies, sizeof(char*));
     t->m_oom = false;
 }
 
-static void _rst_strtracker_deinit(RestoreStrTracker* t)
+static void _rst_strtracker_deinit(_woort_RestoreStrTracker_t* t)
 {
     char** copies = (char**)t->m_copies.m_data;
     for (size_t i = 0; i < _woort_vector_size(&t->m_copies); ++i)
@@ -1171,7 +1171,7 @@ static void _rst_strtracker_deinit(RestoreStrTracker* t)
  * 真正 OOM 时置 t->m_oom=true 并返回 NULL。
  */
 WOORT_NODISCARD static /* OPTIONAL */ const char* _rst_make_cstr(
-    RestoreStrTracker* t,
+    _woort_RestoreStrTracker_t* t,
     /* OPTIONAL */ const char* strpool_data,
     uint32_t off, uint32_t len)
 {
@@ -1209,8 +1209,8 @@ WOORT_NODISCARD static /* OPTIONAL */ const char* _rst_make_cstr(
  * 用这个统一封装消除各调用点反复遗漏 OOM 检查的问题。
  */
 WOORT_NODISCARD static bool _restore_read_str_ref(
-    BinReader* r,
-    RestoreStrTracker* t,
+    _woort_BinReader_t* r,
+    _woort_RestoreStrTracker_t* t,
     /* OPTIONAL */ const char* strpool_data,
     /* OPTIONAL */ const char** out_cstr,
     bool* oom)
@@ -1239,7 +1239,7 @@ WOORT_NODISCARD static bool _restore_read_str_ref(
  */
 WOORT_NODISCARD static woort_CodeEnv_RestoreResult _restore_attach_extern_lib(
     woort_CodeEnv* cenv,
-    woort_HashMap* lib_map,
+    woort_HashMap_t* lib_map,
     const char* lib_name,
     const char* lib_path,
     /* OPTIONAL */ const char* lib_script_path,
@@ -1308,7 +1308,7 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
     uint32_t magic, version;
     uint64_t code_size, data_count, constant_count;
     {
-        BinReader rh;
+        _woort_BinReader_t rh;
         _bin_reader_init_memory(&rh, header_buf, sizeof(header_buf));
 
         if (!_bin_read_u32(&rh, &magic) || magic != WOORT_CODEENV_BINARY_MAGIC)
@@ -1372,10 +1372,10 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
 
     woort_CodeEnv_RestoreResult result = WOORT_CODEENV_RESTORE_OK;
 
-    RestoreStrTracker str_tracker;
+    _woort_RestoreStrTracker_t str_tracker;
     _rst_strtracker_init(&str_tracker);
 
-    woort_HashMap /* const char* -> woort_Dylib* */ lib_map;
+    woort_HashMap_t /* const char* -> woort_Dylib* */ lib_map;
     _woort_hashmap_init(&lib_map,
         sizeof(const char*), sizeof(woort_Dylib*),
         _woort_util_cstr_hash, _woort_util_cstr_equal);
@@ -1383,7 +1383,7 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
     void* strpool_buf = NULL;
     const char* strpool_data = NULL;
 
-    BinReader r;
+    _woort_BinReader_t r;
     _bin_reader_init_vfile(&r, f, 0); /* m_size 在读入字符串池后设置 */
 
     /* 读回的常量经写屏障写进常量池：和编译时一样，调用方要处在 GC 作用域里 */
@@ -1786,7 +1786,7 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
         }
         for (uint64_t fi = 0; fi < fb_count; ++fi)
         {
-            woort_FunctionBoundary fb;
+            woort_FunctionBoundary_t fb;
             bool oom = false;
             if (!_bin_read_u32(&r, &fb.m_offset_begin)
                 || !_bin_read_u32(&r, &fb.m_code_length)
@@ -1826,8 +1826,8 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
         }
         if (sm_count > 0)
         {
-            woort_SourceMap_Entry* entries = (woort_SourceMap_Entry*)malloc(
-                sizeof(woort_SourceMap_Entry) * (size_t)sm_count);
+            woort_SourceMapEntry_t* entries = (woort_SourceMapEntry_t*)malloc(
+                sizeof(woort_SourceMapEntry_t) * (size_t)sm_count);
             if (entries == NULL)
             {
                 result = WOORT_CODEENV_RESTORE_FAIL_ALLOC;
@@ -1916,7 +1916,7 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
         }
         for (uint64_t li = 0; li < lv_count; ++li)
         {
-            woort_VarLocation info;
+            woort_VarLocation_t info;
             uint32_t fb_index;
             uint32_t location;
             uint8_t flags;
@@ -1948,8 +1948,8 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
                 result = WOORT_CODEENV_RESTORE_FAIL_INVALID_OFFSET;
                 goto _restore_fail;
             }
-            const woort_FunctionBoundary* boundary =
-                (const woort_FunctionBoundary*)_woort_vector_at(
+            const woort_FunctionBoundary_t* boundary =
+                (const woort_FunctionBoundary_t*)_woort_vector_at(
                     &cenv->m_function_boundaries, fb_index);
 
             /* 区间必须落在函数里 */
@@ -1973,8 +1973,8 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
                 goto _restore_fail;
             }
 
-            woort_Vector* bucket = NULL;
-            const woort_hashmap_Result emplace_result =
+            woort_Vector_t* bucket = NULL;
+            const woort_HashmapResult_t emplace_result =
                 _woort_hashmap_get_or_emplace(
                     &cenv->m_pdb.m_local_var_debug_info,
                     &boundary,
@@ -1985,7 +1985,7 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
                 goto _restore_fail;
             }
             if (emplace_result == WOORT_HASHMAP_RESULT_OK)
-                _woort_vector_init(bucket, sizeof(woort_VarLocation));
+                _woort_vector_init(bucket, sizeof(woort_VarLocation_t));
 
             if (!_woort_vector_push_back(bucket, 1, &info))
             {
@@ -2007,7 +2007,7 @@ WOORT_NODISCARD woort_CodeEnv_RestoreResult woort_CodeEnv_restore_binary(
         }
         for (uint64_t si = 0; si < sv_count; ++si)
         {
-            woort_StaticVarDebugInfo info;
+            woort_StaticVarDebugInfo_t info;
             bool oom = false;
             if (!_restore_read_str_ref(&r, &str_tracker, strpool_data, &info.m_name, &oom)
                 || !_bin_read_u32(&r, (uint32_t*)&info.m_static_idx))

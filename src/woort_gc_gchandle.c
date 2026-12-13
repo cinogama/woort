@@ -11,22 +11,22 @@
 #include <stdlib.h>
 #include <assert.h>
 
-static void _gc_handle_close_impl(woort_GCHandle* gchandle)
+static void _gc_handle_close_impl(woort_GCHandle_t* gchandle)
 {
     gchandle->m_user_destruct_callback(gchandle->m_user_handle);
     if (gchandle->m_dylib != NULL)
         woort_dylib_unload(gchandle->m_dylib, WOORT_DYLIB_UNREF);
 }
-static void _gc_handle_marker(const woort_GCUnit* unit)
+static void _gc_handle_marker(const woort_GCUnit_t* unit)
 {
-    woort_GCHandle* const gchandle = (woort_GCHandle*)unit;
+    woort_GCHandle_t* const gchandle = (woort_GCHandle_t*)unit;
 
     if (gchandle->m_user_handle != NULL)
         gchandle->m_user_mark_callback(gchandle->m_user_handle);
 }
-static void _gc_handle_destructor(woort_GCUnit* unit)
+static void _gc_handle_destructor(woort_GCUnit_t* unit)
 {
-    woort_GCHandle* const gchandle = (woort_GCHandle*)unit;
+    woort_GCHandle_t* const gchandle = (woort_GCHandle_t*)unit;
 
     if (gchandle->m_user_handle != NULL)
     {
@@ -34,12 +34,12 @@ static void _gc_handle_destructor(woort_GCUnit* unit)
     }
 }
 
-const woort_GCUnitProxy WOORT_GCHANDLE_UNIT_PROXY = {
+const woort_GCUnitProxy_t WOORT_GCHANDLE_UNIT_PROXY = {
     .m_destructor = _gc_handle_destructor,
     .m_marker = _gc_handle_marker,
 };
 
-WOORT_NODISCARD const woort_GCHandle* _woort_GCHandle_new(
+WOORT_NODISCARD const woort_GCHandle_t* _woort_GCHandle_new(
     void* addr,
     /* OPTIONAL */ woort_Value* holding,
     woort_GCHandle_UserDestructFunction destructor,
@@ -47,8 +47,8 @@ WOORT_NODISCARD const woort_GCHandle* _woort_GCHandle_new(
 {
     assert(addr != NULL);
 
-    woort_GCHandle* const gchandle = _woort_GCUnit_alloc_delay_init(
-        sizeof(woort_GCHandle));
+    woort_GCHandle_t* const gchandle = _woort_GCUnit_alloc_delay_init(
+        sizeof(woort_GCHandle_t));
 
     gchandle->m_gc_unit.m_proxy = &WOORT_GCHANDLE_UNIT_PROXY;
 
@@ -68,7 +68,7 @@ WOORT_NODISCARD const woort_GCHandle* _woort_GCHandle_new(
     return gchandle;
 }
 
-WOORT_NODISCARD const woort_GCHandle* _woort_GCHandle_new_with_marker(
+WOORT_NODISCARD const woort_GCHandle_t* _woort_GCHandle_new_with_marker(
     void* addr,
     woort_GCHandle_UserMarkFunction marker,
     woort_GCHandle_UserDestructFunction destructor,
@@ -76,8 +76,8 @@ WOORT_NODISCARD const woort_GCHandle* _woort_GCHandle_new_with_marker(
 {
     assert(addr != NULL);
 
-    woort_GCHandle* const gchandle = _woort_GCUnit_alloc_delay_init(
-        sizeof(woort_GCHandle));
+    woort_GCHandle_t* const gchandle = _woort_GCUnit_alloc_delay_init(
+        sizeof(woort_GCHandle_t));
 
     gchandle->m_gc_unit.m_proxy = &WOORT_GCHANDLE_UNIT_PROXY;
 
@@ -93,7 +93,7 @@ WOORT_NODISCARD const woort_GCHandle* _woort_GCHandle_new_with_marker(
     return gchandle;
 }
 
-WOORT_NODISCARD bool _woort_GCHandle_close(woort_GCHandle* gchandle)
+WOORT_NODISCARD bool _woort_GCHandle_close(woort_GCHandle_t* gchandle)
 {
     if (gchandle->m_user_handle == NULL)
         return false;

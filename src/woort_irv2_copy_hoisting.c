@@ -29,14 +29,14 @@
  * 返回 false 表示 OOM。
  */
 WOORT_NODISCARD static bool _drop_redundant(
-    _woort_IRv2LowerFunc* L,
+    woort_IRv2LowerFunc_t* L,
     size_t begin,
     size_t count,
     size_t other_begin,
     size_t other_count,
     size_t* out_kept)
 {
-    _woort_IRv2Copy* const copies = (_woort_IRv2Copy*)L->m_copies.m_data;
+    woort_IRv2Copy_t* const copies = (woort_IRv2Copy_t*)L->m_copies.m_data;
     size_t kept = 0;
 
     for (size_t i = 0; i < count; ++i)
@@ -45,7 +45,7 @@ WOORT_NODISCARD static bool _drop_redundant(
         bool same = false;
         for (size_t j = 0; j < other_count && !same; ++j)
         {
-            const _woort_IRv2Copy* const other = &copies[other_begin + j];
+            const woort_IRv2Copy_t* const other = &copies[other_begin + j];
             if (_woort_IRv2_lir(L, other->m_param) != dst)
                 continue;
 
@@ -83,12 +83,12 @@ WOORT_NODISCARD static bool _drop_redundant(
  *   任何一个目标支配，支配关系看不出来。
  */
 WOORT_NODISCARD static bool _hoist_group(
-    _woort_IRv2LowerFunc* L,
-    const _woort_IRv2Edge* other,
+    woort_IRv2LowerFunc_t* L,
+    const woort_IRv2Edge_t* other,
     size_t begin,
     size_t count)
 {
-    const _woort_IRv2Copy* const copies = (_woort_IRv2Copy*)L->m_copies.m_data + begin;
+    const woort_IRv2Copy_t* const copies = (woort_IRv2Copy_t*)L->m_copies.m_data + begin;
     const woort_IRv2Block* const target = other->m_target;
 
     for (size_t i = 0; i < count; ++i)
@@ -128,9 +128,9 @@ WOORT_NODISCARD static bool _hoist_group(
  * 自己接管的寄存器，那个块在前面那条边上期待的值必须就是现在写进去的值。
  */
 WOORT_NODISCARD static bool _same_expectation(
-    _woort_IRv2LowerFunc* L,
-    const _woort_IRv2Edge* first,
-    const _woort_IRv2Copy* copy)
+    woort_IRv2LowerFunc_t* L,
+    const woort_IRv2Edge_t* first,
+    const woort_IRv2Copy_t* copy)
 {
     const woort_IRv2Block* const target = first->m_target;
 
@@ -154,29 +154,29 @@ WOORT_NODISCARD static bool _same_expectation(
  * 进来之后、出去之前，路上没有别的边上的搬运。
  */
 WOORT_NODISCARD static bool _straight_after(
-    const _woort_IRv2LowerFunc* L,
-    const _woort_IRv2BlockInfo* info,
+    const woort_IRv2LowerFunc_t* L,
+    const woort_IRv2BlockInfo_t* info,
     const woort_IRv2Block* from)
 {
     if (info->m_pred_count != 1)
         return false;
 
-    const _woort_IRv2PredRef* const pred =
-        (const _woort_IRv2PredRef*)_woort_vector_at(&info->m_preds, 0);
+    const woort_IRv2PredRef_t* const pred =
+        (const woort_IRv2PredRef_t*)_woort_vector_at(&info->m_preds, 0);
     /* m_edge 是实际前驱的出边下标，先确认它就是 from。 */
     if (pred->m_block != from->m_index)
         return false;
 
-    const _woort_IRv2BlockInfo* const pred_info = _woort_IRv2_info(L, from);
-    const _woort_IRv2Edge* const in =
-        (const _woort_IRv2Edge*)_woort_vector_at(&pred_info->m_edges, pred->m_edge);
+    const woort_IRv2BlockInfo_t* const pred_info = _woort_IRv2_info(L, from);
+    const woort_IRv2Edge_t* const in =
+        (const woort_IRv2Edge_t*)_woort_vector_at(&pred_info->m_edges, pred->m_edge);
 
     if (in->m_position != UINT32_MAX)
         return false;
 
     for (size_t k = 0; k < _woort_vector_size(&info->m_edges); ++k)
     {
-        if (((const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, k))->m_position != UINT32_MAX)
+        if (((const woort_IRv2Edge_t*)_woort_vector_at(&info->m_edges, k))->m_position != UINT32_MAX)
             return false;
     }
 
@@ -194,13 +194,13 @@ WOORT_NODISCARD static bool _straight_after(
  *   - 只有一边能提前：另一边的搬运落在分支之后；
  *   - 都不能提前：两边各开一个块。
  */
-WOORT_NODISCARD bool _woort_IRv2_hoist_plan(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_hoist_plan(woort_IRv2LowerFunc_t* L)
 {
-    _woort_IRv2CondPlan* const plan = &L->m_cond;
+    woort_IRv2CondPlan_t* const plan = &L->m_cond;
     const woort_IRv2Block* const b = L->m_block;
 
-    const _woort_IRv2Edge* const true_edge = _woort_IRv2_terminator_edge(L, 0);
-    const _woort_IRv2Edge* const false_edge = _woort_IRv2_terminator_edge(L, 1);
+    const woort_IRv2Edge_t* const true_edge = _woort_IRv2_terminator_edge(L, 0);
+    const woort_IRv2Edge_t* const false_edge = _woort_IRv2_terminator_edge(L, 1);
 
     woort_IRv2Block* const if_true = true_edge->m_target;
     woort_IRv2Block* const if_false = false_edge->m_target;
@@ -208,7 +208,7 @@ WOORT_NODISCARD bool _woort_IRv2_hoist_plan(_woort_IRv2LowerFunc* L)
     const size_t true_count = plan->m_true_count;
     const size_t false_count = plan->m_false_count;
 
-    const _woort_IRv2Copy* const copies = (_woort_IRv2Copy*)L->m_copies.m_data;
+    const woort_IRv2Copy_t* const copies = (woort_IRv2Copy_t*)L->m_copies.m_data;
 
     /* 提前的搬运不能改写另一条边还要读的寄存器：要看块参数的活性 */
     if (!_woort_IRv2_ensure_live(L))
@@ -291,7 +291,7 @@ WOORT_NODISCARD bool _woort_IRv2_hoist_plan(_woort_IRv2LowerFunc* L)
     return true;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_hoist_begin(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_hoist_begin(woort_IRv2LowerFunc_t* L)
 {
     const woort_IRv2Block* const b = L->m_block;
 
@@ -304,7 +304,7 @@ WOORT_NODISCARD bool _woort_IRv2_hoist_begin(_woort_IRv2LowerFunc* L)
     {
         const woort_IRv2Value** const pairs = (const woort_IRv2Value**)L->m_hoisted_pairs.m_data;
         const size_t count = _woort_vector_size(&L->m_hoisted_pairs);
-        const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
+        const woort_IRv2Op_t* const ops = (const woort_IRv2Op_t*)b->m_ops.m_data;
         const size_t op_count = _woort_vector_size(&b->m_ops);
         size_t kept = 0;
 

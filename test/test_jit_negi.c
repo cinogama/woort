@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 
-static int run_negi(woort_Int value, woort_Int expect)
+WOORT_NODISCARD static int _run_negi(woort_Int value, woort_Int expect)
 {
     int failures = 0;
 
@@ -42,11 +42,19 @@ static int run_negi(woort_Int value, woort_Int expect)
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL negi(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL negi(%lld): status=%d\n", (long long)value, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != expect) { printf("FAIL negi(%lld): expected %lld got %lld\n", (long long)value, (long long)expect, (long long)got); ++failures; }
+        if (got != expect)
+        {
+            printf("FAIL negi(%lld): expected %lld got %lld\n", (long long)value, (long long)expect, (long long)got);
+            ++failures;
+        }
     }
 
     woort_pop(2);
@@ -68,14 +76,14 @@ int main(int argc, char** argv)
 
     int failures = 0;
 
-    failures += run_negi(0, 0);
-    failures += run_negi(42, -42);
-    failures += run_negi(-7, 7);
-    failures += run_negi(1, -1);
-    failures += run_negi(-1, 1);
-    failures += run_negi(1LL << 40, -(1LL << 40));
-    failures += run_negi(-(1LL << 40), 1LL << 40);
-    failures += run_negi(1LL << 62, -(1LL << 62));
+    failures += _run_negi(0, 0);
+    failures += _run_negi(42, -42);
+    failures += _run_negi(-7, 7);
+    failures += _run_negi(1, -1);
+    failures += _run_negi(-1, 1);
+    failures += _run_negi(1LL << 40, -(1LL << 40));
+    failures += _run_negi(-(1LL << 40), 1LL << 40);
+    failures += _run_negi(1LL << 62, -(1LL << 62));
 
     woort_shutdown(NULL, NULL);
 

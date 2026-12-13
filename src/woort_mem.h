@@ -17,9 +17,9 @@ extern "C"{
 #   include <stdbool.h>
 #endif
 
-extern uint8_t  woort_mem_gc_marking_round_counter;
-extern bool     woort_mem_gc_marking_state_flag;
-extern size_t   woort_mem_gc_memory_size_after_last_round_sweep;
+extern uint8_t  g_woort_mem_gc_marking_round_counter;
+extern bool     g_woort_mem_gc_marking_state_flag;
+extern size_t   g_woort_mem_gc_memory_size_after_last_round_sweep;
 
 typedef enum woort_mem_Attrib
 {
@@ -57,7 +57,7 @@ void _woort_mem_remove_from_root_set(void* p);
 /* Do not reallocate a root; the old unit will not be released. */
 WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_reallocate(void* ptr, size_t size);
 
-WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid);
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr(/* OPTIONAL */ const void* ptr_may_invalid);
 WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr_head(/* OPTIONAL */ void* ptr_may_invalid);
 WOORT_NODISCARD size_t _woort_mem_get_capacity_of_addr_head(const void* ptr);
 

@@ -17,30 +17,30 @@ woort_serialize.h
 #include <stdbool.h>
 
 /*
- * 内部辅助：将 DynBox 序列化到 woort_Vector 缓冲区。
- * visited_set: 已访问的 GC Unit 集合（woort_HashMap），用于循环检测。
+ * 内部辅助：将 DynBox 序列化到 woort_Vector_t 缓冲区。
+ * visited_set: 已访问的 GC Unit 集合（woort_HashMap_t），用于循环检测。
  * depth: 当前递归深度，用于缩进。
  * flags: woort_SerializeFlag 位掩码。
  * 返回 true 成功，false 失败。
  */
 WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf(
-    woort_DynBox box,
-    woort_Vector* buf,
-    woort_HashMap* visited_set,
+    woort_DynBox_t box,
+    woort_Vector_t* buf,
+    woort_HashMap_t* visited_set,
     int depth,
     uint32_t flags);
 
 /*
- * 内部辅助：将 DynBox 以调试友好的格式序列化到 woort_Vector 缓冲区。
+ * 内部辅助：将 DynBox 以调试友好的格式序列化到 woort_Vector_t 缓冲区。
  * 与 _woort_serialize_dynbox_to_buf 不同，此函数输出人类可读的调试信息，
  * 包括 struct/closure/gchandle 的详细描述以及原始 box 值。
  * is_fuzzy: 如果给定的 box 可能不是一个真正的 box 值，同时显示原始 i64/f64 值。
  * 返回 true 成功，false 失败。
  */
 WOORT_NODISCARD bool _woort_serialize_dynbox_to_buf_for_debug(
-    woort_DynBox box,
-    woort_Vector* buf,
-    woort_HashMap* visited_set,
+    woort_DynBox_t box,
+    woort_Vector_t* buf,
+    woort_HashMap_t* visited_set,
     int depth,
     bool is_fuzzy);
 
@@ -72,18 +72,18 @@ WOORT_NODISCARD const char* _woort_deserialize_skip_whitespace(const char* p);
 */
 WOORT_NODISCARD bool _woort_deserialize_dynbox_from_str(
     const char** p,
-    woort_DynBox* out_box);
+    woort_DynBox_t* out_box);
 
 /*
 内部辅助：解析映射字面量 { ... }。
 */
 WOORT_NODISCARD bool _woort_deserialize_map_impl(
     const char** p,
-    woort_DynBox* out_gcmap);
+    woort_DynBox_t* out_gcmap);
 
 /*
 内部辅助：解析数组字面量 [ ... ]。
 */
 WOORT_NODISCARD bool _woort_deserialize_vec_impl(
     const char** p,
-    woort_DynBox* out_gcvec);
+    woort_DynBox_t* out_gcvec);

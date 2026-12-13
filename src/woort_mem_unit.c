@@ -8,10 +8,10 @@ woort_mem_unit.c
 #include <assert.h>
 
 void _woort_mem_init_page_for_unit_allocating(
-    woort_mem_PageHead* page, woort_mem_UnitAllocGroup group_type)
+    woort_MemPageHead_t* page, woort_MemUnitAllocGroup_t group_type)
 {
-    woort_mem_PageUnitAlloc* const page_alloc_head =
-        (woort_mem_PageUnitAlloc*)(page + 1);
+    woort_MemPageUnitAlloc_t* const page_alloc_head =
+        (woort_MemPageUnitAlloc_t*)(page + 1);
 
     _woort_atomic_store_explicit(
         &page_alloc_head->m_run_out,
@@ -23,25 +23,25 @@ void _woort_mem_init_page_for_unit_allocating(
         0,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     page_alloc_head->m_next_allocate_unit_offset =
-        (uint16_t)sizeof(woort_mem_PageUnitAlloc);
+        (uint16_t)sizeof(woort_MemPageUnitAlloc_t);
     page_alloc_head->m_unit_size_in_page = (uint16_t)
         WOORT_MEM_GROUP_SIZE_LOOKUP_TABLE[group_type];
 
     const size_t group_unit_size_include_unit_head =
-        sizeof(woort_mem_UnitHead)
+        sizeof(woort_MemUnitHead_t)
         + page_alloc_head->m_unit_size_in_page;
 
     const size_t available_for_units =
         WOORT_MEM_NORMAL_PAGE_SIZE
-        - (sizeof(woort_mem_PageHead) + sizeof(woort_mem_PageUnitAlloc));
+        - (sizeof(woort_MemPageHead_t) + sizeof(woort_MemPageUnitAlloc_t));
     const size_t unit_count =
         available_for_units / group_unit_size_include_unit_head;
 
-    size_t offset = sizeof(woort_mem_PageUnitAlloc);
+    size_t offset = sizeof(woort_MemPageUnitAlloc_t);
     for (size_t i = 0; i < unit_count; i++)
     {
-        woort_mem_UnitHead* const current_unit =
-            (woort_mem_UnitHead*)(
+        woort_MemUnitHead_t* const current_unit =
+            (woort_MemUnitHead_t*)(
                 (char*)page_alloc_head + offset);
 
         offset += group_unit_size_include_unit_head;

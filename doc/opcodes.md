@@ -504,7 +504,7 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 | `CLNOT` | 2 | R_W S16 | 复合逻辑非 |
 | `MKPVALUE` | 3 | R S8, W S16 | **分配 GC 盒并取 pvalue 指针**：`[SB+s16].m_pvalue = new box; *box = [SB+s8]` |
 
-> `MKPVALUE` 借放在 `OPCLAON` 的 mode 3 槽位，但**不是**复合逻辑运算。它分配一个新的 `woort_BoxedExValue` 盒（proxy 为 `WOORT_EX_BOX_PROXY`），把 `[SB+s8]` 的值写入盒中，并把盒子的地址作为 `m_pvalue` 写入 `[SB+s16]`。配合 `LOADPVALUE`/`STOREPVALUE`（§2.2）实现 pvalue 指针语义。
+> `MKPVALUE` 借放在 `OPCLAON` 的 mode 3 槽位，但**不是**复合逻辑运算。它分配一个新的 `woort_BoxedExValue_t` 盒（proxy 为 `WOORT_EX_BOX_PROXY`），把 `[SB+s8]` 的值写入盒中，并把盒子的地址作为 `m_pvalue` 写入 `[SB+s16]`。配合 `LOADPVALUE`/`STOREPVALUE`（§2.2）实现 pvalue 指针语义。
 
 ---
 

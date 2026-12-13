@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 
-static int run_lnot(woort_Int value, woort_Int expect)
+WOORT_NODISCARD static int _run_lnot(woort_Int value, woort_Int expect)
 {
     int failures = 0;
 
@@ -43,11 +43,19 @@ static int run_lnot(woort_Int value, woort_Int expect)
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL lnot(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL lnot(%lld): status=%d\n", (long long)value, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != expect) { printf("FAIL lnot(%lld): expected %lld got %lld\n", (long long)value, (long long)expect, (long long)got); ++failures; }
+        if (got != expect)
+        {
+            printf("FAIL lnot(%lld): expected %lld got %lld\n", (long long)value, (long long)expect, (long long)got);
+            ++failures;
+        }
     }
 
     woort_pop(2);
@@ -70,21 +78,21 @@ int main(int argc, char** argv)
     int failures = 0;
 
     /* 零取反为 1 */
-    failures += run_lnot(0, 1);
+    failures += _run_lnot(0, 1);
 
     /* 任意非零值取反为 0 */
-    failures += run_lnot(1, 0);
-    failures += run_lnot(2, 0);
-    failures += run_lnot(-1, 0);
-    failures += run_lnot(-7, 0);
-    failures += run_lnot(42, 0);
+    failures += _run_lnot(1, 0);
+    failures += _run_lnot(2, 0);
+    failures += _run_lnot(-1, 0);
+    failures += _run_lnot(-7, 0);
+    failures += _run_lnot(42, 0);
 
     /* 大整数与边界（非零一律为假，取反得 0） */
-    failures += run_lnot(1LL << 40, 0);
-    failures += run_lnot(-(1LL << 50), 0);
-    failures += run_lnot(1LL << 62, 0);
-    failures += run_lnot(INT64_MIN, 0);
-    failures += run_lnot(INT64_MAX, 0);
+    failures += _run_lnot(1LL << 40, 0);
+    failures += _run_lnot(-(1LL << 50), 0);
+    failures += _run_lnot(1LL << 62, 0);
+    failures += _run_lnot(INT64_MIN, 0);
+    failures += _run_lnot(INT64_MAX, 0);
 
     woort_shutdown(NULL, NULL);
 

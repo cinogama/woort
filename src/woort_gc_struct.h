@@ -11,6 +11,6 @@ woort_gc_struct.h
 
 #include <stddef.h>
 
-extern const woort_GCUnitProxy WOORT_GCSTRUCT_UNIT_PROXY;
+extern const woort_GCUnitProxy_t WOORT_GCSTRUCT_UNIT_PROXY;
 
-WOORT_NODISCARD woort_GCStruct* _woort_GCStruct_new(size_t struct_size);
+WOORT_NODISCARD woort_GCStruct_t* _woort_GCStruct_new(size_t struct_size);

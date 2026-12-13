@@ -15,7 +15,7 @@ and inline allocation helpers.
 #include <stdbool.h>
 #include <assert.h>
 
-typedef enum woort_mem_UnitAllocGroup
+typedef enum woort_MemUnitAllocGroup_t
 {
     WOORT_MEM_SMALL_16,
     WOORT_MEM_SMALL_40,
@@ -35,7 +35,7 @@ typedef enum woort_mem_UnitAllocGroup
 
     WOORT_MEM_MAX_GROUP
 
-} woort_mem_UnitAllocGroup;
+} woort_MemUnitAllocGroup_t;
 
 #define WOORT_MEM_MAX_SMALL_UNIT_SIZE   ((size_t)1048)
 #define WOORT_MEM_MAX_IN_PAGE_UNIT_SIZE ((size_t)16360)
@@ -50,45 +50,61 @@ _Static_assert(
     16360u == WOORT_MEM_MAX_IN_PAGE_UNIT_SIZE,
     "medium 16360 group size mismatch");
 
-static const woort_mem_UnitAllocGroup
+static const woort_MemUnitAllocGroup_t
 WOORT_MEM_SMALL_UNIT_GROUP_FAST_LOOKUP_TABLE[] = {
-    // 0
+    /* 0 */
     WOORT_MEM_SMALL_16,
-    // 1~16(2)
+    /* 1~16(2) */
     WOORT_MEM_SMALL_16, WOORT_MEM_SMALL_16,
-    // 17~40(5)
+    /* 17~40(5) */
     WOORT_MEM_SMALL_40, WOORT_MEM_SMALL_40, WOORT_MEM_SMALL_40,
-    // 41~88(11)
-    WOORT_MEM_SMALL_88, WOORT_MEM_SMALL_88, WOORT_MEM_SMALL_88, WOORT_MEM_SMALL_88, WOORT_MEM_SMALL_88, WOORT_MEM_SMALL_88,
-    // 89~168(21)
-    WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168,
+    /* 41~88(11) */
+    WOORT_MEM_SMALL_88, WOORT_MEM_SMALL_88, WOORT_MEM_SMALL_88, WOORT_MEM_SMALL_88, WOORT_MEM_SMALL_88,
+    WOORT_MEM_SMALL_88,
+    /* 89~168(21) */
+    WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168,
+    WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168,
     WOORT_MEM_SMALL_168, WOORT_MEM_SMALL_168,
-    // 169~344(43)
-    WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344,
-    WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344,
-    WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344,
-    // 345~520(65)
-    WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520,
-    WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520,
-    WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520,
-    // 521~736(92)
-    WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736,
-    WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736,
-    WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736,
+    /* 169~344(43) */
+    WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344,
+    WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344,
+    WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344,
+    WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344,
+    WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344, WOORT_MEM_SMALL_344,
+    WOORT_MEM_SMALL_344,
+    /* 345~520(65) */
+    WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520,
+    WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520,
+    WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520,
+    WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520,
+    WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520, WOORT_MEM_SMALL_520,
+    WOORT_MEM_SMALL_520,
+    /* 521~736(92) */
+    WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736,
     WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736,
-    // 737~1048(131)
-    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
-    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
-    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
-    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
-    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
+    WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736,
+    WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736,
+    WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736,
+    WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736,
+    WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736, WOORT_MEM_SMALL_736,
+    /* 737~1048(131) */
+    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
+    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
+    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
+    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
+    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
+    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
+    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
+    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
+    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
+    WOORT_MEM_SMALL_1048, WOORT_MEM_SMALL_1048,
 };
 
 #define WOORT_MEM_FAST_LOOKUP_GROUP_INDEX(SIZE) (((SIZE) + 7) >> 3)
 
 _Static_assert(
     sizeof(WOORT_MEM_SMALL_UNIT_GROUP_FAST_LOOKUP_TABLE)
-        / sizeof(woort_mem_UnitAllocGroup)
+        / sizeof(woort_MemUnitAllocGroup_t)
     == WOORT_MEM_FAST_LOOKUP_GROUP_INDEX(WOORT_MEM_MAX_SMALL_UNIT_SIZE) + 1,
     "fast lookup table size mismatch");
 
@@ -97,20 +113,20 @@ _Static_assert(
  * Available per page: 32768 - 24 - 8 = 32736 bytes.
  */
 
-typedef struct woort_mem_PageUnitAlloc
+typedef struct woort_MemPageUnitAlloc_t
 {
     uint16_t            m_next_allocate_unit_offset;
-    woort_AtomicUInt16  m_freed_unit_offset;
-    woort_AtomicUInt8   m_run_out;
+    woort_AtomicUInt16_t  m_freed_unit_offset;
+    woort_AtomicUInt8_t   m_run_out;
     bool                m_mark_as_run_out_in_global_pool;
     uint16_t            m_unit_size_in_page;
 
-} woort_mem_PageUnitAlloc;
+} woort_MemPageUnitAlloc_t;
 
-_Static_assert(sizeof(woort_mem_PageUnitAlloc) == 8,
+_Static_assert(sizeof(woort_MemPageUnitAlloc_t) == 8,
     "PageUnitAlloc must be 8 bytes");
 
-typedef enum woort_mem_UnitLife
+typedef enum woort_MemUnitLife_t
 {
     WOORT_MEM_UNIT_LIFE_RELEASED,
     WOORT_MEM_UNIT_LIFE_PENDING,
@@ -118,26 +134,26 @@ typedef enum woort_mem_UnitLife
     WOORT_MEM_UNIT_LIFE_SELF_MARKED,
     WOORT_MEM_UNIT_LIFE_FULL_MARKED,
 
-} woort_mem_UnitLife;
+} woort_MemUnitLife_t;
 
-typedef struct woort_mem_UnitHead
+typedef struct woort_MemUnitHead_t
 {
-    uint16_t        m_next_free_unit_offset;
-    char            __reserved__[2];
-    uint8_t         m_age;
-    uint8_t         m_timing;
-    uint8_t         m_attribute;
-    woort_AtomicUInt8 m_life;
+    uint16_t          m_next_free_unit_offset;
+    char              m_reserved[2];
+    uint8_t           m_age;
+    uint8_t           m_timing;
+    uint8_t           m_attribute;
+    woort_AtomicUInt8_t m_life;
 
-} woort_mem_UnitHead;
+} woort_MemUnitHead_t;
 
-_Static_assert(sizeof(woort_mem_UnitHead) == 8,
+_Static_assert(sizeof(woort_MemUnitHead_t) == 8,
     "UnitHead must be 8 bytes");
 
 void _woort_mem_init_page_for_unit_allocating(
-    woort_mem_PageHead* page, woort_mem_UnitAllocGroup group_type);
+    woort_MemPageHead_t* page, woort_MemUnitAllocGroup_t group_type);
 
-WOORT_NODISCARD static inline woort_mem_UnitAllocGroup
+WOORT_NODISCARD static inline woort_MemUnitAllocGroup_t
 _woort_mem_eval_group_by_small_unit_size(size_t unit_size)
 {
     if (unit_size <= WOORT_MEM_MAX_SMALL_UNIT_SIZE)
@@ -165,45 +181,45 @@ _woort_mem_eval_group_by_small_unit_size(size_t unit_size)
 }
 
 WOORT_NODISCARD static inline size_t
-_woort_mem_unit_get_available_size(const woort_mem_UnitHead* self)
+_woort_mem_unit_get_available_size(const woort_MemUnitHead_t* self)
 {
     if (self->m_next_free_unit_offset != 0)
     {
-        const woort_mem_PageUnitAlloc* const unit_alloc_page =
-            (const woort_mem_PageUnitAlloc*)(
+        const woort_MemPageUnitAlloc_t* const unit_alloc_page =
+            (const woort_MemPageUnitAlloc_t*)(
                 (const char*)self - self->m_next_free_unit_offset);
 
         return unit_alloc_page->m_unit_size_in_page;
     }
     else
     {
-        const woort_mem_PageHead* const huge_page =
-            (const woort_mem_PageHead*)self - 1;
+        const woort_MemPageHead_t* const huge_page =
+            (const woort_MemPageHead_t*)self - 1;
 
         assert(huge_page->m_page_count_if_huge != 0);
         return huge_page->m_page_count_if_huge * WOORT_MEM_NORMAL_PAGE_SIZE
-            - (sizeof(woort_mem_PageHead) + sizeof(woort_mem_UnitHead));
+            - (sizeof(woort_MemPageHead_t) + sizeof(woort_MemUnitHead_t));
     }
 }
 
-WOORT_NODISCARD static inline woort_mem_UnitHead*
-_woort_mem_pick_unit_from_page_without_init(const woort_mem_PageHead* page)
+WOORT_NODISCARD static inline woort_MemUnitHead_t*
+_woort_mem_pick_unit_from_page_without_init(const woort_MemPageHead_t* page)
 {
     const uint16_t UNIT_PAGE_HEAD_SIZE = (uint16_t)(
-        sizeof(woort_mem_PageHead) + sizeof(woort_mem_PageUnitAlloc));
+        sizeof(woort_MemPageHead_t) + sizeof(woort_MemPageUnitAlloc_t));
 
     (void)UNIT_PAGE_HEAD_SIZE;
 
-    woort_mem_PageUnitAlloc* const page_alloc_head =
-        (woort_mem_PageUnitAlloc*)(page + 1);
+    woort_MemPageUnitAlloc_t* const page_alloc_head =
+        (woort_MemPageUnitAlloc_t*)(page + 1);
 
     uint16_t current_offset = page_alloc_head->m_next_allocate_unit_offset;
     do
     {
         if (current_offset != 0)
         {
-            woort_mem_UnitHead* const allocating_unit =
-                (woort_mem_UnitHead*)(
+            woort_MemUnitHead_t* const allocating_unit =
+                (woort_MemUnitHead_t*)(
                     (char*)page_alloc_head + current_offset);
 
             page_alloc_head->m_next_allocate_unit_offset =
@@ -245,10 +261,10 @@ _woort_mem_pick_unit_from_page_without_init(const woort_mem_PageHead* page)
 
 static inline void
 _woort_mem_drop_freed_unit_into_page(
-    const woort_mem_PageHead* page, woort_mem_UnitHead* unit)
+    const woort_MemPageHead_t* page, woort_MemUnitHead_t* unit)
 {
-    woort_mem_PageUnitAlloc* const page_alloc_head =
-        (woort_mem_PageUnitAlloc*)(page + 1);
+    woort_MemPageUnitAlloc_t* const page_alloc_head =
+        (woort_MemPageUnitAlloc_t*)(page + 1);
 
     const uint16_t unit_offset = (uint16_t)(
         (char*)unit - (char*)page_alloc_head);

@@ -11,21 +11,21 @@
  * 经 woort_CodeEnv_jit 编译后在 JIT 后端执行。
  */
 
-typedef enum { OP_SUB, OP_MUL, OP_DIV, OP_MOD } OpKind;
+typedef enum { WOORT_OP_KIND_SUB, WOORT_OP_KIND_MUL, WOORT_OP_KIND_DIV, WOORT_OP_KIND_MOD } OpKind;
 
-static const char* op_name(OpKind op)
+WOORT_NODISCARD static const char* _op_name(OpKind op)
 {
     switch (op)
     {
-        case OP_SUB: return "CSUBI";
-        case OP_MUL: return "CMULI";
-        case OP_DIV: return "CDIVI";
-        case OP_MOD: return "CMODI";
+        case WOORT_OP_KIND_SUB: return "CSUBI";
+        case WOORT_OP_KIND_MUL: return "CMULI";
+        case WOORT_OP_KIND_DIV: return "CDIVI";
+        case WOORT_OP_KIND_MOD: return "CMODI";
     }
     return "?";
 }
 
-static int run_compound(OpKind op, woort_Int x, woort_Int y, woort_Int expect)
+WOORT_NODISCARD static int _run_compound(OpKind op, woort_Int x, woort_Int y, woort_Int expect)
 {
     int failures = 0;
 
@@ -47,10 +47,10 @@ static int run_compound(OpKind op, woort_Int x, woort_Int y, woort_Int expect)
         bool ok = false;
         switch (op)
         {
-            case OP_SUB: ok = woort_IR_SUBI(f, a, a, vy); break;
-            case OP_MUL: ok = woort_IR_MULI(f, a, a, vy); break;
-            case OP_DIV: ok = woort_IR_DIVI(f, a, a, vy); break;
-            case OP_MOD: ok = woort_IR_MODI(f, a, a, vy); break;
+            case WOORT_OP_KIND_SUB: ok = woort_IR_SUBI(f, a, a, vy); break;
+            case WOORT_OP_KIND_MUL: ok = woort_IR_MULI(f, a, a, vy); break;
+            case WOORT_OP_KIND_DIV: ok = woort_IR_DIVI(f, a, a, vy); break;
+            case WOORT_OP_KIND_MOD: ok = woort_IR_MODI(f, a, a, vy); break;
         }
         (void)ok;
 
@@ -81,7 +81,7 @@ static int run_compound(OpKind op, woort_Int x, woort_Int y, woort_Int expect)
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
     if (st != WOORT_VM_CALL_STATUS_NORMAL)
     {
-        printf("FAIL %s(%lld,%lld): status=%d\n", op_name(op), (long long)x, (long long)y, (int)st);
+        printf("FAIL %s(%lld,%lld): status=%d\n", _op_name(op), (long long)x, (long long)y, (int)st);
         ++failures;
     }
     else
@@ -90,7 +90,7 @@ static int run_compound(OpKind op, woort_Int x, woort_Int y, woort_Int expect)
         if (got != expect)
         {
             printf("FAIL %s(%lld,%lld): expected %lld got %lld\n",
-                op_name(op), (long long)x, (long long)y, (long long)expect, (long long)got);
+                _op_name(op), (long long)x, (long long)y, (long long)expect, (long long)got);
             ++failures;
         }
     }
@@ -114,32 +114,32 @@ int main(int argc, char** argv)
     int failures = 0;
 
     /* CSUBI */
-    failures += run_compound(OP_SUB, 10, 3, 7);
-    failures += run_compound(OP_SUB, 0, 5, -5);
-    failures += run_compound(OP_SUB, -7, -3, -4);
-    failures += run_compound(OP_SUB, 7, 7, 0);          /* a -= a */
+    failures += _run_compound(WOORT_OP_KIND_SUB, 10, 3, 7);
+    failures += _run_compound(WOORT_OP_KIND_SUB, 0, 5, -5);
+    failures += _run_compound(WOORT_OP_KIND_SUB, -7, -3, -4);
+    failures += _run_compound(WOORT_OP_KIND_SUB, 7, 7, 0);          /* a -= a */
 
     /* CMULI */
-    failures += run_compound(OP_MUL, 6, 7, 42);
-    failures += run_compound(OP_MUL, -6, 7, -42);
-    failures += run_compound(OP_MUL, -6, -7, 42);
-    failures += run_compound(OP_MUL, 0, 99, 0);
-    failures += run_compound(OP_MUL, 1LL << 20, 1LL << 20, (1LL << 40));
-    failures += run_compound(OP_MUL, 9, 9, 81);          /* a *= a */
+    failures += _run_compound(WOORT_OP_KIND_MUL, 6, 7, 42);
+    failures += _run_compound(WOORT_OP_KIND_MUL, -6, 7, -42);
+    failures += _run_compound(WOORT_OP_KIND_MUL, -6, -7, 42);
+    failures += _run_compound(WOORT_OP_KIND_MUL, 0, 99, 0);
+    failures += _run_compound(WOORT_OP_KIND_MUL, 1LL << 20, 1LL << 20, (1LL << 40));
+    failures += _run_compound(WOORT_OP_KIND_MUL, 9, 9, 81);          /* a *= a */
 
     /* CDIVI (C 截断向零) */
-    failures += run_compound(OP_DIV, 100, 7, 14);
-    failures += run_compound(OP_DIV, -17, 5, -3);
-    failures += run_compound(OP_DIV, 17, -5, -3);
-    failures += run_compound(OP_DIV, -17, -5, 3);
-    failures += run_compound(OP_DIV, 7, 7, 1);           /* a /= a */
+    failures += _run_compound(WOORT_OP_KIND_DIV, 100, 7, 14);
+    failures += _run_compound(WOORT_OP_KIND_DIV, -17, 5, -3);
+    failures += _run_compound(WOORT_OP_KIND_DIV, 17, -5, -3);
+    failures += _run_compound(WOORT_OP_KIND_DIV, -17, -5, 3);
+    failures += _run_compound(WOORT_OP_KIND_DIV, 7, 7, 1);           /* a /= a */
 
     /* CMODI (C 余数符号跟随被除数) */
-    failures += run_compound(OP_MOD, 100, 7, 2);
-    failures += run_compound(OP_MOD, -17, 5, -2);
-    failures += run_compound(OP_MOD, 17, -5, 2);
-    failures += run_compound(OP_MOD, -17, -5, -2);
-    failures += run_compound(OP_MOD, 7, 7, 0);           /* a %= a */
+    failures += _run_compound(WOORT_OP_KIND_MOD, 100, 7, 2);
+    failures += _run_compound(WOORT_OP_KIND_MOD, -17, 5, -2);
+    failures += _run_compound(WOORT_OP_KIND_MOD, 17, -5, 2);
+    failures += _run_compound(WOORT_OP_KIND_MOD, -17, -5, -2);
+    failures += _run_compound(WOORT_OP_KIND_MOD, 7, 7, 0);           /* a %= a */
 
     woort_shutdown(NULL, NULL);
 

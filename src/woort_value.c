@@ -22,8 +22,8 @@
 #include <string.h>
 #include <stdlib.h>
 
-_Static_assert(sizeof(woort_DynBox) == sizeof(woort_BoxedValue),
-    "woort_DynBox must have same size as woort_BoxedValue");
+_Static_assert(sizeof(woort_DynBox_t) == sizeof(woort_BoxedValue_t),
+    "woort_DynBox_t must have same size as woort_BoxedValue_t");
 
 /*
 Boxed value:    | ............................... | 3 type bits |
@@ -33,15 +33,15 @@ Boxed Int62:    | ................ Int62 .............. | 1 | 0 |
 Boxed Bool:     | ................ Bool61 ..........| 1 | 0 | 0 |
 */
 
-const woort_GCUnitProxy WOORT_EX_BOX_PROXY = {
+const woort_GCUnitProxy_t WOORT_EX_BOX_PROXY = {
     .m_destructor = NULL,
     .m_marker = NULL,
 };
 
-static const int64_t WOORT_BOXED_INT62_MAX = (1LL << 61) - 1;
-static const int64_t WOORT_BOXED_INT62_MIN = -(1LL << 61);
+static const int64_t g_boxed_int62_max = (1LL << 61) - 1;
+static const int64_t g_boxed_int62_min = -(1LL << 61);
 
-WOORT_NODISCARD static bool _try_box_float63(double val, woort_BoxedFloat63* out_val)
+WOORT_NODISCARD static bool _try_box_float63(double val, woort_BoxedFloat63_t* out_val)
 {
     /* 使用 union 进行二进制重解释 */
     const union { double d; uint64_t u; } conv = { .d = val };
@@ -62,24 +62,24 @@ WOORT_NODISCARD static bool _try_box_float63(double val, woort_BoxedFloat63* out
 
     return true;
 }
-WOORT_NODISCARD static bool _try_box_int62(woort_Int val, woort_BoxedInt62* out_val)
+WOORT_NODISCARD static bool _try_box_int62(woort_Int val, woort_BoxedInt62_t* out_val)
 {
-    if (val >= WOORT_BOXED_INT62_MIN && val <= WOORT_BOXED_INT62_MAX)
+    if (val >= g_boxed_int62_min && val <= g_boxed_int62_max)
     {
-        *out_val = (woort_BoxedInt62)(
-            ((woort_BoxedInt62)val << 2) | WOORT_BOX_VALUE_TYPE_INT);
+        *out_val = (woort_BoxedInt62_t)(
+            ((woort_BoxedInt62_t)val << 2) | WOORT_BOX_VALUE_TYPE_INT);
 
         return true;
     }
     return false;
 }
-WOORT_NODISCARD static woort_BoxedBool _box_bool(bool val)
+WOORT_NODISCARD static woort_BoxedBool_t _box_bool(bool val)
 {
-    return  (woort_BoxedBool)(
+    return  (woort_BoxedBool_t)(
         (uint64_t)val << 3) | WOORT_BOX_VALUE_TYPE_BOOL;
 }
 
-WOORT_NODISCARD double _woort_unbox_float64(woort_BoxedFloat63 val)
+WOORT_NODISCARD double _woort_unbox_float64(woort_BoxedFloat63_t val)
 {
     /* 提取符号位（位63） */
     const uint64_t sign_bit = val & 0x8000000000000000ULL;
@@ -99,7 +99,7 @@ WOORT_NODISCARD double _woort_unbox_float64(woort_BoxedFloat63 val)
     const union { double d; uint64_t u; } conv = { .u = result };
     return conv.d;
 }
-WOORT_NODISCARD woort_Int _woort_unbox_int64(woort_BoxedInt62 val)
+WOORT_NODISCARD woort_Int _woort_unbox_int64(woort_BoxedInt62_t val)
 {
     return ((woort_Int)val) >> 2;
 }
@@ -110,13 +110,13 @@ WOORT_NODISCARD bool _woort_unbox_bool(uint64_t val)
 
 /* ====================================================================== */
 
-WOORT_NODISCARD woort_DynBox _woort_DynBox_box_real(woort_Real val)
+WOORT_NODISCARD woort_DynBox_t _woort_DynBox_box_real(woort_Real val)
 {
-    woort_DynBox result;
+    woort_DynBox_t result;
     if (!_try_box_float63(val, &result.m_boxed))
     {
-        woort_BoxedExValue* const ex_box = _woort_GCUnit_alloc_delay_init(
-            sizeof(woort_BoxedExValue));
+        woort_BoxedExValue_t* const ex_box = _woort_GCUnit_alloc_delay_init(
+            sizeof(woort_BoxedExValue_t));
 
         ex_box->m_unit.m_proxy = &WOORT_EX_BOX_PROXY;
 
@@ -125,17 +125,17 @@ WOORT_NODISCARD woort_DynBox _woort_DynBox_box_real(woort_Real val)
 
         _woort_GCUnit_init_delay_alloc(O, ex_box);
 
-        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
+        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)ex_box);
     }
     return result;
 }
-WOORT_NODISCARD woort_DynBox _woort_DynBox_box_int(woort_Int val)
+WOORT_NODISCARD woort_DynBox_t _woort_DynBox_box_int(woort_Int val)
 {
-    woort_DynBox result;
+    woort_DynBox_t result;
     if (!_try_box_int62(val, &result.m_boxed))
     {
-        woort_BoxedExValue* const ex_box = _woort_GCUnit_alloc_delay_init(
-            sizeof(woort_BoxedExValue));
+        woort_BoxedExValue_t* const ex_box = _woort_GCUnit_alloc_delay_init(
+            sizeof(woort_BoxedExValue_t));
 
         ex_box->m_unit.m_proxy = &WOORT_EX_BOX_PROXY;
 
@@ -144,18 +144,18 @@ WOORT_NODISCARD woort_DynBox _woort_DynBox_box_int(woort_Int val)
 
         _woort_GCUnit_init_delay_alloc(O, ex_box);
 
-        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
+        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)ex_box);
     }
     return result;
 }
-WOORT_NODISCARD woort_DynBox _woort_DynBox_box_bool(bool val)
+WOORT_NODISCARD woort_DynBox_t _woort_DynBox_box_bool(bool val)
 {
-    woort_DynBox result;
+    woort_DynBox_t result;
     result.m_boxed = _box_bool(val);
     return result;
 }
 
-WOORT_NODISCARD woort_DynBox _woort_DynBox_box(woort_Value val, woort_BoxValueType type)
+WOORT_NODISCARD woort_DynBox_t _woort_DynBox_box(woort_Value val, woort_BoxValueType type)
 {
     switch (type)
     {
@@ -174,7 +174,7 @@ WOORT_NODISCARD woort_DynBox _woort_DynBox_box(woort_Value val, woort_BoxValueTy
     case WOORT_BOX_VALUE_TYPE_GCHANDLE:
     case WOORT_BOX_VALUE_TYPE_CLOSURE:
     {
-        woort_DynBox result;
+        woort_DynBox_t result;
         result.m_boxed = _woort_gcunit_to_boxed(val.m_gcinstance);
         return result;
     }
@@ -188,13 +188,13 @@ WOORT_NODISCARD woort_DynBox _woort_DynBox_box(woort_Value val, woort_BoxValueTy
  * 带混合写屏障的装箱函数
  * ====================================================================== */
 
-void _woort_DynBox_box_real_with_barrier(woort_DynBox* dst, woort_Real val)
+void _woort_DynBox_box_real_with_barrier(woort_DynBox_t* dst, woort_Real val)
 {
-    woort_DynBox result;
+    woort_DynBox_t result;
     if (!_try_box_float63(val, &result.m_boxed))
     {
-        woort_BoxedExValue* const ex_box = _woort_GCUnit_alloc_delay_init(
-            sizeof(woort_BoxedExValue));
+        woort_BoxedExValue_t* const ex_box = _woort_GCUnit_alloc_delay_init(
+            sizeof(woort_BoxedExValue_t));
 
         ex_box->m_unit.m_proxy = &WOORT_EX_BOX_PROXY;
 
@@ -203,18 +203,18 @@ void _woort_DynBox_box_real_with_barrier(woort_DynBox* dst, woort_Real val)
 
         _woort_GCUnit_init_delay_alloc(O, ex_box);
 
-        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
+        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)ex_box);
     }
     _woort_GC_mixed_write_barrier_dynbox(dst, result);
 }
 
-void _woort_DynBox_box_int_with_barrier(woort_DynBox* dst, woort_Int val)
+void _woort_DynBox_box_int_with_barrier(woort_DynBox_t* dst, woort_Int val)
 {
-    woort_DynBox result;
+    woort_DynBox_t result;
     if (!_try_box_int62(val, &result.m_boxed))
     {
-        woort_BoxedExValue* const ex_box = _woort_GCUnit_alloc_delay_init(
-            sizeof(woort_BoxedExValue));
+        woort_BoxedExValue_t* const ex_box = _woort_GCUnit_alloc_delay_init(
+            sizeof(woort_BoxedExValue_t));
 
         ex_box->m_unit.m_proxy = &WOORT_EX_BOX_PROXY;
 
@@ -223,19 +223,19 @@ void _woort_DynBox_box_int_with_barrier(woort_DynBox* dst, woort_Int val)
 
         _woort_GCUnit_init_delay_alloc(O, ex_box);
 
-        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)ex_box);
+        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)ex_box);
     }
     _woort_GC_mixed_write_barrier_dynbox(dst, result);
 }
 
-void _woort_DynBox_box_bool_with_barrier(woort_DynBox* dst, bool val)
+void _woort_DynBox_box_bool_with_barrier(woort_DynBox_t* dst, bool val)
 {
-    woort_DynBox result;
+    woort_DynBox_t result;
     result.m_boxed = _box_bool(val);
     _woort_GC_mixed_write_barrier_dynbox(dst, result);
 }
 
-void _woort_DynBox_box_with_barrier(woort_DynBox* dst, woort_Value val, woort_BoxValueType type)
+void _woort_DynBox_box_with_barrier(woort_DynBox_t* dst, woort_Value val, woort_BoxValueType type)
 {
     switch (type)
     {
@@ -257,7 +257,7 @@ void _woort_DynBox_box_with_barrier(woort_DynBox* dst, woort_Value val, woort_Bo
     case WOORT_BOX_VALUE_TYPE_GCHANDLE:
     case WOORT_BOX_VALUE_TYPE_CLOSURE:
     {
-        woort_DynBox result;
+        woort_DynBox_t result;
         result.m_boxed = _woort_gcunit_to_boxed(val.m_gcinstance);
         _woort_GC_mixed_write_barrier_dynbox(dst, result);
         break;
@@ -269,7 +269,7 @@ void _woort_DynBox_box_with_barrier(woort_DynBox* dst, woort_Value val, woort_Bo
 }
 
 WOORT_NODISCARD bool _woort_DynBox_check(
-    woort_DynBox val,
+    woort_DynBox_t val,
     woort_BoxValueType /* != WOORT_BOX_VALUE_TYPE_GCUNIT */ type)
 {
     assert(type != WOORT_BOX_VALUE_TYPE_GCUNIT);
@@ -335,7 +335,7 @@ WOORT_NODISCARD bool _woort_DynBox_check(
 }
 
 WOORT_NODISCARD bool _woort_DynBox_unbox(
-    woort_DynBox val,
+    woort_DynBox_t val,
     woort_BoxValueType /* != WOORT_BOX_VALUE_TYPE_GCUNIT */ type,
     woort_Value* out_val)
 {
@@ -452,7 +452,7 @@ WOORT_NODISCARD bool _woort_DynBox_unbox(
 }
 
 void _woort_DynBox_unbox_no_check(
-    woort_DynBox val,
+    woort_DynBox_t val,
     woort_Value* out_val)
 {
     /* Detect type from the value's tag bits and unbox accordingly */
@@ -484,7 +484,7 @@ void _woort_DynBox_unbox_no_check(
 
 WOORT_NODISCARD woort_BoxValueType
 _woort_DynBox_unbox_no_check_and_get_type(
-    woort_DynBox val,
+    woort_DynBox_t val,
     woort_Value* out_val)
 {
     if (val.m_boxed & 0b0111)
@@ -511,7 +511,7 @@ _woort_DynBox_unbox_no_check_and_get_type(
         return WOORT_BOX_VALUE_TYPE_NIL;
     }
 
-    const woort_GCUnitProxy* const proxy = _woort_boxed_to_gcunit(val.m_boxed)->m_proxy;
+    const woort_GCUnitProxy_t* const proxy = _woort_boxed_to_gcunit(val.m_boxed)->m_proxy;
 
     if (proxy == &WOORT_EX_BOX_PROXY)
     {
@@ -596,7 +596,7 @@ WOORT_NODISCARD size_t _woort_hash_real(woort_Real val)
 #endif
 }
 
-WOORT_NODISCARD size_t _woort_DynBox_hash(woort_DynBox val)
+WOORT_NODISCARD size_t _woort_DynBox_hash(woort_DynBox_t val)
 {
     if (val.m_boxed & 0b0111)
     {
@@ -613,18 +613,18 @@ WOORT_NODISCARD size_t _woort_DynBox_hash(woort_DynBox val)
     else
     {
         /* GC allocated value */
-        woort_GCUnit* const gc_unit = _woort_boxed_to_gcunit(val.m_boxed);
+        woort_GCUnit_t* const gc_unit = _woort_boxed_to_gcunit(val.m_boxed);
 
         if (gc_unit == NULL)
             return 0;
 
         if (gc_unit->m_proxy == &WOORT_GCSTRING_UNIT_PROXY)
             /* String: use string-specific hash */
-            return _woort_GCString_hash((const woort_GCString*)gc_unit);
+            return _woort_GCString_hash((const woort_GCString_t*)gc_unit);
         else if (gc_unit->m_proxy == &WOORT_EX_BOX_PROXY)
         {
             /* Ex value: hash the internal int or real */
-            woort_BoxedExValue* const ex_box = _woort_boxed_to_exvalue(val.m_boxed);
+            woort_BoxedExValue_t* const ex_box = _woort_boxed_to_exvalue(val.m_boxed);
             if (ex_box->m_is_int)
                 return _woort_hash_int(ex_box->m_int);
             else
@@ -638,7 +638,7 @@ WOORT_NODISCARD size_t _woort_DynBox_hash(woort_DynBox val)
     }
 }
 
-WOORT_NODISCARD bool _woort_DynBox_equal(woort_DynBox a, woort_DynBox b)
+WOORT_NODISCARD bool _woort_DynBox_equal(woort_DynBox_t a, woort_DynBox_t b)
 {
     /* Fast path: compare raw boxed values directly */
     if (a.m_boxed == b.m_boxed)
@@ -649,8 +649,8 @@ WOORT_NODISCARD bool _woort_DynBox_equal(woort_DynBox a, woort_DynBox b)
         return false;
 
     /* Both are GC-allocated values */
-    woort_GCUnit* const gc_unit_a = _woort_boxed_to_gcunit(a.m_boxed);
-    woort_GCUnit* const gc_unit_b = _woort_boxed_to_gcunit(b.m_boxed);
+    woort_GCUnit_t* const gc_unit_a = _woort_boxed_to_gcunit(a.m_boxed);
+    woort_GCUnit_t* const gc_unit_b = _woort_boxed_to_gcunit(b.m_boxed);
 
     if (gc_unit_a == NULL || gc_unit_b == NULL)
         return false;
@@ -664,13 +664,13 @@ WOORT_NODISCARD bool _woort_DynBox_equal(woort_DynBox a, woort_DynBox b)
     {
         /* Extra check for string. */
         return _woort_GCString_compare(
-            (const woort_GCString*)gc_unit_a,
-            (const woort_GCString*)gc_unit_b) == 0;
+            (const woort_GCString_t*)gc_unit_a,
+            (const woort_GCString_t*)gc_unit_b) == 0;
     }
     else if (gc_unit_a->m_proxy == &WOORT_EX_BOX_PROXY)
     {
-        woort_BoxedExValue* const ex_a = _woort_boxed_to_exvalue(a.m_boxed);
-        woort_BoxedExValue* const ex_b = _woort_boxed_to_exvalue(b.m_boxed);
+        woort_BoxedExValue_t* const ex_a = _woort_boxed_to_exvalue(a.m_boxed);
+        woort_BoxedExValue_t* const ex_b = _woort_boxed_to_exvalue(b.m_boxed);
 
         if (ex_a->m_is_int != ex_b->m_is_int)
             return false;
@@ -689,30 +689,30 @@ WOORT_NODISCARD bool _woort_DynBox_equal(woort_DynBox a, woort_DynBox b)
  * 调用方（woort_set_dup_boxed、woort_GCPin_set_dup_boxed_internal）在本函数返回之前
  * 没有地方安放副本，副本若在填充之前就已向 GC 注册，填充里的分配一旦让出 GC 作用域它就会被回收。
  */
-WOORT_NODISCARD woort_DynBox _woort_DynBox_make_dup_boxed(woort_DynBox v_m_s_to_dup)
+WOORT_NODISCARD woort_DynBox_t _woort_DynBox_make_dup_boxed(woort_DynBox_t v_m_s_to_dup)
 {
     woort_Value _unboxed;
-    woort_DynBox result;
+    woort_DynBox_t result;
     switch (_woort_DynBox_unbox_no_check_and_get_type(v_m_s_to_dup, &_unboxed))
     {
     case WOORT_BOX_VALUE_TYPE_VEC:
     {
-        woort_GCVec* const dst = _woort_GCVec_new_with_copy_for_vm(_unboxed.m_vec);
+        woort_GCVec_t* const dst = _woort_GCVec_new_with_copy_for_vm(_unboxed.m_vec);
 
-        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)dst);
+        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)dst);
         break;
     }
     case WOORT_BOX_VALUE_TYPE_MAP:
     {
-        woort_GCMap* const dst = _woort_GCMap_new_with_copy_for_vm(_unboxed.m_map);
+        woort_GCMap_t* const dst = _woort_GCMap_new_with_copy_for_vm(_unboxed.m_map);
 
-        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)dst);
+        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)dst);
         break;
     }
     case WOORT_BOX_VALUE_TYPE_STRUCT:
     {
-        const woort_GCStruct* const src = _unboxed.m_struct;
-        woort_GCStruct* const dst = _woort_GCStruct_new(src->m_size);
+        const woort_GCStruct_t* const src = _unboxed.m_struct;
+        woort_GCStruct_t* const dst = _woort_GCStruct_new(src->m_size);
 
         for (size_t i = 0; i < src->m_size; i++)
         {
@@ -720,7 +720,7 @@ WOORT_NODISCARD woort_DynBox _woort_DynBox_make_dup_boxed(woort_DynBox v_m_s_to_
                 &dst->m_datas[i], src->m_datas[i]);
         }
 
-        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit*)dst);
+        result.m_boxed = _woort_gcunit_to_boxed((woort_GCUnit_t*)dst);
         break;
     }
     default:
@@ -734,7 +734,7 @@ WOORT_NODISCARD woort_DynBox _woort_DynBox_make_dup_boxed(woort_DynBox v_m_s_to_
  * 类型特化的比较函数：避免装箱分配
  * ====================================================================== */
 
-WOORT_NODISCARD bool _woort_DynBox_equal_int(woort_DynBox boxed_key, woort_Int int_key)
+WOORT_NODISCARD bool _woort_DynBox_equal_int(woort_DynBox_t boxed_key, woort_Int int_key)
 {
     /* 检查内联 int62 */
     if (boxed_key.m_boxed & 0b0111)
@@ -745,7 +745,7 @@ WOORT_NODISCARD bool _woort_DynBox_equal_int(woort_DynBox boxed_key, woort_Int i
     }
 
     /* 检查 ex value */
-    woort_GCUnit* const gc_unit = _woort_boxed_to_gcunit(boxed_key.m_boxed);
+    woort_GCUnit_t* const gc_unit = _woort_boxed_to_gcunit(boxed_key.m_boxed);
 
     if (gc_unit != NULL
         && gc_unit->m_proxy == &WOORT_EX_BOX_PROXY
@@ -757,7 +757,7 @@ WOORT_NODISCARD bool _woort_DynBox_equal_int(woort_DynBox boxed_key, woort_Int i
     return false;
 }
 
-WOORT_NODISCARD bool _woort_DynBox_equal_real(woort_DynBox boxed_key, woort_Real real_key)
+WOORT_NODISCARD bool _woort_DynBox_equal_real(woort_DynBox_t boxed_key, woort_Real real_key)
 {
     /* 检查内联 float63 */
     if (boxed_key.m_boxed & 0b0111)
@@ -768,7 +768,7 @@ WOORT_NODISCARD bool _woort_DynBox_equal_real(woort_DynBox boxed_key, woort_Real
     }
 
     /* 检查 ex value */
-    woort_GCUnit* const gc_unit = _woort_boxed_to_gcunit(boxed_key.m_boxed);
+    woort_GCUnit_t* const gc_unit = _woort_boxed_to_gcunit(boxed_key.m_boxed);
 
     if (gc_unit != NULL
         && gc_unit->m_proxy == &WOORT_EX_BOX_PROXY
@@ -780,14 +780,14 @@ WOORT_NODISCARD bool _woort_DynBox_equal_real(woort_DynBox boxed_key, woort_Real
     return false;
 }
 
-WOORT_NODISCARD bool _woort_DynBox_equal_bool(woort_DynBox boxed_key, bool bool_key)
+WOORT_NODISCARD bool _woort_DynBox_equal_bool(woort_DynBox_t boxed_key, bool bool_key)
 {
     if (0 == (0b0111 & (boxed_key.m_boxed ^ WOORT_BOX_VALUE_TYPE_BOOL)))
         return _woort_unbox_bool(boxed_key.m_boxed) == bool_key;
     return false;
 }
 
-WOORT_NODISCARD bool _woort_DynBox_equal_gcunit(woort_DynBox boxed_key, /* OPTIONAL */ const woort_GCUnit* gcunit_key)
+WOORT_NODISCARD bool _woort_DynBox_equal_gcunit(woort_DynBox_t boxed_key, /* OPTIONAL */ const woort_GCUnit_t* gcunit_key)
 {
     if (boxed_key.m_boxed & 0b0111)
         return false;
@@ -795,16 +795,16 @@ WOORT_NODISCARD bool _woort_DynBox_equal_gcunit(woort_DynBox boxed_key, /* OPTIO
     return _woort_boxed_to_gcunit(boxed_key.m_boxed) == gcunit_key;
 }
 
-WOORT_NODISCARD bool _woort_DynBox_equal_string(woort_DynBox boxed_key, const char* str, size_t len)
+WOORT_NODISCARD bool _woort_DynBox_equal_string(woort_DynBox_t boxed_key, const char* str, size_t len)
 {
     if (boxed_key.m_boxed & 0b0111)
         return false;
 
-    woort_GCUnit* const gc_unit = _woort_boxed_to_gcunit(boxed_key.m_boxed);
+    woort_GCUnit_t* const gc_unit = _woort_boxed_to_gcunit(boxed_key.m_boxed);
     if (gc_unit == NULL || gc_unit->m_proxy != &WOORT_GCSTRING_UNIT_PROXY)
         return false;
 
-    const woort_GCString* const gc_str = (const woort_GCString*)gc_unit;
+    const woort_GCString_t* const gc_str = (const woort_GCString_t*)gc_unit;
     if (gc_str->m_length != len)
         return false;
 
@@ -812,12 +812,12 @@ WOORT_NODISCARD bool _woort_DynBox_equal_string(woort_DynBox boxed_key, const ch
 }
 
 WOORT_NODISCARD bool _woort_DynBox_debug_check_is_valid(
-    woort_DynBox may_not_a_valid_box)
+    woort_DynBox_t may_not_a_valid_box)
 {
     if (0 == (may_not_a_valid_box.m_boxed & 0b0111))
     {
         /* Check pointer is valid? */
-        woort_GCUnit* const p = _woort_boxed_to_gcunit(may_not_a_valid_box.m_boxed);
+        woort_GCUnit_t* const p = _woort_boxed_to_gcunit(may_not_a_valid_box.m_boxed);
         if (p != NULL)
         {
             if ((_woort_mem_validate_addr(p) != p
@@ -837,8 +837,8 @@ WOORT_NODISCARD bool _woort_DynBox_debug_check_is_valid(
                 TODO: Check ex value here is very ugly, consider move this function into the
                     _woort_serialize_dynbox_to_buf_for_debug?
                 */
-                if ((intptr_t)p % _Alignof(woort_BoxedExValue) != 0
-                    || _woort_mem_get_capacity_of_addr_head(p) < sizeof(woort_BoxedExValue))
+                if ((intptr_t)p % _Alignof(woort_BoxedExValue_t) != 0
+                    || _woort_mem_get_capacity_of_addr_head(p) < sizeof(woort_BoxedExValue_t))
                     return false;
             }
         }

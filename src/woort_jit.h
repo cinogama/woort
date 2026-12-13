@@ -23,7 +23,7 @@ typedef bool (*woort_JIT_Backend_PostDispatch)(
 typedef void (*woort_JIT_Backend_DropCode)(
     woort_JitFunction*);
 
-typedef struct woort_JIT_Backend
+typedef struct woort_JITBackend_t
 {
     /*
     序言：JIT 尝试编译一个函数时的起始接口，JIT 实现应当为这个函数创建上下文
@@ -55,14 +55,14 @@ typedef struct woort_JIT_Backend
     /*
     指令分发接口，对应具体的指令提交
     */
-    const woort_OpcodeDispatchers* m_dispatchers;
+    const woort_OpcodeDispatchers_t* m_dispatchers;
 
     /*
     JIT 函数释放接口，负责释放已经产生的 JIT 函数实例。
     */
     woort_JIT_Backend_DropCode m_drop_code;
 
-} woort_JIT_Backend;
+} woort_JITBackend_t;
 
 WOORT_NODISCARD bool _woort_JIT_bootup(bool enable);
 void _woort_JIT_shutdown(void);

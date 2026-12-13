@@ -16,34 +16,34 @@ Global singleton managing Chunk + GlobalPageCollection + thread registry.
 #include <stddef.h>
 #include <stdbool.h>
 
-struct woort_mem_ThreadContext;
-struct woort_mem_GC;
+struct woort_MemThreadContext_t;
+struct woort_MemGC_t;
 
-typedef struct woort_mem_GlobalContext
+typedef struct woort_MemGlobalContext_t
 {
-    woort_Spinlock  m_thread_entries_mx;
-    woort_HashMap   m_thread_entries;
+    woort_Spinlock_t  m_thread_entries_mx;
+    woort_HashMap_t   m_thread_entries;
 
-    woort_AtomicPtr m_all_page_list;
+    woort_AtomicPtr_t m_all_page_list;
 
-    woort_mem_Chunk                m_chunk;
-    woort_mem_GlobalPageCollection m_gpc;
+    woort_MemChunk_t                m_chunk;
+    woort_MemGlobalPageCollection_t m_gpc;
 
-} woort_mem_GlobalContext;
+} woort_MemGlobalContext_t;
 
-extern woort_mem_GlobalContext g_woort_mem_global_context;
+extern woort_MemGlobalContext_t g_woort_mem_global_context;
 
 void woort_mem_global_context_ensure_thread_entries_init(void);
-void _woort_mem_global_context_thread_entries_insert(const struct woort_mem_ThreadContext* ctx);
-void _woort_mem_global_context_thread_entries_remove(const struct woort_mem_ThreadContext* ctx);
+void _woort_mem_global_context_thread_entries_insert(const struct woort_MemThreadContext_t* ctx);
+void _woort_mem_global_context_thread_entries_remove(const struct woort_MemThreadContext_t* ctx);
 
 WOORT_NODISCARD bool _woort_mem_global_context_init(size_t reserved_chunk_size);
 void _woort_mem_global_context_deinit(void);
 
-void _woort_mem_global_context_add_new_page_into_chain(woort_mem_PageHead* page);
-void _woort_mem_global_context_add_page_back_to_into_chain(woort_mem_PageHead* page);
-WOORT_NODISCARD woort_mem_PageHead* _woort_mem_global_context_allocate_huge_page(size_t size);
+void _woort_mem_global_context_add_new_page_into_chain(woort_MemPageHead_t* page);
+void _woort_mem_global_context_add_page_back_to_into_chain(woort_MemPageHead_t* page);
+WOORT_NODISCARD woort_MemPageHead_t* _woort_mem_global_context_allocate_huge_page(size_t size);
 
 /* Called by GC constructor/destructor to update thread marking contexts. */
-void _woort_mem_global_context_assign_marking_contexts(struct woort_mem_GC* gc);
+void _woort_mem_global_context_assign_marking_contexts(struct woort_MemGC_t* gc);
 void _woort_mem_global_context_clear_marking_contexts(void);

@@ -9,27 +9,27 @@ WooRT 有两种「值」表示，对应两个层面：
 | 类型 | 大小 | 可见性 | 用途 |
 |------|------|--------|------|
 | `woort_Value` | 8 字节 | 仅 `src` 内部（公开为不透明 `char[8]`） | VM 栈槽的原始存储，无标签联合体 |
-| `woort_DynBox` | 8 字节 | 公开 API 容器元素的标准载荷 | 动态（装箱）值，自带 3 位类型标签 |
+| `woort_DynBox_t` | 8 字节 | 公开 API 容器元素的标准载荷 | 动态（装箱）值，自带 3 位类型标签 |
 
 ### woort_Value：无标签栈槽联合体
 
 ```c
 union woort_Value {
     woort_Value*            m_pvalue;       /* 指向另一个 woort_Value 的 GC 指针（pvalue 语义）*/
-    woort_GCUnit*           m_gcinstance;   /* 任意 GC 对象 */
+    woort_GCUnit_t*           m_gcinstance;   /* 任意 GC 对象 */
     woort_Int               m_integer;      /* 64 位整数 */
     woort_Real              m_real;         /* double */
-    const woort_GCString*   m_string;
-    woort_GCVec*            m_vec;
-    woort_GCMap*            m_map;
-    woort_GCStruct*         m_struct;
-    const woort_GCClosure*  m_closure;
-    const woort_GCHandle*   m_gchandle;
+    const woort_GCString_t*   m_string;
+    woort_GCVec_t*            m_vec;
+    woort_GCMap_t*            m_map;
+    woort_GCStruct_t*         m_struct;
+    const woort_GCClosure_t*  m_closure;
+    const woort_GCHandle_t*   m_gchandle;
     const woort_Bytecode*   m_script_function;
     woort_NativeFunction    m_native_function;
     woort_JitFunction       m_jit_function;
-    woort_DynBox            m_dynamic;
-    woort_RetBP             m_ret_bp;       /* 调用帧：方式 + 偏移 */
+    woort_DynBox_t            m_dynamic;
+    woort_RetBP_t             m_ret_bp;       /* 调用帧：方式 + 偏移 */
     const void*             m_ret_addr;
 };
 ```
@@ -38,13 +38,13 @@ union woort_Value {
 
 > **`m_pvalue` 字段**：是一个 GC 管理的 `woort_Value*` 指针，用于支持「pvalue 指针」语义（间接寻址另一个值槽）。由 `MKPVALUE` 创建、`LOADPVALUE`/`STOREPVALUE` 读写（见 [opcodes.md §2.2 / §15.4](./opcodes.md)）。
 
-### woort_DynBox：带标签的装箱值
+### woort_DynBox_t：带标签的装箱值
 
-容器（vec/map）的元素、动态类型的值统一用 `woort_DynBox` 表示。它是一个 `uint64_t`，**低 3 位是类型标签**，从而能无分配地内联存储标量：
+容器（vec/map）的元素、动态类型的值统一用 `woort_DynBox_t` 表示。它是一个 `uint64_t`，**低 3 位是类型标签**，从而能无分配地内联存储标量：
 
 ```c
-typedef uint64_t woort_BoxedValue;
-typedef union woort_DynBox { woort_BoxedValue m_boxed; } woort_DynBox;
+typedef uint64_t woort_BoxedValue_t;
+typedef union woort_DynBox_t { woort_BoxedValue_t m_boxed; } woort_DynBox_t;
 ```
 
 ```
@@ -80,15 +80,15 @@ typedef enum woort_BoxValueType {
 
 | 标量 | 内联条件 | 编码方式 | 溢出处理 |
 |------|----------|----------|----------|
-| **Float63** | 所有「两个最高指数位不同」的有限 double | 丢弃 bit62、左移 1 位、设 tag `001` | 溢出到 `woort_BoxedExValue` |
-| **Int62** | `[-2^61, 2^61-1]` | `(val << 2) \| 0b010` | 溢出到 `woort_BoxedExValue` |
+| **Float63** | 所有「两个最高指数位不同」的有限 double | 丢弃 bit62、左移 1 位、设 tag `001` | 溢出到 `woort_BoxedExValue_t` |
+| **Int62** | `[-2^61, 2^61-1]` | `(val << 2) \| 0b010` | 溢出到 `woort_BoxedExValue_t` |
 | **Bool** | 总是内联 | `(val << 3) \| 0b100` | — |
 
-`woort_BoxedExValue` 是装不下的整数/实数的「溢出盒子」，它本身是一个 GC 对象（proxy 为 `WOORT_EX_BOX_PROXY`，无 mark/无析构），其装箱形式就是它的指针（tag `000`）。区分一个 tag=000 的值到底是字符串、向量还是扩展盒子，需要查它的 `m_proxy`。
+`woort_BoxedExValue_t` 是装不下的整数/实数的「溢出盒子」，它本身是一个 GC 对象（proxy 为 `WOORT_EX_BOX_PROXY`，无 mark/无析构），其装箱形式就是它的指针（tag `000`）。区分一个 tag=000 的值到底是字符串、向量还是扩展盒子，需要查它的 `m_proxy`。
 
 ### 装箱/拆箱：公开 API（栈槽形式）
 
-公开 API 通过**栈槽**间接构造/读取装箱值，开发者通常**不直接**操作 `woort_DynBox`：
+公开 API 通过**栈槽**间接构造/读取装箱值，开发者通常**不直接**操作 `woort_DynBox_t`：
 
 ```c
 /* 写栈槽（构造装箱值，优先内联，溢出时分配 ExValue） */
@@ -112,47 +112,47 @@ woort_BoxValueType woort_unbox(woort_StackValue dst, woort_StackValue src);  /* 
 
 ```c
 /* 构造（优先内联，溢出时分配 ExValue） */
-woort_DynBox _woort_DynBox_box_int(woort_Int val);
-woort_DynBox _woort_DynBox_box_real(woort_Real val);
-woort_DynBox _woort_DynBox_box_bool(bool val);
-woort_DynBox _woort_DynBox_box(woort_Value val, woort_BoxValueType type);
+woort_DynBox_t _woort_DynBox_box_int(woort_Int val);
+woort_DynBox_t _woort_DynBox_box_real(woort_Real val);
+woort_DynBox_t _woort_DynBox_box_bool(bool val);
+woort_DynBox_t _woort_DynBox_box(woort_Value val, woort_BoxValueType type);
 
 /* 带写屏障的装箱（写入 GC 可观测位置时用，见 gc.md） */
-void _woort_DynBox_box_int_with_barrier(woort_DynBox* dst, woort_Int val);
-void _woort_DynBox_box_real_with_barrier(woort_DynBox* dst, woort_Real val);
-void _woort_DynBox_box_bool_with_barrier(woort_DynBox* dst, bool val);
-void _woort_DynBox_box_with_barrier(woort_DynBox* dst, woort_Value val, woort_BoxValueType type);
+void _woort_DynBox_box_int_with_barrier(woort_DynBox_t* dst, woort_Int val);
+void _woort_DynBox_box_real_with_barrier(woort_DynBox_t* dst, woort_Real val);
+void _woort_DynBox_box_bool_with_barrier(woort_DynBox_t* dst, bool val);
+void _woort_DynBox_box_with_barrier(woort_DynBox_t* dst, woort_Value val, woort_BoxValueType type);
 
 /* 检查/拆箱 */
-bool              _woort_DynBox_check(woort_DynBox val, woort_BoxValueType type);
-bool              _woort_DynBox_unbox(woort_DynBox val, woort_BoxValueType type, woort_Value* out_val);
-void              _woort_DynBox_unbox_no_check(woort_DynBox val, woort_Value* out_val);
-woort_BoxValueType _woort_DynBox_unbox_no_check_and_get_type(woort_DynBox val, woort_Value* out_val);
+bool              _woort_DynBox_check(woort_DynBox_t val, woort_BoxValueType type);
+bool              _woort_DynBox_unbox(woort_DynBox_t val, woort_BoxValueType type, woort_Value* out_val);
+void              _woort_DynBox_unbox_no_check(woort_DynBox_t val, woort_Value* out_val);
+woort_BoxValueType _woort_DynBox_unbox_no_check_and_get_type(woort_DynBox_t val, woort_Value* out_val);
 
 /* 哈希/相等（用于 map 键） */
-size_t _woort_DynBox_hash(woort_DynBox val);
-bool   _woort_DynBox_equal(woort_DynBox a, woort_DynBox b);
+size_t _woort_DynBox_hash(woort_DynBox_t val);
+bool   _woort_DynBox_equal(woort_DynBox_t a, woort_DynBox_t b);
 ```
 
 ---
 
 ## 内置容器类型
 
-所有内置容器都是 GC 对象（继承 `woort_GCUnit`，详见 [gc.md](./gc.md)）。公开 API 以 `woort_StackValue` 为中心——容器存放在某个栈槽，函数通过槽索引操作它。
+所有内置容器都是 GC 对象（继承 `woort_GCUnit_t`，详见 [gc.md](./gc.md)）。公开 API 以 `woort_StackValue` 为中心——容器存放在某个栈槽，函数通过槽索引操作它。
 
 ### GC 对象种类一览
 
 | 类型 | 内部结构 | 元素载荷 | 用途 |
 |------|----------|----------|------|
-| `woort_GCString` | `m_length` + 柔性 `m_content[]` | UTF-8 字节 | 字符串 |
-| `woort_GCVec` | `m_space`, `m_length`, `m_datas[]` | `woort_DynBox` | 动态数组 |
-| `woort_GCMap` | 开放寻址哈希 + 侵入式链表桶 | `woort_DynBox` 键/值 | 映射（字典） |
-| `woort_GCStruct` | `m_size` + 柔性 `m_datas[]` | `woort_Value`（无标签） | 结构体（异构元组） |
-| `woort_GCClosure` | 函数指针 + `m_datas[]` 捕获 | `woort_Value` | 闭包 |
-| `woort_GCHandle` | 用户指针 + mark/destruct 回调 | 外部资源 | 外部资源句柄 |
-| `woort_BoxedExValue` | `m_is_int` + `m_real`/`m_int` | 标量 | 装箱溢出盒 |
+| `woort_GCString_t` | `m_length` + 柔性 `m_content[]` | UTF-8 字节 | 字符串 |
+| `woort_GCVec_t` | `m_space`, `m_length`, `m_datas[]` | `woort_DynBox_t` | 动态数组 |
+| `woort_GCMap_t` | 开放寻址哈希 + 侵入式链表桶 | `woort_DynBox_t` 键/值 | 映射（字典） |
+| `woort_GCStruct_t` | `m_size` + 柔性 `m_datas[]` | `woort_Value`（无标签） | 结构体（异构元组） |
+| `woort_GCClosure_t` | 函数指针 + `m_datas[]` 捕获 | `woort_Value` | 闭包 |
+| `woort_GCHandle_t` | 用户指针 + mark/destruct 回调 | 外部资源 | 外部资源句柄 |
+| `woort_BoxedExValue_t` | `m_is_int` + `m_real`/`m_int` | 标量 | 装箱溢出盒 |
 
-注意 **`GCVec`/`GCMap` 的元素是 `woort_DynBox`（带标签），而 `GCStruct`/`GCClosure` 的槽是 `woort_Value`（无标签）**。这反映了语义：向量/映射是同质的动态集合，结构体/闭包是异构的、编译期已知布局的复合值。
+注意 **`GCVec`/`GCMap` 的元素是 `woort_DynBox_t`（带标签），而 `GCStruct`/`GCClosure` 的槽是 `woort_Value`（无标签）**。这反映了语义：向量/映射是同质的动态集合，结构体/闭包是异构的、编译期已知布局的复合值。
 
 ### 字符串
 
@@ -169,16 +169,16 @@ woort_set_buffer(dst, buf, len);                 /* 任意字节缓冲 */
 内部构造（`src/woort_gc_string.h`）：
 
 ```c
-typedef struct woort_GCString {
-    woort_GCUnit m_gc_unit;
+typedef struct woort_GCString_t {
+    woort_GCUnit_t m_gc_unit;
     size_t m_length;
     char m_content[];   /* 柔性数组，UTF-8，不含 NUL；读取时按 m_length */
-} woort_GCString;
+} woort_GCString_t;
 ```
 
 ### 向量（Vector）
 
-向量是 `woort_DynBox` 元素的动态数组。API（`include/woort.h` 的 `Vector` 节）：
+向量是 `woort_DynBox_t` 元素的动态数组。API（`include/woort.h` 的 `Vector` 节）：
 
 ```c
 woort_set_vec(dst);                              /* 空向量 */
@@ -201,7 +201,7 @@ void        woort_vec_swap(a, b);
 
 ### 映射（Map）
 
-映射是 `woort_DynBox` 键 → `woort_DynBox` 值的哈希表。提供「按键具体类型」的特化访问，避免频繁装箱：
+映射是 `woort_DynBox_t` 键 → `woort_DynBox_t` 值的哈希表。提供「按键具体类型」的特化访问，避免频繁装箱：
 
 ```c
 woort_set_map(dst);                              /* 空映射 */

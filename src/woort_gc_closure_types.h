@@ -8,9 +8,9 @@ woort_gc_closure_types.h
 
 #include <stddef.h>
 
-struct woort_GCClosure
+struct woort_GCClosure_t
 {
-    woort_GCUnit    m_gc_unit;
+    woort_GCUnit_t    m_gc_unit;
     /* =========================== */
 
     /* Might be NULL if native. */

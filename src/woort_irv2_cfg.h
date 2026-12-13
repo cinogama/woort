@@ -5,7 +5,7 @@
  *
  * IRv2 的 IR 基础层：分析。一个函数的 CFG 分析（可达块、逆后序、支配树）与模块的调用图。
  *
- * 一个函数的分析放在 _woort_IRv2Cfg 里：缓冲区按需增长、换函数时复用，结果按需计算——
+ * 一个函数的分析放在 woort_IRv2Cfg_t 里：缓冲区按需增长、换函数时复用，结果按需计算——
  * 改了 IR 就 _woort_IRv2_cfg_invalidate，要用时 _woort_IRv2_cfg_ensure。模块层的插槽用它；
  * 下降核心的上下文里也有一份（woort_irv2_lower.h），下降一个函数期间有效。
  */
@@ -42,7 +42,7 @@ WOORT_NODISCARD uint32_t _woort_IRv2_reach(
     const woort_IRv2Block** scratch);
 
 /* 一个函数的 CFG 分析：缓冲区按需增长，换一个函数时复用 */
-typedef struct _woort_IRv2Cfg
+typedef struct woort_IRv2Cfg_t
 {
     /* OPTIONAL */ const woort_IRv2Function* m_f;   /* 还没有指向函数时为 NULL */
     uint32_t m_capacity;         /* 下面几个数组的元素个数 */
@@ -56,32 +56,32 @@ typedef struct _woort_IRv2Cfg
     uint32_t m_reachable_count;  /* 可达块数 */
     uint32_t m_valid;            /* _WOORT_IRV2_ANALYSIS_*：哪些分析还有效 */
 
-} _woort_IRv2Cfg;
+} woort_IRv2Cfg_t;
 
-void _woort_IRv2_cfg_init(_woort_IRv2Cfg* cfg);
-void _woort_IRv2_cfg_deinit(_woort_IRv2Cfg* cfg);
+void _woort_IRv2_cfg_init(woort_IRv2Cfg_t* cfg);
+void _woort_IRv2_cfg_deinit(woort_IRv2Cfg_t* cfg);
 
 /*
  * 指向另一个函数（块的下标必须有效），已有的分析全部失效；
  * 缓冲区放不下更大的函数时重新分配。返回 false 表示 OOM（此后的 ensure 都会失败）。
  */
 WOORT_NODISCARD bool _woort_IRv2_cfg_reset(
-    _woort_IRv2Cfg* cfg,
+    woort_IRv2Cfg_t* cfg,
     const woort_IRv2Function* f);
 
 /* 改了 IR：这些分析（连同依赖它们的后面的那些）不再有效 */
 void _woort_IRv2_cfg_invalidate(
-    _woort_IRv2Cfg* cfg,
+    woort_IRv2Cfg_t* cfg,
     uint32_t analyses);
 
 /* 把缺的分析补上（必须已经用 _woort_IRv2_cfg_reset 指向一个函数）。返回 false 表示 OOM */
 WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
-    _woort_IRv2Cfg* cfg,
+    woort_IRv2Cfg_t* cfg,
     uint32_t analyses);
 
 /* 块 a 是否支配块 b（两者都可达）；支配树必须有效 */
 WOORT_NODISCARD bool _woort_IRv2_cfg_dominates(
-    const _woort_IRv2Cfg* cfg,
+    const woort_IRv2Cfg_t* cfg,
     uint32_t a,
     uint32_t b);
 
@@ -90,10 +90,10 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_dominates(
  * 每个操作数都被它的定义支配。三种分析必须有效。Release 构建不校验（误用的结果未定义），恒为 true。
  */
 WOORT_NODISCARD bool _woort_IRv2_verify(
-    const _woort_IRv2Cfg* cfg);
+    const woort_IRv2Cfg_t* cfg);
 
 /* 模块的调用图 */
-typedef struct _woort_IRv2CallGraph
+typedef struct woort_IRv2CallGraph_t
 {
     uint32_t m_count;                          /* 函数个数 */
 
@@ -104,15 +104,15 @@ typedef struct _woort_IRv2CallGraph
 
     /* OPTIONAL */ uint32_t* m_order;          /* 函数的处理顺序：按分量的逆拓扑序，同一分量里按函数下标 */
 
-} _woort_IRv2CallGraph;
+} woort_IRv2CallGraph_t;
 
 /*
  * 建调用图：每个函数可达块里的直接调用。*g 先清零。
  * 调用方的块下标由此有效。返回 false 表示 OOM。
  */
 WOORT_NODISCARD bool _woort_IRv2_callgraph(
-    _woort_IRv2CallGraph* g,
+    woort_IRv2CallGraph_t* g,
     const woort_IRv2Compiler* c);
 
 void _woort_IRv2_callgraph_deinit(
-    _woort_IRv2CallGraph* g);
+    woort_IRv2CallGraph_t* g);

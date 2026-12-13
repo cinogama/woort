@@ -31,15 +31,15 @@
 #include <string.h>
 #include <stdbool.h>
 
-_Static_assert(WOORT_OPCODE_COUNT <= 64, "");
+_Static_assert(WOORT_OPCODE_COUNT <= 64, "the check-request bitmap holds one bit per opcode");
 
-WOORT_THREAD_LOCAL woort_VMRuntime* WOORT_t_this_thread_vm;
+WOORT_THREAD_LOCAL woort_VMRuntime* t_woort_this_thread_vm;
 
 static const size_t WOORT_VM_DEFAULT_STACK_BEGIN_SIZE = 32;
 static const size_t WOORT_VM_MAX_STACK_SIZE = 1024 * 1024 * 1024 / 8;
 
 static const uint8_t WOORT_VM_SHRINK_EDGE_FLOOR = 2;
-static const uint8_t WOORT_VM_SHRINK_EDGE_CEIL = 8;
+static const uint8_t WOORT_VM_SHRINK_EDGE_CEILING = 8;
 static const uint8_t WOORT_VM_SHRINK_EDGE_AFTER_GROW = 16;
 static const uint8_t WOORT_VM_SHRINK_GROWTH_FACTOR = 4;
 
@@ -56,8 +56,8 @@ WOORT_NODISCARD static uint8_t _shrink_edge_for_capacity(size_t capacity)
     }
     if (edge < WOORT_VM_SHRINK_EDGE_FLOOR)
         edge = WOORT_VM_SHRINK_EDGE_FLOOR;
-    if (edge > WOORT_VM_SHRINK_EDGE_CEIL)
-        edge = WOORT_VM_SHRINK_EDGE_CEIL;
+    if (edge > WOORT_VM_SHRINK_EDGE_CEILING)
+        edge = WOORT_VM_SHRINK_EDGE_CEILING;
     return edge;
 }
 
@@ -681,7 +681,7 @@ _label_continue_execution:
         /* CASTSTO */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CASTX, 0):
         {
-            const woort_GCString* str_val = rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string;
+            const woort_GCString_t* str_val = rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string;
 
             switch (WOORT_BYTECODE(A8, c))
             {
@@ -786,7 +786,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CASTX, 2):
         {
             const woort_BoxValueType target_type = (woort_BoxValueType)WOORT_BYTECODE(A8, c);
-            const woort_DynBox src = rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic;
+            const woort_DynBox_t src = rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic;
 
             woort_Value unboxed;
             const woort_BoxValueType src_type =
@@ -816,7 +816,7 @@ _label_continue_execution:
                 case WOORT_BOX_VALUE_TYPE_STRING:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_real =
                         _woort_GCString_to_real(
-                            (const woort_GCString*)unboxed.m_gcinstance);
+                            (const woort_GCString_t*)unboxed.m_gcinstance);
                     break;
                 default:
                     WOORT_VM_THROW(bad_cast);
@@ -838,7 +838,7 @@ _label_continue_execution:
                 case WOORT_BOX_VALUE_TYPE_STRING:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
                         _woort_GCString_to_integer(
-                            (const woort_GCString*)unboxed.m_gcinstance);
+                            (const woort_GCString_t*)unboxed.m_gcinstance);
                     break;
                 default:
                     WOORT_VM_THROW(bad_cast);
@@ -860,7 +860,7 @@ _label_continue_execution:
                 case WOORT_BOX_VALUE_TYPE_STRING:
                     rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
                         0 == strcmp("true",
-                            ((const woort_GCString*)unboxed.m_gcinstance)->m_content);
+                            ((const woort_GCString_t*)unboxed.m_gcinstance)->m_content);
                     break;
                 default:
                     WOORT_VM_THROW(bad_cast);
@@ -1046,7 +1046,7 @@ _label_continue_execution:
         /* CALLC */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CALL, 1):
         {
-            const woort_GCClosure* target;
+            const woort_GCClosure_t* target;
             if (1)
                 target = rt_env_data[WOORT_BYTECODE(ABC24, c)].m_closure;
             else
@@ -1469,7 +1469,7 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCVec* const gcvec = _woort_GCVec_new_sized_for_vm(size);
+            woort_GCVec_t* const gcvec = _woort_GCVec_new_sized_for_vm(size);
 
             for (size_t i = 1; i <= size; ++i)
                 _woort_GC_init_write_barrier_dynbox(
@@ -1485,12 +1485,12 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCMap* const gcmap = _woort_GCMap_new_reserved_for_vm(size);
+            woort_GCMap_t* const gcmap = _woort_GCMap_new_reserved_for_vm(size);
 
             for (size_t i = 0; i < size; ++i)
             {
-                woort_DynBox val = rt_sp[1 + i * 2].m_dynamic;
-                woort_DynBox key = rt_sp[2 + i * 2].m_dynamic;
+                woort_DynBox_t val = rt_sp[1 + i * 2].m_dynamic;
+                woort_DynBox_t key = rt_sp[2 + i * 2].m_dynamic;
                 _woort_GCMap_set_or_insert(gcmap, key, val);
             }
 
@@ -1505,7 +1505,7 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCStruct* const gcstruct = _woort_GCStruct_new(size);
+            woort_GCStruct_t* const gcstruct = _woort_GCStruct_new(size);
 
             for (size_t i = 1; i <= size; ++i)
                 _woort_GC_init_write_barrier_value(
@@ -1522,7 +1522,7 @@ _label_continue_execution:
             const woort_Int idx = (woort_Int)WOORT_BYTECODE(A8, c);
             const woort_Value src = rt_sb[(int8_t)WOORT_BYTECODE(B8, c)];
 
-            woort_GCStruct* const gcstruct = _woort_GCStruct_new(2);
+            woort_GCStruct_t* const gcstruct = _woort_GCStruct_new(2);
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_struct = gcstruct;
 
             gcstruct->m_datas[0].m_integer = idx;
@@ -1536,7 +1536,7 @@ _label_continue_execution:
         {
             const size_t size = rt_ip[1];
 
-            woort_GCVec* const gcvec = _woort_GCVec_new_sized_for_vm(size);
+            woort_GCVec_t* const gcvec = _woort_GCVec_new_sized_for_vm(size);
 
             for (size_t i = 1; i <= size; ++i)
                 _woort_GC_init_write_barrier_dynbox(
@@ -1553,12 +1553,12 @@ _label_continue_execution:
         {
             const size_t size = rt_ip[1];
 
-            woort_GCMap* const gcmap = _woort_GCMap_new_reserved_for_vm(size);
+            woort_GCMap_t* const gcmap = _woort_GCMap_new_reserved_for_vm(size);
 
             for (size_t i = 0; i < size; ++i)
             {
-                woort_DynBox val = rt_sp[1 + i * 2].m_dynamic;
-                woort_DynBox key = rt_sp[2 + i * 2].m_dynamic;
+                woort_DynBox_t val = rt_sp[1 + i * 2].m_dynamic;
+                woort_DynBox_t key = rt_sp[2 + i * 2].m_dynamic;
                 _woort_GCMap_set_or_insert(gcmap, key, val);
             }
 
@@ -1573,7 +1573,7 @@ _label_continue_execution:
         {
             const size_t size = rt_ip[1];
 
-            woort_GCStruct* const gcstruct = _woort_GCStruct_new(size);
+            woort_GCStruct_t* const gcstruct = _woort_GCStruct_new(size);
 
             for (size_t i = 1; i <= size; ++i)
                 _woort_GC_init_write_barrier_value(
@@ -1591,7 +1591,7 @@ _label_continue_execution:
             const woort_Int idx = (woort_Int)rt_ip[1];
             const woort_Value src = rt_sb[(int8_t)WOORT_BYTECODE(A8, c)];
 
-            woort_GCStruct* const gcstruct = _woort_GCStruct_new(2);
+            woort_GCStruct_t* const gcstruct = _woort_GCStruct_new(2);
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_struct = gcstruct;
 
             gcstruct->m_datas[0].m_integer = idx;
@@ -1607,7 +1607,7 @@ _label_continue_execution:
             const size_t size = WOORT_BYTECODE(MA10, c);
             const uint32_t const_idx = rt_ip[1];
 
-            woort_GCClosure* const gcclosure =
+            woort_GCClosure_t* const gcclosure =
                 _woort_GCClosure_new(rt_env_data[const_idx].m_closure, size);
 
             memcpy(gcclosure->m_datas, rt_sp + 1, sizeof(woort_Value) * size);
@@ -1628,7 +1628,7 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCVec* const gcvec = _woort_GCVec_new_sized_for_vm(size);
+            woort_GCVec_t* const gcvec = _woort_GCVec_new_sized_for_vm(size);
 
             for (size_t i = 1; i <= size; ++i)
                 _woort_GC_init_write_barrier_dynbox(
@@ -1643,12 +1643,12 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCMap* const gcmap = _woort_GCMap_new_reserved_for_vm(size);
+            woort_GCMap_t* const gcmap = _woort_GCMap_new_reserved_for_vm(size);
 
             for (size_t i = 0; i < size; ++i)
             {
-                woort_DynBox val = rt_sp[1 + i * 2].m_dynamic;
-                woort_DynBox key = rt_sp[2 + i * 2].m_dynamic;
+                woort_DynBox_t val = rt_sp[1 + i * 2].m_dynamic;
+                woort_DynBox_t key = rt_sp[2 + i * 2].m_dynamic;
                 _woort_GCMap_set_or_insert(gcmap, key, val);
             }
 
@@ -1661,7 +1661,7 @@ _label_continue_execution:
         {
             const size_t size = WOORT_BYTECODE(A8, c);
 
-            woort_GCStruct* const gcstruct = _woort_GCStruct_new(size);
+            woort_GCStruct_t* const gcstruct = _woort_GCStruct_new(size);
 
             for (size_t i = 1; i <= size; ++i)
                 _woort_GC_init_write_barrier_value(
@@ -1677,7 +1677,7 @@ _label_continue_execution:
             const size_t size = WOORT_BYTECODE(A8, c);
             const uint32_t const_idx = rt_ip[1];
 
-            woort_GCClosure* const gcclosure =
+            woort_GCClosure_t* const gcclosure =
                 _woort_GCClosure_new(rt_env_data[const_idx].m_closure, size);
 
             memcpy(gcclosure->m_datas, rt_sp + 1, sizeof(woort_Value) * size);
@@ -1968,9 +1968,9 @@ _label_continue_execution:
         /* EQS */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPSREN, 1):
         {
-            const woort_GCString* const a =
+            const woort_GCString_t* const a =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string;
-            const woort_GCString* const b =
+            const woort_GCString_t* const b =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string;
 
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
@@ -1981,9 +1981,9 @@ _label_continue_execution:
         /* NES */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPSREN, 2):
         {
-            const woort_GCString* const a =
+            const woort_GCString_t* const a =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string;
-            const woort_GCString* const b =
+            const woort_GCString_t* const b =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_string;
 
             rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_integer =
@@ -2141,7 +2141,7 @@ _label_continue_execution:
         /* LDIDVEC */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDID, 0):
         {
-            woort_GCVec* const gcvec =
+            woort_GCVec_t* const gcvec =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_vec;
 
             const size_t index =
@@ -2159,7 +2159,7 @@ _label_continue_execution:
         /* LDIDVECX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDID, 1):
         {
-            woort_GCVec* const gcvec =
+            woort_GCVec_t* const gcvec =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_vec;
 
             const size_t index =
@@ -2180,7 +2180,7 @@ _label_continue_execution:
             const size_t index =
                 (size_t)WOORT_BYTECODE(A8, c);
 
-            woort_GCStruct* const gcstruct =
+            woort_GCStruct_t* const gcstruct =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_struct;
 
             assert(index < gcstruct->m_size);
@@ -2193,7 +2193,7 @@ _label_continue_execution:
         /* LDIDSTRING */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDID, 3):
         {
-            const woort_GCString* const gcstr =
+            const woort_GCString_t* const gcstr =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string;
 
             const size_t char_index =
@@ -2211,13 +2211,13 @@ _label_continue_execution:
         /* LDIDDICTI */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDDICT, 0):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Int index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
             if (val != NULL)
             {
                 _woort_DynBox_unbox_no_check(
@@ -2229,13 +2229,13 @@ _label_continue_execution:
         /* LDIDDICTR */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDDICT, 1):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Real index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
             if (val != NULL)
             {
                 _woort_DynBox_unbox_no_check(
@@ -2247,13 +2247,13 @@ _label_continue_execution:
         /* LDIDDICTB */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDDICT, 2):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const bool index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
             if (val != NULL)
             {
                 _woort_DynBox_unbox_no_check(
@@ -2266,15 +2266,15 @@ _label_continue_execution:
         /* LDIDDICTX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDDICT, 3):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             /* NOTE: LDIDDICTX 用于索引类型为 dynamic 或者 gcunit 的情况 */
 
-            const woort_DynBox index =
+            const woort_DynBox_t index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic;
 
-            woort_DynBox val;
+            woort_DynBox_t val;
             if (_woort_GCMap_get(gcmap, index, &val))
             {
                 _woort_DynBox_unbox_no_check(
@@ -2287,13 +2287,13 @@ _label_continue_execution:
         /* LDIDDICTIX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDDICTX, 0):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Int index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = *val;
@@ -2305,13 +2305,13 @@ _label_continue_execution:
         /* LDIDDICTRX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDDICTX, 1):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Real index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = *val;
@@ -2322,13 +2322,13 @@ _label_continue_execution:
         /* LDIDDICTBX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDDICTX, 2):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const bool index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[(int8_t)WOORT_BYTECODE(C8, c)].m_dynamic = *val;
@@ -2339,12 +2339,12 @@ _label_continue_execution:
         /* LDIDDICTXX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDDICTX, 3):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             /* NOTE: LDIDDICTXX 用于索引类型为 dynamic 或者 gcunit 的情况 */
 
-            const woort_DynBox index =
+            const woort_DynBox_t index =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic;
 
             if (_woort_GCMap_get(
@@ -2365,7 +2365,7 @@ _label_continue_execution:
             const int16_t vec_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCVec* const gcvec = rt_sb[vec_reg].m_vec;
+            woort_GCVec_t* const gcvec = rt_sb[vec_reg].m_vec;
 
             if (index < gcvec->m_length)
             {
@@ -2387,7 +2387,7 @@ _label_continue_execution:
             const int16_t vec_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCVec* const gcvec = rt_sb[vec_reg].m_vec;
+            woort_GCVec_t* const gcvec = rt_sb[vec_reg].m_vec;
 
             if (index < gcvec->m_length)
             {
@@ -2406,7 +2406,7 @@ _label_continue_execution:
             const int16_t struct_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCStruct* const gcstruct = rt_sb[struct_reg].m_struct;
+            woort_GCStruct_t* const gcstruct = rt_sb[struct_reg].m_struct;
 
             assert(index < gcstruct->m_size);
 
@@ -2424,7 +2424,7 @@ _label_continue_execution:
             const int16_t str_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            const woort_GCString* const gcstr = rt_sb[str_reg].m_string;
+            const woort_GCString_t* const gcstr = rt_sb[str_reg].m_string;
 
             char32_t ch;
             if (woort_u8stridx(
@@ -2446,9 +2446,9 @@ _label_continue_execution:
             const int16_t map_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
+            woort_GCMap_t* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
             if (val != NULL)
             {
                 _woort_DynBox_unbox_no_check(*val, &rt_sb[result_reg]);
@@ -2468,9 +2468,9 @@ _label_continue_execution:
             const int16_t map_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
+            woort_GCMap_t* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
             if (val != NULL)
             {
                 _woort_DynBox_unbox_no_check(*val, &rt_sb[result_reg]);
@@ -2490,9 +2490,9 @@ _label_continue_execution:
             const int16_t map_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
+            woort_GCMap_t* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
             if (val != NULL)
             {
                 _woort_DynBox_unbox_no_check(*val, &rt_sb[result_reg]);
@@ -2505,15 +2505,15 @@ _label_continue_execution:
         /* LDIDDICTXEXT */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDDICTEX, 3):
         {
-            const woort_DynBox index =
+            const woort_DynBox_t index =
                 rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_dynamic;
 
             const int16_t map_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
+            woort_GCMap_t* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox val;
+            woort_DynBox_t val;
             if (_woort_GCMap_get(gcmap, index, &val))
             {
                 _woort_DynBox_unbox_no_check(val, &rt_sb[result_reg]);
@@ -2532,9 +2532,9 @@ _label_continue_execution:
             const int16_t map_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
+            woort_GCMap_t* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_int(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[result_reg].m_dynamic = *val;
@@ -2553,9 +2553,9 @@ _label_continue_execution:
             const int16_t map_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
+            woort_GCMap_t* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_real(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[result_reg].m_dynamic = *val;
@@ -2574,9 +2574,9 @@ _label_continue_execution:
             const int16_t map_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
+            woort_GCMap_t* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
+            woort_DynBox_t* const val = _woort_GCMap_get_bucket_val_by_bool(gcmap, index);
             if (val != NULL)
             {
                 rt_sb[result_reg].m_dynamic = *val;
@@ -2590,13 +2590,13 @@ _label_continue_execution:
         /* LDIDDICTXXEXT */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDDICTEXX, 3):
         {
-            const woort_DynBox index =
+            const woort_DynBox_t index =
                 rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_dynamic;
 
             const int16_t map_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
+            woort_GCMap_t* const gcmap = rt_sb[map_reg].m_map;
 
             if (_woort_GCMap_get(gcmap, index, &rt_sb[result_reg].m_dynamic))
             {
@@ -2609,7 +2609,7 @@ _label_continue_execution:
         /* STIDVECI */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDVEC, 0):
         {
-            woort_GCVec* const gcvec =
+            woort_GCVec_t* const gcvec =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_vec;
 
             const size_t index =
@@ -2628,7 +2628,7 @@ _label_continue_execution:
         /* STIDVECR */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDVEC, 1):
         {
-            woort_GCVec* const gcvec =
+            woort_GCVec_t* const gcvec =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_vec;
 
             const size_t index =
@@ -2647,7 +2647,7 @@ _label_continue_execution:
         /* STIDVECB */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDVEC, 2):
         {
-            woort_GCVec* const gcvec =
+            woort_GCVec_t* const gcvec =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_vec;
 
             const size_t index =
@@ -2666,7 +2666,7 @@ _label_continue_execution:
         /* STIDVECX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDVEC, 3):
         {
-            woort_GCVec* const gcvec =
+            woort_GCVec_t* const gcvec =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_vec;
 
             const size_t index =
@@ -2686,13 +2686,13 @@ _label_continue_execution:
         /* STIDDICTII */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTI, 0):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Int key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_int(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2708,13 +2708,13 @@ _label_continue_execution:
         /* STIDDICTIR */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTI, 1):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Int key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_int(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2730,13 +2730,13 @@ _label_continue_execution:
         /* STIDDICTIB */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTI, 2):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Int key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_int(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2752,13 +2752,13 @@ _label_continue_execution:
         /* STIDDICTIX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTI, 3):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Int key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_int(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2775,13 +2775,13 @@ _label_continue_execution:
         /* STIDDICTRI */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTR, 0):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Real key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_real(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2797,13 +2797,13 @@ _label_continue_execution:
         /* STIDDICTRR */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTR, 1):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Real key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_real(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2819,13 +2819,13 @@ _label_continue_execution:
         /* STIDDICTRB */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTR, 2):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Real key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_real(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2841,13 +2841,13 @@ _label_continue_execution:
         /* STIDDICTRX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTR, 3):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Real key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_real(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2863,13 +2863,13 @@ _label_continue_execution:
         /* STIDDICTBI */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTB, 0):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const bool key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_bool(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2884,13 +2884,13 @@ _label_continue_execution:
         /* STIDDICTBR */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTB, 1):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const bool key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_bool(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2905,13 +2905,13 @@ _label_continue_execution:
         /* STIDDICTBB */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTB, 2):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const bool key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_bool(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2926,13 +2926,13 @@ _label_continue_execution:
         /* STIDDICTBX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTB, 3):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const bool key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_bool(gcmap, key);
 
             if (val_ptr != NULL)
@@ -2949,10 +2949,10 @@ _label_continue_execution:
         /* STIDDICTXI */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTX, 0):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
@@ -2968,10 +2968,10 @@ _label_continue_execution:
         /* STIDDICTXR */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTX, 1):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
@@ -2988,10 +2988,10 @@ _label_continue_execution:
         /* STIDDICTXB */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTX, 2):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
@@ -3008,10 +3008,10 @@ _label_continue_execution:
         /* STIDDICTXX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDDICTX, 3):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
@@ -3029,13 +3029,13 @@ _label_continue_execution:
         /* STIDMAPII */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPI, 0):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Int key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
 
             _woort_DynBox_box_int_with_barrier(
@@ -3046,13 +3046,13 @@ _label_continue_execution:
         /* STIDMAPIR */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPI, 1):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Int key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
 
             _woort_DynBox_box_real_with_barrier(
@@ -3063,13 +3063,13 @@ _label_continue_execution:
         /* STIDMAPIB */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPI, 2):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Int key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
 
             _woort_DynBox_box_bool_with_barrier(
@@ -3080,13 +3080,13 @@ _label_continue_execution:
         /* STIDMAPIX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPI, 3):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Int key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_int(gcmap, key);
 
             /* NOTE: STIDMAPIX 用于值类型为 dynamic 或者 gcunit 的情况 */
@@ -3098,13 +3098,13 @@ _label_continue_execution:
         /* STIDMAPRI */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPR, 0):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Real key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
 
             _woort_DynBox_box_int_with_barrier(
@@ -3115,13 +3115,13 @@ _label_continue_execution:
         /* STIDMAPRR */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPR, 1):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Real key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
 
             _woort_DynBox_box_real_with_barrier(
@@ -3132,13 +3132,13 @@ _label_continue_execution:
         /* STIDMAPRB */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPR, 2):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Real key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
 
             _woort_DynBox_box_bool_with_barrier(
@@ -3149,13 +3149,13 @@ _label_continue_execution:
         /* STIDMAPRX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPR, 3):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const woort_Real key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_real(gcmap, key);
 
             /* NOTE: STIDMAPRX 用于值类型为 dynamic 或者 gcunit 的情况 */
@@ -3167,13 +3167,13 @@ _label_continue_execution:
         /* STIDMAPBI */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPB, 0):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const bool key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
 
             _woort_DynBox_box_int_with_barrier(
@@ -3184,13 +3184,13 @@ _label_continue_execution:
         /* STIDMAPBR */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPB, 1):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const bool key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
 
             _woort_DynBox_box_real_with_barrier(
@@ -3201,13 +3201,13 @@ _label_continue_execution:
         /* STIDMAPBB */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPB, 2):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const bool key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
 
             _woort_DynBox_box_bool_with_barrier(
@@ -3218,13 +3218,13 @@ _label_continue_execution:
         /* STIDMAPBX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPB, 3):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
             const bool key =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer != 0;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_bool(gcmap, key);
 
             /* NOTE: STIDMAPBX 用于值类型为 dynamic 或者 gcunit 的情况 */
@@ -3236,10 +3236,10 @@ _label_continue_execution:
         /* STIDMAPXI */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPX, 0):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
@@ -3251,10 +3251,10 @@ _label_continue_execution:
         /* STIDMAPXR */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPX, 1):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
@@ -3266,10 +3266,10 @@ _label_continue_execution:
         /* STIDMAPXB */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPX, 2):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
@@ -3281,10 +3281,10 @@ _label_continue_execution:
         /* STIDMAPXX */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_STIDMAPX, 3):
         {
-            woort_GCMap* const gcmap =
+            woort_GCMap_t* const gcmap =
                 rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_map;
 
-            woort_DynBox* const val_ptr =
+            woort_DynBox_t* const val_ptr =
                 _woort_GCMap_get_or_create_bucket_val_by_dynbox(
                     gcmap, rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
 
@@ -3299,7 +3299,7 @@ _label_continue_execution:
         {
             const size_t index = (size_t)WOORT_BYTECODE(MA10, c);
 
-            woort_GCStruct* const gcstruct =
+            woort_GCStruct_t* const gcstruct =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_struct;
 
             assert(index < gcstruct->m_size);
@@ -3319,7 +3319,7 @@ _label_continue_execution:
             const int16_t index_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t value_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCVec* const gcvec = rt_sb[vec_reg].m_vec;
+            woort_GCVec_t* const gcvec = rt_sb[vec_reg].m_vec;
 
             const size_t index = (size_t)rt_sb[index_reg].m_integer;
 
@@ -3368,9 +3368,9 @@ _label_continue_execution:
             const int16_t key_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t value_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
+            woort_GCMap_t* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* val_ptr = NULL;
+            woort_DynBox_t* val_ptr = NULL;
 
             switch (key_type)
             {
@@ -3435,9 +3435,9 @@ _label_continue_execution:
             const int16_t key_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t value_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCMap* const gcmap = rt_sb[map_reg].m_map;
+            woort_GCMap_t* const gcmap = rt_sb[map_reg].m_map;
 
-            woort_DynBox* val_ptr = NULL;
+            woort_DynBox_t* val_ptr = NULL;
 
             switch (key_type)
             {
@@ -3495,7 +3495,7 @@ _label_continue_execution:
             const int16_t struct_reg = (int16_t)(rt_ip[1] >> 16);
             const int16_t value_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
 
-            woort_GCStruct* const gcstruct = rt_sb[struct_reg].m_struct;
+            woort_GCStruct_t* const gcstruct = rt_sb[struct_reg].m_struct;
 
             assert(index < gcstruct->m_size);
 
@@ -3512,7 +3512,7 @@ _label_continue_execution:
             const uint8_t n8 = (uint8_t)WOORT_BYTECODE(A8, c);
             const int16_t vec_offset = (int16_t)WOORT_BYTECODE(BC16, c);
 
-            woort_GCVec* const gcvec = rt_sb[vec_offset].m_vec;
+            woort_GCVec_t* const gcvec = rt_sb[vec_offset].m_vec;
 
             if (gcvec->m_length < n8)
                 WOORT_VM_THROW(index_out_of_range);
@@ -3535,7 +3535,7 @@ _label_continue_execution:
             const uint8_t n8 = (uint8_t)WOORT_BYTECODE(A8, c);
             const int16_t vec_offset = (int16_t)WOORT_BYTECODE(BC16, c);
 
-            woort_GCVec* const gcvec = rt_sb[vec_offset].m_vec;
+            woort_GCVec_t* const gcvec = rt_sb[vec_offset].m_vec;
 
             if (gcvec->m_length < n8)
                 WOORT_VM_THROW(index_out_of_range);
@@ -3556,7 +3556,7 @@ _label_continue_execution:
             const int8_t vec_offset = (int8_t)WOORT_BYTECODE(B8, c);
             const int8_t count_dst = (int8_t)WOORT_BYTECODE(C8, c);
 
-            woort_GCVec* const gcvec = rt_sb[vec_offset].m_vec;
+            woort_GCVec_t* const gcvec = rt_sb[vec_offset].m_vec;
             const size_t vec_len = gcvec->m_length;
 
             if ((size_t)(rt_sp - rt_stack) < vec_len)
@@ -3585,7 +3585,7 @@ _label_continue_execution:
             const int8_t vec_offset = (int8_t)WOORT_BYTECODE(B8, c);
             const int8_t count_dst = (int8_t)WOORT_BYTECODE(C8, c);
 
-            woort_GCVec* const gcvec = rt_sb[vec_offset].m_vec;
+            woort_GCVec_t* const gcvec = rt_sb[vec_offset].m_vec;
             const size_t vec_len = gcvec->m_length;
 
             if (vec_len < n8)
@@ -3608,7 +3608,7 @@ _label_continue_execution:
             if (rt_sp > rt_stack)
             {
                 const size_t index = WOORT_BYTECODE(A8, c);
-                woort_GCStruct* const gcstruct =
+                woort_GCStruct_t* const gcstruct =
                     rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_struct;
 
                 assert(index < gcstruct->m_size);
@@ -3624,7 +3624,7 @@ _label_continue_execution:
             if (rt_sp > rt_stack)
             {
                 const size_t index = WOORT_BYTECODE(A8, c);
-                woort_GCStruct* const gcstruct =
+                woort_GCStruct_t* const gcstruct =
                     rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_struct;
 
                 assert(index < gcstruct->m_size);
@@ -3641,7 +3641,7 @@ _label_continue_execution:
             if (rt_sp > rt_stack)
             {
                 const size_t index = WOORT_BYTECODE(A8, c);
-                woort_GCStruct* const gcstruct =
+                woort_GCStruct_t* const gcstruct =
                     rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_struct;
 
                 assert(index < gcstruct->m_size);
@@ -3658,7 +3658,7 @@ _label_continue_execution:
             if (rt_sp > rt_stack)
             {
                 const size_t index = WOORT_BYTECODE(A8, c);
-                woort_GCStruct* const gcstruct =
+                woort_GCStruct_t* const gcstruct =
                     rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_struct;
 
                 assert(index < gcstruct->m_size);
@@ -3678,7 +3678,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDSTBOX, 0):
         {
             const size_t index = WOORT_BYTECODE(A8, c);
-            woort_GCStruct* const gcstruct =
+            woort_GCStruct_t* const gcstruct =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_struct;
 
             assert(index < gcstruct->m_size);
@@ -3691,7 +3691,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDSTBOX, 1):
         {
             const size_t index = WOORT_BYTECODE(A8, c);
-            woort_GCStruct* const gcstruct =
+            woort_GCStruct_t* const gcstruct =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_struct;
 
             assert(index < gcstruct->m_size);
@@ -3704,7 +3704,7 @@ _label_continue_execution:
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_LDIDSTBOX, 2):
         {
             const size_t index = WOORT_BYTECODE(A8, c);
-            woort_GCStruct* const gcstruct =
+            woort_GCStruct_t* const gcstruct =
                 rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_struct;
 
             assert(index < gcstruct->m_size);
@@ -3725,11 +3725,11 @@ _label_continue_execution:
 
             const size_t pack_argc = (size_t)rt_sb[3].m_integer - skip_count;
 
-            woort_GCVec* const gcvec = _woort_GCVec_new_sized_for_vm(pack_argc);
+            woort_GCVec_t* const gcvec = _woort_GCVec_new_sized_for_vm(pack_argc);
 
             /* NOTE: PACKARG 指令被用于收集变长的参数，因此栈中的值预期均为
                DynBox, 直接使用 memcpy 复制到新的数组实例中完成装箱 */
-            memcpy(gcvec->m_datas, argument_to_pack, pack_argc * sizeof(woort_DynBox));
+            memcpy(gcvec->m_datas, argument_to_pack, pack_argc * sizeof(woort_DynBox_t));
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_vec = gcvec;
 
@@ -3738,14 +3738,14 @@ _label_continue_execution:
         /* ASTORE */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_ATOMIC, 0):
         {
-            woort_AtomicInt64* const storage =
+            woort_AtomicInt64_t* const storage =
                 &rt_env_data[rt_ip[1]].m_atomic_i64;
 
             const woort_Int desired =
                 rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_integer;
 
             _woort_atomic_store_explicit(
-                (woort_AtomicInt64*)storage,
+                (woort_AtomicInt64_t*)storage,
                 desired,
                 WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 
@@ -3755,12 +3755,12 @@ _label_continue_execution:
         /* ALOAD */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_ATOMIC, 1):
         {
-            woort_AtomicInt64* const storage =
+            woort_AtomicInt64_t* const storage =
                 &rt_env_data[rt_ip[1]].m_atomic_i64;
 
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_integer =
                 _woort_atomic_load_explicit(
-                    (woort_AtomicInt64*)storage,
+                    (woort_AtomicInt64_t*)storage,
                     WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
             rt_ip += 2;
@@ -3769,7 +3769,7 @@ _label_continue_execution:
         /* CAS */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_ATOMIC, 2):
         {
-            woort_AtomicInt64* const storage =
+            woort_AtomicInt64_t* const storage =
                 &rt_env_data[rt_ip[1]].m_atomic_i64;
 
             const woort_Int desired =
@@ -3779,7 +3779,7 @@ _label_continue_execution:
                 &rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_integer;
 
             (void)_woort_atomic_compare_exchange_strong(
-                (woort_AtomicInt64*)storage, expected, desired);
+                (woort_AtomicInt64_t*)storage, expected, desired);
 
             rt_ip += 2;
             continue;
@@ -3787,18 +3787,18 @@ _label_continue_execution:
         /* JIFINITED */
         case WOORT_VM_CASE_OP6(WOORT_OPCODE_JIFINITED):
         {
-            woort_AtomicInt64* const flag =
+            woort_AtomicInt64_t* const flag =
                 &rt_env_data[rt_ip[1]].m_atomic_i64;
 
             int64_t flag_stat = _woort_atomic_load_explicit(
-                (woort_AtomicInt64*)flag, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+                (woort_AtomicInt64_t*)flag, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
             if (2 != flag_stat)
             {
                 if (flag_stat == 0)
                 {
                     if (_woort_atomic_compare_exchange_strong_explicit(
-                        (woort_AtomicInt64*)flag,
+                        (woort_AtomicInt64_t*)flag,
                         &flag_stat,
                         1,
                         WOORT_ATOMIC_MEMORY_ORDER_RELEASE,
@@ -3816,7 +3816,7 @@ _label_continue_execution:
                     WOORT_VM_CHECKPOINT();
 
                 } while (2 != _woort_atomic_load_explicit(
-                    (woort_AtomicInt64*)flag, WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
+                    (woort_AtomicInt64_t*)flag, WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
 
                 _woort_atomic_thread_fence(WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
             }
@@ -3851,7 +3851,7 @@ _label_continue_execution:
         /* PANICS */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_TRAP, 1):
         {
-            const woort_GCString* const msg =
+            const woort_GCString_t* const msg =
                 rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)].m_string;
             WOORT_VM_SYNC_STATE_AND_PANIC(
                 WOORT_PANIC_ABORTED, "%s", msg->m_content);
@@ -3859,7 +3859,7 @@ _label_continue_execution:
         /* PANICC */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_TRAP, 2):
         {
-            const woort_GCString* const msg =
+            const woort_GCString_t* const msg =
                 rt_env_data[WOORT_BYTECODE(ABC24, c)].m_string;
             WOORT_VM_SYNC_STATE_AND_PANIC(
                 WOORT_PANIC_ABORTED, "%s", msg->m_content);
@@ -4182,23 +4182,23 @@ WOORT_NODISCARD woort_VmCallStatus _woort_VMRuntime_JIT_stack_overflow_handler(
 }
 
 WOORT_NODISCARD bool _woort_VMRuntime_request_set(
-    woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
+    woort_VMRuntime* vm, woort_VMRuntimeCheckRequestMask_t check_mask)
 {
     return 0 == (check_mask & _woort_atomic_fetch_or_explicit(
         &vm->m_check_request_mask, check_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL));
 }
 
 WOORT_NODISCARD bool _woort_VMRuntime_request_check(
-    const woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
+    const woort_VMRuntime* vm, woort_VMRuntimeCheckRequestMask_t check_mask)
 {
     /* NOTE: 这里显式去掉 const——atomic 泛型宏对 const 限定的原子指针没有兼容分支，
        未启用 /experimental:c11atomics 的编译单元（如 IntelliSense）会在此报错。 */
     return 0 != (check_mask & _woort_atomic_load_explicit(
-        (woort_AtomicUInt32*)&vm->m_check_request_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE));
+        (woort_AtomicUInt32_t*)&vm->m_check_request_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE));
 }
 
 WOORT_NODISCARD bool _woort_VMRuntime_request_accept(
-    woort_VMRuntime* vm, woort_VMRuntime_CheckRequestMask check_mask)
+    woort_VMRuntime* vm, woort_VMRuntimeCheckRequestMask_t check_mask)
 {
     return 0 != (check_mask & _woort_atomic_fetch_and_explicit(
         &vm->m_check_request_mask, ~check_mask, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL));
@@ -4311,10 +4311,10 @@ void _woort_VMRuntime_gc_checkpoint(woort_VMRuntime* vm)
 WOORT_NODISCARD /* OPTIONAL */ woort_VMRuntime* woort_VMRuntime_swap(
     /* OPTIONAL */ woort_VMRuntime* vm)
 {
-    if (WOORT_t_this_thread_vm == vm)
+    if (t_woort_this_thread_vm == vm)
         return vm;
 
-    woort_VMRuntime* const last_vm = WOORT_t_this_thread_vm;
+    woort_VMRuntime* const last_vm = t_woort_this_thread_vm;
 
     if (last_vm != NULL)
     {
@@ -4325,7 +4325,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_VMRuntime* woort_VMRuntime_swap(
         (void)r;
         assert(r);
     }
-    WOORT_t_this_thread_vm = vm;
+    t_woort_this_thread_vm = vm;
     if (vm != NULL)
     {
         const bool r = _woort_VMRuntime_request_accept(
@@ -4346,7 +4346,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_VMRuntime* woort_VMRuntime_swap(
 
 WOORT_NODISCARD /* OPTIONAL */ woort_VMRuntime* woort_VMRuntime_current(void)
 {
-    return WOORT_t_this_thread_vm;
+    return t_woort_this_thread_vm;
 }
 
 WOORT_NODISCARD /* OPTIONAL */ const char* woort_VMRuntime_get_runtime_error_msg(

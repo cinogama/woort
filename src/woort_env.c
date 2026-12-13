@@ -383,18 +383,18 @@ void woort_free(/* OPTIONAL */ void* buf)
 
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
 
-static char*  g_conin_u8buf  = NULL;   /* pending UTF-8 bytes   */
-static size_t g_conin_u8cap  = 0;      /* allocated bytes       */
-static size_t g_conin_u8len  = 0;      /* valid bytes           */
-static size_t g_conin_u8pos  = 0;      /* next byte to serve    */
-static int    g_conin_ungot  = EOF;    /* 1-deep ungetc slot    */
-static int    g_conin_is_console = -1; /* lazy: -1 unknown, 0/1 */
+static char*  s_conin_u8buf  = NULL;   /* pending UTF-8 bytes   */
+static size_t s_conin_u8cap  = 0;      /* allocated bytes       */
+static size_t s_conin_u8len  = 0;      /* valid bytes           */
+static size_t s_conin_u8pos  = 0;      /* next byte to serve    */
+static int    s_conin_ungot  = EOF;    /* 1-deep ungetc slot    */
+static int    s_conin_is_console = -1; /* lazy: -1 unknown, 0/1 */
 
 /* Ctrl+C in the conin stream behaves like an empty line. */
 WOORT_NODISCARD static int _conin_refill(void)
 {
     return _console_refill(
-        &g_conin_u8buf, &g_conin_u8cap, &g_conin_u8len, &g_conin_u8pos,
+        &s_conin_u8buf, &s_conin_u8cap, &s_conin_u8len, &s_conin_u8pos,
         L'\n');
 }
 
@@ -403,13 +403,13 @@ WOORT_NODISCARD static int _conin_refill(void)
  * (no leaked buffer, no leftover bytes, console-ness re-detected). */
 static void _conin_reset(void)
 {
-    free(g_conin_u8buf);
-    g_conin_u8buf      = NULL;
-    g_conin_u8cap      = 0;
-    g_conin_u8len      = 0;
-    g_conin_u8pos      = 0;
-    g_conin_ungot      = EOF;
-    g_conin_is_console = -1;  /* re-detect on next use */
+    free(s_conin_u8buf);
+    s_conin_u8buf      = NULL;
+    s_conin_u8cap      = 0;
+    s_conin_u8len      = 0;
+    s_conin_u8pos      = 0;
+    s_conin_ungot      = EOF;
+    s_conin_is_console = -1;  /* re-detect on next use */
 }
 
 #endif /* WOORT_PLATFORM_OS_WINDOWS */
@@ -417,24 +417,24 @@ static void _conin_reset(void)
 WOORT_NODISCARD int _woort_conin_getc(void)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
-    if (g_conin_ungot != EOF)
+    if (s_conin_ungot != EOF)
     {
-        int c = g_conin_ungot;
-        g_conin_ungot = EOF;
+        int c = s_conin_ungot;
+        s_conin_ungot = EOF;
         return c;
     }
 
-    if (g_conin_is_console < 0)
-        g_conin_is_console = _console_is_console_handle();
+    if (s_conin_is_console < 0)
+        s_conin_is_console = _console_is_console_handle();
 
-    if (g_conin_is_console)
+    if (s_conin_is_console)
     {
-        if (g_conin_u8pos >= g_conin_u8len)
+        if (s_conin_u8pos >= s_conin_u8len)
         {
             if (!_conin_refill())
                 return EOF;
         }
-        return (unsigned char)g_conin_u8buf[g_conin_u8pos++];
+        return (unsigned char)s_conin_u8buf[s_conin_u8pos++];
     }
     /* redirected stdin (pipe/file): byte passthrough (already UTF-8) */
 #endif
@@ -447,12 +447,12 @@ WOORT_NODISCARD int _woort_conin_ungetc(int ch)
         return EOF;
 
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
-    if (g_conin_is_console < 0)
-        g_conin_is_console = _console_is_console_handle();
+    if (s_conin_is_console < 0)
+        s_conin_is_console = _console_is_console_handle();
 
-    if (g_conin_is_console)
+    if (s_conin_is_console)
     {
-        g_conin_ungot = ch;
+        s_conin_ungot = ch;
         return ch;
     }
 #endif
@@ -565,66 +565,66 @@ WOORT_NODISCARD bool woort_stdin_isatty(void)
 
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
 
-static char*  g_raw_u8buf      = NULL;  /* pending UTF-8 bytes         */
-static size_t g_raw_u8cap      = 0;     /* allocated bytes             */
-static size_t g_raw_u8len      = 0;     /* valid bytes                 */
-static size_t g_raw_u8pos      = 0;     /* next byte to serve          */
-static int    g_raw_is_console = -1;    /* lazy: -1 unknown, 0/1       */
+static char*  s_raw_u8buf      = NULL;  /* pending UTF-8 bytes         */
+static size_t s_raw_u8cap      = 0;     /* allocated bytes             */
+static size_t s_raw_u8len      = 0;     /* valid bytes                 */
+static size_t s_raw_u8pos      = 0;     /* next byte to serve          */
+static int    s_raw_is_console = -1;    /* lazy: -1 unknown, 0/1       */
 
 /* Ctrl+C in the raw stream delivers ETX (0x03) for key decoders. */
 WOORT_NODISCARD static int _raw_refill(void)
 {
     return _console_refill(
-        &g_raw_u8buf, &g_raw_u8cap, &g_raw_u8len, &g_raw_u8pos,
+        &s_raw_u8buf, &s_raw_u8cap, &s_raw_u8len, &s_raw_u8pos,
         L'\x03');
 }
 
 static void _raw_reset(void)
 {
-    free(g_raw_u8buf);
-    g_raw_u8buf      = NULL;
-    g_raw_u8cap      = 0;
-    g_raw_u8len      = 0;
-    g_raw_u8pos      = 0;
-    g_raw_is_console = -1;  /* re-detect on next use */
+    free(s_raw_u8buf);
+    s_raw_u8buf      = NULL;
+    s_raw_u8cap      = 0;
+    s_raw_u8len      = 0;
+    s_raw_u8pos      = 0;
+    s_raw_is_console = -1;  /* re-detect on next use */
 }
 
 #endif /* WOORT_PLATFORM_OS_WINDOWS */
 
 /* 1-deep pushback slot shared by both backends. */
-static int g_raw_ungot = EOF;
+static int s_raw_ungot = EOF;
 
 WOORT_NODISCARD int woort_console_getc(void)
 {
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
-    if (g_raw_ungot != EOF)
+    if (s_raw_ungot != EOF)
     {
-        int c = g_raw_ungot;
-        g_raw_ungot = EOF;
+        int c = s_raw_ungot;
+        s_raw_ungot = EOF;
         return c;
     }
 
-    if (g_raw_is_console < 0)
-        g_raw_is_console = _console_is_console_handle();
+    if (s_raw_is_console < 0)
+        s_raw_is_console = _console_is_console_handle();
 
-    if (g_raw_is_console)
+    if (s_raw_is_console)
     {
-        if (g_raw_u8pos >= g_raw_u8len)
+        if (s_raw_u8pos >= s_raw_u8len)
         {
             if (!_raw_refill())
                 return EOF;
         }
-        return (unsigned char)g_raw_u8buf[g_raw_u8pos++];
+        return (unsigned char)s_raw_u8buf[s_raw_u8pos++];
     }
     /* redirected stdin (pipe/file): byte passthrough (already UTF-8) */
     return getchar();
 #else
     /* POSIX: read(2) directly, NOT stdio, so termios raw mode is safe and
      * we never entangle with the libc stdin buffer. */
-    if (g_raw_ungot != EOF)
+    if (s_raw_ungot != EOF)
     {
-        int c = g_raw_ungot;
-        g_raw_ungot = EOF;
+        int c = s_raw_ungot;
+        s_raw_ungot = EOF;
         return c;
     }
 
@@ -651,18 +651,18 @@ WOORT_NODISCARD int woort_console_ungetc(int ch)
         return EOF;
 
 #if defined(WOORT_PLATFORM_OS_WINDOWS)
-    if (g_raw_is_console < 0)
-        g_raw_is_console = _console_is_console_handle();
+    if (s_raw_is_console < 0)
+        s_raw_is_console = _console_is_console_handle();
 
-    if (g_raw_is_console)
+    if (s_raw_is_console)
     {
-        g_raw_ungot = ch;
+        s_raw_ungot = ch;
         return ch;
     }
     return ungetc(ch, stdin);
 #else
     /* 1-deep pushback over read(2). */
-    g_raw_ungot = ch;
+    s_raw_ungot = ch;
     return ch;
 #endif
 }
