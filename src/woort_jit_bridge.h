@@ -68,7 +68,7 @@ extern "C" {
     WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_int(
         const woort_GCMap_t* map, woort_Int key);
     WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_real(
-        const woort_GCMap_t* map, woort_BoxedValue_t real_bits);
+        woort_GCMap_t* map, woort_BoxedValue_t real_bits);
     WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_bool(
         const woort_GCMap_t* map, woort_Int key);
     WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_dyn(

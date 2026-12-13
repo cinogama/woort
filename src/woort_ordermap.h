@@ -74,7 +74,7 @@ typedef bool /* false if break loop. */ (*woort_OrderMapForEachCallback)(
 
 /* 按键的升序遍历所有键值对 */
 WOORT_NODISCARD bool /* foreach complete */ _woort_ordermap_foreach(
-    const woort_OrderMap_t* map,
+    woort_OrderMap_t* map,
     woort_OrderMapForEachCallback callback,
     void* user_data);
 
@@ -82,7 +82,7 @@ WOORT_NODISCARD bool _woort_ordermap_is_empty(const woort_OrderMap_t* map);
 
 /* 获取最小键及其值。如果 map 为空，返回 false。 */
 WOORT_NODISCARD bool _woort_ordermap_min(
-    const woort_OrderMap_t* map,
+    woort_OrderMap_t* map,
     /* OPTIONAL */ void* out_key,
     void** out_value_addr);
 
@@ -94,21 +94,21 @@ WOORT_NODISCARD bool _woort_ordermap_max(
 
 /* 二分查找：第一个键 >= key 的节点。未找到返回 false。 */
 WOORT_NODISCARD bool _woort_ordermap_lower_bound(
-    const woort_OrderMap_t* map,
+    woort_OrderMap_t* map,
     const void* key,
     /* OPTIONAL */ void* out_key,
     void** out_value_addr);
 
 /* 二分查找：第一个键 > key 的节点。未找到返回 false。 */
 WOORT_NODISCARD bool _woort_ordermap_upper_bound(
-    const woort_OrderMap_t* map,
+    woort_OrderMap_t* map,
     const void* key,
     /* OPTIONAL */ void* out_key,
     void** out_value_addr);
 
 /* 二分查找：最后一个键 <= key 的节点。未找到返回 false。 */
 WOORT_NODISCARD bool _woort_ordermap_find_le(
-    const woort_OrderMap_t* map,
+    woort_OrderMap_t* map,
     const void* key,
     /* OPTIONAL */ void* out_key,
     void** out_value_addr);

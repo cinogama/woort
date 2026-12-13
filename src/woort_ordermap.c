@@ -745,7 +745,7 @@ void _woort_ordermap_clear(woort_OrderMap_t* map)
 }
 
 WOORT_NODISCARD bool _woort_ordermap_foreach(
-    const woort_OrderMap_t* map,
+    woort_OrderMap_t* map,
     woort_OrderMapForEachCallback callback,
     void* user_data)
 {
@@ -759,7 +759,7 @@ WOORT_NODISCARD bool _woort_ordermap_is_empty(const woort_OrderMap_t* map)
 }
 
 WOORT_NODISCARD bool _woort_ordermap_min(
-    const woort_OrderMap_t* map,
+    woort_OrderMap_t* map,
     /* OPTIONAL */ void* out_key,
     void** out_value_addr)
 {
@@ -796,7 +796,7 @@ WOORT_NODISCARD bool _woort_ordermap_max(
 }
 
 WOORT_NODISCARD bool _woort_ordermap_lower_bound(
-    const woort_OrderMap_t* map,
+    woort_OrderMap_t* map,
     const void* key,
     /* OPTIONAL */ void* out_key,
     void** out_value_addr)
@@ -813,7 +813,7 @@ WOORT_NODISCARD bool _woort_ordermap_lower_bound(
 }
 
 WOORT_NODISCARD bool _woort_ordermap_upper_bound(
-    const woort_OrderMap_t* map,
+    woort_OrderMap_t* map,
     const void* key,
     /* OPTIONAL */ void* out_key,
     void** out_value_addr)
@@ -830,7 +830,7 @@ WOORT_NODISCARD bool _woort_ordermap_upper_bound(
 }
 
 WOORT_NODISCARD bool _woort_ordermap_find_le(
-    const woort_OrderMap_t* map,
+    woort_OrderMap_t* map,
     const void* key,
     /* OPTIONAL */ void* out_key,
     void** out_value_addr)

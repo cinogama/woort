@@ -220,7 +220,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_int(const woor
     return _woort_GCMap_get_bucket_val_by_int(map, key);
 }
 
-WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_real(const woort_GCMap_t* map, woort_BoxedValue_t real_bits)
+WOORT_NODISCARD /* OPTIONAL */ woort_DynBox_t* _woort_JIT_map_get_real(woort_GCMap_t* map, woort_BoxedValue_t real_bits)
 {
     woort_Real key;
     memcpy(&key, &real_bits, sizeof(woort_Real));

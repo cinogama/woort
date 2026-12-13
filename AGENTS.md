@@ -127,7 +127,7 @@ One exemption: the `static woort_Api` natives in `src/woort_builtin.c` are built
 
 - Anything that holds an enum value is declared with the enum type: members, parameters and locals. Integer types are for bit masks and bitmaps, counts and wire-encoded bytes; a plain truth flag is `bool`.
 - No sentinel value for "absent", never an out-of-range enum constant. Use a `bool` on the struct that owns the fact (`m_returns_value`) or a distinct constant of the enum whose kind really differs (`WOORT_IRv2_VALUE_NO_RESULT`).
-- Every pointer parameter that the function does not write through is `const T*`, `static` helpers included. `void*` only for clearly read-only memory, never for `user_data`-style opaque pointers. Non-const by design: output designators (`out_*`, `dst`), pointers that are stored or owned, atomic and lock parameters. A callback follows its typedef: when a whole category is read-only, change the typedef; destructors stay non-const.
+- Every pointer parameter that the function does not write through is `const T*`, `static` helpers included. `void*` only for clearly read-only memory, never for `user_data`-style opaque pointers. Non-const by design: output designators (`out_*`, `dst`), pointers that are stored or owned, atomic and lock parameters. A `const` container also promises that its elements stay unchanged: a function that hands out an element as a mutable address (a `T*` return value or a `T** out_*`) takes a non-const container even when it writes nothing itself, while one that only copies an element out (`woort_GCPin_get`, `_woort_GCMap_get`) takes `const`. A callback follows its typedef: when a whole category is read-only, change the typedef; destructors stay non-const.
 
 ### Allocation failure
 

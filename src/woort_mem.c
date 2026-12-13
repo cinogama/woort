@@ -157,7 +157,7 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_reallocate(void* ptr, size_t siz
     return new_ptr;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr(/* OPTIONAL */ const void* ptr_may_invalid)
+WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr(/* OPTIONAL */ void* ptr_may_invalid)
 {
     if (ptr_may_invalid == NULL)
         return NULL;
