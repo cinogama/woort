@@ -32,17 +32,17 @@ static void _spin_loop_hint()
 /*                  Spinlock                      */
 /* ============================================== */
 
-void _woort_spinlock_init(woort_Spinlock* lock)
+void _woort_spinlock_init(woort_Spinlock_t* lock)
 {
     _woort_atomic_flag_clear(&lock->m_flag);
 }
-void _woort_spinlock_deinit(const woort_Spinlock* lock)
+void _woort_spinlock_deinit(const woort_Spinlock_t* lock)
 {
     /* Nothing to do for deinitialization. */
     (void)lock;
 }
 
-void _woort_spinlock_lock(woort_Spinlock* lock)
+void _woort_spinlock_lock(woort_Spinlock_t* lock)
 {
     while (_woort_atomic_flag_test_and_set_explicit(
         &lock->m_flag,
@@ -53,14 +53,14 @@ void _woort_spinlock_lock(woort_Spinlock* lock)
     }    
 }
 
-WOORT_NODISCARD bool _woort_spinlock_trylock(woort_Spinlock* lock)
+WOORT_NODISCARD bool _woort_spinlock_trylock(woort_Spinlock_t* lock)
 {
     return !_woort_atomic_flag_test_and_set_explicit(
         &lock->m_flag,
         WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 }
 
-void _woort_spinlock_unlock(woort_Spinlock* lock)
+void _woort_spinlock_unlock(woort_Spinlock_t* lock)
 {
     _woort_atomic_flag_clear_explicit(
         &lock->m_flag,
@@ -71,17 +71,17 @@ void _woort_spinlock_unlock(woort_Spinlock* lock)
 /*             Read-Write Spinlock                */
 /* ============================================== */
 
-void _woort_rwspinlock_init(woort_RWSpinlock* lock)
+void _woort_rwspinlock_init(woort_RWSpinlock_t* lock)
 {
     _woort_atomic_init(&lock->m_state, 0);
 }
-void _woort_rwspinlock_deinit(const woort_RWSpinlock* lock)
+void _woort_rwspinlock_deinit(const woort_RWSpinlock_t* lock)
 {
       /* Nothing to do for deinitialization. */
     (void)lock;
 }
 
-void _woort_rwspinlock_read_lock(woort_RWSpinlock* lock)
+void _woort_rwspinlock_read_lock(woort_RWSpinlock_t* lock)
 {
     uint32_t prev;
     do
@@ -118,7 +118,7 @@ void _woort_rwspinlock_read_lock(woort_RWSpinlock* lock)
     } while (true);
 }
 
-WOORT_NODISCARD bool _woort_rwspinlock_try_read_lock(woort_RWSpinlock* lock)
+WOORT_NODISCARD bool _woort_rwspinlock_try_read_lock(woort_RWSpinlock_t* lock)
 {
     uint32_t expected = _woort_atomic_load_explicit(
         &lock->m_state,
@@ -139,12 +139,12 @@ WOORT_NODISCARD bool _woort_rwspinlock_try_read_lock(woort_RWSpinlock* lock)
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 }
 
-void _woort_rwspinlock_read_unlock(woort_RWSpinlock* lock)
+void _woort_rwspinlock_read_unlock(woort_RWSpinlock_t* lock)
 {
     _woort_atomic_fetch_sub_explicit(&lock->m_state, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 }
 
-void _woort_rwspinlock_write_lock(woort_RWSpinlock* lock)
+void _woort_rwspinlock_write_lock(woort_RWSpinlock_t* lock)
 {
     do
     {
@@ -179,7 +179,7 @@ void _woort_rwspinlock_write_lock(woort_RWSpinlock* lock)
     } while (true);
 }
 
-WOORT_NODISCARD bool _woort_rwspinlock_try_write_lock(woort_RWSpinlock* lock)
+WOORT_NODISCARD bool _woort_rwspinlock_try_write_lock(woort_RWSpinlock_t* lock)
 {
     uint32_t expected = 0;
 
@@ -192,7 +192,7 @@ WOORT_NODISCARD bool _woort_rwspinlock_try_write_lock(woort_RWSpinlock* lock)
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 }
 
-void _woort_rwspinlock_write_unlock(woort_RWSpinlock* lock)
+void _woort_rwspinlock_write_unlock(woort_RWSpinlock_t* lock)
 {
     _woort_atomic_store_explicit(&lock->m_state, 0, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 }

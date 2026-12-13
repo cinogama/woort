@@ -9,10 +9,10 @@ woort_mem_global_context.c
 #include <stdlib.h>
 #include <assert.h>
 
-woort_mem_GlobalContext g_woort_mem_global_context;
+woort_MemGlobalContext_t g_woort_mem_global_context;
 
 void _woort_mem_global_context_thread_entries_insert(
-    const woort_mem_ThreadContext* ctx)
+    const woort_MemThreadContext_t* ctx)
 {
     _woort_spinlock_lock(
         &g_woort_mem_global_context.m_thread_entries_mx);
@@ -26,7 +26,7 @@ void _woort_mem_global_context_thread_entries_insert(
 }
 
 void _woort_mem_global_context_thread_entries_remove(
-    const woort_mem_ThreadContext* ctx)
+    const woort_MemThreadContext_t* ctx)
 {
     _woort_spinlock_lock(
         &g_woort_mem_global_context.m_thread_entries_mx);
@@ -39,38 +39,38 @@ void _woort_mem_global_context_thread_entries_remove(
         &g_woort_mem_global_context.m_thread_entries_mx);
 }
 
-typedef struct _woort_mem_init_te_ctx
+typedef struct _woort_MemInitTeCtx_t
 {
-    woort_mem_GlobalPageCollection* gpc;
-} _woort_mem_init_te_ctx;
+    woort_MemGlobalPageCollection_t* m_gpc;
+} _woort_MemInitTeCtx_t;
 
 WOORT_NODISCARD static bool _mem_init_te_callback(
     const void* key, void* value, void* user_data)
 {
     (void)value;
-    woort_mem_ThreadContext* thread_ctx =
-        *(woort_mem_ThreadContext* const*)key;
-    _woort_mem_init_te_ctx* ctx =
-        (_woort_mem_init_te_ctx*)user_data;
+    woort_MemThreadContext_t* thread_ctx =
+        *(woort_MemThreadContext_t* const*)key;
+    _woort_MemInitTeCtx_t* ctx =
+        (_woort_MemInitTeCtx_t*)user_data;
 
     _woort_mem_tpc_init_manually(
         &thread_ctx->m_thread_page_collection,
-        ctx->gpc);
+        ctx->m_gpc);
     return true;
 }
 
-typedef struct _woort_mem_shutdown_te_ctx
+typedef struct _woort_MemShutdownTeCtx_t
 {
-    int unused;
-} _woort_mem_shutdown_te_ctx;
+    int m_unused;
+} _woort_MemShutdownTeCtx_t;
 
 WOORT_NODISCARD static bool _mem_shutdown_te_callback(
     const void* key, void* value, void* user_data)
 {
     (void)value;
     (void)user_data;
-    woort_mem_ThreadContext* thread_ctx =
-        *(woort_mem_ThreadContext* const*)key;
+    woort_MemThreadContext_t* thread_ctx =
+        *(woort_MemThreadContext_t* const*)key;
 
     _woort_mem_tpc_shutdown_manually(
         &thread_ctx->m_thread_page_collection);
@@ -101,7 +101,7 @@ WOORT_NODISCARD bool _woort_mem_global_context_init(size_t reserved_chunk_size)
     _woort_spinlock_init(&g_woort_mem_global_context.m_thread_entries_mx);
     _woort_hashmap_init(
         &g_woort_mem_global_context.m_thread_entries,
-        sizeof(woort_mem_ThreadContext*),
+        sizeof(woort_MemThreadContext_t*),
         0,
         _woort_util_ptr_hash,
         _woort_util_ptr_equal);
@@ -114,7 +114,7 @@ void _woort_mem_global_context_deinit(void)
     _woort_spinlock_lock(
         &g_woort_mem_global_context.m_thread_entries_mx);
     {
-        _woort_mem_shutdown_te_ctx ctx = { .unused = 0 };
+        _woort_MemShutdownTeCtx_t ctx = { .m_unused = 0 };
         (void)_woort_hashmap_foreach(
             &g_woort_mem_global_context.m_thread_entries,
             _mem_shutdown_te_callback,
@@ -138,7 +138,7 @@ void _woort_mem_global_context_deinit(void)
 }
 
 void _woort_mem_global_context_add_new_page_into_chain(
-    woort_mem_PageHead* page)
+    woort_MemPageHead_t* page)
 {
     assert(_woort_atomic_load_explicit(
         &page->m_page_just_allocated,
@@ -153,13 +153,13 @@ void _woort_mem_global_context_add_new_page_into_chain(
 }
 
 void _woort_mem_global_context_add_page_back_to_into_chain(
-    woort_mem_PageHead* page)
+    woort_MemPageHead_t* page)
 {
     void* expected = _woort_atomic_load_explicit(
         &g_woort_mem_global_context.m_all_page_list,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-    page->m_next_page = (woort_mem_PageHead*)expected;
+    page->m_next_page = (woort_MemPageHead_t*)expected;
 
     while (!_woort_atomic_compare_exchange_weak_explicit(
         &g_woort_mem_global_context.m_all_page_list,
@@ -168,11 +168,11 @@ void _woort_mem_global_context_add_page_back_to_into_chain(
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
     {
-        page->m_next_page = (woort_mem_PageHead*)expected;
+        page->m_next_page = (woort_MemPageHead_t*)expected;
     }
 }
 
-WOORT_NODISCARD woort_mem_PageHead* _woort_mem_global_context_allocate_huge_page(
+WOORT_NODISCARD woort_MemPageHead_t* _woort_mem_global_context_allocate_huge_page(
     size_t size)
 {
     return _woort_mem_chunk_allocate_huge_page(

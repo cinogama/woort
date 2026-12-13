@@ -102,7 +102,7 @@ WOORT_NODISCARD size_t woort_u8combineu32(const char* u8charp, size_t bytelen, c
     const uint8_t* u8ptr = (const uint8_t*)(u8charp);
     const size_t charlen = woort_u8charnlen(u8charp, bytelen);
 
-    _Static_assert(WOORT_UTF8MAXLEN <= 6, "");
+    _Static_assert(WOORT_UTF8MAXLEN <= 6, "a UTF-8 code point takes at most 6 bytes");
     switch (charlen)
     {
     case 0:
@@ -257,7 +257,7 @@ WOORT_NODISCARD size_t woort_u16exractu8(const char16_t* u16charp, size_t charco
     return 1;
 }
 
-WOORT_NODISCARD char* woort_u8enstring(woort_string_t u8str, size_t bytelen, int force_unicode)
+WOORT_NODISCARD /* OPTIONAL */ char* woort_u8enstring(woort_string_t u8str, size_t bytelen, int force_unicode)
 {
     char* result = (char*)malloc(bytelen * 6 + 3);
     if (!result) return NULL;
@@ -338,7 +338,7 @@ WOORT_NODISCARD char* woort_u8enstring(woort_string_t u8str, size_t bytelen, int
     return result;
 }
 
-WOORT_NODISCARD char* woort_u8destring(woort_string_t enu8str_zero_term, /* OPTIONAL */ size_t* out_len)
+WOORT_NODISCARD /* OPTIONAL */ char* woort_u8destring(woort_string_t enu8str_zero_term, /* OPTIONAL */ size_t* out_len)
 {
     size_t len = strlen(enu8str_zero_term);
     char* result = (char*)malloc(len + 1);
@@ -498,7 +498,7 @@ WOORT_NODISCARD char* woort_u8destring(woort_string_t enu8str_zero_term, /* OPTI
     return result;
 }
 
-WOORT_NODISCARD char32_t* woort_u8strtou32(woort_string_t u8str, size_t bytelen, size_t* out_len)
+WOORT_NODISCARD /* OPTIONAL */ char32_t* woort_u8strtou32(woort_string_t u8str, size_t bytelen, size_t* out_len)
 {
     char32_t* result = (char32_t*)malloc((bytelen + 1) * sizeof(char32_t));
     if (!result) return NULL;
@@ -517,7 +517,7 @@ WOORT_NODISCARD char32_t* woort_u8strtou32(woort_string_t u8str, size_t bytelen,
     return result;
 }
 
-WOORT_NODISCARD char* woort_u32strtou8(const char32_t* u32charp, size_t u32len, size_t* out_len)
+WOORT_NODISCARD /* OPTIONAL */ char* woort_u32strtou8(const char32_t* u32charp, size_t u32len, size_t* out_len)
 {
     char* result = (char*)malloc(u32len * WOORT_UTF8MAXLEN + 1);
     if (!result) return NULL;
@@ -540,7 +540,7 @@ WOORT_NODISCARD char* woort_u32strtou8(const char32_t* u32charp, size_t u32len, 
     return result;
 }
 
-WOORT_NODISCARD char16_t* woort_u8strtou16(woort_string_t u8str, size_t bytelen, size_t* out_len)
+WOORT_NODISCARD /* OPTIONAL */ char16_t* woort_u8strtou16(woort_string_t u8str, size_t bytelen, size_t* out_len)
 {
     char16_t* result = (char16_t*)malloc((bytelen * 2 + 1) * sizeof(char16_t));
     if (!result) return NULL;
@@ -563,7 +563,7 @@ WOORT_NODISCARD char16_t* woort_u8strtou16(woort_string_t u8str, size_t bytelen,
     return result;
 }
 
-WOORT_NODISCARD char* woort_u16strtou8(const char16_t* u16charp, size_t u16len, size_t* out_len)
+WOORT_NODISCARD /* OPTIONAL */ char* woort_u16strtou8(const char16_t* u16charp, size_t u16len, size_t* out_len)
 {
     char* result = (char*)malloc(u16len * 3 + 1);
     if (!result) return NULL;

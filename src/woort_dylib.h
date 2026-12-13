@@ -28,9 +28,9 @@ struct woort_Dylib
     char*                                       m_name;
     char*                                       m_path;
     /* OPTIONAL */ char*                        m_script_path;
-    woort_AtomicUInt64                          m_use_count;
-    woort_HashMap                               m_resolved_funcs;
-    woort_RWSpinlock                            m_resolved_lock;
+    woort_AtomicUInt64_t                          m_use_count;
+    woort_HashMap_t                               m_resolved_funcs;
+    woort_RWSpinlock_t                            m_resolved_lock;
 };
 
 WOORT_NODISCARD bool _woort_dylib_bootup(void);
@@ -46,4 +46,4 @@ so no special handling is required. However, other parts do not necessarily have
 WOORT_NODISCARD bool _woort_Dylib_find_by_resolved_func(
     /* OPTIONAL */ void* addr, woort_Dylib** out_dylib);
 WOORT_NODISCARD bool _woort_Dylib_get_function_name(
-    woort_Dylib* dylib, /* OPTIONAL */ void* addr, const char** out_name);
+    woort_Dylib* dylib, /* OPTIONAL */ const void* addr, const char** out_name);

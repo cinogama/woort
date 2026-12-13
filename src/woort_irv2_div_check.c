@@ -15,10 +15,10 @@
 
 #include <stddef.h>
 
-WOORT_NODISCARD bool _woort_IRv2_div_check(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_div_check(woort_IRv2LowerFunc_t* L)
 {
     const woort_IRv2Block* const b = L->m_block;
-    const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
+    const woort_IRv2Op_t* const ops = (const woort_IRv2Op_t*)b->m_ops.m_data;
 
     for (size_t i = 0; i < _woort_vector_size(&b->m_ops); ++i)
     {

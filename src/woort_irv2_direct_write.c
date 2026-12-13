@@ -17,10 +17,10 @@
 
 /* 与 param 共用寄存器的块参数被一条指令读的次数；返回 -1 表示 OOM */
 WOORT_NODISCARD static int _count_register_reads(
-    const woort_IRv2Op* op,
-    woort_IRv2Terminator terminator,
+    const woort_IRv2Op_t* op,
+    woort_IRv2Terminator_t terminator,
     const woort_IRv2Value* param,
-    woort_Vector* operands)
+    woort_Vector_t* operands)
 {
     _woort_vector_clear(operands);
     if (!_woort_IRv2_operands(op, terminator, operands))
@@ -39,19 +39,19 @@ WOORT_NODISCARD static int _count_register_reads(
 
 /* 与 param 共用寄存器的块参数被块 b 的终结指令与各条出边上追加的实参读的次数；-1 表示 OOM */
 WOORT_NODISCARD static int _count_register_exit_reads(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* b,
     const woort_IRv2Value* param,
-    woort_Vector* operands)
+    woort_Vector_t* operands)
 {
     int count = _count_register_reads(&b->m_term, b->m_terminator, param, operands);
     if (count < 0)
         return -1;
 
-    const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
+    const woort_IRv2BlockInfo_t* const info = _woort_IRv2_info(L, b);
     for (size_t e = 0; e < _woort_vector_size(&info->m_edges); ++e)
     {
-        const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, e);
+        const woort_IRv2Edge_t* const edge = (const woort_IRv2Edge_t*)_woort_vector_at(&info->m_edges, e);
         for (size_t j = 0; j < _woort_vector_size(&edge->m_promoted); ++j)
         {
             const woort_IRv2Value* const arg =
@@ -71,7 +71,7 @@ WOORT_NODISCARD static int _count_register_exit_reads(
  * chain[0] 是链首，chain[count - 1] 是 b；返回块数。
  */
 WOORT_NODISCARD static uint32_t _chain(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* b,
     const woort_IRv2Block** chain)
 {
@@ -82,12 +82,12 @@ WOORT_NODISCARD static uint32_t _chain(
     {
         /* 往前走：最后放进去的那块的前驱 */
         const woort_IRv2Block* const last = chain[count - 1];
-        const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, last);
+        const woort_IRv2BlockInfo_t* const info = _woort_IRv2_info(L, last);
         if (info->m_pred_count != 1)
             break;
 
-        const _woort_IRv2PredRef* const ref =
-            (const _woort_IRv2PredRef*)_woort_vector_at(&info->m_preds, 0);
+        const woort_IRv2PredRef_t* const ref =
+            (const woort_IRv2PredRef_t*)_woort_vector_at(&info->m_preds, 0);
         const woort_IRv2Block* const pred = _woort_IRv2_block_at(L->m_f, ref->m_block);
         if (pred->m_index >= last->m_index)
             break;
@@ -117,9 +117,9 @@ WOORT_NODISCARD static uint32_t _chain(
  * 按需计算，每个块至多算一次；NULL 表示 OOM。
  */
 WOORT_NODISCARD static /* OPTIONAL */ uint32_t* _latest_emission(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* b,
-    woort_Vector* operands)
+    woort_Vector_t* operands)
 {
     const uint32_t slots = L->m_slots;
     const bool sinking = (slots & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SINKING)) != 0;
@@ -127,7 +127,7 @@ WOORT_NODISCARD static /* OPTIONAL */ uint32_t* _latest_emission(
     const bool branch = (slots & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_BRANCH_FUSION)) != 0;
     const bool dead = (slots & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DEAD_CODE)) != 0;
     const size_t count = _woort_vector_size(&b->m_ops);
-    const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
+    const woort_IRv2Op_t* const ops = (const woort_IRv2Op_t*)b->m_ops.m_data;
     uint32_t* const latest = (uint32_t*)calloc(count, sizeof(uint32_t));
     if (latest == NULL)
         return NULL;
@@ -138,7 +138,7 @@ WOORT_NODISCARD static /* OPTIONAL */ uint32_t* _latest_emission(
         if (cond->m_kind == WOORT_IRv2_VALUE_RESULT && cond->m_def_block == b &&
             cond->m_cond_use_count == 1 && (dead || cond->m_use_count == 1))
         {
-            const woort_IRv2Op* const cmp = &ops[cond->m_def_op];
+            const woort_IRv2Op_t* const cmp = &ops[cond->m_def_op];
             if ((cmp->m_kind == WOORT_IRV2_OP_CMP || cmp->m_kind == WOORT_IRV2_OP_CAST) &&
                 cmp->m_a->m_type == WOORT_IRv2_TYPE_INT)
             {
@@ -149,7 +149,7 @@ WOORT_NODISCARD static /* OPTIONAL */ uint32_t* _latest_emission(
 
     for (size_t i = count; i-- > 0;)
     {
-        const woort_IRv2Op* const op = &ops[i];
+        const woort_IRv2Op_t* const op = &ops[i];
         if (latest[i] < i)
             latest[i] = (uint32_t)i;
 
@@ -183,7 +183,7 @@ WOORT_NODISCARD static /* OPTIONAL */ uint32_t* _latest_emission(
             }
 
             const uint32_t def = value->m_def_op;
-            const woort_IRv2Op* const source = &ops[def];
+            const woort_IRv2Op_t* const source = &ops[def];
             if (box)
             {
                 if (source->m_kind != WOORT_IRV2_OP_GET || op->m_prev_effect != def)
@@ -221,22 +221,22 @@ WOORT_NODISCARD static /* OPTIONAL */ uint32_t* _latest_emission(
  * 返回 1 表示还会被读，0 表示不会，-1 表示 OOM。
  */
 WOORT_NODISCARD static int _param_read_after(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* c,
     uint32_t def_op,
     const woort_IRv2Value* param,
     /* OPTIONAL: 不查推迟发射时 */ uint32_t** latest,
-    woort_Vector* operands)
+    woort_Vector_t* operands)
 {
-    const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, c);
+    const woort_IRv2BlockInfo_t* const info = _woort_IRv2_info(L, c);
 
     if (_BIT_TEST(info->m_live_out, param->m_live))
         return 1;
 
-    const woort_IRv2Op* const ops = (const woort_IRv2Op*)c->m_ops.m_data;
+    const woort_IRv2Op_t* const ops = (const woort_IRv2Op_t*)c->m_ops.m_data;
     for (size_t q = 0; q < _woort_vector_size(&c->m_ops); ++q)
     {
-        const woort_IRv2Op* const op = &ops[q];
+        const woort_IRv2Op_t* const op = &ops[q];
         if (op->m_kind == WOORT_IRV2_OP_STORE_VAR)
             continue;
 
@@ -289,13 +289,13 @@ WOORT_NODISCARD static int _param_read_after(
 
 /* value 在链上（第 j 块的 def_op 起）与链上各块的终结边上被读的次数；返回 -1 表示 OOM */
 WOORT_NODISCARD static int _chain_reads(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* const* chain,
     uint32_t count,
     uint32_t j,
     uint32_t def_op,
     const woort_IRv2Value* value,
-    woort_Vector* operands)
+    woort_Vector_t* operands)
 {
     int total = 0;
 
@@ -304,7 +304,7 @@ WOORT_NODISCARD static int _chain_reads(
         const woort_IRv2Block* const c = chain[t];
         for (size_t q = t == j ? def_op : 0; q < _woort_vector_size(&c->m_ops); ++q)
         {
-            const woort_IRv2Op* const op = (const woort_IRv2Op*)_woort_vector_at(&c->m_ops, q);
+            const woort_IRv2Op_t* const op = (const woort_IRv2Op_t*)_woort_vector_at(&c->m_ops, q);
             if (op->m_kind == WOORT_IRV2_OP_STORE_VAR)
                 continue;
 
@@ -327,18 +327,18 @@ WOORT_NODISCARD static int _chain_reads(
  * x 的出边里，不通向 next 的那些上，有没有与 param 共用寄存器的块参数要搬进 src 以外的值。
  */
 WOORT_NODISCARD static bool _other_edge_writes(
-    _woort_IRv2LowerFunc* L,
+    woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* x,
     const woort_IRv2Block* next,
     const woort_IRv2Value* src,
     const woort_IRv2Value* param)
 {
-    const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, x);
+    const woort_IRv2BlockInfo_t* const info = _woort_IRv2_info(L, x);
 
     for (size_t e = 0; e < _woort_vector_size(&info->m_edges); ++e)
     {
-        const _woort_IRv2Edge* const edge =
-            (const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, e);
+        const woort_IRv2Edge_t* const edge =
+            (const woort_IRv2Edge_t*)_woort_vector_at(&info->m_edges, e);
         if (edge->m_target == next)
             continue;
 
@@ -368,7 +368,7 @@ WOORT_NODISCARD static bool _other_edge_writes(
  * （x0 = a; x2 = b; if (c) { x2 = x0 } else { x2 = x2 % m }：x0 与 x2 的新值都直接写进 x2 的寄存器就互相盖掉）。
  * 都要在发射之前做完：一条链上前面的块先发射。
  */
-WOORT_NODISCARD static bool _plan_direct(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _plan_direct(woort_IRv2LowerFunc_t* L)
 {
     if (L->m_param_count == 0)
         return true;
@@ -386,14 +386,14 @@ WOORT_NODISCARD static bool _plan_direct(_woort_IRv2LowerFunc* L)
         WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_BRANCH_FUSION))) != 0;
     /* 每个块的发射位置上界，不随直写候选而变 */
     uint32_t** const latest = delays ? (uint32_t**)calloc(blocks, sizeof(uint32_t*)) : NULL;
-    woort_Vector operands;
+    woort_Vector_t operands;
     _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     bool ok = chain != NULL && taken != NULL && taken_in != NULL && (!delays || latest != NULL);
 
     for (uint32_t i = 0; ok && i < blocks; ++i)
     {
-        const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
+        const woort_IRv2BlockInfo_t* const info = &L->m_infos[i];
         if (!info->m_reachable)
             continue;
 
@@ -403,7 +403,7 @@ WOORT_NODISCARD static bool _plan_direct(_woort_IRv2LowerFunc* L)
 
         for (size_t e = 0; ok && e < _woort_vector_size(&info->m_edges); ++e)
         {
-            const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)_woort_vector_at(&info->m_edges, e);
+            const woort_IRv2Edge_t* const edge = (const woort_IRv2Edge_t*)_woort_vector_at(&info->m_edges, e);
             if (!edge->m_terminator)
                 continue;
 
@@ -485,7 +485,7 @@ WOORT_NODISCARD static bool _plan_direct(_woort_IRv2LowerFunc* L)
     return ok;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_direct_write(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_direct_write(woort_IRv2LowerFunc_t* L)
 {
     /* 规划要知道每个寄存器在哪些块里还活着 */
     return _woort_IRv2_ensure_live(L) && _plan_direct(L);

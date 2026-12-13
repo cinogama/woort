@@ -14,7 +14,7 @@
 
 WOORT_NODISCARD const woort_Bytecode* _woort_OpcodeDispatcher_decode(
     const woort_Bytecode* c, 
-    /* OPTIONAL */ const woort_OpcodeDispatchers* d, 
+    /* OPTIONAL */ const woort_OpcodeDispatchers_t* d, 
     /* OPTIONAL */ void* userdata)
 {
     woort_Bytecode bc = c[0];
@@ -31,14 +31,14 @@ _label_retry_entry:
 
     case WOORT_OPCODE_LOAD:
         DISPATCH(m_LOAD,
-            (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-            (woort_Opcode_Global)WOORT_BYTECODE(MAB18, bc));
+            (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+            (woort_OpcodeGlobal_t)WOORT_BYTECODE(MAB18, bc));
         return c + 1;
 
     case WOORT_OPCODE_STORE:
         DISPATCH(m_STORE,
-            (woort_Opcode_Global)WOORT_BYTECODE(MAB18, bc),
-            (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc));
+            (woort_OpcodeGlobal_t)WOORT_BYTECODE(MAB18, bc),
+            (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc));
         return c + 1;
 
     case WOORT_OPCODE_LDSTEX:
@@ -46,23 +46,23 @@ _label_retry_entry:
         {
         case 0: /* LOADEX -> LOAD */
             DISPATCH(m_LOAD,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Global)(uint32_t)c[1]);
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeGlobal_t)(uint32_t)c[1]);
             return c + 2;
         case 1: /* STOREEX -> STORE */
             DISPATCH(m_STORE,
-                (woort_Opcode_Global)(uint32_t)c[1],
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeGlobal_t)(uint32_t)c[1],
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 2;
         case 2: /* LOADPVALUE */
             DISPATCH(m_LOADPVALUE,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 3: /* STOREPVALUE */
             DISPATCH(m_STOREPVALUE,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         }
         return c + 1;
@@ -72,23 +72,23 @@ _label_retry_entry:
         {
         case 0: /* MOVLD */
             DISPATCH(m_MOV,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 1: /* MOVST */
             DISPATCH(m_MOV,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 2: /* MOVLDEXT -> MOVLD */
             DISPATCH(m_MOV,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int32_t)c[1]);
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int32_t)c[1]);
             return c + 2;
         case 3: /* MOVSTEXT -> MOVST */
             DISPATCH(m_MOV,
-                (woort_Opcode_Stack)(int32_t)c[1],
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int32_t)c[1],
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 2;
         }
         return c + 1;
@@ -97,16 +97,16 @@ _label_retry_entry:
         switch (m2)
         {
         case 0: /* PUSHRCHK */
-            DISPATCH(m_PUSHRCHK, (woort_Opcode_Count)WOORT_BYTECODE(ABC24, bc));
+            DISPATCH(m_PUSHRCHK, (woort_OpcodeCount_t)WOORT_BYTECODE(ABC24, bc));
             return c + 1;
         case 1: /* PUSHSCHK */
-            DISPATCH(m_PUSHSCHK, (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+            DISPATCH(m_PUSHSCHK, (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 2: /* PUSHCCHK */
-            DISPATCH(m_PUSHCCHK, (woort_Opcode_Global)WOORT_BYTECODE(ABC24, bc));
+            DISPATCH(m_PUSHCCHK, (woort_OpcodeGlobal_t)WOORT_BYTECODE(ABC24, bc));
             return c + 1;
         case 3: /* PUSHCCHKEXT -> PUSHCCHK */
-            DISPATCH(m_PUSHCCHK, (woort_Opcode_Global)(uint32_t)c[1]);
+            DISPATCH(m_PUSHCCHK, (woort_OpcodeGlobal_t)(uint32_t)c[1]);
             return c + 2;
         }
         return c + 1;
@@ -115,16 +115,16 @@ _label_retry_entry:
         switch (m2)
         {
         case 0: /* POPR */
-            DISPATCH(m_POPR, (woort_Opcode_Count)WOORT_BYTECODE(ABC24, bc));
+            DISPATCH(m_POPR, (woort_OpcodeCount_t)WOORT_BYTECODE(ABC24, bc));
             return c + 1;
         case 1: /* POPS */
-            DISPATCH(m_POPS, (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+            DISPATCH(m_POPS, (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 2: /* POPC */
-            DISPATCH(m_POPC, (woort_Opcode_Global)WOORT_BYTECODE(ABC24, bc));
+            DISPATCH(m_POPC, (woort_OpcodeGlobal_t)WOORT_BYTECODE(ABC24, bc));
             return c + 1;
         case 3: /* POPCEXT -> POPC */
-            DISPATCH(m_POPC, (woort_Opcode_Global)(uint32_t)c[1]);
+            DISPATCH(m_POPC, (woort_OpcodeGlobal_t)(uint32_t)c[1]);
             return c + 2;
         }
         return c + 1;
@@ -134,23 +134,23 @@ _label_retry_entry:
         {
         case 0: /* ITORST */
             DISPATCH(m_ITOR,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 1: /* ITORLD */
             DISPATCH(m_ITOR,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 2: /* ITOSST */
             DISPATCH(m_ITOS,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 3: /* ITOSLD */
             DISPATCH(m_ITOS,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         }
         return c + 1;
@@ -160,23 +160,23 @@ _label_retry_entry:
         {
         case 0: /* RTOIST */
             DISPATCH(m_RTOI,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 1: /* RTOILD */
             DISPATCH(m_RTOI,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 2: /* RTOSST */
             DISPATCH(m_RTOS,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 3: /* RTOSLD */
             DISPATCH(m_RTOS,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         }
         return c + 1;
@@ -186,59 +186,59 @@ _label_retry_entry:
         {
         case 0: /* CASTSTO */
             DISPATCH(m_CASTSTO,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
                 (woort_BoxValueType)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 1: /* CASTSFROM */
             DISPATCH(m_CASTSFROM,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
                 (woort_BoxValueType)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 2: /* CASTDYN */
             DISPATCH(m_CASTDYN,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
                 (woort_BoxValueType)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 3: /* ASSERTDYN */
             DISPATCH(m_ASSERTDYN,
                 (woort_BoxValueType)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         }
         return c + 1;
 
     case WOORT_OPCODE_CALLNWO:
-        DISPATCH(m_CALLNWO, (woort_Opcode_Global)WOORT_BYTECODE(MABC26, bc));
+        DISPATCH(m_CALLNWO, (woort_OpcodeGlobal_t)WOORT_BYTECODE(MABC26, bc));
         return c + 1;
 
     case WOORT_OPCODE_CALLNFP:
-        DISPATCH(m_CALLNFP, (woort_Opcode_Global)WOORT_BYTECODE(MABC26, bc));
+        DISPATCH(m_CALLNFP, (woort_OpcodeGlobal_t)WOORT_BYTECODE(MABC26, bc));
         return c + 1;
 
     case WOORT_OPCODE_CALLNJIT:
-        DISPATCH(m_CALLNJIT, (woort_Opcode_Global)WOORT_BYTECODE(MABC26, bc));
+        DISPATCH(m_CALLNJIT, (woort_OpcodeGlobal_t)WOORT_BYTECODE(MABC26, bc));
         return c + 1;
 
     case WOORT_OPCODE_CALL:
         switch (m2)
         {
         case 0: /* CALLS */
-            DISPATCH(m_CALLS, (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+            DISPATCH(m_CALLS, (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 1: /* CALLC */
-            DISPATCH(m_CALLC, (woort_Opcode_Global)WOORT_BYTECODE(ABC24, bc));
+            DISPATCH(m_CALLC, (woort_OpcodeGlobal_t)WOORT_BYTECODE(ABC24, bc));
             return c + 1;
         case 2: /* RESULT */
             DISPATCH(m_RESULT,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 3: /* RESULTNP -> RESULT，弹栈数为 0 */
             DISPATCH(m_RESULT,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc), 0);
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc), 0);
             return c + 1;
         }
         return c + 1;
@@ -250,23 +250,23 @@ _label_retry_entry:
             DISPATCH(m_RET);
             return c + 1;
         case 1: /* RETVS */
-            DISPATCH(m_RETVS, (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+            DISPATCH(m_RETVS, (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 2: /* RETVC */
-            DISPATCH(m_RETVC, (woort_Opcode_Global)WOORT_BYTECODE(ABC24, bc));
+            DISPATCH(m_RETVC, (woort_OpcodeGlobal_t)WOORT_BYTECODE(ABC24, bc));
             return c + 1;
         case 3: /* POPRS */
-            DISPATCH(m_POPRS, (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+            DISPATCH(m_POPRS, (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         }
         return c + 1;
 
     case WOORT_OPCODE_JFWD:
-        DISPATCH(m_JFWD, (woort_Opcode_CodeAbs)WOORT_BYTECODE(MABC26, bc));
+        DISPATCH(m_JFWD, (woort_OpcodeCodeAbs_t)WOORT_BYTECODE(MABC26, bc));
         return c + 1;
 
     case WOORT_OPCODE_JBCK:
-        DISPATCH(m_JBCK, (woort_Opcode_CodeAbs)WOORT_BYTECODE(MABC26, bc));
+        DISPATCH(m_JBCK, (woort_OpcodeCodeAbs_t)WOORT_BYTECODE(MABC26, bc));
         return c + 1;
 
     case WOORT_OPCODE_JFWDCND:
@@ -274,25 +274,25 @@ _label_retry_entry:
         {
         case 0: /* JFWDNZ */
             DISPATCH(m_JFWDNZ,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_CodeDiff)(uint16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeCodeDiff_t)(uint16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 1: /* JFWDZ */
             DISPATCH(m_JFWDZ,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_CodeDiff)(uint16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeCodeDiff_t)(uint16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 2: /* JFWDEQ */
             DISPATCH(m_JFWDEQ,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc),
-                (woort_Opcode_CodeDiff)(uint8_t)WOORT_BYTECODE(C8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc),
+                (woort_OpcodeCodeDiff_t)(uint8_t)WOORT_BYTECODE(C8, bc));
             return c + 1;
         case 3: /* JFWDNEQ */
             DISPATCH(m_JFWDNEQ,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc),
-                (woort_Opcode_CodeDiff)(uint8_t)WOORT_BYTECODE(C8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc),
+                (woort_OpcodeCodeDiff_t)(uint8_t)WOORT_BYTECODE(C8, bc));
             return c + 1;
         }
         return c + 1;
@@ -302,34 +302,34 @@ _label_retry_entry:
         {
         case 0: /* JBCKNZ */
             DISPATCH(m_JBCKNZ,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_CodeDiff)(uint16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeCodeDiff_t)(uint16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 1: /* JBCKZ */
             DISPATCH(m_JBCKZ,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_CodeDiff)(uint16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeCodeDiff_t)(uint16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 2: /* JBCKEQ */
             DISPATCH(m_JBCKEQ,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc),
-                (woort_Opcode_CodeDiff)(uint8_t)WOORT_BYTECODE(C8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc),
+                (woort_OpcodeCodeDiff_t)(uint8_t)WOORT_BYTECODE(C8, bc));
             return c + 1;
         case 3: /* JBCKNEQ */
             DISPATCH(m_JBCKNEQ,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc),
-                (woort_Opcode_CodeDiff)(uint8_t)WOORT_BYTECODE(C8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc),
+                (woort_OpcodeCodeDiff_t)(uint8_t)WOORT_BYTECODE(C8, bc));
             return c + 1;
         }
         return c + 1;
 
     case WOORT_OPCODE_JFDCMP:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_CodeDiff off = (woort_Opcode_CodeDiff)(uint8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeCodeDiff_t off = (woort_OpcodeCodeDiff_t)(uint8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_JFWDLT, a, b, off); return c + 1;
@@ -342,9 +342,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_JBCKCMP:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_CodeDiff off = (woort_Opcode_CodeDiff)(uint8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeCodeDiff_t off = (woort_OpcodeCodeDiff_t)(uint8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_JBCKLT, a, b, off); return c + 1;
@@ -357,23 +357,23 @@ _label_retry_entry:
 
     case WOORT_OPCODE_CONS:
     {
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
         switch (m2)
         {
         case 0: /* MKVEC */
-            DISPATCH(m_MKVEC, dst, (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc));
+            DISPATCH(m_MKVEC, dst, (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 1: /* MKMAP */
-            DISPATCH(m_MKMAP, dst, (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc));
+            DISPATCH(m_MKMAP, dst, (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 2: /* MKSTRUCT */
-            DISPATCH(m_MKSTRUCT, dst, (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc));
+            DISPATCH(m_MKSTRUCT, dst, (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 3: /* MKUNION */
             DISPATCH(m_MKUNION,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         }
         return c + 1;
@@ -381,8 +381,8 @@ _label_retry_entry:
 
     case WOORT_OPCODE_CONSEX:
     {
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
-        const woort_Opcode_Count n = (woort_Opcode_Count)(uint32_t)c[1];
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeCount_t n = (woort_OpcodeCount_t)(uint32_t)c[1];
         switch (m2)
         {
         case 0: /* MKVECEXT -> MKVEC */
@@ -398,7 +398,7 @@ _label_retry_entry:
             DISPATCH(m_MKUNION,
                 dst,
                 n,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 2;
         }
         return c + 2;
@@ -406,16 +406,16 @@ _label_retry_entry:
 
     case WOORT_OPCODE_MKCLOSURE:
         DISPATCH(m_MKCLOSURE,
-            (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-            (woort_Opcode_Count)WOORT_BYTECODE(MA10, bc),
-            (woort_Opcode_Global)(uint32_t)c[1]);
+            (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+            (woort_OpcodeCount_t)WOORT_BYTECODE(MA10, bc),
+            (woort_OpcodeGlobal_t)(uint32_t)c[1]);
         return c + 2;
 
     /* CONSNP：不弹栈的构造；MKVECNP/MKMAPNP/MKSTRUCTNP 为一字，MKCLOSURENP 为两字 */
     case WOORT_OPCODE_CONSNP:
     {
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
-        const woort_Opcode_Count n = (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeCount_t n = (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc);
         switch (m2)
         {
         case 0: /* MKVECNP */
@@ -428,7 +428,7 @@ _label_retry_entry:
             DISPATCH(m_MKSTRUCTNP, dst, n);
             return c + 1;
         case 3: /* MKCLOSURENP */
-            DISPATCH(m_MKCLOSURENP, dst, n, (woort_Opcode_Global)(uint32_t)c[1]);
+            DISPATCH(m_MKCLOSURENP, dst, n, (woort_OpcodeGlobal_t)(uint32_t)c[1]);
             return c + 2;
         }
         return c + 1;
@@ -439,35 +439,35 @@ _label_retry_entry:
         {
         case 0: /* BOXDYN */
             DISPATCH(m_BOXDYN,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
                 (woort_BoxValueType)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 1: /* UNBOXDYN */
             DISPATCH(m_UNBOXDYN,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
                 (woort_BoxValueType)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 2: /* CHECKDYN */
             DISPATCH(m_CHECKDYN,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
                 (woort_BoxValueType)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 3: /* PUSHBOXDYN */
             DISPATCH(m_PUSHBOXDYN,
                 (woort_BoxValueType)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         }
         return c + 1;
 
     case WOORT_OPCODE_OPIASMD:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_ADDI, dst, a, b); return c + 1;
@@ -483,35 +483,35 @@ _label_retry_entry:
         {
         case 0: /* MODI */
             DISPATCH(m_MODI,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 1: /* NEGI */
             DISPATCH(m_NEGI,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 2: /* LTI */
             DISPATCH(m_LTI,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 3: /* GTI */
             DISPATCH(m_GTI,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         }
         return c + 1;
 
     case WOORT_OPCODE_OPISREN:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_LEI, dst, a, b); return c + 1;
@@ -524,9 +524,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_OPRASMD:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_ADDR, dst, a, b); return c + 1;
@@ -542,35 +542,35 @@ _label_retry_entry:
         {
         case 0: /* MODR */
             DISPATCH(m_MODR,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 1: /* NEGR */
             DISPATCH(m_NEGR,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 2: /* LTR */
             DISPATCH(m_LTR,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 3: /* GTR */
             DISPATCH(m_GTR,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         }
         return c + 1;
 
     case WOORT_OPCODE_OPRSREN:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_LER, dst, a, b); return c + 1;
@@ -583,9 +583,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_OPSALGS:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_ADDS, dst, a, b); return c + 1;
@@ -598,9 +598,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_OPSREN:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_GES, dst, a, b); return c + 1;
@@ -615,28 +615,28 @@ _label_retry_entry:
         {
         case 0: /* LAND */
             DISPATCH(m_LAND,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 1: /* LOR */
             DISPATCH(m_LOR,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 2: /* LNOT */
             DISPATCH(m_LNOT,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         }
         return c + 1;
 
     case WOORT_OPCODE_OPCIASMD:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_CADDI, dst, a); return c + 1;
@@ -651,26 +651,26 @@ _label_retry_entry:
         switch (m2)
         {
         case 0: /* CHKDIVIL */
-            DISPATCH(m_CHKDIVIL, (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+            DISPATCH(m_CHKDIVIL, (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 1: /* CHKDIVIR */
-            DISPATCH(m_CHKDIVIR, (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+            DISPATCH(m_CHKDIVIR, (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 2: /* CHKDIVIRZ */
-            DISPATCH(m_CHKDIVIRZ, (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+            DISPATCH(m_CHKDIVIRZ, (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 3: /* CHKDIVILR */
             DISPATCH(m_CHKDIVILR,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         }
         return c + 1;
 
     case WOORT_OPCODE_OPCRASMD:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_CADDR, dst, a); return c + 1;
@@ -683,8 +683,8 @@ _label_retry_entry:
 
     case WOORT_OPCODE_OPCSAIOO:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_CADDS, dst, a); return c + 1;
@@ -700,30 +700,30 @@ _label_retry_entry:
         {
         case 0: /* CLAND */
             DISPATCH(m_CLAND,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 1: /* CLOR */
             DISPATCH(m_CLOR,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         case 2: /* CLNOT */
-            DISPATCH(m_CLNOT, (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+            DISPATCH(m_CLNOT, (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 3: /* MKPVALUE */
             DISPATCH(m_MKPVALUE,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc));
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
         }
         return c + 1;
 
     case WOORT_OPCODE_LDID:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: /* LDIDVEC */
@@ -733,7 +733,7 @@ _label_retry_entry:
             DISPATCH(m_LDIDVECX, dst, a, b);
             return c + 1;
         case 2: /* LDIDSTRUCT */
-            DISPATCH(m_LDIDSTRUCT, dst, (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc), b);
+            DISPATCH(m_LDIDSTRUCT, dst, (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc), b);
             return c + 1;
         case 3: /* LDIDSTRING */
             DISPATCH(m_LDIDSTRING, dst, a, b);
@@ -744,18 +744,18 @@ _label_retry_entry:
 
     case WOORT_OPCODE_LDIDSTBOX:
     {
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: /* LDIDSTBOXI */
-            DISPATCH(m_LDIDSTBOXI, dst, (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc), b);
+            DISPATCH(m_LDIDSTBOXI, dst, (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc), b);
             return c + 1;
         case 1: /* LDIDSTBOXR */
-            DISPATCH(m_LDIDSTBOXR, dst, (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc), b);
+            DISPATCH(m_LDIDSTBOXR, dst, (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc), b);
             return c + 1;
         case 2: /* LDIDSTBOXB */
-            DISPATCH(m_LDIDSTBOXB, dst, (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc), b);
+            DISPATCH(m_LDIDSTBOXB, dst, (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc), b);
             return c + 1;
         }
         return c + 1;
@@ -763,9 +763,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_LDIDDICT:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_LDIDDICTI, dst, a, b); return c + 1;
@@ -778,9 +778,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_LDIDDICTX:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_LDIDDICTIX, dst, a, b); return c + 1;
@@ -793,9 +793,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_LDIDEX:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int16_t)(c[1] >> 16);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int16_t)(c[1] & 0xFFFFu);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int16_t)(c[1] >> 16);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu);
         switch (m2)
         {
         case 0: /* LDIDVECEXT -> LDIDVEC */
@@ -805,7 +805,7 @@ _label_retry_entry:
             DISPATCH(m_LDIDVECX, dst, a, b);
             return c + 2;
         case 2: /* LDIDSTRUCTEXT -> LDIDSTRUCT */
-            DISPATCH(m_LDIDSTRUCT, dst, (woort_Opcode_Count)WOORT_BYTECODE(ABC24, bc), b);
+            DISPATCH(m_LDIDSTRUCT, dst, (woort_OpcodeCount_t)WOORT_BYTECODE(ABC24, bc), b);
             return c + 2;
         case 3: /* LDIDSTRINGEXT -> LDIDSTRING */
             DISPATCH(m_LDIDSTRING, dst, a, b);
@@ -816,9 +816,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_LDIDDICTEX:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int16_t)(c[1] >> 16);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int16_t)(c[1] & 0xFFFFu);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int16_t)(c[1] >> 16);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu);
         switch (m2)
         {
         case 0: DISPATCH(m_LDIDDICTI, dst, a, b); return c + 2;
@@ -831,9 +831,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_LDIDDICTEXX:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int16_t)(c[1] >> 16);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int16_t)(c[1] & 0xFFFFu);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int16_t)(c[1] >> 16);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu);
         switch (m2)
         {
         case 0: DISPATCH(m_LDIDDICTIX, dst, a, b); return c + 2;
@@ -846,9 +846,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_STIDVEC:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack c8 = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t c8 = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_STIDVECI, a, b, c8); return c + 1;
@@ -861,9 +861,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_STIDDICTI:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack c8 = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t c8 = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_STIDDICTII, a, b, c8); return c + 1;
@@ -876,9 +876,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_STIDDICTR:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack c8 = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t c8 = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_STIDDICTRI, a, b, c8); return c + 1;
@@ -891,9 +891,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_STIDDICTB:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack c8 = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t c8 = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_STIDDICTBI, a, b, c8); return c + 1;
@@ -906,9 +906,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_STIDDICTX:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack c8 = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t c8 = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_STIDDICTXI, a, b, c8); return c + 1;
@@ -921,9 +921,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_STIDMAPI:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack c8 = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t c8 = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_STIDMAPII, a, b, c8); return c + 1;
@@ -936,9 +936,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_STIDMAPR:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack c8 = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t c8 = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_STIDMAPRI, a, b, c8); return c + 1;
@@ -951,9 +951,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_STIDMAPB:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack c8 = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t c8 = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_STIDMAPBI, a, b, c8); return c + 1;
@@ -966,9 +966,9 @@ _label_retry_entry:
 
     case WOORT_OPCODE_STIDMAPX:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc);
-        const woort_Opcode_Stack c8 = (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc);
+        const woort_OpcodeStack_t c8 = (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_STIDMAPXI, a, b, c8); return c + 1;
@@ -981,16 +981,16 @@ _label_retry_entry:
 
     case WOORT_OPCODE_STIDSTRUCT:
         DISPATCH(m_STIDSTRUCT,
-            (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc),
-            (woort_Opcode_Count)WOORT_BYTECODE(MA10, bc),
-            (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc));
+            (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc),
+            (woort_OpcodeCount_t)WOORT_BYTECODE(MA10, bc),
+            (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc));
         return c + 1;
 
     case WOORT_OPCODE_STIDEX:
     {
-        const woort_Opcode_Stack a = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
-        const woort_Opcode_Stack b = (woort_Opcode_Stack)(int16_t)(c[1] >> 16);
-        const woort_Opcode_Stack dst = (woort_Opcode_Stack)(int16_t)(c[1] & 0xFFFFu);
+        const woort_OpcodeStack_t a = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeStack_t b = (woort_OpcodeStack_t)(int16_t)(c[1] >> 16);
+        const woort_OpcodeStack_t dst = (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu);
         switch (m2)
         {
         case 0: /* STIDVECEXT -> STIDVEC{I,R,B,X} */
@@ -1012,33 +1012,41 @@ _label_retry_entry:
             switch (kt)
             {
             case 0:
-                switch (vt) {
+                switch (vt)
+                {
                 case 0: DISPATCH(m_STIDDICTII, a, b, dst); break;
                 case 1: DISPATCH(m_STIDDICTIR, a, b, dst); break;
                 case 2: DISPATCH(m_STIDDICTIB, a, b, dst); break;
                 case 3: DISPATCH(m_STIDDICTIX, a, b, dst); break;
-                } break;
+                }
+                break;
             case 1:
-                switch (vt) {
+                switch (vt)
+                {
                 case 0: DISPATCH(m_STIDDICTRI, a, b, dst); break;
                 case 1: DISPATCH(m_STIDDICTRR, a, b, dst); break;
                 case 2: DISPATCH(m_STIDDICTRB, a, b, dst); break;
                 case 3: DISPATCH(m_STIDDICTRX, a, b, dst); break;
-                } break;
+                }
+                break;
             case 2:
-                switch (vt) {
+                switch (vt)
+                {
                 case 0: DISPATCH(m_STIDDICTBI, a, b, dst); break;
                 case 1: DISPATCH(m_STIDDICTBR, a, b, dst); break;
                 case 2: DISPATCH(m_STIDDICTBB, a, b, dst); break;
                 case 3: DISPATCH(m_STIDDICTBX, a, b, dst); break;
-                } break;
+                }
+                break;
             case 3:
-                switch (vt) {
+                switch (vt)
+                {
                 case 0: DISPATCH(m_STIDDICTXI, a, b, dst); break;
                 case 1: DISPATCH(m_STIDDICTXR, a, b, dst); break;
                 case 2: DISPATCH(m_STIDDICTXB, a, b, dst); break;
                 case 3: DISPATCH(m_STIDDICTXX, a, b, dst); break;
-                } break;
+                }
+                break;
             }
             return c + 2;
         }
@@ -1049,40 +1057,48 @@ _label_retry_entry:
             switch (kt)
             {
             case 0:
-                switch (vt) {
+                switch (vt)
+                {
                 case 0: DISPATCH(m_STIDMAPII, a, b, dst); break;
                 case 1: DISPATCH(m_STIDMAPIR, a, b, dst); break;
                 case 2: DISPATCH(m_STIDMAPIB, a, b, dst); break;
                 case 3: DISPATCH(m_STIDMAPIX, a, b, dst); break;
-                } break;
+                }
+                break;
             case 1:
-                switch (vt) {
+                switch (vt)
+                {
                 case 0: DISPATCH(m_STIDMAPRI, a, b, dst); break;
                 case 1: DISPATCH(m_STIDMAPRR, a, b, dst); break;
                 case 2: DISPATCH(m_STIDMAPRB, a, b, dst); break;
                 case 3: DISPATCH(m_STIDMAPRX, a, b, dst); break;
-                } break;
+                }
+                break;
             case 2:
-                switch (vt) {
+                switch (vt)
+                {
                 case 0: DISPATCH(m_STIDMAPBI, a, b, dst); break;
                 case 1: DISPATCH(m_STIDMAPBR, a, b, dst); break;
                 case 2: DISPATCH(m_STIDMAPBB, a, b, dst); break;
                 case 3: DISPATCH(m_STIDMAPBX, a, b, dst); break;
-                } break;
+                }
+                break;
             case 3:
-                switch (vt) {
+                switch (vt)
+                {
                 case 0: DISPATCH(m_STIDMAPXI, a, b, dst); break;
                 case 1: DISPATCH(m_STIDMAPXR, a, b, dst); break;
                 case 2: DISPATCH(m_STIDMAPXB, a, b, dst); break;
                 case 3: DISPATCH(m_STIDMAPXX, a, b, dst); break;
-                } break;
+                }
+                break;
             }
             return c + 2;
         }
         case 3: /* STIDSTRUCTEXT */
             DISPATCH(m_STIDSTRUCT,
                 b,
-                (woort_Opcode_Count)WOORT_BYTECODE(ABC24, bc),
+                (woort_OpcodeCount_t)WOORT_BYTECODE(ABC24, bc),
                 dst);
             return c + 2;
         }
@@ -1094,33 +1110,33 @@ _label_retry_entry:
         {
         case 0: /* UNPACKVEC */
             DISPATCH(m_UNPACKVEC,
-                (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 1: /* UNPACKVECX */
             DISPATCH(m_UNPACKVECX,
-                (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 2: /* UNPACKVECALL */
             DISPATCH(m_UNPACKVECALL,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         case 3: /* UNPACKVECXALL */
             DISPATCH(m_UNPACKVECXALL,
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(C8, bc),
-                (woort_Opcode_Count)(uint8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(B8, bc));
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),
+                (woort_OpcodeCount_t)(uint8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
         }
         return c + 1;
 
     case WOORT_OPCODE_PUSHIDSTBOX:
     {
-        const woort_Opcode_Count n = (woort_Opcode_Count)(uint16_t)WOORT_BYTECODE(A8, bc);
-        const woort_Opcode_Stack src = (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc);
+        const woort_OpcodeCount_t n = (woort_OpcodeCount_t)(uint16_t)WOORT_BYTECODE(A8, bc);
+        const woort_OpcodeStack_t src = (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc);
         switch (m2)
         {
         case 0: DISPATCH(m_PUSHIDSTRUCT, n, src); return c + 1;
@@ -1133,8 +1149,8 @@ _label_retry_entry:
 
     case WOORT_OPCODE_PACKARG:
         DISPATCH(m_PACKARG,
-            (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-            (woort_Opcode_Count)WOORT_BYTECODE(MA10, bc));
+            (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+            (woort_OpcodeCount_t)WOORT_BYTECODE(MA10, bc));
         return c + 1;
 
     case WOORT_OPCODE_ATOMIC:
@@ -1142,27 +1158,27 @@ _label_retry_entry:
         {
         case 0: /* ASTORE */
             DISPATCH(m_ASTORE,
-                (woort_Opcode_Global)(uint32_t)c[1],
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeGlobal_t)(uint32_t)c[1],
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 2;
         case 1: /* ALOAD */
             DISPATCH(m_ALOAD,
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc),
-                (woort_Opcode_Global)(uint32_t)c[1]);
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc),
+                (woort_OpcodeGlobal_t)(uint32_t)c[1]);
             return c + 2;
         case 2: /* CAS */
             DISPATCH(m_CAS,
-                (woort_Opcode_Global)(uint32_t)c[1],
-                (woort_Opcode_Stack)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+                (woort_OpcodeGlobal_t)(uint32_t)c[1],
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 2;
         }
         return c + 1;
 
     case WOORT_OPCODE_JIFINITED:
         DISPATCH(m_JIFINITED,
-            (woort_Opcode_Global)(uint32_t)c[1],
-            (woort_Opcode_CodeAbs)WOORT_BYTECODE(MABC26, bc));
+            (woort_OpcodeGlobal_t)(uint32_t)c[1],
+            (woort_OpcodeCodeAbs_t)WOORT_BYTECODE(MABC26, bc));
         return c + 2;
 
     case WOORT_OPCODE_TRAP:
@@ -1187,10 +1203,10 @@ _label_retry_entry:
             return c + 1;
         }
         case 1: /* PANICS */
-            DISPATCH(m_PANICS, (woort_Opcode_Stack)(int16_t)WOORT_BYTECODE(BC16, bc));
+            DISPATCH(m_PANICS, (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(BC16, bc));
             return c + 1;
         case 2: /* PANICC */
-            DISPATCH(m_PANICC, (woort_Opcode_Global)WOORT_BYTECODE(ABC24, bc));
+            DISPATCH(m_PANICC, (woort_OpcodeGlobal_t)WOORT_BYTECODE(ABC24, bc));
             return c + 1;
         }
         return c + 1;

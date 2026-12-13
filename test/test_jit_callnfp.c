@@ -5,25 +5,25 @@
 #include <string.h>
 #include <stdint.h>
 
-static int g_last_arg = 0;
-static int g_call_count = 0;
+static int s_last_arg = 0;
+static int s_call_count = 0;
 
-woort_api native_double_and_print(void)
+static WOORT_NODISCARD woort_Api _native_double_and_print(void)
 {
     const woort_Int arg = woort_int(0);
-    g_last_arg = (int)arg;
-    ++g_call_count;
+    s_last_arg = (int)arg;
+    ++s_call_count;
     printf("native called with %lld\n", (long long)arg);
     return woort_ret_int(arg * 2);
 }
 
-woort_api native_noarg_const(void)
+static WOORT_NODISCARD woort_Api _native_noarg_const(void)
 {
-    ++g_call_count;
+    ++s_call_count;
     return woort_ret_int(42);
 }
 
-static int run_jit_callnfp_witharg(void)
+WOORT_NODISCARD static int _run_jit_callnfp_witharg(void)
 {
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
@@ -50,7 +50,7 @@ static int run_jit_callnfp_witharg(void)
 
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
-    (void)woort_CodeEnv_set_const_extern_function(cenv, c_native, native_double_and_print, NULL, NULL);
+    (void)woort_CodeEnv_set_const_extern_function(cenv, c_native, _native_double_and_print, NULL, NULL);
     woort_CodeEnv_set_const_int(cenv, c_arg, 21);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -74,15 +74,27 @@ static int run_jit_callnfp_witharg(void)
     woort_VMRuntime_destroy(vm);
     woort_IRCompiler_close(irc);
 
-    if (!ok) { printf("FAIL: status not NORMAL\n"); return 1; }
-    if (got != 42) { printf("FAIL: expected 42 got %lld\n", (long long)got); return 1; }
-    if (g_last_arg != 21) { printf("FAIL: native saw arg %d, expected 21\n", g_last_arg); return 1; }
+    if (!ok)
+    {
+        printf("FAIL: status not NORMAL\n");
+        return 1;
+    }
+    if (got != 42)
+    {
+        printf("FAIL: expected 42 got %lld\n", (long long)got);
+        return 1;
+    }
+    if (s_last_arg != 21)
+    {
+        printf("FAIL: native saw arg %d, expected 21\n", s_last_arg);
+        return 1;
+    }
     return 0;
 }
 
-static int run_jit_callnfp_noarg(void)
+WOORT_NODISCARD static int _run_jit_callnfp_noarg(void)
 {
-    g_call_count = 0;
+    s_call_count = 0;
 
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
@@ -106,7 +118,7 @@ static int run_jit_callnfp_noarg(void)
 
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_script_closure(cenv, c_main, main_addr);
-    (void)woort_CodeEnv_set_const_extern_function(cenv, c_native, native_noarg_const, NULL, NULL);
+    (void)woort_CodeEnv_set_const_extern_function(cenv, c_native, _native_noarg_const, NULL, NULL);
     if (locked) woort_GC_sync_marking_unlock();
 
     woort_CodeEnv_jit(cenv);
@@ -129,9 +141,21 @@ static int run_jit_callnfp_noarg(void)
     woort_VMRuntime_destroy(vm);
     woort_IRCompiler_close(irc);
 
-    if (!ok) { printf("FAIL: status not NORMAL\n"); return 1; }
-    if (got != 42) { printf("FAIL: expected 42 got %lld\n", (long long)got); return 1; }
-    if (g_call_count != 1) { printf("FAIL: native called %d times\n", g_call_count); return 1; }
+    if (!ok)
+    {
+        printf("FAIL: status not NORMAL\n");
+        return 1;
+    }
+    if (got != 42)
+    {
+        printf("FAIL: expected 42 got %lld\n", (long long)got);
+        return 1;
+    }
+    if (s_call_count != 1)
+    {
+        printf("FAIL: native called %d times\n", s_call_count);
+        return 1;
+    }
     return 0;
 }
 
@@ -143,8 +167,8 @@ int main(int argc, char** argv)
     woort_init(0, NULL);
 
     int failures = 0;
-    failures += run_jit_callnfp_witharg();
-    failures += run_jit_callnfp_noarg();
+    failures += _run_jit_callnfp_witharg();
+    failures += _run_jit_callnfp_noarg();
 
     woort_shutdown(NULL, NULL);
 

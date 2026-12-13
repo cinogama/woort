@@ -16,7 +16,7 @@
 /*
  * 虚拟寄存器来源类型
  */
-typedef enum woort_IRValue_Source
+typedef enum woort_IRValueSource_t
 {
     /* 普通虚拟寄存器（用户通过 new_vreg 创建） */
     WOORT_IRVALUE_SOURCE_VREG,
@@ -33,7 +33,7 @@ typedef enum woort_IRValue_Source
      */
     WOORT_IRVALUE_SOURCE_SLOT,
 
-} woort_IRValue_Source;
+} woort_IRValueSource_t;
 
 #define WOORT_IRVALUE_STACK_NOT_ASSIGN INT32_MAX
 
@@ -42,7 +42,7 @@ typedef enum woort_IRValue_Source
  */
 struct woort_IRValue
 {
-    woort_IRValue_Source m_source;
+    woort_IRValueSource_t m_source;
 
     /* 虚拟寄存器的唯一编号（在函数内唯一） */
     uint32_t m_id;

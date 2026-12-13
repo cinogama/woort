@@ -16,7 +16,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-typedef enum woort_IROp_Kind
+typedef enum woort_IROpKind_t
 {
     WOORT_IROP_KIND_NOP,            /* no-op */
     WOORT_IROP_KIND_EMPTY,          /* no-op, no code generated. */
@@ -232,7 +232,7 @@ typedef enum woort_IROp_Kind
 
     WOORT_IROP_KIND_COUNT,
 
-} woort_IROp_Kind;
+} woort_IROpKind_t;
 
 /*
  * IR 指令
@@ -241,9 +241,9 @@ typedef enum woort_IROp_Kind
  * 对于写操作，dst 是目标虚拟寄存器。
  * 对于纯读操作（STORE、PUSHCHK、CALL无返回值等），dst 为 NULL。
  */
-typedef struct woort_IROp
+typedef struct woort_IROp_t
 {
-    woort_IROp_Kind m_op;
+    woort_IROpKind_t m_op;
 
     /* 源码位置索引（指向 IRFunction 的 m_source_locations 中的条目）。
      * UINT32_MAX (WOORT_SRCLOC_INVALID_INDEX) 表示无源码信息。 */
@@ -295,4 +295,4 @@ typedef struct woort_IROp
     /* JIFINITED: static index of the atomic flag slot */
     woort_IRStaticIndex m_jifinited_static;
 
-} woort_IROp;
+} woort_IROp_t;

@@ -13,8 +13,8 @@
 #include <string.h>
 #include <signal.h>
 
-static woort_AtomicPtr /* OPTIONAL woort_PanicHandlerFunction */
-g_panic_handler_callback = NULL;
+static woort_AtomicPtr_t /* OPTIONAL woort_PanicHandlerFunction */
+s_panic_handler_callback = NULL;
 
 WOORT_NODISCARD static bool _diagnosis_str_may_null_equal(
     /* OPTIONAL */ const char* a, /* OPTIONAL */ const char* b)
@@ -43,7 +43,7 @@ WOORT_NODISCARD static bool _diagnosis_trace_equal(
     return true;
 }
 
-static const char* const DEFAULT_PANIC_DESCRIBE_MESSAGE =
+static const char* const WOORT_DEFAULT_PANIC_DESCRIBE_MESSAGE =
 "Failed to get panic describe message.";
 
 static void _abort_vm_by_panic(
@@ -51,9 +51,9 @@ static void _abort_vm_by_panic(
     /* OPTIONAL */ const char* msg)
 {
     if (msg == NULL)
-        msg = DEFAULT_PANIC_DESCRIBE_MESSAGE;
+        msg = WOORT_DEFAULT_PANIC_DESCRIBE_MESSAGE;
 
-    const woort_GCString* panic_str =
+    const woort_GCString_t* panic_str =
         _woort_GCString_make_string(msg, strlen(msg));
 
     panic_vm->m_sp->m_string = panic_str;
@@ -72,11 +72,11 @@ WOORT_NODISCARD bool _woort_raise_panic_v(
 
     /* OPTIONAL */ woort_PanicHandlerFunction handler =
         (woort_PanicHandlerFunction)_woort_atomic_load_explicit(
-            &g_panic_handler_callback,
+            &s_panic_handler_callback,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
     bool vm_has_been_aborted = true;
-    woort_VMRuntime* const panic_vm = WOORT_t_this_thread_vm;
+    woort_VMRuntime* const panic_vm = t_woort_this_thread_vm;
     {
         if (panic_vm == NULL
             || _woort_VMRuntime_request_set(panic_vm, WOORT_VMRUNTIME_CHECK_REQUEST_ABORT))
@@ -114,7 +114,7 @@ WOORT_NODISCARD bool _woort_raise_panic_v(
                     reason);
 
                 _woort_log("%s\nLocation:\n    %s @ `%s:%d`\nTrace:\n",
-                    panic_describe_message != NULL ? panic_describe_message : DEFAULT_PANIC_DESCRIBE_MESSAGE,
+                    panic_describe_message != NULL ? panic_describe_message : WOORT_DEFAULT_PANIC_DESCRIBE_MESSAGE,
                     funcname,
                     location,
                     line);
@@ -308,7 +308,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_PanicHandlerFunction woort_set_panic_callba
 {
     return (woort_PanicHandlerFunction)
         _woort_atomic_exchange_explicit(
-            &g_panic_handler_callback,
+            &s_panic_handler_callback,
             callback,
             WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
 }

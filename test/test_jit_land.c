@@ -10,7 +10,7 @@ typedef bool (*land_builder)(
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-static int run_land(land_builder build, woort_Int a, woort_Int b, woort_Int expect)
+WOORT_NODISCARD static int _run_land(land_builder build, woort_Int a, woort_Int b, woort_Int expect)
 {
     int failures = 0;
 
@@ -52,11 +52,19 @@ static int run_land(land_builder build, woort_Int a, woort_Int b, woort_Int expe
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL land(%lld,%lld): status=%d\n", (long long)a, (long long)b, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL land(%lld,%lld): status=%d\n", (long long)a, (long long)b, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != expect) { printf("FAIL land(%lld,%lld): expected %lld got %lld\n", (long long)a, (long long)b, (long long)expect, (long long)got); ++failures; }
+        if (got != expect)
+        {
+            printf("FAIL land(%lld,%lld): expected %lld got %lld\n", (long long)a, (long long)b, (long long)expect, (long long)got);
+            ++failures;
+        }
     }
 
     woort_pop(2);
@@ -79,25 +87,25 @@ int main(int argc, char** argv)
     int failures = 0;
 
     /* 经典 0/1 布尔组合 */
-    failures += run_land(woort_IR_LAND, 1, 1, 1);
-    failures += run_land(woort_IR_LAND, 1, 0, 0);
-    failures += run_land(woort_IR_LAND, 0, 1, 0);
-    failures += run_land(woort_IR_LAND, 0, 0, 0);
+    failures += _run_land(woort_IR_LAND, 1, 1, 1);
+    failures += _run_land(woort_IR_LAND, 1, 0, 0);
+    failures += _run_land(woort_IR_LAND, 0, 1, 0);
+    failures += _run_land(woort_IR_LAND, 0, 0, 0);
 
     /* 任意非零值视为真 */
-    failures += run_land(woort_IR_LAND, 5, 3, 1);
-    failures += run_land(woort_IR_LAND, -1, -1, 1);
-    failures += run_land(woort_IR_LAND, 7, -2, 1);
-    failures += run_land(woort_IR_LAND, 42, 0, 0);
-    failures += run_land(woort_IR_LAND, 0, 99, 0);
+    failures += _run_land(woort_IR_LAND, 5, 3, 1);
+    failures += _run_land(woort_IR_LAND, -1, -1, 1);
+    failures += _run_land(woort_IR_LAND, 7, -2, 1);
+    failures += _run_land(woort_IR_LAND, 42, 0, 0);
+    failures += _run_land(woort_IR_LAND, 0, 99, 0);
 
     /* 负数与大整数边界 */
-    failures += run_land(woort_IR_LAND, (1LL << 40), (1LL << 40), 1);
-    failures += run_land(woort_IR_LAND, -(1LL << 50), 1, 1);
-    failures += run_land(woort_IR_LAND, 0, (1LL << 60), 0);
-    failures += run_land(woort_IR_LAND, (1LL << 60), 0, 0);
-    failures += run_land(woort_IR_LAND, INT64_MIN, 0, 0);
-    failures += run_land(woort_IR_LAND, INT64_MIN, INT64_MIN, 1);
+    failures += _run_land(woort_IR_LAND, (1LL << 40), (1LL << 40), 1);
+    failures += _run_land(woort_IR_LAND, -(1LL << 50), 1, 1);
+    failures += _run_land(woort_IR_LAND, 0, (1LL << 60), 0);
+    failures += _run_land(woort_IR_LAND, (1LL << 60), 0, 0);
+    failures += _run_land(woort_IR_LAND, INT64_MIN, 0, 0);
+    failures += _run_land(woort_IR_LAND, INT64_MIN, INT64_MIN, 1);
 
     woort_shutdown(NULL, NULL);
 

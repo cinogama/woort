@@ -28,7 +28,7 @@ struct woort_IRFunction
     uint32_t m_captured_count;
 
     /* 虚拟寄存器池（LinkList 持有 woort_IRValue） */
-    woort_LinkList /* woort_IRValue */ m_ir_values;
+    woort_LinkList_t /* woort_IRValue */ m_ir_values;
     uint32_t m_next_vreg_id;
 
     /*
@@ -36,17 +36,17 @@ struct woort_IRFunction
      * 元素为 vreg 池中的指针或 NULL（未创建）。
      * 避免 woort_IRFunction_fetch_const 每次线性遍历整个 vreg 链表。
      */
-    woort_Vector /* woort_IRValue* */ m_const_vreg_table;
+    woort_Vector_t /* woort_IRValue* */ m_const_vreg_table;
 
     /* Label 池（LinkList 持有 woort_IRLabel） */
-    woort_LinkList /* woort_IRLabel */ m_ir_labels;
+    woort_LinkList_t /* woort_IRLabel */ m_ir_labels;
     uint32_t m_next_label_id;
 
     /* 线性指令列表 */
-    woort_Vector /* woort_IROp */ m_instructions;
+    woort_Vector_t /* woort_IROp_t */ m_instructions;
 
     /* finish 阶段生成的基本块 */
-    woort_Vector /* woort_IRBlock */ m_blocks;
+    woort_Vector_t /* woort_IRBlock_t */ m_blocks;
 
     /*
      * 操作数窗口：帧之下随入口 PUSHRCHK 一并预留的槽位数（IRv2 lowering 在
@@ -64,22 +64,22 @@ struct woort_IRFunction
     /* === 源码位置支持 === */
 
     /* 源码位置栈（编译期 push/pop 控制当前 IR 的源码信息） */
-    woort_SourceLocationStack m_srcloc_stack;
+    woort_SourceLocationStack_t m_srcloc_stack;
 
     /* 去重的源码位置池，IR 指令的 m_srcloc_index 索引此数组 */
-    woort_Vector /* woort_SourceLocation */ m_source_locations;
+    woort_Vector_t /* woort_SourceLocation */ m_source_locations;
 
     /* 局部变量记录（编译期记录，finish 阶段转移到 CodeEnv） */
-    woort_Vector /* woort_LocalVarRecord */ m_local_var_records;
+    woort_Vector_t /* woort_LocalVarRecord_t */ m_local_var_records;
 
     /*
-     * 变量的位置区间（woort_VarLocation）：IRv2 的分析在栈槽分配与 MOV 合并之后填，
+     * 变量的位置区间（woort_VarLocation_t）：IRv2 的分析在栈槽分配与 MOV 合并之后填，
      * 两端起初是 LIR 指令下标，发射之后换成字节码偏移；finish 阶段连同局部变量记录转移到 CodeEnv。
      */
-    woort_Vector /* woort_VarLocation */ m_var_locations;
+    woort_Vector_t /* woort_VarLocation_t */ m_var_locations;
 
     /* OPTIONAL: 函数里有具名的变量、要出位置表时由 IRv2 lowering 设置 */
-    const _woort_IRDebugTrack* m_debug_track;
+    const woort_IRDebugTrack_t* m_debug_track;
 
     /*
      * 不进调试信息（IRv2 lowering 在调试等级为 NONE 时设置，其余时候为假）：

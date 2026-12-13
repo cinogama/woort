@@ -17,8 +17,8 @@ WOORT_NODISCARD bool _woort_VMRuntime_Debugger_bootup(void);
 void _woort_VMRuntime_Debugger_shutdown(void);
 
 WOORT_NODISCARD woort_DebuggerAttachResult _woort_VMRuntime_Debugger_attach(
-    woort_VMRuntime_DebuggerCallback callback, 
-    void* context,
+    woort_VMRuntime_DebuggerCallback callback,
+    /* OPTIONAL */ void* context,
     /* OPTIONAL */ woort_VMRuntime_DebuggerContextDestroyCallback destroy_callback);
 
 /* Named bool arguments for _woort_VMRuntime_Debugger_try_trap: TRAP means the

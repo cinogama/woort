@@ -37,7 +37,7 @@
  * 一条出边：终结指令的两条之一（COND_BR 有两条），或者一条 ONCE。
  * 终结指令的边在块的末尾；ONCE 的边在块中间，位置是那条指令的下标。
  */
-typedef struct _woort_IRv2Edge
+typedef struct woort_IRv2Edge_t
 {
     woort_IRv2Block* m_target;
 
@@ -49,24 +49,24 @@ typedef struct _woort_IRv2Edge
     bool m_if_true;              /* COND_BR：cond 为真时走的那条 */
 
     /* 变量提升：目标块追加出来的块参数在这条边上的实参，与追加的参数一一对应 */
-    woort_Vector /* const woort_IRv2Value* */ m_promoted;
+    woort_Vector_t /* const woort_IRv2Value* */ m_promoted;
 
-} _woort_IRv2Edge;
+} woort_IRv2Edge_t;
 
 /* 一条入边的引用：哪个块的第几条出边 */
-typedef struct _woort_IRv2PredRef
+typedef struct woort_IRv2PredRef_t
 {
     uint32_t m_block;
     uint32_t m_edge;
 
-} _woort_IRv2PredRef;
+} woort_IRv2PredRef_t;
 
-typedef struct _woort_IRv2BlockInfo
+typedef struct woort_IRv2BlockInfo_t
 {
     bool m_reachable;
 
-    woort_Vector /* _woort_IRv2Edge */ m_edges;
-    woort_Vector /* _woort_IRv2PredRef */ m_preds;
+    woort_Vector_t /* woort_IRv2Edge_t */ m_edges;
+    woort_Vector_t /* woort_IRv2PredRef_t */ m_preds;
     uint32_t m_pred_count;
 
     /*
@@ -82,9 +82,9 @@ typedef struct _woort_IRv2BlockInfo
      * 调试模式：本块里要在读取位置先从变量的寄存器里读出来的变量读取，按读取位置排好
      * （_plan_debug_reads，见 doc/irv2.md 的「调试模式」）。
      */
-    woort_Vector /* const woort_IRv2Value* */ m_snapshots;
+    woort_Vector_t /* const woort_IRv2Value* */ m_snapshots;
 
-    uint32_t m_visit_stamp;      /* 遍历用的访问标记，与 _woort_IRv2LowerFunc::m_stamp 比较 */
+    uint32_t m_visit_stamp;      /* 遍历用的访问标记，与 woort_IRv2LowerFunc_t::m_stamp 比较 */
 
     /*
      * 出 SSA：块参数的活性，以 m_live 为下标的位图（没有块参数时为 NULL）。
@@ -94,10 +94,10 @@ typedef struct _woort_IRv2BlockInfo
     /* OPTIONAL */ uint64_t* m_uses;
     /* OPTIONAL */ uint64_t* m_live_out;
 
-} _woort_IRv2BlockInfo;
+} woort_IRv2BlockInfo_t;
 
 /* 一个展开后的值：普通的值，或者静态展开里的一个元素 / 字段 */
-typedef struct _woort_IRv2Item
+typedef struct woort_IRv2Item_t
 {
     /* OPTIONAL: m_from_spread */ const woort_IRv2Value* m_value;
 
@@ -109,16 +109,16 @@ typedef struct _woort_IRv2Item
     bool m_boxed;
     bool m_is_struct_field;      /* SPREAD_STRUCT 的字段 */
 
-} _woort_IRv2Item;
+} woort_IRv2Item_t;
 
 /* 指令在块内的发射状态 */
-typedef enum _woort_IRv2OpState
+typedef enum woort_IRv2OpState_t
 {
     WOORT_IRV2_OP_STATE_NORMAL = 0,   /* 在主循环里按顺序发射 */
     WOORT_IRV2_OP_STATE_DEAD,         /* 结果没有人用，或者已经融进另一条指令：不发射 */
     WOORT_IRV2_OP_STATE_SUNK,         /* 推迟到消费它的调用 / 构造，直接写进它的窗口槽 */
 
-} _woort_IRv2OpState;
+} woort_IRv2OpState_t;
 
 /*
  * 插槽写下的指令注记（按指令下标，与 m_op_state 一起清零）；发射只读。
@@ -129,14 +129,14 @@ typedef enum _woort_IRv2OpState
 #define _WOORT_IRV2_OP_NO_DIV_CHECK 0x02u
 
 /* 出 SSA：一条边上的一条搬运，参数的寄存器 = 实参 */
-typedef struct _woort_IRv2Copy
+typedef struct woort_IRv2Copy_t
 {
     const woort_IRv2Value* m_param;    /* 目标块的参数：搬运的目的地 */
     const woort_IRv2Value* m_src;      /* 边上的实参 */
     /* OPTIONAL: 常量还没有寄存器，直接 LOAD */ woort_IRValue* m_from;
     bool m_done;
 
-} _woort_IRv2Copy;
+} woort_IRv2Copy_t;
 
 /*
  * 一个条件跳转各条边上搬运的去向（搬运提前的规划）。L->m_copies 里先是真边上的搬运，
@@ -147,7 +147,7 @@ typedef struct _woort_IRv2Copy
  *     真边的 m_split_count_true 条、假边的 m_split_count_false 条。
  * 插槽关闭时都不提前：有搬运的边各开一个块。
  */
-typedef struct _woort_IRv2CondPlan
+typedef struct woort_IRv2CondPlan_t
 {
     bool m_hoist_true;
     bool m_hoist_false;
@@ -161,18 +161,18 @@ typedef struct _woort_IRv2CondPlan
     size_t m_split_count_true;
     size_t m_split_count_false;
 
-} _woort_IRv2CondPlan;
+} woort_IRv2CondPlan_t;
 
 /* 变量位置表的注记，定义在后面 */
-struct _woort_IRv2DebugInfo;
+struct woort_IRv2DebugInfo_t;
 
-typedef struct _woort_IRv2LowerFunc
+typedef struct woort_IRv2LowerFunc_t
 {
     woort_IRv2Compiler* m_compiler;
     woort_IRv2Function* m_f;
     woort_IRFunction* m_lir;
 
-    _woort_IRv2BlockInfo* m_infos;   /* 按块的 m_index */
+    woort_IRv2BlockInfo_t* m_infos;   /* 按块的 m_index */
     uint32_t m_block_count;
 
     /*
@@ -180,7 +180,7 @@ typedef struct _woort_IRv2LowerFunc
      * 支配树（m_idom[块] 是直接支配它的块，入口块指向自己，不可达的块为 -1）。
      * 下降一个函数期间有效：下降层的插槽不改块的结构，改了结构的插槽在模块层。
      */
-    _woort_IRv2Cfg m_cfg;
+    woort_IRv2Cfg_t m_cfg;
 
     /* 变量提升用的函数级表（SSA 模式、有变量时才分配）：块数 × 变量数 */
     /* OPTIONAL */ const woort_IRv2Value** m_var_in_table;
@@ -200,7 +200,7 @@ typedef struct _woort_IRv2LowerFunc
      * 嵌套在它里面发射的消费者（结果直接写进窗口槽的内层调用）从 m_item_next 起，
      * 用完由调用方把两个下标退回去。
      */
-    woort_Vector /* _woort_IRv2Item */ m_items;
+    woort_Vector_t /* woort_IRv2Item_t */ m_items;
     size_t m_item_base;
     size_t m_item_next;
 
@@ -213,10 +213,10 @@ typedef struct _woort_IRv2LowerFunc
 
     /* 正在发射的块，以及插槽给它的注记 */
     /* OPTIONAL */ woort_IRv2Block* m_block;
-    /* OPTIONAL */ const woort_IRv2Op* m_fused;  /* 已经融进终结指令的比较，不再单独发射（分支融合） */
+    /* OPTIONAL */ const woort_IRv2Op_t* m_fused;  /* 已经融进终结指令的比较，不再单独发射（分支融合） */
 
     /* 指令在当前块里的发射状态与注记（按指令下标） */
-    /* OPTIONAL */ _woort_IRv2OpState* m_op_state;
+    /* OPTIONAL */ woort_IRv2OpState_t* m_op_state;
     /* OPTIONAL */ uint8_t* m_op_flags;
     size_t m_op_capacity;
 
@@ -242,20 +242,20 @@ typedef struct _woort_IRv2LowerFunc
     bool m_live_valid;               /* 活性位图与当前的 IR、参数编号一致 */
 
     /* 出 SSA 用的搬运列表 */
-    woort_Vector /* _woort_IRv2Copy */ m_copies;
+    woort_Vector_t /* woort_IRv2Copy_t */ m_copies;
 
     /*
      * 最近一个条件跳转提前到分支之前的搬运（成对的参数、实参），以及那个块：两条路都会执行它们。
      * 紧跟着发射的块只有那一个前驱、没有参数时，这些搬运在它里面也已经做过（搬运提前的插槽挑出仍然有效的
      * 记在 m_hoisted 里），它的出边上同样的搬运不用再发。
      */
-    woort_Vector /* const woort_IRv2Value* */ m_hoisted_pairs;
+    woort_Vector_t /* const woort_IRv2Value* */ m_hoisted_pairs;
     /* OPTIONAL */ const woort_IRv2Block* m_hoisted_block;
     /* OPTIONAL */ const woort_IRv2Value* const* m_hoisted;   /* 成对 */
     size_t m_hoisted_count;
 
-    /* 当前条件跳转各条边上的搬运的去向（见 _woort_IRv2CondPlan） */
-    _woort_IRv2CondPlan m_cond;
+    /* 当前条件跳转各条边上的搬运的去向（见 woort_IRv2CondPlan_t） */
+    woort_IRv2CondPlan_t m_cond;
 
     /* OPTIONAL: 最近发射完的块 */
     const woort_IRv2Block* m_emitted;
@@ -272,17 +272,17 @@ typedef struct _woort_IRv2LowerFunc
     uint32_t m_slots;
     bool m_changed;
 
-    /* OPTIONAL: 这个函数要出变量位置表时的注记，见下面 _woort_IRv2DebugInfo */
-    struct _woort_IRv2DebugInfo* m_debug;
+    /* OPTIONAL: 这个函数要出变量位置表时的注记，见下面 woort_IRv2DebugInfo_t */
+    struct woort_IRv2DebugInfo_t* m_debug;
 
-} _woort_IRv2LowerFunc;
+} woort_IRv2LowerFunc_t;
 
 /* ========== 调试信息里的变量位置（woort_irv2_debugloc.c） ========== */
 
 /*
  * lowering 留给变量位置表的注记。m_index 是 LIR 指令的下标：停在那条指令上（它还没执行）时注记已经生效。
  */
-typedef enum _woort_IRv2DebugEventKind
+typedef enum woort_IRv2DebugEventKind_t
 {
     WOORT_IRV2_DEBUG_EVENT_STORE,   /* 从这里起变量 m_variable 的值是 m_value */
     WOORT_IRV2_DEBUG_EVENT_ALIAS,   /* COPY 的结果 m_result_value 与来源 m_value 共享内容 */
@@ -293,17 +293,8 @@ typedef enum _woort_IRv2DebugEventKind
      */
     WOORT_IRV2_DEBUG_EVENT_USE,
 
-} _woort_IRv2DebugEventKind;
+} woort_IRv2DebugEventKind_t;
 
-typedef struct _woort_IRv2DebugEvent
-{
-    /* OPTIONAL: 不是 STORE */ const woort_IRv2Variable* m_variable;
-    /* OPTIONAL: STORE、USE 的值，ALIAS 的来源 */ const woort_IRv2Value* m_value;
-    /* OPTIONAL: ALIAS 的结果，块尾省掉的边上搬运所填的块参数 */ const woort_IRv2Value* m_result_value;
-    uint32_t m_index;
-    _woort_IRv2DebugEventKind m_kind;
-
-} _woort_IRv2DebugEvent;
 
 /*
  * 变量位置表的注记（见 doc/irv2.md 的「调试信息里的变量位置」）。
@@ -314,7 +305,7 @@ typedef struct _woort_IRv2DebugEvent
  *
  * 以上的函数都不改 L，只写 L->m_debug 指的注记。
  */
-typedef struct _woort_IRv2DebugInfo
+typedef struct woort_IRv2DebugInfo_t
 {
     bool m_failed;
 
@@ -332,51 +323,51 @@ typedef struct _woort_IRv2DebugInfo
     /* OPTIONAL */ const woort_IRv2Value** m_var_in;
 
     /* 被削减的块参数 -> 替代它的值（写变量指令的操作数不再被改写，会指到被削减的参数上） */
-    woort_HashMap /* const woort_IRv2Value* -> const woort_IRv2Value* */ m_replaced;
+    woort_HashMap_t /* const woort_IRv2Value* -> const woort_IRv2Value* */ m_replaced;
 
     /* 具名变量在函数变量表里的下标 */
-    woort_Vector /* uint32_t */ m_named_vars;
+    woort_Vector_t /* uint32_t */ m_named_vars;
 
     /* 带调试名的块参数：在它所在的块入口取得名字上的值 */
-    woort_Vector /* const woort_IRv2Value* */ m_named_params;
+    woort_Vector_t /* const woort_IRv2Value* */ m_named_params;
 
     /* 注记，按发射顺序，下标不减 */
-    woort_Vector /* _woort_IRv2DebugEvent */ m_events;
+    woort_Vector_t /* _woort_IRv2DebugEvent */ m_events;
 
     /* 块末尾的读：省掉的边上搬运的实参与它填的块参数，成对；块发射完记在最后一条指令上 */
-    woort_Vector /* const woort_IRv2Value* */ m_edge_uses;
+    woort_Vector_t /* const woort_IRv2Value* */ m_edge_uses;
 
     /* 消费指令读的下沉值，消费指令发射完记在它上面 */
-    woort_Vector /* const woort_IRv2Value* */ m_sunk_uses;
+    woort_Vector_t /* const woort_IRv2Value* */ m_sunk_uses;
 
     /* 挂在 LIR 函数上 */
-    _woort_IRDebugTrack m_track;
+    woort_IRDebugTrack_t m_track;
 
-} _woort_IRv2DebugInfo;
+} woort_IRv2DebugInfo_t;
 
 /* 这个函数要不要出变量位置表：SSA 模式下有具名的变量，或者有带调试名的块参数 */
 WOORT_NODISCARD bool _woort_IRv2_debug_wanted(const woort_IRv2Function* f);
 
 /* 建 f 的注记；NULL 表示内存不足 */
-WOORT_NODISCARD /* OPTIONAL */ _woort_IRv2DebugInfo* _woort_IRv2_debug_create(const woort_IRv2Function* f);
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2DebugInfo_t* _woort_IRv2_debug_create(const woort_IRv2Function* f);
 
-void _woort_IRv2_debug_destroy(_woort_IRv2DebugInfo* debug);
+void _woort_IRv2_debug_destroy(woort_IRv2DebugInfo_t* debug);
 
 /*
  * 块入口处各具名变量的值与各块在 LIR 指令表里的起点，发射之前抄一份。
  * 变量提升只在有读取的地方按需算块入口的值，没算过的格子这里按各条入边上的值补：
  * 各条边带来的是同一个值就是它，否则这个块入口没有单一的值。返回 false 表示内存不足。
  */
-WOORT_NODISCARD bool _woort_IRv2_debug_prepare(const _woort_IRv2LowerFunc* L);
+WOORT_NODISCARD bool _woort_IRv2_debug_prepare(const woort_IRv2LowerFunc_t* L);
 
 /* 参数削减去掉了块参数 param：读它的地方改读 replacement（没有替代时为 NULL）。只记下来，不改指令 */
 void _woort_IRv2_debug_replaced(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Value* param,
     /* OPTIONAL */ const woort_IRv2Value* replacement);
 
 /* 块 b（可达）开始发射：记下此时 LIR 的指令条数 */
-void _woort_IRv2_debug_block_begin(const _woort_IRv2LowerFunc* L, uint32_t block);
+void _woort_IRv2_debug_block_begin(const woort_IRv2LowerFunc_t* L, uint32_t block);
 
 /*
  * 发射了一条指令（[begin, 现在的指令条数) 这一段）之后调用：结果由这段里的哪条 LIR 指令写进目的地
@@ -384,19 +375,19 @@ void _woort_IRv2_debug_block_begin(const _woort_IRv2LowerFunc* L, uint32_t block
  * 没有指令写它时，这条指令是 COPY 或者表示上免费的 CAST，结果与来源共享寄存器。op 没有结果时什么都不记。
  */
 void _woort_IRv2_debug_def(
-    const _woort_IRv2LowerFunc* L,
-    const woort_IRv2Op* op,
+    const woort_IRv2LowerFunc_t* L,
+    const woort_IRv2Op_t* op,
     /* OPTIONAL */ const woort_IRValue* into,
     size_t begin);
 
 /* 写变量不产生代码：从下一条 LIR 指令起 variable 的值是 value */
 void _woort_IRv2_debug_store(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Variable* variable,
     const woort_IRv2Value* value);
 
 /* 刚发射的这条指令读 value，读的时候没有经过它自己的寄存器 */
-void _woort_IRv2_debug_use(const _woort_IRv2LowerFunc* L, const woort_IRv2Value* value);
+void _woort_IRv2_debug_use(const woort_IRv2LowerFunc_t* L, const woort_IRv2Value* value);
 
 /*
  * 块末尾读 value：实参 value 已经在块参数 param 的寄存器里，边上那条「param := value」省掉了。
@@ -404,33 +395,33 @@ void _woort_IRv2_debug_use(const _woort_IRv2LowerFunc* L, const woort_IRv2Value*
  * 分析的时候按 param 的活性决定这条读算不算数。块发射完时记在最后一条指令上。
  */
 void _woort_IRv2_debug_edge_use(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Value* value,
     const woort_IRv2Value* param);
 
 /* 块发射完：把块末尾的读记下来 */
-void _woort_IRv2_debug_block_end(const _woort_IRv2LowerFunc* L);
+void _woort_IRv2_debug_block_end(const woort_IRv2LowerFunc_t* L);
 
 /* 消费指令的值列表里有一个下沉的值：消费指令读它，消费指令发射完时记在消费指令上 */
-void _woort_IRv2_debug_sunk_use(const _woort_IRv2LowerFunc* L, const woort_IRv2Value* value);
+void _woort_IRv2_debug_sunk_use(const woort_IRv2LowerFunc_t* L, const woort_IRv2Value* value);
 
 /*
  * 消费指令发射完：把它读的下沉值记下来。记的是 m_sunk_uses 里从 base 起的那一段
  * （base 是这个消费者发射之前的条数）；排在前面的属于外层的消费者，留给外层记在它的消费指令上。
  */
-void _woort_IRv2_debug_consumer(const _woort_IRv2LowerFunc* L, size_t base);
+void _woort_IRv2_debug_consumer(const woort_IRv2LowerFunc_t* L, size_t base);
 
-/* LIR 在栈槽分配与 MOV 合并之后调用（经 _woort_IRDebugTrack）：算出位置区间，追加到 f->m_var_locations */
+/* LIR 在栈槽分配与 MOV 合并之后调用（经 woort_IRDebugTrack_t）：算出位置区间，追加到 f->m_var_locations */
 void _woort_IRv2_debugloc_analyze(void* context, woort_IRFunction* f);
 
 /* 块对应的 lowering 信息 */
-WOORT_NODISCARD _woort_IRv2BlockInfo* _woort_IRv2_info(
-    const _woort_IRv2LowerFunc* L,
+WOORT_NODISCARD woort_IRv2BlockInfo_t* _woort_IRv2_info(
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* b);
 
 /* 块在 LIR 里的标签（按需创建） */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRLabel* _woort_IRv2_label(
-    _woort_IRv2LowerFunc* L,
+    woort_IRv2LowerFunc_t* L,
     woort_IRv2Block* b);
 
 /*
@@ -441,26 +432,26 @@ WOORT_NODISCARD bool _woort_IRv2_type_needs_boxing(woort_IRv2Type type);
 
 /* 块 a 是否支配块 b（两者都可达）；支配树在下降开始时算好 */
 WOORT_NODISCARD bool _woort_IRv2_dominates(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* a,
     const woort_IRv2Block* b);
 
 /* 边上第 k 个参数的实参（声明的在前，变量提升追加的在后），已经是根 */
 WOORT_NODISCARD const woort_IRv2Value* _woort_IRv2_edge_arg(
-    const _woort_IRv2Edge* edge,
+    const woort_IRv2Edge_t* edge,
     uint32_t k);
 
 /* 块声明的参数个数，也就是入边上显式实参的个数；变量提升追加的参数排在它们之后 */
 WOORT_NODISCARD uint32_t _woort_IRv2_declared_count(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* b);
 
 /* 块的终结指令与各条出边上追加的实参读 value 的次数；返回 -1 表示 OOM */
 WOORT_NODISCARD int _woort_IRv2_count_exit_reads(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* b,
     const woort_IRv2Value* value,
-    woort_Vector* operands);
+    woort_Vector_t* operands);
 
 /*
  * 出 SSA 的活性：param 的寄存器（连同共用它的块参数）在块 b 里是否活着——b 读它
@@ -468,13 +459,13 @@ WOORT_NODISCARD int _woort_IRv2_count_exit_reads(
  * 没有块参数时恒为 false。
  */
 WOORT_NODISCARD bool _woort_IRv2_live_in(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Block* b,
     const woort_IRv2Value* param);
 
 /* 编号 bit 的参数在块里活着：块里读到它，或者块末它还活着；活性必须有效 */
 WOORT_NODISCARD bool _woort_IRv2_live_in_block(
-    const _woort_IRv2BlockInfo* info,
+    const woort_IRv2BlockInfo_t* info,
     uint32_t bit);
 
 /*
@@ -482,7 +473,7 @@ WOORT_NODISCARD bool _woort_IRv2_live_in_block(
  * 插槽改了参数的编号之后重算。返回 false 表示 OOM。
  */
 WOORT_NODISCARD bool _woort_IRv2_ensure_live(
-    _woort_IRv2LowerFunc* L);
+    woort_IRv2LowerFunc_t* L);
 
 /* 位图：置位、测试 */
 #define _BIT_SET(set, bit) ((set)[(bit) >> 6] |= UINT64_C(1) << ((bit) & 63))
@@ -490,73 +481,73 @@ WOORT_NODISCARD bool _woort_IRv2_ensure_live(
 
 /* 发射一个块（指令与终结指令）。变量提升与块的出边已经建好 */
 WOORT_NODISCARD bool _woort_IRv2_emit_block(
-    _woort_IRv2LowerFunc* L,
+    woort_IRv2LowerFunc_t* L,
     woort_IRv2Block* b);
 
 /* 值对应的 LIR 值（寄存器、参数或常量的加载）：指令的结果在这里第一次拿到寄存器；NULL 表示 OOM */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRValue* _woort_IRv2_lir(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Value* v);
 
 /* 值是哪个常量（已经是根）：常量是它自己，不会被读到的值是 nil 常量；不是常量时返回 NULL */
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* _woort_IRv2_as_constant(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Value* root);
 
 /* 前驱提前的「param := src」在本块末仍然有效，边上不用再搬 */
 WOORT_NODISCARD bool _woort_IRv2_hoisted(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Value* param,
     const woort_IRv2Value* src);
 
 /* L->m_copies 里从 begin 起 count 条搬运中，有没有写寄存器 reg 的 */
 WOORT_NODISCARD bool _woort_IRv2_copies_write(
-    _woort_IRv2LowerFunc* L,
+    woort_IRv2LowerFunc_t* L,
     size_t begin,
     size_t count,
     const woort_IRValue* reg);
 
 /* 块的第 n 条终结边（COND_BR 的两条按真、假的顺序） */
-WOORT_NODISCARD const _woort_IRv2Edge* _woort_IRv2_terminator_edge(
-    const _woort_IRv2LowerFunc* L,
+WOORT_NODISCARD const woort_IRv2Edge_t* _woort_IRv2_terminator_edge(
+    const woort_IRv2LowerFunc_t* L,
     uint32_t n);
 
 /* 调试变量模式下 op 可以推迟到哪儿（见 woort_irv2_emit.c）；其中最小的写进 *until。返回 false 表示 OOM */
 WOORT_NODISCARD bool _woort_IRv2_read_window(
-    const _woort_IRv2LowerFunc* L,
-    const woort_IRv2Op* op,
+    const woort_IRv2LowerFunc_t* L,
+    const woort_IRv2Op_t* op,
     uint32_t* until,
-    woort_Vector* operands);
+    woort_Vector_t* operands);
 
 /* 调试变量模式下，read 到哪条指令为止还是读取点的值；UINT32_MAX 表示不限（见 woort_irv2_emit.c） */
 WOORT_NODISCARD uint32_t _woort_IRv2_read_limit(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Value* read);
 
 /* 把消费指令 op 的值列表展开到 L->m_items（见 woort_irv2_emit.c）。UINT32_MAX 表示 OOM */
 WOORT_NODISCARD uint32_t _woort_IRv2_expand_items(
-    _woort_IRv2LowerFunc* L,
-    const woort_IRv2Op* op,
+    woort_IRv2LowerFunc_t* L,
+    const woort_IRv2Op_t* op,
     uint32_t* out_static_before);
 
 /* 展开后的值列表里第 pos 个 */
-WOORT_NODISCARD const _woort_IRv2Item* _woort_IRv2_item(
-    const _woort_IRv2LowerFunc* L,
+WOORT_NODISCARD const woort_IRv2Item_t* _woort_IRv2_item(
+    const woort_IRv2LowerFunc_t* L,
     uint32_t pos);
 
 /* 展开后的值列表里第 pos 个值的读序下标：运行期展开之后的值排在它让出的位置上 */
 WOORT_NODISCARD uint32_t _woort_IRv2_read_index(
-    woort_IRv2OpKind kind,
+    woort_IRv2OpKind_t kind,
     uint32_t pos,
     uint32_t count);
 
 /* 消费指令在窗口里占几个槽（变参函数的调用多一个计数槽） */
 WOORT_NODISCARD uint32_t _woort_IRv2_consumer_count(
-    const woort_IRv2Op* op);
+    const woort_IRv2Op_t* op);
 
 /*
  * Debug 构建下校验 IR（终结指令、支配性、变量读取）；NDEBUG 下恒为 true。
  * 这里连同变量提升追加的边实参一起查，所以只在下降层用；IR 基础层的校验是 _woort_IRv2_verify（woort_irv2_cfg.h）。
  */
 WOORT_NODISCARD bool _woort_IRv2_verify_lowered(
-    const _woort_IRv2LowerFunc* L);
+    const woort_IRv2LowerFunc_t* L);

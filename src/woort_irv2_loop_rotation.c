@@ -32,7 +32,7 @@
 #include <string.h>
 
 /* 可以搬到最后再算一遍的指令：运算、比较与逻辑、COPY、INT 转 BOOL 的 cast 与免费 cast，不会陷入、没有副作用 */
-WOORT_NODISCARD static bool _recomputable(const woort_IRv2Op* op)
+WOORT_NODISCARD static bool _recomputable(const woort_IRv2Op_t* op)
 {
     switch (op->m_kind)
     {
@@ -56,14 +56,14 @@ WOORT_NODISCARD static bool _recomputable(const woort_IRv2Op* op)
     }
 }
 
-typedef struct _woort_IRv2Rotation
+typedef struct _woort_IRv2Rotation_t
 {
     const woort_IRv2Block* m_head;          /* 循环头 */
-    const woort_IRv2Op* m_back;             /* 回边 latch → head 的终结指令，带着 head 声明的参数的实参 */
+    const woort_IRv2Op_t* m_back;             /* 回边 latch → head 的终结指令，带着 head 声明的参数的实参 */
     woort_IRv2Block* m_latch;               /* 循环尾：拷贝追加在它后面 */
     const woort_IRv2Value* const* m_copies;   /* head 第 k 条指令的结果在 latch 里的拷贝 */
 
-} _woort_IRv2Rotation;
+} _woort_IRv2Rotation_t;
 
 /*
  * head 里用的值，在 latch 里对应什么。NULL 表示出错（不认识的值或 OOM）。
@@ -71,7 +71,7 @@ typedef struct _woort_IRv2Rotation
  * 在别的块（循环之前）创建的读取只发生过一次，照用那个值。
  */
 WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _at_latch(
-    const _woort_IRv2Rotation* r, const woort_IRv2Value* value)
+    const _woort_IRv2Rotation_t* r, const woort_IRv2Value* value)
 {
     switch (value->m_kind)
     {
@@ -100,7 +100,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _at_latch(
 /* 在 latch 里照 op 的样子再算一遍，操作数已经换好 */
 WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _copy_op(
     woort_IRv2Block* latch,
-    const woort_IRv2Op* op,
+    const woort_IRv2Op_t* op,
     const woort_IRv2Value* a,
     /* OPTIONAL */ const woort_IRv2Value* b)
 {
@@ -147,13 +147,13 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _copy_op(
 WOORT_NODISCARD static int _uses_in_head(
     const woort_IRv2Block* head,
     const woort_IRv2Value* value,
-    woort_Vector* operands)
+    woort_Vector_t* operands)
 {
     int uses = head->m_term.m_a == value;
 
     for (uint32_t k = 0; k < _woort_vector_size(&head->m_ops) && uses >= 0; ++k)
     {
-        const int n = _woort_IRv2_count_reads((const woort_IRv2Op*)_woort_vector_at(&head->m_ops, k),
+        const int n = _woort_IRv2_count_reads((const woort_IRv2Op_t*)_woort_vector_at(&head->m_ops, k),
             WOORT_IRv2_TERM_NONE, value, operands);
         uses = n < 0 ? -1 : uses + n;
     }
@@ -176,9 +176,9 @@ WOORT_NODISCARD static int _uses_in_head(
  * 旋转回边时循环头里创建的读取得留在头里用（_rotatable）。返回 false 表示 OOM。
  */
 WOORT_NODISCARD static bool _mark_escaping_reads(
-    const _woort_IRv2Cfg* cfg,
+    const woort_IRv2Cfg_t* cfg,
     bool* escaping,
-    woort_Vector* operands)
+    woort_Vector_t* operands)
 {
     const woort_IRv2Function* const f = cfg->m_f;
 
@@ -195,7 +195,7 @@ WOORT_NODISCARD static bool _mark_escaping_reads(
         bool ok = true;
         for (size_t k = 0; ok && k < _woort_vector_size(&b->m_ops); ++k)
         {
-            ok = _woort_IRv2_operands((const woort_IRv2Op*)_woort_vector_at(&b->m_ops, k),
+            ok = _woort_IRv2_operands((const woort_IRv2Op_t*)_woort_vector_at(&b->m_ops, k),
                 WOORT_IRv2_TERM_NONE, operands);
         }
 
@@ -223,11 +223,11 @@ WOORT_NODISCARD static bool _mark_escaping_reads(
  * 那一轮的值。返回 1 表示可以，0 表示不可以，-1 表示 OOM。
  */
 WOORT_NODISCARD static int _rotatable(
-    const _woort_IRv2Cfg* cfg,
+    const woort_IRv2Cfg_t* cfg,
     const woort_IRv2Block* head,
     const woort_IRv2Block* latch,
     const bool* escaping,
-    woort_Vector* operands)
+    woort_Vector_t* operands)
 {
     if (head->m_terminator != WOORT_IRv2_TERM_COND_BR || latch->m_terminator != WOORT_IRv2_TERM_BR ||
         latch->m_term.m_target != head ||
@@ -241,7 +241,7 @@ WOORT_NODISCARD static int _rotatable(
     int ok = 1;
     for (uint32_t k = 0; ok == 1 && k < _woort_vector_size(&head->m_ops); ++k)
     {
-        const woort_IRv2Op* const op = (const woort_IRv2Op*)_woort_vector_at(&head->m_ops, k);
+        const woort_IRv2Op_t* const op = (const woort_IRv2Op_t*)_woort_vector_at(&head->m_ops, k);
         if (!_recomputable(op))
             return 0;
 
@@ -291,8 +291,8 @@ WOORT_NODISCARD static bool _rotate(
     /* 拿掉终结指令，拷贝追加在 latch 的指令后面 */
     latch->m_terminator = WOORT_IRv2_TERM_NONE;
 
-    const _woort_IRv2Rotation r = { head, &latch->m_term, latch, copies };
-    const woort_IRv2Op* const ops = (const woort_IRv2Op*)head->m_ops.m_data;
+    const _woort_IRv2Rotation_t r = { head, &latch->m_term, latch, copies };
+    const woort_IRv2Op_t* const ops = (const woort_IRv2Op_t*)head->m_ops.m_data;
     bool ok = true;
 
     for (size_t k = 0; ok && k < count; ++k)
@@ -305,7 +305,7 @@ WOORT_NODISCARD static bool _rotate(
         ok = ok && copies[k] != NULL;
 
         if (ok)
-            ((woort_IRv2Op*)_woort_vector_at(&latch->m_ops, copies[k]->m_def_op))->m_srcloc = ops[k].m_srcloc;
+            ((woort_IRv2Op_t*)_woort_vector_at(&latch->m_ops, copies[k]->m_def_op))->m_srcloc = ops[k].m_srcloc;
     }
 
     const woort_IRv2Value* const cond = ok ? _at_latch(&r, head->m_term.m_a) : NULL;
@@ -339,11 +339,11 @@ WOORT_NODISCARD static bool _rotate(
  */
 WOORT_NODISCARD static int _rotate_loops(
     const woort_IRv2Function* f,
-    _woort_IRv2Cfg* cfg)
+    woort_IRv2Cfg_t* cfg)
 {
     const uint32_t blocks = (uint32_t)_woort_vector_size(&f->m_blocks);
 
-    woort_Vector operands;
+    woort_Vector_t operands;
     _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     /*
@@ -436,7 +436,7 @@ WOORT_NODISCARD static int _rotate_loops(
 
 WOORT_NODISCARD bool _woort_IRv2_rotate_loops(
     woort_IRv2Function* f,
-    _woort_IRv2Cfg* cfg,
+    woort_IRv2Cfg_t* cfg,
     bool* out_changed)
 {
     *out_changed = false;

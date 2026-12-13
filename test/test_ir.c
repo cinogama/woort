@@ -8,19 +8,19 @@
 
 /* ========== 测试基础设施 ========== */
 
-static int g_tests_run = 0;
-static int g_tests_passed = 0;
+static int s_tests_run = 0;
+static int s_tests_passed = 0;
 
 #define TEST_BEGIN(name)                                        \
     do {                                                        \
         const char* _test_name = (name);                        \
-        g_tests_run++;                                          \
+        s_tests_run++;                                          \
         (void)printf("  [TEST] %-40s ", _test_name);            \
         fflush(stdout);
 
 #define TEST_END()                                              \
         (void)printf("PASS\n");                                 \
-        g_tests_passed++;                                       \
+        s_tests_passed++;                                       \
     } while(0)
 
 #define TEST_ASSERT(cond)                                       \
@@ -51,11 +51,11 @@ static int g_tests_passed = 0;
 调用约定：被调函数的返回值在 vm->m_sp[0] 中（通过 RESULT 指令获取）。
 native 函数将其拷贝到全局变量，以便测试代码检查。
 */
-static woort_Int g_captured_int = 0;
+static woort_Int s_captured_int = 0;
 
-static woort_api capture_int(void)
+WOORT_NODISCARD static woort_Api _capture_int(void)
 {
-    g_captured_int = woort_int(0);
+    s_captured_int = woort_int(0);
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
@@ -65,7 +65,7 @@ func constant_42() => int {
     return 42;
 }
 */
-static void test_constant_return(void)
+static void _test_constant_return(void)
 {
     TEST_BEGIN("constant_return (return 42)");
 
@@ -118,7 +118,7 @@ func arith() => int {
     return (a + b) * (a - b);       // 13 * 7 = 91
 }
 */
-static void test_integer_arithmetic(void)
+static void _test_integer_arithmetic(void)
 {
     TEST_BEGIN("integer_arithmetic ((a+b)*(a-b))");
 
@@ -180,7 +180,7 @@ func divmod() => int {
     return (17 / 5) + (17 % 5);    // 3 + 2 = 5
 }
 */
-static void test_divmod(void)
+static void _test_divmod(void)
 {
     TEST_BEGIN("divmod (17/5 + 17%%5)");
 
@@ -242,7 +242,7 @@ func neg() => int {
     return -42;
 }
 */
-static void test_negate(void)
+static void _test_negate(void)
 {
     TEST_BEGIN("negate (-42)");
 
@@ -300,7 +300,7 @@ func max(a, b: int) => int {
 
 用 jcc_ge 跳转到 L_true 返回 a，否则 fall-through 返回 b。
 */
-static void test_branch_helper(woort_Int a, woort_Int b, woort_Int expected)
+static void _test_branch_helper(woort_Int a, woort_Int b, woort_Int expected)
 {
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
@@ -356,13 +356,13 @@ static void test_branch_helper(woort_Int a, woort_Int b, woort_Int expected)
     woort_IRCompiler_close(irc);
 }
 
-static void test_branch_ge(void)
+static void _test_branch_ge(void)
 {
     TEST_BEGIN("branch_ge (max via ge)");
 
-    test_branch_helper(7, 3, 7);    /* a >= b, 返回 a */
-    test_branch_helper(2, 9, 9);    /* a < b,  返回 b */
-    test_branch_helper(5, 5, 5);    /* a == b, 返回 a */
+    _test_branch_helper(7, 3, 7);    /* a >= b, 返回 a */
+    _test_branch_helper(2, 9, 9);    /* a < b,  返回 b */
+    _test_branch_helper(5, 5, 5);    /* a == b, 返回 a */
 
     TEST_END();
 }
@@ -382,7 +382,7 @@ func sum_1_to_n() => int {
 
 sum(10) = 55
 */
-static void test_loop(void)
+static void _test_loop(void)
 {
     TEST_BEGIN("loop (sum 1..10 = 55)");
 
@@ -476,7 +476,7 @@ func fib(n: int) => int {
 
 fib(10) = 55
 */
-static void test_fibonacci(void)
+static void _test_fibonacci(void)
 {
     TEST_BEGIN("fibonacci (fib(10) = 55)");
 
@@ -582,7 +582,7 @@ func logic_ops() => int {
     return (a && b) + (!b) + (a || b);  // 0 + 1 + 1 = 2
 }
 */
-static void test_logic_ops(void)
+static void _test_logic_ops(void)
 {
     TEST_BEGIN("logic_ops (AND/OR/NOT)");
 
@@ -655,7 +655,7 @@ func cmp_ops() => int {
     // = 3
 }
 */
-static void test_integer_comparisons(void)
+static void _test_integer_comparisons(void)
 {
     TEST_BEGIN("integer_comparisons (LT/GT/LE/GE/EQ/NE)");
 
@@ -741,7 +741,7 @@ static void test_integer_comparisons(void)
     L_exit:
     return 99
 */
-static void test_fallthrough(void)
+static void _test_fallthrough(void)
 {
     TEST_BEGIN("fallthrough (chained br)");
 
@@ -805,7 +805,7 @@ func main() {
 }
 检查 g_captured_int == 123
 */
-static void test_call_native(void)
+static void _test_call_native(void)
 {
     TEST_BEGIN("call_native (capture_int)");
 
@@ -831,7 +831,7 @@ static void test_call_native(void)
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c_val, 123);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &_capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -839,13 +839,13 @@ static void test_call_native(void)
     TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
 
-    g_captured_int = 0;
+    s_captured_int = 0;
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_entry);
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
-    TEST_ASSERT_EQ_INT(123, g_captured_int);
+    TEST_ASSERT_EQ_INT(123, s_captured_int);
     woort_pop(2);
 
     (void)woort_VMRuntime_swap(NULL);
@@ -863,7 +863,7 @@ func add3(a, b, c: int) => int {
 }
 main: add3(10, 20, 30) => 60
 */
-static void test_multi_param(void)
+static void _test_multi_param(void)
 {
     TEST_BEGIN("multi_param (add3(10,20,30) = 60)");
 
@@ -957,7 +957,7 @@ func abs(x: int) => int {
 
 测试: abs(5)=5, abs(-7)=7, abs(0)=0
 */
-static void test_jcc_helper(woort_Int x, woort_Int expected)
+static void _test_jcc_helper(woort_Int x, woort_Int expected)
 {
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
@@ -1014,13 +1014,13 @@ static void test_jcc_helper(woort_Int x, woort_Int expected)
     woort_IRCompiler_close(irc);
 }
 
-static void test_jcc(void)
+static void _test_jcc(void)
 {
     TEST_BEGIN("jcc (abs via bool cond)");
 
-    test_jcc_helper(5, 5);
-    test_jcc_helper(-7, 7);
-    test_jcc_helper(0, 0);
+    _test_jcc_helper(5, 5);
+    _test_jcc_helper(-7, 7);
+    _test_jcc_helper(0, 0);
 
     TEST_END();
 }
@@ -1036,7 +1036,7 @@ func is_zero(x) => int {
 }
 测试: is_zero(0)=1, is_zero(5)=0, is_zero(-3)=0
 */
-static void test_jccz_helper(woort_Int x, woort_Int expected)
+static void _test_jccz_helper(woort_Int x, woort_Int expected)
 {
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
@@ -1094,13 +1094,13 @@ static void test_jccz_helper(woort_Int x, woort_Int expected)
     woort_IRCompiler_close(irc);
 }
 
-static void test_jccz(void)
+static void _test_jccz(void)
 {
     TEST_BEGIN("jccz (is_zero via jccz)");
 
-    test_jccz_helper(0, 1);
-    test_jccz_helper(5, 0);
-    test_jccz_helper(-3, 0);
+    _test_jccz_helper(0, 1);
+    _test_jccz_helper(5, 0);
+    _test_jccz_helper(-3, 0);
 
     TEST_END();
 }
@@ -1115,7 +1115,7 @@ func clamp(x, lo, hi) => int {
 }
 测试: clamp(1,5,10)=5, clamp(10,5,10)=10, clamp(7,5,10)=7, clamp(5,5,10)=5
 */
-static void test_jcc_variants_helper(woort_Int x, woort_Int lo, woort_Int hi,
+static void _test_jcc_variants_helper(woort_Int x, woort_Int lo, woort_Int hi,
     woort_Int expected)
 {
     woort_IRCompiler* irc = woort_IRCompiler_create();
@@ -1181,14 +1181,14 @@ static void test_jcc_variants_helper(woort_Int x, woort_Int lo, woort_Int hi,
     woort_IRCompiler_close(irc);
 }
 
-static void test_jcc_variants(void)
+static void _test_jcc_variants(void)
 {
     TEST_BEGIN("jcc_lt/eq/ne variants (clamp)");
 
-    test_jcc_variants_helper(1, 5, 10, 5);    /* x < lo => return lo */
-    test_jcc_variants_helper(10, 5, 10, 10);  /* x == hi => return hi */
-    test_jcc_variants_helper(7, 5, 10, 7);    /* x != lo => return x */
-    test_jcc_variants_helper(5, 5, 10, 5);    /* x == lo, fall-through => return lo */
+    _test_jcc_variants_helper(1, 5, 10, 5);    /* x < lo => return lo */
+    _test_jcc_variants_helper(10, 5, 10, 10);  /* x == hi => return hi */
+    _test_jcc_variants_helper(7, 5, 10, 7);    /* x != lo => return x */
+    _test_jcc_variants_helper(5, 5, 10, 5);    /* x == lo, fall-through => return lo */
 
     TEST_END();
 }
@@ -1208,7 +1208,7 @@ func nested_sum() => int {
     // 验证嵌套循环结构的正确性：双层后向跳转、多 Label、多活跃变量交叉使用。
 }
 */
-static void test_nested_loop(void)
+static void _test_nested_loop(void)
 {
     TEST_BEGIN("nested_loop (sum i*j, i=1..3, j=1..4)");
 
@@ -1311,7 +1311,7 @@ func compound_ops() => int {
     return a;       // 10 + 5 - 3 = 12, 12 * 2 = 24
 }
 */
-static void test_compound_ops(void)
+static void _test_compound_ops(void)
 {
     TEST_BEGIN("compound_ops (CADDI/CSUBI/CMULI)");
 
@@ -1389,7 +1389,7 @@ func reuse() => int {
     return x;
 }
 */
-static void test_vreg_reuse(void)
+static void _test_vreg_reuse(void)
 {
     TEST_BEGIN("vreg_reuse (single reg 1->2->4->8->16)");
 
@@ -1449,7 +1449,7 @@ func sign(x) => int {
 }
 测试: sign(-5)=-1, sign(0)=0, sign(7)=1
 */
-static void test_multi_branch_helper(woort_Int x, woort_Int expected)
+static void _test_multi_branch_helper(woort_Int x, woort_Int expected)
 {
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
@@ -1511,13 +1511,13 @@ static void test_multi_branch_helper(woort_Int x, woort_Int expected)
     woort_IRCompiler_close(irc);
 }
 
-static void test_multi_branch(void)
+static void _test_multi_branch(void)
 {
     TEST_BEGIN("multi_branch (sign: -1/0/1)");
 
-    test_multi_branch_helper(-5, -1);
-    test_multi_branch_helper(0, 0);
-    test_multi_branch_helper(7, 1);
+    _test_multi_branch_helper(-5, -1);
+    _test_multi_branch_helper(0, 0);
+    _test_multi_branch_helper(7, 1);
 
     TEST_END();
 }
@@ -1527,7 +1527,7 @@ static void test_multi_branch(void)
 func noop() => void { }
 只是验证没有局部变量的空函数能正确编译和执行。
 */
-static void test_empty_func(void)
+static void _test_empty_func(void)
 {
     TEST_BEGIN("empty_func (ret_void only)");
 
@@ -1579,7 +1579,7 @@ func inc_counter() => int {
 }
 连续调用两次，验证计数器累加。
 */
-static void test_static_storage(void)
+static void _test_static_storage(void)
 {
     TEST_BEGIN("static_storage (LOAD/STORE counter)");
 
@@ -1645,7 +1645,7 @@ func main() {
 }
 验证连续调用 native 函数，每次都正确传递参数。
 */
-static void test_multi_native_call(void)
+static void _test_multi_native_call(void)
 {
     TEST_BEGIN("multi_native_call (3x capture_int)");
 
@@ -1688,7 +1688,7 @@ static void test_multi_native_call(void)
     woort_CodeEnv_set_const_int(cenv, c100, 100);
     woort_CodeEnv_set_const_int(cenv, c200, 200);
     woort_CodeEnv_set_const_int(cenv, c300, 300);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &_capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -1698,11 +1698,11 @@ static void test_multi_native_call(void)
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_entry);
-    g_captured_int = 0;
+    s_captured_int = 0;
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     /* 最后一次 capture_int(300) 的结果应当留在 g_captured_int */
-    TEST_ASSERT_EQ_INT(300, g_captured_int);
+    TEST_ASSERT_EQ_INT(300, s_captured_int);
     woort_pop(2);
     (void)woort_VMRuntime_swap(NULL);
 
@@ -1729,7 +1729,7 @@ func fib_iter(n: int) => int {
 }
 fib_iter(10) = 55
 */
-static void test_fib_iterative(void)
+static void _test_fib_iterative(void)
 {
     TEST_BEGIN("fib_iterative (fib_iter(10) = 55)");
 
@@ -1833,7 +1833,7 @@ func countdown(n) => int {
 }
 countdown(5) = 5+4+3+2+1 = 15
 */
-static void test_backward_jcc(void)
+static void _test_backward_jcc(void)
 {
     TEST_BEGIN("backward_jcc (do-while countdown)");
 
@@ -1922,7 +1922,7 @@ func hoist_test() => int {
 如果常量没有被外提，每次迭代都执行 LOAD 也会得到正确结果；
 但通过 dump 字节码可以验证 LOAD 出现在循环外。
 */
-static void test_const_hoist(void)
+static void _test_const_hoist(void)
 {
     TEST_BEGIN("const_hoist (LOAD_CONST inside loop)");
 
@@ -2019,7 +2019,7 @@ func return_const() => int { return 42; }
 
 期望字节码: RETVC G[0]  (没有 LOAD，没有 PUSHRCHK)
 */
-static void test_retvc(void)
+static void _test_retvc(void)
 {
     TEST_BEGIN("retvc (const direct return)");
 
@@ -2079,7 +2079,7 @@ func main() { capture_int(999); }
 
 期望: PUSHCCHK G[0] 而非 LOAD + PUSHSCHK
 */
-static void test_pushcchk(void)
+static void _test_pushcchk(void)
 {
     TEST_BEGIN("pushcchk (const direct push)");
 
@@ -2105,7 +2105,7 @@ static void test_pushcchk(void)
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c_val, 999);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &_capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -2122,10 +2122,10 @@ static void test_pushcchk(void)
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_entry);
-    g_captured_int = 0;
+    s_captured_int = 0;
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
-    TEST_ASSERT_EQ_INT(999, g_captured_int);
+    TEST_ASSERT_EQ_INT(999, s_captured_int);
     woort_pop(2);
 
     (void)woort_VMRuntime_swap(NULL);
@@ -2149,7 +2149,7 @@ func multi_use() => int {
 
 期望: 仍有 LOAD + PUSHSCHK（不是 PUSHCCHK）
 */
-static void test_const_direct_no_trigger(void)
+static void _test_const_direct_no_trigger(void)
 {
     TEST_BEGIN("const_direct_no_trigger (multi use)");
 
@@ -2179,7 +2179,7 @@ static void test_const_direct_no_trigger(void)
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c10, 10);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &_capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -2196,11 +2196,11 @@ static void test_const_direct_no_trigger(void)
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_entry);
-    g_captured_int = 0;
+    s_captured_int = 0;
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(20, woort_int(sv + 1));
-    TEST_ASSERT_EQ_INT(10, g_captured_int);
+    TEST_ASSERT_EQ_INT(10, s_captured_int);
     woort_pop(2);
 
     (void)woort_VMRuntime_swap(NULL);
@@ -2224,7 +2224,7 @@ func dup_const() => int {
 
 期望字节码: 只有一条 LOAD G[0]，后续是 MOVLD
 */
-static void test_const_merge(void)
+static void _test_const_merge(void)
 {
     TEST_BEGIN("const_merge (dup LOAD_CONST -> MOV)");
 
@@ -2296,7 +2296,7 @@ func fib_base(n) => int {
 
 验证同一函数中 PUSHCCHK 和 RETVC 可以共存。
 */
-static void test_pushcchk_retvc_combo(void)
+static void _test_pushcchk_retvc_combo(void)
 {
     TEST_BEGIN("pushcchk_retvc_combo (both in one fn)");
 
@@ -2328,7 +2328,7 @@ static void test_pushcchk_retvc_combo(void)
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c0, 0);
     woort_CodeEnv_set_const_int(cenv, c99, 99);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &_capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -2341,11 +2341,11 @@ static void test_pushcchk_retvc_combo(void)
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_entry);
-    g_captured_int = -1;
+    s_captured_int = -1;
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(99, woort_int(sv + 1));
-    TEST_ASSERT_EQ_INT(0, g_captured_int);
+    TEST_ASSERT_EQ_INT(0, s_captured_int);
     woort_pop(2);
 
     (void)woort_VMRuntime_swap(NULL);
@@ -2369,7 +2369,7 @@ static void test_pushcchk_retvc_combo(void)
  }
  结果: 84
  */
-static void test_no_direct_on_redef(void)
+static void _test_no_direct_on_redef(void)
 {
     TEST_BEGIN("no_direct_on_redef (def_count > 1)");
 
@@ -2429,7 +2429,7 @@ func f(x: int) => int {
 }
 结果: 99（忽略传入的参数）
 */
-static void test_const_direct_overwrite_arg(void)
+static void _test_const_direct_overwrite_arg(void)
 {
     TEST_BEGIN("const_direct_overwrite_arg (RETVC)");
 
@@ -2506,7 +2506,7 @@ func f() => int {
 }
 cond=0 → JCCZ 跳转 → 结果 200
 */
-static void test_no_direct_on_jcc_use(void)
+static void _test_no_direct_on_jcc_use(void)
 {
     TEST_BEGIN("no_direct_on_jcc_use (JCCZ only)");
 
@@ -2580,7 +2580,7 @@ func f() => int {
 }
 验证: v1 使用 PUSHCCHK, v2 不被合并（v1 被跳过作为 primary），v2 用正常 LOAD
 */
-static void test_direct_and_nondirect_same_const(void)
+static void _test_direct_and_nondirect_same_const(void)
 {
     TEST_BEGIN("direct+nondirect same const_index");
 
@@ -2612,7 +2612,7 @@ static void test_direct_and_nondirect_same_const(void)
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c7, 7);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &_capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -2623,11 +2623,11 @@ static void test_direct_and_nondirect_same_const(void)
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_entry);
-    g_captured_int = 0;
+    s_captured_int = 0;
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(14, woort_int(sv + 1));
-    TEST_ASSERT_EQ_INT(7, g_captured_int);
+    TEST_ASSERT_EQ_INT(7, s_captured_int);
     woort_pop(2);
 
     (void)woort_VMRuntime_swap(NULL);
@@ -2647,7 +2647,7 @@ func f() => int {
 }
 验证: def_count=2，不触发 const_direct; Phase 4c 两条 LOAD 都被放置，后者覆盖前者。
 */
-static void test_consecutive_load_const(void)
+static void _test_consecutive_load_const(void)
 {
     TEST_BEGIN("consecutive_load_const (overwrite vreg)");
 
@@ -2713,7 +2713,7 @@ func f() => int {
 }
 验证: 所有 vreg 都是 const_direct, 零栈空间, 无 PUSHRCHK
 */
-static void test_all_const_direct_zero_stack(void)
+static void _test_all_const_direct_zero_stack(void)
 {
     TEST_BEGIN("all_const_direct (zero stack space)");
 
@@ -2755,7 +2755,7 @@ static void test_all_const_direct_zero_stack(void)
     woort_CodeEnv_set_const_int(cenv, c200, 200);
     woort_CodeEnv_set_const_int(cenv, c300, 300);
     woort_CodeEnv_set_const_int(cenv, c42, 42);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &_capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -2768,11 +2768,11 @@ static void test_all_const_direct_zero_stack(void)
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_entry);
-    g_captured_int = 0;
+    s_captured_int = 0;
     woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(42, woort_int(sv + 1));
-    TEST_ASSERT_EQ_INT(300, g_captured_int);
+    TEST_ASSERT_EQ_INT(300, s_captured_int);
     woort_pop(2);
 
     (void)woort_VMRuntime_swap(NULL);
@@ -2803,7 +2803,7 @@ func f() => int {
     return sum + a;           // a=5, sum = 5*10 = 50, total = 55
 }
 */
-static void test_const_merge_across_loop(void)
+static void _test_const_merge_across_loop(void)
 {
     TEST_BEGIN("const_use_in_loop (loop body)");
 
@@ -2894,7 +2894,7 @@ func f(x: int) => int {
 }
 不管走哪条路径，结果都是 20
 */
-static void test_const_merge_rejected_not_live(void)
+static void _test_const_merge_rejected_not_live(void)
 {
     TEST_BEGIN("const_merge_rejected (primary not live)");
 
@@ -3026,7 +3026,7 @@ static void test_const_merge_rejected_not_live(void)
  * ========================================================================== */
 
  /* ========== 测试 39: 不同 const_index 不合并 ========== */
-static void test_no_merge_different_const(void)
+static void _test_no_merge_different_const(void)
 {
     TEST_BEGIN("no_merge_different_const (10+20=30)");
     woort_IRCompiler* irc = woort_IRCompiler_create();
@@ -3068,7 +3068,7 @@ static void test_no_merge_different_const(void)
 a=LOAD(5), b=LOAD(5) → MOV b=a; b=b+b=10; a+b = 5+10 = 15
 如果合并导致 a 和 b 共用栈槽则可能得 20
 */
-static void test_merge_independence(void)
+static void _test_merge_independence(void)
 {
     TEST_BEGIN("merge_independence (5+10=15)");
     woort_IRCompiler* irc = woort_IRCompiler_create();
@@ -3111,7 +3111,7 @@ static void test_merge_independence(void)
 a=LOAD(7); PUSH(a); CALLNFP; b=LOAD(7) → MOV b=a; return a+b=14
 CALL 不应破坏 locals → a 仍为 7
 */
-static void test_merge_survives_call(void)
+static void _test_merge_survives_call(void)
 {
     TEST_BEGIN("merge_survives_call (7+7=14)");
     woort_IRCompiler* irc = woort_IRCompiler_create();
@@ -3135,17 +3135,17 @@ static void test_merge_survives_call(void)
     (void)woort_CodeEnv_query_function(cenv, f, &entry_addr);
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c7, 7);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &_capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_entry);
-    g_captured_int = 0;
+    s_captured_int = 0;
     TEST_ASSERT(woort_invoke(sv + 1, sv) == WOORT_VM_CALL_STATUS_NORMAL);
     TEST_ASSERT_EQ_INT(14, woort_int(sv + 1));
-    TEST_ASSERT_EQ_INT(7, g_captured_int);
+    TEST_ASSERT_EQ_INT(7, s_captured_int);
     woort_pop(2);
     (void)woort_VMRuntime_swap(NULL);
     woort_CodeEnv_drop(cenv); woort_VMRuntime_destroy(vm); woort_IRCompiler_close(irc);
@@ -3159,7 +3159,7 @@ then: b=LOAD(3); b+b=6
 a 在 then 分支不活跃 → 不应合并 b=a
 如果错误合并且 a 的栈槽已被复用，b 可能得错误值
 */
-static void test_no_merge_across_disjoint_branches(void)
+static void _test_no_merge_across_disjoint_branches(void)
 {
     TEST_BEGIN("no_merge_disjoint_branches (6 or 9)");
     woort_IRCompiler* irc = woort_IRCompiler_create();
@@ -3250,7 +3250,7 @@ static void test_no_merge_across_disjoint_branches(void)
 a=1 (primary); loop: b=LOAD(1) → MOV b=a; sum+=b; i+=b; × 5 次
 sum=5. 如果 MOV 或 a 被错误处理，结果会不同。
 */
-static void test_merge_in_loop_iterations(void)
+static void _test_merge_in_loop_iterations(void)
 {
     TEST_BEGIN("merge_in_loop_iterations (sum=5)");
     woort_IRCompiler* irc = woort_IRCompiler_create();
@@ -3306,7 +3306,7 @@ static void test_merge_in_loop_iterations(void)
 add(a,b)=a+b; add3(x)=add(x,3); main=add3(add3(0))
 add3 中 3 用 PUSHCCHK 传递; 嵌套调用验证常量表在多帧间共享只读
 */
-static void test_pushcchk_nested_calls(void)
+static void _test_pushcchk_nested_calls(void)
 {
     TEST_BEGIN("pushcchk_nested_calls (0+3+3=6)");
     woort_IRCompiler* irc = woort_IRCompiler_create();
@@ -3381,7 +3381,7 @@ a=LOAD(10); x=a*a=100; b=LOAD(10) → MOV b=a; y=b*b=100; return x+y=200
 合并使 a 的活跃区间延长到 MOV 处。如果栈槽分配未感知此延长，
 a 的栈槽可能在 x=a*a 后被 x 复用覆盖，导致 b 得到错误值。
 */
-static void test_merge_liveness_extension(void)
+static void _test_merge_liveness_extension(void)
 {
     TEST_BEGIN("merge_liveness_extension (100+100=200)");
     woort_IRCompiler* irc = woort_IRCompiler_create();
@@ -3425,7 +3425,7 @@ static void test_merge_liveness_extension(void)
 f(n): if n==0 return 42 (RETVC); else return f(n-1)
 f(3) → f(2) → f(1) → f(0) → RETVC 42; 每层 RESULT 获取返回值
 */
-static void test_retvc_in_recursion(void)
+static void _test_retvc_in_recursion(void)
 {
     TEST_BEGIN("retvc_in_recursion (f(3)=42)");
     woort_IRCompiler* irc = woort_IRCompiler_create();
@@ -3497,7 +3497,7 @@ d=LOAD(99) → RETVC (直连);
 t = a+b = 20; capture_int(t);
 captured 最后=20; return 99
 */
-static void test_mixed_optimizations(void)
+static void _test_mixed_optimizations(void)
 {
     TEST_BEGIN("mixed_optimizations (all at once)");
     woort_IRCompiler* irc = woort_IRCompiler_create();
@@ -3529,16 +3529,16 @@ static void test_mixed_optimizations(void)
     woort_CodeEnv_set_const_int(cenv, c10, 10);
     woort_CodeEnv_set_const_int(cenv, c20, 20);
     woort_CodeEnv_set_const_int(cenv, c99, 99);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &capture_int, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, c_fn, &_capture_int, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
     woort_VMRuntime* vm; TEST_ASSERT(woort_VMRuntime_create(&vm));
     (void)woort_VMRuntime_swap(vm);
     woort_StackValue sv; (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_entry);
-    g_captured_int = 0;
+    s_captured_int = 0;
     TEST_ASSERT(woort_invoke(sv + 1, sv) == WOORT_VM_CALL_STATUS_NORMAL);
-    TEST_ASSERT_EQ_INT(20, g_captured_int);
+    TEST_ASSERT_EQ_INT(20, s_captured_int);
     TEST_ASSERT_EQ_INT(99, woort_int(sv + 1));
     woort_pop(2);
     (void)woort_VMRuntime_swap(NULL);
@@ -3553,7 +3553,7 @@ func astore_aload() => int {
     return G[static] // ALOAD
 }
 */
-static void test_astore_aload(void)
+static void _test_astore_aload(void)
 {
     TEST_BEGIN("astore_aload (ASTORE 42, ALOAD, return)");
 
@@ -3610,7 +3610,7 @@ func aload_default() => int {
     return G[static] // ALOAD from zero-initialized static
 }
 */
-static void test_aload_default(void)
+static void _test_aload_default(void)
 {
     TEST_BEGIN("aload_default (ALOAD zero-initialized)");
 
@@ -3666,7 +3666,7 @@ func cas_success() => int {
     return G[static]         // ALOAD => 99
 }
 */
-static void test_cas_success(void)
+static void _test_cas_success(void)
 {
     TEST_BEGIN("cas_success (CAS matches, store 99)");
 
@@ -3748,7 +3748,7 @@ func cas_failure() => int {
     return G[static]         // ALOAD => 10
 }
 */
-static void test_cas_failure(void)
+static void _test_cas_failure(void)
 {
     TEST_BEGIN("cas_failure (CAS mismatch, stays 10)");
 
@@ -3832,7 +3832,7 @@ func lazy_init() => int {
 }
 首次调用 flag=0: CAS 成功, fall-through 执行初始化, 返回 42
 */
-static void test_jifinited_fallthrough(void)
+static void _test_jifinited_fallthrough(void)
 {
     TEST_BEGIN("jifinited_fallthrough (first call, init 42)");
 
@@ -3910,7 +3910,7 @@ func lazy_init() => int {
 }
 flag 预设为 2: JIFINITED 直接跳转, 跳过初始化, 返回预设值 100
 */
-static void test_jifinited_already_init(void)
+static void _test_jifinited_already_init(void)
 {
     TEST_BEGIN("jifinited_already_init (flag=2, skip init)");
 
@@ -4030,7 +4030,7 @@ func lazy_init() => int {
 第 2 次调用: flag=2, 跳过初始化, 返回 77
 第 3 次调用: flag=2, 跳过初始化, 返回 77
 */
-static void test_jifinited_multi_invoke(void)
+static void _test_jifinited_multi_invoke(void)
 {
     TEST_BEGIN("jifinited_multi_invoke (3 calls, same result)");
 
@@ -4114,7 +4114,7 @@ func mixed_ops() => int {
 }
 首次调用: flag=0, init path 计算 50, 存入 G[value], 返回 50+5=55
 */
-static void test_jifinited_with_other_ops(void)
+static void _test_jifinited_with_other_ops(void)
 {
     TEST_BEGIN("jifinited_with_other_ops (arith + astore + aload)");
 
@@ -4208,7 +4208,7 @@ func multi_static() => int {
 }
 验证多个 static slot 的 JIFINITED 各自独立工作。
 */
-static void test_jifinited_multi_statics(void)
+static void _test_jifinited_multi_statics(void)
 {
     TEST_BEGIN("jifinited_multi_statics (2 guards, 10+20=30)");
 
@@ -4307,7 +4307,7 @@ func loop_init() => int {
     // sum = 101 + 102 + 103 + 104 + 105 = 515
 }
 */
-static void test_jifinited_in_loop(void)
+static void _test_jifinited_in_loop(void)
 {
     TEST_BEGIN("jifinited_in_loop (once-init in loop = 515)");
 
@@ -4411,7 +4411,7 @@ func lazy_adder() => int {
 第 2 次调用: flag=2, skip init, return 10 (unchanged)
 验证完整的 once-only init 语义。
 */
-static void test_jifinited_full_once_only(void)
+static void _test_jifinited_full_once_only(void)
 {
     TEST_BEGIN("jifinited_full_once_only (init once, reuse 3x)");
 
@@ -4497,68 +4497,68 @@ int main(int argc, char** argv)
 
     (void)printf("=== WooRT IR Compiler Tests ===\n\n");
 
-    test_constant_return();
-    test_integer_arithmetic();
-    test_divmod();
-    test_negate();
-    test_branch_ge();
-    test_loop();
-    test_fibonacci();
-    test_logic_ops();
-    test_integer_comparisons();
-    test_fallthrough();
-    test_call_native();
-    test_multi_param();
-    test_jcc();
-    test_jccz();
-    test_jcc_variants();
-    test_nested_loop();
-    test_compound_ops();
-    test_vreg_reuse();
-    test_multi_branch();
-    test_empty_func();
-    test_static_storage();
-    test_multi_native_call();
-    test_fib_iterative();
-    test_backward_jcc();
-    test_const_hoist();
-    test_retvc();
-    test_pushcchk();
-    test_const_direct_no_trigger();
-    test_const_merge();
-    test_pushcchk_retvc_combo();
-    test_no_direct_on_redef();
-    test_const_direct_overwrite_arg();
-    test_no_direct_on_jcc_use();
-    test_direct_and_nondirect_same_const();
-    test_consecutive_load_const();
-    test_all_const_direct_zero_stack();
-    test_const_merge_across_loop();
-    test_const_merge_rejected_not_live();
-    test_no_merge_different_const();
-    test_merge_independence();
-    test_merge_survives_call();
-    test_no_merge_across_disjoint_branches();
-    test_merge_in_loop_iterations();
-    test_pushcchk_nested_calls();
-    test_merge_liveness_extension();
-    test_retvc_in_recursion();
-    test_mixed_optimizations();
-    test_astore_aload();
-    test_aload_default();
-    test_cas_success();
-    test_cas_failure();
-    test_jifinited_fallthrough();
-    test_jifinited_already_init();
-    test_jifinited_multi_invoke();
-    test_jifinited_with_other_ops();
-    test_jifinited_multi_statics();
-    test_jifinited_in_loop();
-    test_jifinited_full_once_only();
+    _test_constant_return();
+    _test_integer_arithmetic();
+    _test_divmod();
+    _test_negate();
+    _test_branch_ge();
+    _test_loop();
+    _test_fibonacci();
+    _test_logic_ops();
+    _test_integer_comparisons();
+    _test_fallthrough();
+    _test_call_native();
+    _test_multi_param();
+    _test_jcc();
+    _test_jccz();
+    _test_jcc_variants();
+    _test_nested_loop();
+    _test_compound_ops();
+    _test_vreg_reuse();
+    _test_multi_branch();
+    _test_empty_func();
+    _test_static_storage();
+    _test_multi_native_call();
+    _test_fib_iterative();
+    _test_backward_jcc();
+    _test_const_hoist();
+    _test_retvc();
+    _test_pushcchk();
+    _test_const_direct_no_trigger();
+    _test_const_merge();
+    _test_pushcchk_retvc_combo();
+    _test_no_direct_on_redef();
+    _test_const_direct_overwrite_arg();
+    _test_no_direct_on_jcc_use();
+    _test_direct_and_nondirect_same_const();
+    _test_consecutive_load_const();
+    _test_all_const_direct_zero_stack();
+    _test_const_merge_across_loop();
+    _test_const_merge_rejected_not_live();
+    _test_no_merge_different_const();
+    _test_merge_independence();
+    _test_merge_survives_call();
+    _test_no_merge_across_disjoint_branches();
+    _test_merge_in_loop_iterations();
+    _test_pushcchk_nested_calls();
+    _test_merge_liveness_extension();
+    _test_retvc_in_recursion();
+    _test_mixed_optimizations();
+    _test_astore_aload();
+    _test_aload_default();
+    _test_cas_success();
+    _test_cas_failure();
+    _test_jifinited_fallthrough();
+    _test_jifinited_already_init();
+    _test_jifinited_multi_invoke();
+    _test_jifinited_with_other_ops();
+    _test_jifinited_multi_statics();
+    _test_jifinited_in_loop();
+    _test_jifinited_full_once_only();
 
-    (void)printf("\n=== Results: %d/%d passed ===\n", g_tests_passed, g_tests_run);
+    (void)printf("\n=== Results: %d/%d passed ===\n", s_tests_passed, s_tests_run);
 
     woort_shutdown(NULL, NULL);
 
-    return (g_tests_passed == g_tests_run) ? 0 : 1;
+    return (s_tests_passed == s_tests_run) ? 0 : 1;
 }

@@ -80,7 +80,7 @@ woort_IRValue* upv = woort_IRFunction_get_captured(f, 0);    /* 闭包捕获，�
 const woort_IRValue* c = woort_IRFunction_fetch_const(f, ci);
 ```
 
-虚拟寄存器有三种来源（`woort_IRValue_Source`）：
+虚拟寄存器有三种来源（`woort_IRValueSource_t`）：
 
 | 来源 | 创建方式 | 栈位置 | 可变性 |
 |------|----------|--------|--------|
@@ -92,7 +92,7 @@ const woort_IRValue* c = woort_IRFunction_fetch_const(f, ci);
 
 ### 指令发射
 
-所有 `woort_IR_*` 发射函数将一条 `woort_IROp` 追加到函数的线性指令列表，返回 `bool`，`false` 表示 OOM。命名约定：**指令族用大写**（`woort_IR_ADDI`、`woort_IR_CALLNWO`），**控制流用小写**（`woort_IR_jmp`、`woort_IR_jcc_*`、`woort_IR_bind`）。
+所有 `woort_IR_*` 发射函数将一条 `woort_IROp_t` 追加到函数的线性指令列表，返回 `bool`，`false` 表示 OOM。命名约定：**指令族用大写**（`woort_IR_ADDI`、`woort_IR_CALLNWO`），**控制流用小写**（`woort_IR_jmp`、`woort_IR_jcc_*`、`woort_IR_bind`）。
 
 ```c
 /* 数据移动 */
@@ -303,7 +303,7 @@ woort_IRFunction_pop_srcloc(f);
 
 局部变量名可通过 `woort_IRFunction_record_local_var(f, name, ir_value)` 记录，`finish` 后转移到 PDB 供调试器显示。记录过的寄存器始终留着变量的当前值：读它的 `MOV` 不会被并进写它的指令。登记的也可以是参数或捕获值的槽（IRv2 的 `woort_IRv2_set_debug_name()` 这样做）：函数里没有指令写这种槽，不涉及 `MOV` 的合并。
 
-这样登记的变量在调试信息里是一条覆盖整个函数的位置区间（`woort_VarLocation`，`src/woort_ir_srcloc.h`）：停在本函数的任何指令上，值都在那个寄存器的栈槽里。栈槽随用随弃的代码（IRv2 的 SSA 模式，见 [irv2.md](./irv2.md#调试信息里的变量位置)）没有这样一个槽，由上层算出每个停点上值在哪：`woort_IRFunction::m_debug_track` 是留给上层的钩子，栈槽分配与 `MOV` 合并之后调用，往 `woort_IRFunction::m_var_locations` 里追加区间，两端是 LIR 指令下标；发射之后 LIR 把两端换成字节码偏移（算上跳转展开），把栈槽偏移换成运行期的实际偏移（`_woort_IR_fact_offset`：深槽让开临时槽 `-126`/`-127`/`-128` 之后的落位），与 `record_local_var` 的记录一起转移进 PDB。调试器只认区间包含停点的条目；两头都是 0 的条目只有名字（这个变量在整个函数里都没有位置）。
+这样登记的变量在调试信息里是一条覆盖整个函数的位置区间（`woort_VarLocation_t`，`src/woort_ir_srcloc.h`）：停在本函数的任何指令上，值都在那个寄存器的栈槽里。栈槽随用随弃的代码（IRv2 的 SSA 模式，见 [irv2.md](./irv2.md#调试信息里的变量位置)）没有这样一个槽，由上层算出每个停点上值在哪：`woort_IRFunction::m_debug_track` 是留给上层的钩子，栈槽分配与 `MOV` 合并之后调用，往 `woort_IRFunction::m_var_locations` 里追加区间，两端是 LIR 指令下标；发射之后 LIR 把两端换成字节码偏移（算上跳转展开），把栈槽偏移换成运行期的实际偏移（`_woort_IR_fact_offset`：深槽让开临时槽 `-126`/`-127`/`-128` 之后的落位），与 `record_local_var` 的记录一起转移进 PDB。调试器只认区间包含停点的条目；两头都是 0 的条目只有名字（这个变量在整个函数里都没有位置）。
 
 同样是留给上层的还有 `woort_IRFunction::m_no_debug_info`：上层置位后（IRv2 的调试等级为 `NONE` 时，见 [irv2.md](./irv2.md#调试等级)），`finish` 照常编译这个函数，但不为它收集源码映射，也不给它建函数边界，CodeEnv 的调试信息里没有这个函数。LIR 自己的使用者不碰它，每个函数都进函数边界表。
 

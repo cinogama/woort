@@ -9,13 +9,13 @@
 
 #include <stdio.h>
 
-static const woort_Vector* g_watched_edges;
-static size_t g_edge_reads;
+static const woort_Vector_t* WOORT_WATCHED_EDGES;
+static size_t s_edge_reads;
 
-static void* _observed_at(const woort_Vector* vector, size_t index)
+WOORT_NODISCARD static void* _observed_at(const woort_Vector_t* vector, size_t index)
 {
-    if (vector == g_watched_edges)
-        ++g_edge_reads;
+    if (vector == WOORT_WATCHED_EDGES)
+        ++s_edge_reads;
     return _woort_vector_at(vector, index);
 }
 
@@ -28,22 +28,22 @@ static void* _observed_at(const woort_Vector* vector, size_t index)
 #undef _woort_IRv2_hoist_begin
 #undef _woort_vector_at
 
-static bool _check(
+WOORT_NODISCARD static bool _check(
     const char* name,
-    const _woort_IRv2LowerFunc* L,
-    const _woort_IRv2BlockInfo* info,
+    const woort_IRv2LowerFunc_t* L,
+    const woort_IRv2BlockInfo_t* info,
     const woort_IRv2Block* from,
     bool expected,
     size_t expected_reads)
 {
-    g_watched_edges = &L->m_infos[from->m_index].m_edges;
-    g_edge_reads = 0;
+    WOORT_WATCHED_EDGES = &L->m_infos[from->m_index].m_edges;
+    s_edge_reads = 0;
     const bool result = _straight_after(L, info, from);
 
-    if (result != expected || g_edge_reads != expected_reads)
+    if (result != expected || s_edge_reads != expected_reads)
     {
         (void)printf("FAIL %s: result=%d, edge reads=%zu; expected %d, %zu\n",
-            name, (int)result, g_edge_reads, (int)expected, expected_reads);
+            name, (int)result, s_edge_reads, (int)expected, expected_reads);
         return false;
     }
 
@@ -55,10 +55,10 @@ int main(void)
 {
     woort_IRv2Function function = { 0 };
     woort_IRv2Block blocks[3] = { 0 };
-    _woort_IRv2BlockInfo infos[3] = { 0 };
-    _woort_IRv2LowerFunc L = { 0 };
-    _woort_IRv2Edge edges[2] = { 0 };
-    _woort_IRv2PredRef preds[2] = { { 0, 0 }, { 1, 0 } };
+    woort_IRv2BlockInfo_t infos[3] = { 0 };
+    woort_IRv2LowerFunc_t L = { 0 };
+    woort_IRv2Edge_t edges[2] = { 0 };
+    woort_IRv2PredRef_t preds[2] = { { 0, 0 }, { 1, 0 } };
 
     /* 一个小的直线 CFG 元数据夹具：两个前驱各有一张有效的边表。 */
     L.m_f = &function;
@@ -76,8 +76,8 @@ int main(void)
         edges[i].m_target = &blocks[i + 1];
         edges[i].m_position = UINT32_MAX;
         edges[i].m_terminator = true;
-        infos[i].m_edges = (woort_Vector){ (char*)&edges[i], 1, 1, sizeof(edges[i]) };
-        infos[i + 1].m_preds = (woort_Vector){ (char*)&preds[i], 1, 1, sizeof(preds[i]) };
+        infos[i].m_edges = (woort_Vector_t){ (char*)&edges[i], 1, 1, sizeof(edges[i]) };
+        infos[i + 1].m_preds = (woort_Vector_t){ (char*)&preds[i], 1, 1, sizeof(preds[i]) };
         infos[i + 1].m_pred_count = 1;
     }
 

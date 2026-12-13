@@ -8,19 +8,19 @@
 
 /* ========== Test Infrastructure ========== */
 
-static int g_tests_run = 0;
-static int g_tests_passed = 0;
+static int s_tests_run = 0;
+static int s_tests_passed = 0;
 
 #define TEST_BEGIN(name)                                        \
     do {                                                        \
         const char* _test_name = (name);                        \
-        g_tests_run++;                                          \
+        s_tests_run++;                                          \
         (void)printf("  [TEST] %-45s ", _test_name);            \
         fflush(stdout);
 
 #define TEST_END()                                              \
         (void)printf("PASS\n");                                 \
-        g_tests_passed++;                                       \
+        s_tests_passed++;                                       \
     } while(0)
 
 #define TEST_ASSERT(cond)                                       \
@@ -61,11 +61,11 @@ static int g_tests_passed = 0;
 
 /* ========== Helpers ========== */
 
-static woort_Int g_captured_int = 0;
+static woort_Int s_captured_int = 0;
 
-static woort_api capture_int_fn(void)
+WOORT_NODISCARD static woort_Api _capture_int_fn(void)
 {
-    g_captured_int = woort_int(0);
+    s_captured_int = woort_int(0);
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
@@ -79,7 +79,7 @@ static woort_api capture_int_fn(void)
   }
   return acc;  // 1+2+3+4+5 = 15
 */
-static void test_loop_with_break(void)
+static void _test_loop_with_break(void)
 {
     TEST_BEGIN("loop_with_break (sum until >=15)");
 
@@ -163,7 +163,7 @@ static void test_loop_with_break(void)
   else        { x = x + 1; }
   return x + 1;  // 10
 */
-static void test_diamond_if_else(void)
+static void _test_diamond_if_else(void)
 {
     TEST_BEGIN("diamond_if_else (3>2 -> 3*3+1=10)");
 
@@ -250,7 +250,7 @@ static void test_diamond_if_else(void)
     1 -> 10, 2 -> 20, 3 -> 30, 4 -> 40, default -> 99
   result = 30
 */
-static void test_switch_chain(void)
+static void _test_switch_chain(void)
 {
     TEST_BEGIN("switch_chain (x=3 -> 30)");
 
@@ -367,7 +367,7 @@ static void test_switch_chain(void)
   Find first i in [1..20] where i % 7 == 0.
   result = 7
 */
-static void test_search_loop(void)
+static void _test_search_loop(void)
 {
     TEST_BEGIN("search_loop (first div by 7 in 1..20)");
 
@@ -460,7 +460,7 @@ static void test_search_loop(void)
   s: 0 -1  1 -2  2 -3
   return sum = -3
 */
-static void test_nested_if_in_loop(void)
+static void _test_nested_if_in_loop(void)
 {
     TEST_BEGIN("nested_if_in_loop (even+/odd- 0..5 = -3)");
 
@@ -556,7 +556,7 @@ static void test_nested_if_in_loop(void)
     acc_r += ITOR(i)
   return RTOI(acc_r)  // 0.0+1.0+2.0+3.0+4.0 = 10.0 -> 10
 */
-static void test_itor_loop_roundtrip(void)
+static void _test_itor_loop_roundtrip(void)
 {
     TEST_BEGIN("itor_loop_roundtrip (ITOR+ADDR loop, RTOI=10)");
 
@@ -640,7 +640,7 @@ static void test_itor_loop_roundtrip(void)
   div = RTOI(DIVR(ITOR(a), ITOR(b)))  // (10/3) truncated = 3
   return div * b  // 3 * 3 = 9
 */
-static void test_mixed_type_arithmetic(void)
+static void _test_mixed_type_arithmetic(void)
 {
     TEST_BEGIN("mixed_type_arithmetic (ITOR/DIVR/RTOI -> 9)");
 
@@ -706,7 +706,7 @@ static void test_mixed_type_arithmetic(void)
 /*
   Create an empty vector with MKVEC(0), return success code 42.
 */
-static void test_ir_mkvec(void)
+static void _test_ir_mkvec(void)
 {
     TEST_BEGIN("ir_mkvec (0 elements, returns 42)");
 
@@ -761,7 +761,7 @@ static void test_ir_mkvec(void)
 /*
   Push 2 key-value pairs, create map, return success code 42.
 */
-static void test_ir_mkmap_multi(void)
+static void _test_ir_mkmap_multi(void)
 {
     TEST_BEGIN("ir_mkmap_multi (2 kv-pairs, returns 42)");
 
@@ -835,7 +835,7 @@ static void test_ir_mkmap_multi(void)
   unboxed = UNBOXDYN(INT, boxed)
   return unboxed  // 42
 */
-static void test_ir_boxdyn_unboxdyn(void)
+static void _test_ir_boxdyn_unboxdyn(void)
 {
     TEST_BEGIN("ir_boxdyn_unboxdyn (box 42, unbox -> 42)");
 
@@ -894,7 +894,7 @@ static void test_ir_boxdyn_unboxdyn(void)
   B(x) = A(x) + 10
   main() = B(5) = A(5) + 10 = 16
 */
-static void test_three_function_chain(void)
+static void _test_three_function_chain(void)
 {
     TEST_BEGIN("three_function_chain (A->B->main = 16)");
 
@@ -990,7 +990,7 @@ static void test_three_function_chain(void)
   f(a,b,c,d,e) = a + b*2 + c*3 + d*4 + e*5
   main() = f(1,2,3,4,5) = 1+4+9+16+25 = 55
 */
-static void test_function_5_params(void)
+static void _test_function_5_params(void)
 {
     TEST_BEGIN("function_5_params (1+4+9+16+25=55)");
 
@@ -1112,7 +1112,7 @@ static void test_function_5_params(void)
   Push 3 values, then POPR(3) to discard them, return success code 42.
   Verifies POPR compiles and runs correctly.
 */
-static void test_popr_cleanup(void)
+static void _test_popr_cleanup(void)
 {
     TEST_BEGIN("popr_cleanup (push 3, popr 3, return 42)");
 
@@ -1178,7 +1178,7 @@ static void test_popr_cleanup(void)
 /*
   Sum 10 distinct integer constants: 1+2+3+...+10 = 55
 */
-static void test_many_constants(void)
+static void _test_many_constants(void)
 {
     TEST_BEGIN("many_constants (sum 1..10 = 55)");
 
@@ -1248,7 +1248,7 @@ static void test_many_constants(void)
   else        result = 200
   return result  // 100
 */
-static void test_branch_different_constants(void)
+static void _test_branch_different_constants(void)
 {
     TEST_BEGIN("branch_different_constants (5>3 -> 100)");
 
@@ -1328,7 +1328,7 @@ static void test_branch_different_constants(void)
     r3 = add1(r2)  // 13
     return r1 + r2 + r3  // 11+12+13 = 36
 */
-static void test_multi_call_sequence(void)
+static void _test_multi_call_sequence(void)
 {
     TEST_BEGIN("multi_call_sequence (add1 x3 = 36)");
 
@@ -1418,7 +1418,7 @@ static void test_multi_call_sequence(void)
   for i = 1..10: sum += i*2
   sum = 1+4+6+8+10+12+14+16+18+20 = 110
 */
-static void test_accumulator_loop(void)
+static void _test_accumulator_loop(void)
 {
     TEST_BEGIN("accumulator_loop (sum i*2, i=1..10 = 110)");
 
@@ -1495,7 +1495,7 @@ static void test_accumulator_loop(void)
 }
 
 /* ========== Test 18: Vector C API full lifecycle ========== */
-static void test_vector_c_api_detailed(void)
+static void _test_vector_c_api_detailed(void)
 {
     TEST_BEGIN("vector_c_api_detailed (push/get/set/resize/clear)");
 
@@ -1542,7 +1542,7 @@ static void test_vector_c_api_detailed(void)
 }
 
 /* ========== Test 19: Map C API with int keys ========== */
-static void test_map_c_api_int_keys(void)
+static void _test_map_c_api_int_keys(void)
 {
     TEST_BEGIN("map_c_api_int_keys (set/get/contains/erase)");
 
@@ -1586,7 +1586,7 @@ static void test_map_c_api_int_keys(void)
   if (s1 == s2) return 1 else return 0
   EQS returns 0 (not equal), so we go to else -> 0
 */
-static void test_string_in_if_else(void)
+static void _test_string_in_if_else(void)
 {
     TEST_BEGIN("string_in_if_else (hello==world -> 0)");
 
@@ -1671,7 +1671,7 @@ static void test_string_in_if_else(void)
   }
   result = 2
 */
-static void test_deeply_nested_if(void)
+static void _test_deeply_nested_if(void)
 {
     TEST_BEGIN("deeply_nested_if (15>10, 15<=20 -> 2)");
 
@@ -1776,7 +1776,7 @@ static void test_deeply_nested_if(void)
     acc = acc * 2.0
   return RTOI(acc)  // 1.0 * 2^5 = 32.0 -> 32
 */
-static void test_real_arithmetic_loop(void)
+static void _test_real_arithmetic_loop(void)
 {
     TEST_BEGIN("real_arithmetic_loop (1.0 * 2^5 -> RTOI=32)");
 
@@ -1866,31 +1866,31 @@ int main(int argc, char** argv)
 
     (void)printf("\n=== Advanced IR Tests ===\n\n");
 
-    test_loop_with_break();
-    test_diamond_if_else();
-    test_switch_chain();
-    test_search_loop();
-    test_nested_if_in_loop();
-    test_itor_loop_roundtrip();
-    test_mixed_type_arithmetic();
-    test_ir_mkvec();
-    test_ir_mkmap_multi();
-    test_ir_boxdyn_unboxdyn();
-    test_three_function_chain();
-    test_function_5_params();
-    test_popr_cleanup();
-    test_many_constants();
-    test_branch_different_constants();
-    test_multi_call_sequence();
-    test_accumulator_loop();
-    test_vector_c_api_detailed();
-    test_map_c_api_int_keys();
-    test_string_in_if_else();
-    test_deeply_nested_if();
-    test_real_arithmetic_loop();
+    _test_loop_with_break();
+    _test_diamond_if_else();
+    _test_switch_chain();
+    _test_search_loop();
+    _test_nested_if_in_loop();
+    _test_itor_loop_roundtrip();
+    _test_mixed_type_arithmetic();
+    _test_ir_mkvec();
+    _test_ir_mkmap_multi();
+    _test_ir_boxdyn_unboxdyn();
+    _test_three_function_chain();
+    _test_function_5_params();
+    _test_popr_cleanup();
+    _test_many_constants();
+    _test_branch_different_constants();
+    _test_multi_call_sequence();
+    _test_accumulator_loop();
+    _test_vector_c_api_detailed();
+    _test_map_c_api_int_keys();
+    _test_string_in_if_else();
+    _test_deeply_nested_if();
+    _test_real_arithmetic_loop();
 
-    (void)printf("\n  %d/%d tests passed.\n\n", g_tests_passed, g_tests_run);
+    (void)printf("\n  %d/%d tests passed.\n\n", s_tests_passed, s_tests_run);
 
     woort_shutdown(NULL, NULL);
-    return (g_tests_passed == g_tests_run) ? 0 : 1;
+    return (s_tests_passed == s_tests_run) ? 0 : 1;
 }

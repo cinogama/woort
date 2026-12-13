@@ -12,15 +12,15 @@ extern "C" void _woort_mem_thread_context_on_exit(void);
 
 namespace
 {
-struct WoortMemThreadGuard
+struct _woort_MemThreadGuard
 {
-    ~WoortMemThreadGuard()
+    ~_woort_MemThreadGuard()
     {
         _woort_mem_thread_context_on_exit();
     }
 };
 
-thread_local WoortMemThreadGuard g_woort_mem_thread_guard;
+thread_local _woort_MemThreadGuard t_woort_mem_thread_guard;
 }
 
 extern "C" void _woort_mem_thread_guard_touch(void)
@@ -30,6 +30,6 @@ extern "C" void _woort_mem_thread_guard_touch(void)
      * on the current thread, ensuring its destructor runs at thread exit.
      */
     volatile std::byte* p =
-        reinterpret_cast<volatile std::byte*>(&g_woort_mem_thread_guard);
+        reinterpret_cast<volatile std::byte*>(&t_woort_mem_thread_guard);
     (void)p;
 }

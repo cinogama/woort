@@ -30,6 +30,16 @@
 #include <string.h>
 #include <assert.h>
 
+typedef struct _woort_IRv2DebugEvent_t
+{
+    /* OPTIONAL: 不是 STORE */ const woort_IRv2Variable* m_variable;
+    /* OPTIONAL: STORE、USE 的值，ALIAS 的来源 */ const woort_IRv2Value* m_value;
+    /* OPTIONAL: ALIAS 的结果，块尾省掉的边上搬运所填的块参数 */ const woort_IRv2Value* m_result_value;
+    uint32_t m_index;
+    woort_IRv2DebugEventKind_t m_kind;
+
+} _woort_IRv2DebugEvent;
+
 /* ========================================================================
  * 发射时的注记
  * ======================================================================== */
@@ -68,10 +78,10 @@ WOORT_NODISCARD bool _woort_IRv2_debug_wanted(const woort_IRv2Function* f)
     return false;
 }
 
-WOORT_NODISCARD /* OPTIONAL */ _woort_IRv2DebugInfo* _woort_IRv2_debug_create(
+WOORT_NODISCARD /* OPTIONAL */ woort_IRv2DebugInfo_t* _woort_IRv2_debug_create(
     const woort_IRv2Function* f)
 {
-    _woort_IRv2DebugInfo* const debug = (_woort_IRv2DebugInfo*)calloc(1, sizeof(_woort_IRv2DebugInfo));
+    woort_IRv2DebugInfo_t* const debug = (woort_IRv2DebugInfo_t*)calloc(1, sizeof(woort_IRv2DebugInfo_t));
     if (debug == NULL)
         return NULL;
 
@@ -89,7 +99,7 @@ WOORT_NODISCARD /* OPTIONAL */ _woort_IRv2DebugInfo* _woort_IRv2_debug_create(
     return debug;
 }
 
-void _woort_IRv2_debug_destroy(_woort_IRv2DebugInfo* debug)
+void _woort_IRv2_debug_destroy(woort_IRv2DebugInfo_t* debug)
 {
     assert(debug != NULL);
 
@@ -106,11 +116,11 @@ void _woort_IRv2_debug_destroy(_woort_IRv2DebugInfo* debug)
 }
 
 void _woort_IRv2_debug_replaced(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Value* param,
     /* OPTIONAL */ const woort_IRv2Value* replacement)
 {
-    _woort_IRv2DebugInfo* const debug = L->m_debug;
+    woort_IRv2DebugInfo_t* const debug = L->m_debug;
 
     assert(debug != NULL);
 
@@ -125,8 +135,8 @@ void _woort_IRv2_debug_replaced(
 
 /* 被削减的块参数已经没有人用了：读它的地方改读替代它的值，一路跟到没有被替代的为止 */
 WOORT_NODISCARD static const woort_IRv2Value* _replaced_by(
-    const _woort_IRv2DebugInfo* debug,
-    const woort_IRv2Value* value)
+    const woort_IRv2DebugInfo_t* debug,
+    /* OPTIONAL */ const woort_IRv2Value* value)
 {
     while (value != NULL && value->m_kind == WOORT_IRv2_VALUE_DEAD)
     {
@@ -160,8 +170,8 @@ enum
  * （回边上的实参正是这样），所以循环里不改的变量能顺着回边流过去；之后各条边的值对不上再升成没有单一的值。
  */
 WOORT_NODISCARD static bool _fill_var_in(
-    _woort_IRv2DebugInfo* debug,
-    const _woort_IRv2LowerFunc* L,
+    woort_IRv2DebugInfo_t* debug,
+    const woort_IRv2LowerFunc_t* L,
     uint32_t block_count)
 {
     const woort_IRv2Function* const f = L->m_f;
@@ -181,7 +191,7 @@ WOORT_NODISCARD static bool _fill_var_in(
     /* 种子：变量提升算过的格子 */
     for (uint32_t i = 0; i < block_count; ++i)
     {
-        const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
+        const woort_IRv2BlockInfo_t* const info = &L->m_infos[i];
         if (!info->m_reachable || info->m_var_in == NULL)
             continue;
 
@@ -207,7 +217,7 @@ WOORT_NODISCARD static bool _fill_var_in(
 
         for (uint32_t i = 0; i < block_count; ++i)
         {
-            const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
+            const woort_IRv2BlockInfo_t* const info = &L->m_infos[i];
             if (!info->m_reachable)
                 continue;
 
@@ -228,18 +238,18 @@ WOORT_NODISCARD static bool _fill_var_in(
 
                 for (size_t p = 0; p < info->m_pred_count && meet != ENTRY_NONE; ++p)
                 {
-                    const _woort_IRv2PredRef* const ref =
-                        (const _woort_IRv2PredRef*)_woort_vector_at(&info->m_preds, p);
-                    const _woort_IRv2BlockInfo* const pred_info = &L->m_infos[ref->m_block];
-                    const _woort_IRv2Edge* const edge =
-                        (const _woort_IRv2Edge*)_woort_vector_at(&pred_info->m_edges, ref->m_edge);
+                    const woort_IRv2PredRef_t* const ref =
+                        (const woort_IRv2PredRef_t*)_woort_vector_at(&info->m_preds, p);
+                    const woort_IRv2BlockInfo_t* const pred_info = &L->m_infos[ref->m_block];
+                    const woort_IRv2Edge_t* const edge =
+                        (const woort_IRv2Edge_t*)_woort_vector_at(&pred_info->m_edges, ref->m_edge);
                     const woort_IRv2Block* const pred = _woort_IRv2_block_at(f, ref->m_block);
 
                     /* 这条边上的值：前驱在这条边之前的最后一次写；没有写就是前驱入口的值 */
                     uint8_t incoming = ENTRY_UNKNOWN;
                     const woort_IRv2Value* carried = NULL;
 
-                    const woort_IRv2Op* const ops = (const woort_IRv2Op*)pred->m_ops.m_data;
+                    const woort_IRv2Op_t* const ops = (const woort_IRv2Op_t*)pred->m_ops.m_data;
                     size_t o = _woort_vector_size(&pred->m_ops);
                     if (edge->m_position < o)
                         o = edge->m_position;
@@ -293,7 +303,7 @@ WOORT_NODISCARD static bool _fill_var_in(
 
 /* m_defs 至少容纳 count 条指令；内存不足时放弃这个函数的位置表 */
 static void _def_reserve(
-    _woort_IRv2DebugInfo* debug,
+    woort_IRv2DebugInfo_t* debug,
     size_t count)
 {
     if (debug->m_failed || debug->m_def_capacity >= count)
@@ -319,7 +329,7 @@ static void _def_reserve(
 }
 
 static void _push_event(
-    _woort_IRv2DebugInfo* debug,
+    woort_IRv2DebugInfo_t* debug,
     const _woort_IRv2DebugEvent* event)
 {
     if (!_woort_vector_push_back(&debug->m_events, 1, event))
@@ -327,12 +337,12 @@ static void _push_event(
 }
 
 void _woort_IRv2_debug_def(
-    const _woort_IRv2LowerFunc* L,
-    const woort_IRv2Op* op,
+    const woort_IRv2LowerFunc_t* L,
+    const woort_IRv2Op_t* op,
     /* OPTIONAL */ const woort_IRValue* into,
     size_t begin)
 {
-    _woort_IRv2DebugInfo* const debug = L->m_debug;
+    woort_IRv2DebugInfo_t* const debug = L->m_debug;
 
     if (debug == NULL || debug->m_failed || op->m_result == NULL)
         return;
@@ -344,7 +354,7 @@ void _woort_IRv2_debug_def(
         : NULL;
 
     const size_t end = _woort_vector_size(&L->m_lir->m_instructions);
-    const woort_IROp* const instrs = (const woort_IROp*)L->m_lir->m_instructions.m_data;
+    const woort_IROp_t* const instrs = (const woort_IROp_t*)L->m_lir->m_instructions.m_data;
 
     if (reg != NULL)
     {
@@ -379,11 +389,11 @@ void _woort_IRv2_debug_def(
 }
 
 void _woort_IRv2_debug_store(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Variable* variable,
     const woort_IRv2Value* value)
 {
-    _woort_IRv2DebugInfo* const debug = L->m_debug;
+    woort_IRv2DebugInfo_t* const debug = L->m_debug;
 
     if (debug == NULL || debug->m_failed || variable->m_name == NULL)
         return;
@@ -398,10 +408,10 @@ void _woort_IRv2_debug_store(
 }
 
 void _woort_IRv2_debug_use(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Value* value)
 {
-    _woort_IRv2DebugInfo* const debug = L->m_debug;
+    woort_IRv2DebugInfo_t* const debug = L->m_debug;
 
     if (debug == NULL || debug->m_failed)
         return;
@@ -419,11 +429,11 @@ void _woort_IRv2_debug_use(
 }
 
 void _woort_IRv2_debug_edge_use(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Value* value,
     const woort_IRv2Value* param)
 {
-    _woort_IRv2DebugInfo* const debug = L->m_debug;
+    woort_IRv2DebugInfo_t* const debug = L->m_debug;
 
     if (debug == NULL || debug->m_failed)
         return;
@@ -434,9 +444,9 @@ void _woort_IRv2_debug_edge_use(
         debug->m_failed = true;
 }
 
-void _woort_IRv2_debug_block_end(const _woort_IRv2LowerFunc* L)
+void _woort_IRv2_debug_block_end(const woort_IRv2LowerFunc_t* L)
 {
-    _woort_IRv2DebugInfo* const debug = L->m_debug;
+    woort_IRv2DebugInfo_t* const debug = L->m_debug;
 
     if (debug == NULL || debug->m_failed)
         return;
@@ -464,10 +474,10 @@ void _woort_IRv2_debug_block_end(const _woort_IRv2LowerFunc* L)
 }
 
 void _woort_IRv2_debug_sunk_use(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     const woort_IRv2Value* value)
 {
-    _woort_IRv2DebugInfo* const debug = L->m_debug;
+    woort_IRv2DebugInfo_t* const debug = L->m_debug;
 
     if (debug == NULL || debug->m_failed)
         return;
@@ -477,10 +487,10 @@ void _woort_IRv2_debug_sunk_use(
 }
 
 void _woort_IRv2_debug_consumer(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     size_t base)
 {
-    _woort_IRv2DebugInfo* const debug = L->m_debug;
+    woort_IRv2DebugInfo_t* const debug = L->m_debug;
 
     if (debug == NULL)
         return;
@@ -497,9 +507,9 @@ void _woort_IRv2_debug_consumer(
         (void)_woort_vector_pop_back(&debug->m_sunk_uses);
 }
 
-WOORT_NODISCARD bool _woort_IRv2_debug_prepare(const _woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_debug_prepare(const woort_IRv2LowerFunc_t* L)
 {
-    _woort_IRv2DebugInfo* const debug = L->m_debug;
+    woort_IRv2DebugInfo_t* const debug = L->m_debug;
 
     if (debug == NULL || debug->m_failed)
         return true;
@@ -558,7 +568,7 @@ WOORT_NODISCARD bool _woort_IRv2_debug_prepare(const _woort_IRv2LowerFunc* L)
 }
 
 void _woort_IRv2_debug_block_begin(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     uint32_t block)
 {
     assert(L->m_debug != NULL);
@@ -572,7 +582,7 @@ void _woort_IRv2_debug_block_begin(
  * ======================================================================== */
 
 /* 一个值的位置：常量池的常量，或者某个 LIR 值的栈槽 */
-typedef struct Token
+typedef struct _woort_Token_t
 {
     const woort_IRv2Value* m_value;
 
@@ -592,45 +602,45 @@ typedef struct Token
     uint32_t m_source;           /* 与它共享内容的来源（ALIAS）；没有则 UINT32_MAX */
     bool m_is_constant;
 
-} Token;
+} _woort_Token_t;
 
 /* 排序用的 (键, 活性下标) */
-typedef struct LirKey
+typedef struct _woort_LirKey_t
 {
     const woort_IRValue* m_lir;
     uint32_t m_live;
 
-} LirKey;
+} _woort_LirKey_t;
 
-typedef struct SlotKey
+typedef struct _woort_SlotKey_t
 {
     int32_t m_slot;
     uint32_t m_live;
 
-} SlotKey;
+} _woort_SlotKey_t;
 
 /* 读到的值加到哪里：算 gen 时是 gen，走出区间时是这个停点上还会被读到的值 */
-typedef struct ReadSink
+typedef struct _woort_ReadSink_t
 {
     uint64_t* m_live;
 
-} ReadSink;
+} _woort_ReadSink_t;
 
 /* 正在输出的区间：从 m_end 往前走，m_begin 一路往前推 */
-typedef struct OpenRange
+typedef struct _woort_OpenRange_t
 {
     uint32_t m_begin;
     uint32_t m_end;
     uint32_t m_token;
     bool m_open;
 
-} OpenRange;
+} _woort_OpenRange_t;
 
-typedef struct DebugLoc
+typedef struct _woort_DebugLoc_t
 {
-    _woort_IRv2DebugInfo* m_debug;
+    woort_IRv2DebugInfo_t* m_debug;
     const woort_IRFunction* m_lir;
-    const woort_IROp* m_instrs;
+    const woort_IROp_t* m_instrs;
     uint32_t m_instr_count;
     uint32_t m_block_count;
     bool m_ok;
@@ -643,8 +653,8 @@ typedef struct DebugLoc
     /* OPTIONAL */ uint32_t* m_entry_arg;     /* 带调试名的块参数 -> 函数入口带来的实参（值的下标），没有为 UINT32_MAX */
     /* OPTIONAL */ bool* m_from_entry;        /* 带调试名的块参数 -> 入口带来的是不是参数槽里的实参 */
 
-    woort_HashMap m_token_of;                 /* const woort_IRv2Value* -> 值的下标 */
-    woort_Vector m_tokens;                    /* Token */
+    woort_HashMap_t m_token_of;                 /* const woort_IRv2Value* -> 值的下标 */
+    woort_Vector_t m_tokens;                    /* Token */
 
     /* 有栈槽位置的值：活性位图以它们的活性下标为下标（常量随时有效，不参与） */
     /* OPTIONAL */ uint32_t* m_located;       /* 活性下标 -> 值的下标 */
@@ -652,7 +662,7 @@ typedef struct DebugLoc
     uint32_t m_located_count;
 
     /* 读：按值自己的寄存器（IRv2 的 m_lir）排好序的有位置的值，哈希表给出第一个 */
-    woort_HashMap m_group_of;                 /* const woort_IRValue* -> m_by_lir 里的下标 */
+    woort_HashMap_t m_group_of;                 /* const woort_IRValue* -> m_by_lir 里的下标 */
     /* OPTIONAL */ uint32_t* m_by_lir;
     uint32_t m_lir_count;
 
@@ -669,7 +679,7 @@ typedef struct DebugLoc
     /* OPTIONAL */ uint64_t* m_scratch;       /* 2 × words */
     /* OPTIONAL */ uint8_t* m_use_valid;      /* 每条注记：块尾省掉的边上搬运的读算不算数 */
 
-} DebugLoc;
+} _woort_DebugLoc_t;
 
 enum
 {
@@ -718,7 +728,7 @@ WOORT_NODISCARD static size_t _lower_bound(
 
 /* 找值的下标；add 为真时没有就加进去。add 为真时返回 false 表示内存不足 */
 WOORT_NODISCARD static bool _token_of(
-    DebugLoc* d,
+    _woort_DebugLoc_t* d,
     const woort_IRv2Value* value,
     bool add,
     uint32_t* out_id)
@@ -735,7 +745,7 @@ WOORT_NODISCARD static bool _token_of(
 
     const uint32_t id = (uint32_t)_woort_vector_size(&d->m_tokens);
 
-    Token token;
+    _woort_Token_t token;
     memset(&token, 0, sizeof(token));
     token.m_value = value;
     token.m_lir = NULL;
@@ -761,7 +771,7 @@ WOORT_NODISCARD static bool _token_of(
 }
 
 WOORT_NODISCARD static const _woort_IRv2DebugEvent* _event_at(
-    const _woort_IRv2DebugInfo* debug,
+    const woort_IRv2DebugInfo_t* debug,
     size_t index)
 {
     return (const _woort_IRv2DebugEvent*)_woort_vector_at(&debug->m_events, index);
@@ -769,7 +779,7 @@ WOORT_NODISCARD static const _woort_IRv2DebugEvent* _event_at(
 
 /* m_index >= wanted 的第一条注记 */
 WOORT_NODISCARD static size_t _event_lower_bound(
-    const _woort_IRv2DebugInfo* debug,
+    const woort_IRv2DebugInfo_t* debug,
     uint32_t wanted)
 {
     size_t lo = 0;
@@ -788,9 +798,9 @@ WOORT_NODISCARD static size_t _event_lower_bound(
 }
 
 /* 要跟踪的值：某处是某个具名变量的当前值、是带调试名的块参数，或者与这样的值共享内容 */
-WOORT_NODISCARD static bool _collect(DebugLoc* d)
+WOORT_NODISCARD static bool _collect(_woort_DebugLoc_t* d)
 {
-    _woort_IRv2DebugInfo* const debug = d->m_debug;
+    woort_IRv2DebugInfo_t* const debug = d->m_debug;
     const woort_IRv2Function* const f = debug->m_function;
 
     d->m_named_vars = _woort_vector_size(&debug->m_named_vars);
@@ -903,7 +913,7 @@ WOORT_NODISCARD static bool _collect(DebugLoc* d)
             if (!_token_of(d, _replaced_by(debug, event->m_value), true, &source))
                 return false;
 
-            ((Token*)_woort_vector_at(&d->m_tokens, result))->m_source = source;
+            ((_woort_Token_t*)_woort_vector_at(&d->m_tokens, result))->m_source = source;
             again = again || _woort_vector_size(&d->m_tokens) != before;
         }
     }
@@ -912,7 +922,7 @@ WOORT_NODISCARD static bool _collect(DebugLoc* d)
      * 尾递归消除把参数变成了循环头的块参数，另建入口块把它搬进块参数的寄存器（woort_irv2_tail.c）。
      * 搬之前它还是调用方填好的参数槽里的实参：记下这个值的下标，停在函数入口的指令上时读它（_walk）。
      * 实参与块参数共用寄存器时不用另记：块参数自己的区间从函数的第一条指令起就有。
-     * 两种情况下它都从函数的第一条字节码指令起就在（m_from_entry），见 woort_VarLocation。
+     * 两种情况下它都从函数的第一条字节码指令起就在（m_from_entry），见 woort_VarLocation_t。
      */
     const size_t named_params = _woort_vector_size(&debug->m_named_params);
 
@@ -971,8 +981,8 @@ WOORT_NODISCARD static bool _collect(DebugLoc* d)
 
 WOORT_NODISCARD static int _compare_lir_keys(const void* a, const void* b)
 {
-    const LirKey* const lhs = (const LirKey*)a;
-    const LirKey* const rhs = (const LirKey*)b;
+    const _woort_LirKey_t* const lhs = (const _woort_LirKey_t*)a;
+    const _woort_LirKey_t* const rhs = (const _woort_LirKey_t*)b;
 
     if ((uintptr_t)lhs->m_lir < (uintptr_t)rhs->m_lir)
         return -1;
@@ -981,8 +991,8 @@ WOORT_NODISCARD static int _compare_lir_keys(const void* a, const void* b)
 
 WOORT_NODISCARD static int _compare_slot_keys(const void* a, const void* b)
 {
-    const SlotKey* const lhs = (const SlotKey*)a;
-    const SlotKey* const rhs = (const SlotKey*)b;
+    const _woort_SlotKey_t* const lhs = (const _woort_SlotKey_t*)a;
+    const _woort_SlotKey_t* const rhs = (const _woort_SlotKey_t*)b;
 
     if (lhs->m_slot < rhs->m_slot)
         return -1;
@@ -990,9 +1000,9 @@ WOORT_NODISCARD static int _compare_slot_keys(const void* a, const void* b)
 }
 
 /* 每个值的位置与定义点，以及按寄存器、按栈槽的索引 */
-WOORT_NODISCARD static bool _locate(DebugLoc* d)
+WOORT_NODISCARD static bool _locate(_woort_DebugLoc_t* d)
 {
-    _woort_IRv2DebugInfo* const debug = d->m_debug;
+    woort_IRv2DebugInfo_t* const debug = d->m_debug;
     const uint32_t count = (uint32_t)_woort_vector_size(&d->m_tokens);
 
     if (count == 0)
@@ -1011,12 +1021,12 @@ WOORT_NODISCARD static bool _locate(DebugLoc* d)
         uint32_t block = 0;
         for (uint32_t i = 0; i < d->m_instr_count; ++i)
         {
-            const woort_IRBlock* blk =
-                (const woort_IRBlock*)_woort_vector_at(&d->m_lir->m_blocks, block);
+            const woort_IRBlock_t* blk =
+                (const woort_IRBlock_t*)_woort_vector_at(&d->m_lir->m_blocks, block);
             while (i >= blk->m_end && block + 1 < d->m_block_count)
             {
                 ++block;
-                blk = (const woort_IRBlock*)_woort_vector_at(&d->m_lir->m_blocks, block);
+                blk = (const woort_IRBlock_t*)_woort_vector_at(&d->m_lir->m_blocks, block);
             }
 
             d->m_block_of_instr[i] = block;
@@ -1042,7 +1052,7 @@ WOORT_NODISCARD static bool _locate(DebugLoc* d)
 
     for (uint32_t i = 0; i < count; ++i)
     {
-        Token* const token = (Token*)_woort_vector_at(&d->m_tokens, i);
+        _woort_Token_t* const token = (_woort_Token_t*)_woort_vector_at(&d->m_tokens, i);
         const woort_IRv2Value* const value = token->m_value;
 
         switch (value->m_kind)
@@ -1099,7 +1109,7 @@ WOORT_NODISCARD static bool _locate(DebugLoc* d)
         /* 没有自己的定义指令的 COPY 结果：与来源同一个位置、同一个定义点 */
         if (token->m_lir == NULL && !token->m_is_constant && token->m_source != UINT32_MAX)
         {
-            const Token* const source = (const Token*)_woort_vector_at(&d->m_tokens, token->m_source);
+            const _woort_Token_t* const source = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, token->m_source);
 
             token->m_lir = source->m_lir;
             token->m_def_block = source->m_def_block;
@@ -1125,7 +1135,7 @@ WOORT_NODISCARD static bool _locate(DebugLoc* d)
     uint32_t located = 0;
     for (uint32_t i = 0; i < count; ++i)
     {
-        const Token* const token = (const Token*)_woort_vector_at(&d->m_tokens, i);
+        const _woort_Token_t* const token = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, i);
 
         d->m_live_of[i] = UINT32_MAX;
         if (token->m_is_constant || token->m_lir == NULL)
@@ -1140,8 +1150,8 @@ WOORT_NODISCARD static bool _locate(DebugLoc* d)
         return true;
 
     d->m_located = (uint32_t*)malloc(located * sizeof(uint32_t));
-    LirKey* const lir_keys = (LirKey*)malloc(located * sizeof(LirKey));
-    SlotKey* const slot_keys = (SlotKey*)malloc(located * sizeof(SlotKey));
+    _woort_LirKey_t* const lir_keys = (_woort_LirKey_t*)malloc(located * sizeof(_woort_LirKey_t));
+    _woort_SlotKey_t* const slot_keys = (_woort_SlotKey_t*)malloc(located * sizeof(_woort_SlotKey_t));
     if (d->m_located == NULL || lir_keys == NULL || slot_keys == NULL)
     {
         free(lir_keys);
@@ -1156,7 +1166,7 @@ WOORT_NODISCARD static bool _locate(DebugLoc* d)
         if (d->m_live_of[i] == UINT32_MAX)
             continue;
 
-        const Token* const token = (const Token*)_woort_vector_at(&d->m_tokens, i);
+        const _woort_Token_t* const token = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, i);
         const uint32_t live = d->m_live_of[i];
 
         d->m_located[live] = i;
@@ -1175,7 +1185,7 @@ WOORT_NODISCARD static bool _locate(DebugLoc* d)
     }
 
     /* 读：同一个 LIR 值的值挨着 */
-    qsort(lir_keys, d->m_lir_count, sizeof(LirKey), &_compare_lir_keys);
+    qsort(lir_keys, d->m_lir_count, sizeof(_woort_LirKey_t), &_compare_lir_keys);
 
     d->m_by_lir = (uint32_t*)malloc((d->m_lir_count + 1) * sizeof(uint32_t));
     d->m_slot_sorted = (int64_t*)malloc((d->m_slot_count + 1) * sizeof(int64_t));
@@ -1202,7 +1212,7 @@ WOORT_NODISCARD static bool _locate(DebugLoc* d)
     free(lir_keys);
 
     /* 写：同一个栈槽的值挨着 */
-    qsort(slot_keys, d->m_slot_count, sizeof(SlotKey), &_compare_slot_keys);
+    qsort(slot_keys, d->m_slot_count, sizeof(_woort_SlotKey_t), &_compare_slot_keys);
 
     for (uint32_t k = 0; k < d->m_slot_count; ++k)
     {
@@ -1219,7 +1229,7 @@ WOORT_NODISCARD static bool _locate(DebugLoc* d)
  * killed 不为 NULL 时把它们记进去（算一个块的 kill 集时用）。
  */
 static void _write_slot(
-    DebugLoc* d,
+    _woort_DebugLoc_t* d,
     uint64_t* live,
     /* OPTIONAL */ uint64_t* killed,
     int32_t slot)
@@ -1241,17 +1251,17 @@ static void _write_slot(
 /* a 支配 b：沿 b 的直接支配块往上走到 a 的深度 */
 WOORT_NODISCARD static bool _dominates(
     const woort_IRFunction* lir,
-    const woort_IRBlock* a,
-    const woort_IRBlock* b)
+    const woort_IRBlock_t* a,
+    const woort_IRBlock_t* b)
 {
-    const woort_IRBlock* x = b;
+    const woort_IRBlock_t* x = b;
 
     while (x->m_dom_depth > a->m_dom_depth)
     {
         if (x->m_idom < 0)
             return false;
 
-        x = (const woort_IRBlock*)_woort_vector_at(&lir->m_blocks, (uint32_t)x->m_idom);
+        x = (const woort_IRBlock_t*)_woort_vector_at(&lir->m_blocks, (uint32_t)x->m_idom);
     }
 
     return x == a;
@@ -1259,12 +1269,12 @@ WOORT_NODISCARD static bool _dominates(
 
 /* 停到 LIR 块 block 的第 index 条指令上时，值 token 的位置里已经是它的值 */
 WOORT_NODISCARD static bool _defined_before(
-    DebugLoc* d,
+    _woort_DebugLoc_t* d,
     uint32_t token,
     uint32_t block,
     uint32_t index)
 {
-    const Token* const value = (const Token*)_woort_vector_at(&d->m_tokens, token);
+    const _woort_Token_t* const value = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, token);
 
     if (!value->m_has_def)
         return false;
@@ -1274,12 +1284,12 @@ WOORT_NODISCARD static bool _defined_before(
 
     return _dominates(
         d->m_lir,
-        (const woort_IRBlock*)_woort_vector_at(&d->m_lir->m_blocks, value->m_def_block),
-        (const woort_IRBlock*)_woort_vector_at(&d->m_lir->m_blocks, block));
+        (const woort_IRBlock_t*)_woort_vector_at(&d->m_lir->m_blocks, value->m_def_block),
+        (const woort_IRBlock_t*)_woort_vector_at(&d->m_lir->m_blocks, block));
 }
 
 static void _sink_add(
-    const ReadSink* sink,
+    const _woort_ReadSink_t* sink,
     uint32_t live)
 {
     _set_add(sink->m_live, live);
@@ -1291,8 +1301,8 @@ static void _sink_add(
  * 寄存器里是定义点最晚、并且支配这条指令的那一个的值。没有这样的值（读到的是别的 LIR 值的内容）就不算读。
  */
 static void _read_lir(
-    DebugLoc* d,
-    const ReadSink* sink,
+    _woort_DebugLoc_t* d,
+    const _woort_ReadSink_t* sink,
     uint32_t block,
     uint32_t index,
     const woort_IRValue* lir)
@@ -1312,7 +1322,7 @@ static void _read_lir(
     {
         const uint32_t live = d->m_by_lir[k];
         const uint32_t token = d->m_located[live];
-        const Token* const value = (const Token*)_woort_vector_at(&d->m_tokens, token);
+        const _woort_Token_t* const value = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, token);
 
         if (k != first && value->m_value->m_lir != lir)
             break;
@@ -1320,8 +1330,8 @@ static void _read_lir(
         if (!_defined_before(d, token, block, index))
             continue;
 
-        const woort_IRBlock* const def_block =
-            (const woort_IRBlock*)_woort_vector_at(&d->m_lir->m_blocks, value->m_def_block);
+        const woort_IRBlock_t* const def_block =
+            (const woort_IRBlock_t*)_woort_vector_at(&d->m_lir->m_blocks, value->m_def_block);
 
         if (best == UINT32_MAX || def_block->m_dom_depth > best_depth ||
             (def_block->m_dom_depth == best_depth && value->m_available > best_available))
@@ -1336,13 +1346,13 @@ static void _read_lir(
         return;
 
     const uint32_t best_block =
-        ((const Token*)_woort_vector_at(&d->m_tokens, best))->m_def_block;
+        ((const _woort_Token_t*)_woort_vector_at(&d->m_tokens, best))->m_def_block;
 
     /* 定义点相同的（共用的 COPY 结果与来源）都是它 */
     for (uint32_t k = first; k < d->m_lir_count; ++k)
     {
         const uint32_t live = d->m_by_lir[k];
-        const Token* const value = (const Token*)_woort_vector_at(&d->m_tokens, d->m_located[live]);
+        const _woort_Token_t* const value = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, d->m_located[live]);
 
         if (k != first && value->m_value->m_lir != lir)
             break;
@@ -1352,20 +1362,20 @@ static void _read_lir(
     }
 
     /* 与它共享内容的来源：COPY 的 MOV 并进了生产者时，来源的值跟着结果的寄存器走 */
-    uint32_t source = ((const Token*)_woort_vector_at(&d->m_tokens, best))->m_source;
+    uint32_t source = ((const _woort_Token_t*)_woort_vector_at(&d->m_tokens, best))->m_source;
     while (source != UINT32_MAX)
     {
         if (d->m_live_of[source] != UINT32_MAX)
             _sink_add(sink, d->m_live_of[source]);
 
-        source = ((const Token*)_woort_vector_at(&d->m_tokens, source))->m_source;
+        source = ((const _woort_Token_t*)_woort_vector_at(&d->m_tokens, source))->m_source;
     }
 }
 
 /* 注记里说这条指令读了 value（没有经过它自己的寄存器）：读它，也读与它共享内容的来源 */
 static void _read_value(
-    DebugLoc* d,
-    const ReadSink* sink,
+    _woort_DebugLoc_t* d,
+    const _woort_ReadSink_t* sink,
     const woort_IRv2Value* value)
 {
     uint32_t id;
@@ -1374,7 +1384,7 @@ static void _read_value(
 
     while (id != UINT32_MAX)
     {
-        const Token* const token = (const Token*)_woort_vector_at(&d->m_tokens, id);
+        const _woort_Token_t* const token = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, id);
 
         if (d->m_live_of[id] != UINT32_MAX)
             _sink_add(sink, d->m_live_of[id]);
@@ -1385,12 +1395,12 @@ static void _read_value(
 
 /* 一条指令读到的值：操作数按寄存器找到的 */
 static void _read_stop(
-    DebugLoc* d,
-    const ReadSink* sink,
+    _woort_DebugLoc_t* d,
+    const _woort_ReadSink_t* sink,
     uint32_t block,
     uint32_t index)
 {
-    const woort_IROp* const op = &d->m_instrs[index];
+    const woort_IROp_t* const op = &d->m_instrs[index];
 
     for (uint32_t s = 0; s < 3; ++s)
     {
@@ -1401,12 +1411,12 @@ static void _read_stop(
 
 /* 这条指令写了槽的话，住在槽里的值到这条指令为止；killed 见 _write_slot */
 static void _write_stop(
-    DebugLoc* d,
+    _woort_DebugLoc_t* d,
     uint64_t* live,
     /* OPTIONAL */ uint64_t* killed,
     uint32_t index)
 {
-    const woort_IROp* const op = &d->m_instrs[index];
+    const woort_IROp_t* const op = &d->m_instrs[index];
 
     if (op->m_dst != NULL)
         _write_slot(d, live, killed, op->m_dst->m_assigned_stack_offset);
@@ -1414,7 +1424,7 @@ static void _write_stop(
 
 /* 注记的读算不算数：只有块尾省掉的边上搬运要看块参数还活不活（_liveness 里定的） */
 WOORT_NODISCARD static bool _use_counts(
-    DebugLoc* d,
+    _woort_DebugLoc_t* d,
     size_t event)
 {
     const _woort_IRv2DebugEvent* const note = _event_at(d->m_debug, event);
@@ -1427,14 +1437,14 @@ WOORT_NODISCARD static bool _use_counts(
 
 /* 块参数在它自己的块入口还会被读到：那之后实参的值才真的有人用 */
 WOORT_NODISCARD static bool _param_live(
-    DebugLoc* d,
+    _woort_DebugLoc_t* d,
     const woort_IRv2Value* param)
 {
     uint32_t id;
     if (!_token_of(d, param, false, &id))
         return false;
 
-    const Token* const token = (const Token*)_woort_vector_at(&d->m_tokens, id);
+    const _woort_Token_t* const token = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, id);
 
     if (!token->m_has_def || d->m_live_of[id] == UINT32_MAX)
         return false;
@@ -1450,21 +1460,21 @@ WOORT_NODISCARD static bool _param_live(
  * 块头的常量加载先于所有指令写槽。
  */
 static void _scan_block(
-    DebugLoc* d,
+    _woort_DebugLoc_t* d,
     uint32_t bi,
     uint64_t* gen,
     uint64_t* kill)
 {
-    const _woort_IRv2DebugInfo* const debug = d->m_debug;
-    const woort_IRBlock* const blk =
-        (const woort_IRBlock*)_woort_vector_at(&d->m_lir->m_blocks, bi);
+    const woort_IRv2DebugInfo_t* const debug = d->m_debug;
+    const woort_IRBlock_t* const blk =
+        (const woort_IRBlock_t*)_woort_vector_at(&d->m_lir->m_blocks, bi);
 
-    const ReadSink sink = { gen };
+    const _woort_ReadSink_t sink = { gen };
 
     for (size_t k = 0; k < _woort_vector_size(&blk->m_const_loads); ++k)
     {
         _write_slot(d, gen, kill,
-            ((const _woort_ConstLoadInfo*)_woort_vector_at(&blk->m_const_loads, k))->m_stack_offset);
+            ((const woort_ConstLoadInfo_t*)_woort_vector_at(&blk->m_const_loads, k))->m_stack_offset);
     }
 
     size_t e = _event_lower_bound(debug, blk->m_end);
@@ -1488,9 +1498,9 @@ static void _scan_block(
 }
 
 /* 各块的 gen / kill，再迭代到不动点求 live_in / live_out */
-WOORT_NODISCARD static bool _liveness(DebugLoc* d)
+WOORT_NODISCARD static bool _liveness(_woort_DebugLoc_t* d)
 {
-    const _woort_IRv2DebugInfo* const debug = d->m_debug;
+    const woort_IRv2DebugInfo_t* const debug = d->m_debug;
     const size_t bytes = (size_t)((d->m_located_count + 63) / 64) * sizeof(uint64_t);
 
     d->m_use_valid = (uint8_t*)calloc(_woort_vector_size(&debug->m_events) + 1, sizeof(uint8_t));
@@ -1528,8 +1538,8 @@ WOORT_NODISCARD static bool _liveness(DebugLoc* d)
 
         for (uint32_t bi = d->m_block_count; bi-- > 0;)
         {
-            const woort_IRBlock* const blk =
-                (const woort_IRBlock*)_woort_vector_at(&d->m_lir->m_blocks, bi);
+            const woort_IRBlock_t* const blk =
+                (const woort_IRBlock_t*)_woort_vector_at(&d->m_lir->m_blocks, bi);
             uint64_t* const sets = d->m_sets + (size_t)bi * SETS_PER_BLOCK * words;
             uint64_t* const out_new = d->m_scratch;
             uint64_t* const in_new = d->m_scratch + words;
@@ -1590,12 +1600,12 @@ WOORT_NODISCARD static bool _liveness(DebugLoc* d)
 
 /* 两个值在同一个位置（常量池的同一个常量，或者同一个 LIR 值的栈槽） */
 WOORT_NODISCARD static bool _same_location(
-    const DebugLoc* d,
+    const _woort_DebugLoc_t* d,
     uint32_t a,
     uint32_t b)
 {
-    const Token* const lhs = (const Token*)_woort_vector_at(&d->m_tokens, a);
-    const Token* const rhs = (const Token*)_woort_vector_at(&d->m_tokens, b);
+    const _woort_Token_t* const lhs = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, a);
+    const _woort_Token_t* const rhs = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, b);
 
     if (lhs->m_is_constant != rhs->m_is_constant)
         return false;
@@ -1605,19 +1615,19 @@ WOORT_NODISCARD static bool _same_location(
 
 /* 一个区间的终点定了 */
 static void _close_range(
-    DebugLoc* d,
+    _woort_DebugLoc_t* d,
     uint32_t item,
-    OpenRange* range,
-    woort_Vector* out)
+    _woort_OpenRange_t* range,
+    woort_Vector_t* out)
 {
     if (!range->m_open)
         return;
 
     range->m_open = false;
 
-    const Token* const token = (const Token*)_woort_vector_at(&d->m_tokens, range->m_token);
+    const _woort_Token_t* const token = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, range->m_token);
 
-    woort_VarLocation location;
+    woort_VarLocation_t location;
     location.m_name = d->m_names[item];
     location.m_is_constant = token->m_is_constant;
     location.m_const_index = token->m_is_constant ? token->m_const_index : 0;
@@ -1640,14 +1650,14 @@ static void _close_range(
  * 或者值在某个栈槽里，并且从这条指令起它还会被读到、中间没有别的写。
  * 所以每个块：先顺着把注记走到块尾，再倒着扫，边扫边撤掉停点上的写变量。
  */
-WOORT_NODISCARD static bool _walk(DebugLoc* d, woort_IRFunction* f)
+WOORT_NODISCARD static bool _walk(_woort_DebugLoc_t* d, woort_IRFunction* f)
 {
     const size_t items = d->m_item_count;
 
     if (items == 0)
         return true;
 
-    const _woort_IRv2DebugInfo* const debug = d->m_debug;
+    const woort_IRv2DebugInfo_t* const debug = d->m_debug;
     const size_t named = d->m_named_vars;
     const size_t params = items - named;
     const size_t events = _woort_vector_size(&debug->m_events);
@@ -1658,21 +1668,21 @@ WOORT_NODISCARD static bool _walk(DebugLoc* d, woort_IRFunction* f)
     uint32_t* const carry = (uint32_t*)malloc(item_bytes);        /* 上一个块结束时的值 */
     uint32_t* const state_end = (uint32_t*)malloc(item_bytes);    /* 本块结束时的值 */
     uint32_t* const param_token = (uint32_t*)malloc(params * sizeof(uint32_t));
-    OpenRange* const open = (OpenRange*)calloc(items, sizeof(OpenRange));
+    _woort_OpenRange_t* const open = (_woort_OpenRange_t*)calloc(items, sizeof(_woort_OpenRange_t));
     uint32_t* const undo_index = (uint32_t*)malloc((events + 1) * sizeof(uint32_t));
     uint32_t* const undo_item = (uint32_t*)malloc((events + 1) * sizeof(uint32_t));
     uint32_t* const undo_old = (uint32_t*)malloc((events + 1) * sizeof(uint32_t));
     uint64_t* const live = (uint64_t*)malloc(live_bytes + sizeof(uint64_t));
 
-    woort_Vector out;
-    _woort_vector_init(&out, sizeof(woort_VarLocation));
+    woort_Vector_t out;
+    _woort_vector_init(&out, sizeof(woort_VarLocation_t));
 
     bool ok = cur != NULL && carry != NULL && state_end != NULL && param_token != NULL &&
         open != NULL && undo_index != NULL && undo_item != NULL && undo_old != NULL && live != NULL;
 
     if (ok)
     {
-        const ReadSink sink = { live };
+        const _woort_ReadSink_t sink = { live };
 
         for (size_t k = 0; k < items; ++k)
             cur[k] = carry[k] = UINT32_MAX;
@@ -1690,8 +1700,8 @@ WOORT_NODISCARD static bool _walk(DebugLoc* d, woort_IRFunction* f)
 
         for (uint32_t bi = 0; bi < d->m_block_count && ok; ++bi)
         {
-            const woort_IRBlock* const blk =
-                (const woort_IRBlock*)_woort_vector_at(&f->m_blocks, bi);
+            const woort_IRBlock_t* const blk =
+                (const woort_IRBlock_t*)_woort_vector_at(&f->m_blocks, bi);
             const uint32_t begin = blk->m_begin;
             const uint32_t end = blk->m_end;
 
@@ -1786,7 +1796,7 @@ WOORT_NODISCARD static bool _walk(DebugLoc* d, woort_IRFunction* f)
             for (size_t k = 0; k < _woort_vector_size(&blk->m_const_loads); ++k)
             {
                 _write_slot(d, live, NULL,
-                    ((const _woort_ConstLoadInfo*)_woort_vector_at(&blk->m_const_loads, k))->m_stack_offset);
+                    ((const woort_ConstLoadInfo_t*)_woort_vector_at(&blk->m_const_loads, k))->m_stack_offset);
             }
 
             for (uint32_t i = end; i > begin;)
@@ -1814,12 +1824,12 @@ WOORT_NODISCARD static bool _walk(DebugLoc* d, woort_IRFunction* f)
 
                     if (id != UINT32_MAX)
                     {
-                        const Token* const token = (const Token*)_woort_vector_at(&d->m_tokens, id);
+                        const _woort_Token_t* const token = (const _woort_Token_t*)_woort_vector_at(&d->m_tokens, id);
                         show = token->m_is_constant ||
                             (d->m_live_of[id] != UINT32_MAX && _set_has(live, d->m_live_of[id]));
                     }
 
-                    OpenRange* const range = &open[item];
+                    _woort_OpenRange_t* const range = &open[item];
 
                     if (show && range->m_open && range->m_begin == i + 1 &&
                         _same_location(d, range->m_token, id))
@@ -1880,7 +1890,7 @@ WOORT_NODISCARD static bool _walk(DebugLoc* d, woort_IRFunction* f)
  * 整个函数里都没有位置的具名对象留一条只有名字的区间（两头都是 0，不含任何停点，读不到值）：
  * 调试器据此回答「被优化掉了」，而不是「没有这个变量」。
  */
-WOORT_NODISCARD static bool _name_only(DebugLoc* d, woort_IRFunction* f)
+WOORT_NODISCARD static bool _name_only(_woort_DebugLoc_t* d, woort_IRFunction* f)
 {
     const size_t items = d->m_item_count;
     if (items == 0)
@@ -1893,7 +1903,7 @@ WOORT_NODISCARD static bool _name_only(DebugLoc* d, woort_IRFunction* f)
     for (size_t k = 0; k < _woort_vector_size(&f->m_var_locations); ++k)
     {
         const char* const name =
-            ((const woort_VarLocation*)_woort_vector_at(&f->m_var_locations, k))->m_name;
+            ((const woort_VarLocation_t*)_woort_vector_at(&f->m_var_locations, k))->m_name;
 
         for (size_t item = 0; item < items; ++item)
         {
@@ -1912,7 +1922,7 @@ WOORT_NODISCARD static bool _name_only(DebugLoc* d, woort_IRFunction* f)
         if (ranged[item])
             continue;
 
-        woort_VarLocation location;
+        woort_VarLocation_t location;
         location.m_name = d->m_names[item];
         location.m_stack_offset = 0;
         location.m_const_index = 0;
@@ -1932,7 +1942,7 @@ void _woort_IRv2_debugloc_analyze(
     void* context,
     woort_IRFunction* f)
 {
-    _woort_IRv2DebugInfo* const debug = (_woort_IRv2DebugInfo*)context;
+    woort_IRv2DebugInfo_t* const debug = (woort_IRv2DebugInfo_t*)context;
 
     assert(debug != NULL);
     assert(f != NULL);
@@ -1942,11 +1952,11 @@ void _woort_IRv2_debugloc_analyze(
     if (debug->m_failed)
         return;
 
-    DebugLoc d;
+    _woort_DebugLoc_t d;
     memset(&d, 0, sizeof(d));
     d.m_debug = debug;
     d.m_lir = f;
-    d.m_instrs = (const woort_IROp*)f->m_instructions.m_data;
+    d.m_instrs = (const woort_IROp_t*)f->m_instructions.m_data;
     d.m_instr_count = (uint32_t)_woort_vector_size(&f->m_instructions);
     d.m_block_count = (uint32_t)_woort_vector_size(&f->m_blocks);
     d.m_ok = true;
@@ -1955,7 +1965,7 @@ void _woort_IRv2_debugloc_analyze(
         &_woort_util_ptr_hash, &_woort_util_ptr_equal);
     _woort_hashmap_init(&d.m_group_of, sizeof(const woort_IRValue*), sizeof(uint32_t),
         &_woort_util_ptr_hash, &_woort_util_ptr_equal);
-    _woort_vector_init(&d.m_tokens, sizeof(Token));
+    _woort_vector_init(&d.m_tokens, sizeof(_woort_Token_t));
 
     /* 内存不足就丢掉整个表：缺一段的表会让调试器读错地方 */
     const bool ok =

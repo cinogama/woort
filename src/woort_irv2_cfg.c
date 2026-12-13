@@ -2,7 +2,7 @@
  * woort_irv2_cfg.c
  *
  * IRv2 的 IR 基础层：分析。
- *   - 一个函数的 CFG：出边的目标、可达块、逆后序、支配树，以及把这些结果按需保存的 _woort_IRv2Cfg；
+ *   - 一个函数的 CFG：出边的目标、可达块、逆后序、支配树，以及把这些结果按需保存的 woort_IRv2Cfg_t；
  *   - 模块的调用图：每个函数被调用多少次、有没有直接调用，强连通分量的逆拓扑序。
  * 都是只读的分析。块的下标必须有效：改动了结构之后由 _woort_IRv2_reindex_blocks（woort_irv2_edit.h）恢复。
  */
@@ -29,7 +29,7 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Block* _woort_IRv2_successor(
 
     for (uint32_t i = 0; i < once_count; ++i)
     {
-        const woort_IRv2Op* const op = _woort_IRv2_op_at(b, i);
+        const woort_IRv2Op_t* const op = _woort_IRv2_op_at(b, i);
         if (op->m_kind != WOORT_IRV2_OP_ONCE)
             continue;
 
@@ -102,18 +102,18 @@ WOORT_NODISCARD static uint32_t _irv2_reverse_postorder(
     uint32_t* order,
     uint32_t* rpo)
 {
-    typedef struct Frame
+    typedef struct _woort_Frame
     {
         uint32_t m_block;
         uint32_t m_next;       /* 下一条要看的出边 */
 
-    } Frame;
+    } _woort_Frame;
 
     const uint32_t count = (uint32_t)_woort_vector_size(&f->m_blocks);
     if (count == 0)
         return 0;
 
-    Frame* const stack = (Frame*)malloc(count * sizeof(Frame));
+    _woort_Frame* const stack = (_woort_Frame*)malloc(count * sizeof(_woort_Frame));
     uint8_t* const seen = (uint8_t*)calloc(count, 1);
 
     uint32_t reachable = 0;
@@ -131,7 +131,7 @@ WOORT_NODISCARD static uint32_t _irv2_reverse_postorder(
 
         while (depth != 0)
         {
-            Frame* const frame = &stack[depth - 1];
+            _woort_Frame* const frame = &stack[depth - 1];
             const woort_IRv2Block* const b = _woort_IRv2_block_at(f, frame->m_block);
 
             const woort_IRv2Block* target = NULL;
@@ -321,12 +321,12 @@ WOORT_NODISCARD static bool _irv2_dominates_idom(
  * 一个函数的分析
  * ======================================================================== */
 
-void _woort_IRv2_cfg_init(_woort_IRv2Cfg* cfg)
+void _woort_IRv2_cfg_init(woort_IRv2Cfg_t* cfg)
 {
     memset(cfg, 0, sizeof(*cfg));
 }
 
-void _woort_IRv2_cfg_deinit(_woort_IRv2Cfg* cfg)
+void _woort_IRv2_cfg_deinit(woort_IRv2Cfg_t* cfg)
 {
     free(cfg->m_reach);
     free(cfg->m_order);
@@ -337,7 +337,7 @@ void _woort_IRv2_cfg_deinit(_woort_IRv2Cfg* cfg)
 }
 
 WOORT_NODISCARD bool _woort_IRv2_cfg_reset(
-    _woort_IRv2Cfg* cfg,
+    woort_IRv2Cfg_t* cfg,
     const woort_IRv2Function* f)
 {
     const uint32_t count = (uint32_t)_woort_vector_size(&f->m_blocks);
@@ -369,7 +369,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_reset(
 }
 
 void _woort_IRv2_cfg_invalidate(
-    _woort_IRv2Cfg* cfg,
+    woort_IRv2Cfg_t* cfg,
     uint32_t analyses)
 {
     /* 后面的分析依赖前面的：前面的失效了，后面的也留不住 */
@@ -382,7 +382,7 @@ void _woort_IRv2_cfg_invalidate(
 }
 
 WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
-    _woort_IRv2Cfg* cfg,
+    woort_IRv2Cfg_t* cfg,
     uint32_t analyses)
 {
     /* 没有先 _woort_IRv2_cfg_reset 指向函数就来要分析：调用方的错 */
@@ -417,7 +417,7 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
 }
 
 WOORT_NODISCARD bool _woort_IRv2_cfg_dominates(
-    const _woort_IRv2Cfg* cfg,
+    const woort_IRv2Cfg_t* cfg,
     uint32_t a,
     uint32_t b)
 {
@@ -449,7 +449,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Function* _next_callee(
         const uint32_t ops = (uint32_t)_woort_vector_size(&b->m_ops);
         for (uint32_t k = *op; k < ops; ++k)
         {
-            const woort_IRv2Op* const instruction = _woort_IRv2_op_at(b, k);
+            const woort_IRv2Op_t* const instruction = _woort_IRv2_op_at(b, k);
             if (instruction->m_kind == WOORT_IRV2_OP_CALL)
             {
                 *block = i;
@@ -465,16 +465,16 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Function* _next_callee(
 }
 
 WOORT_NODISCARD bool _woort_IRv2_callgraph(
-    _woort_IRv2CallGraph* g,
+    woort_IRv2CallGraph_t* g,
     const woort_IRv2Compiler* c)
 {
-    typedef struct Frame
+    typedef struct _woort_Frame
     {
         uint32_t m_function;
         uint32_t m_block;      /* 游标：下一个要看的位置 */
         uint32_t m_op;
 
-    } Frame;
+    } _woort_Frame;
 
     const uint32_t count = (uint32_t)_woort_vector_size(&c->m_functions);
 
@@ -490,7 +490,7 @@ WOORT_NODISCARD bool _woort_IRv2_callgraph(
     uint32_t* const low = (uint32_t*)malloc(count * sizeof(uint32_t));
     uint8_t* const on_stack = (uint8_t*)calloc(count, 1);
     uint32_t* const stack = (uint32_t*)malloc(count * sizeof(uint32_t));
-    Frame* const frames = (Frame*)malloc(count * sizeof(Frame));
+    _woort_Frame* const frames = (_woort_Frame*)malloc(count * sizeof(_woort_Frame));
     bool** const reach = (bool**)calloc(count, sizeof(bool*));
 
     /* 可达位图：各函数的依次排在一块存储里；scratch 是遍历栈（总块数大小，对所有函数都够用） */
@@ -541,7 +541,7 @@ WOORT_NODISCARD bool _woort_IRv2_callgraph(
 
             while (depth != 0)
             {
-                Frame* const frame = &frames[depth - 1];
+                _woort_Frame* const frame = &frames[depth - 1];
                 const uint32_t a = frame->m_function;
                 const woort_IRv2Function* const f =
                     *(const woort_IRv2Function* const*)_woort_vector_at(&c->m_functions, a);
@@ -629,7 +629,7 @@ WOORT_NODISCARD bool _woort_IRv2_callgraph(
 }
 
 void _woort_IRv2_callgraph_deinit(
-    _woort_IRv2CallGraph* g)
+    woort_IRv2CallGraph_t* g)
 {
     free(g->m_scc);
     free(g->m_call_sites);

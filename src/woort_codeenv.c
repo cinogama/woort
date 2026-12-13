@@ -27,24 +27,24 @@
 #include <stdlib.h>
 #include <string.h>
 
-static struct _woort_CodeEnv_GlobalCtx
+static struct _woort_CodeEnvGlobalCtx
 {
-    woort_RWSpinlock    m_codeenvs_lock;
-    woort_OrderMap/* const woort_Bytecode*, woort_CodeEnv* */
+    woort_RWSpinlock_t    m_codeenvs_lock;
+    woort_OrderMap_t/* const woort_Bytecode*, woort_CodeEnv* */
         * m_codeenvs;
-    woort_GCUnitProxy   m_env_proxy;
-    woort_GCUnitProxy   m_code_proxy;
+    woort_GCUnitProxy_t   m_env_proxy;
+    woort_GCUnitProxy_t   m_code_proxy;
 
-} *g_codeenv_global_ctx = NULL;
+} *s_codeenv_global_ctx = NULL;
 
-typedef struct woort_CodeEnv_Code
+typedef struct _woort_CodeEnvCode_t
 {
-    woort_GCUnit m_gc_unit;
+    woort_GCUnit_t m_gc_unit;
 
     woort_CodeEnv* m_code_env;
     woort_Bytecode m_codes[0];
 
-} woort_CodeEnv_Code;
+} _woort_CodeEnvCode_t;
 
 static void _codeenv_dejit(woort_CodeEnv* cenv);
 
@@ -110,7 +110,7 @@ WOORT_NODISCARD static bool _codeenv_unjit_callback(
     return true;
 }
 
-struct CodeEnv_Foreach_Ctx {
+struct _woort_CodeEnv_Foreach_Ctx_t {
     woort_CodeEnv_ForeachCallback m_callback;
     void* m_user_data;
 };
@@ -119,25 +119,25 @@ WOORT_NODISCARD static bool _codeenv_foreach_callback(
     const void* key, void* value, void* user_data)
 {
     (void)key;
-    struct CodeEnv_Foreach_Ctx* ctx =
-        (struct CodeEnv_Foreach_Ctx*)user_data;
+    struct _woort_CodeEnv_Foreach_Ctx_t* ctx =
+        (struct _woort_CodeEnv_Foreach_Ctx_t*)user_data;
     woort_CodeEnv* const code_env = *(woort_CodeEnv**)value;
     return ctx->m_callback(code_env, ctx->m_user_data);
 }
 
-static void _codeenv_pdb_init(woort_CodeEnv_PDB* pdb)
+static void _codeenv_pdb_init(woort_CodeEnvPDB_t* pdb)
 {
     pdb->m_source_map.m_entries = NULL;
     pdb->m_source_map.m_entry_count = 0;
     _woort_StringPool_init(&pdb->m_srcloc_string_pool);
 
     _woort_hashmap_init(&pdb->m_local_var_debug_info,
-        sizeof(const woort_FunctionBoundary*),
-        sizeof(woort_Vector),
+        sizeof(const woort_FunctionBoundary_t*),
+        sizeof(woort_Vector_t),
         &_woort_util_ptr_hash,
         &_woort_util_ptr_equal);
     _woort_vector_init(&pdb->m_static_var_debug_info,
-        sizeof(woort_StaticVarDebugInfo));
+        sizeof(woort_StaticVarDebugInfo_t));
 }
 
 WOORT_NODISCARD static bool _local_var_bucket_deinit_cb(
@@ -145,11 +145,11 @@ WOORT_NODISCARD static bool _local_var_bucket_deinit_cb(
 {
     (void)key;
     (void)user_data;
-    _woort_vector_deinit((woort_Vector*)value);
+    _woort_vector_deinit((woort_Vector_t*)value);
     return true;
 }
 
-static void _codeenv_pdb_deinit(woort_CodeEnv_PDB* pdb)
+static void _codeenv_pdb_deinit(woort_CodeEnvPDB_t* pdb)
 {
     free(pdb->m_source_map.m_entries);
     pdb->m_source_map.m_entries = NULL;
@@ -164,19 +164,19 @@ static void _codeenv_pdb_deinit(woort_CodeEnv_PDB* pdb)
     _woort_vector_deinit(&pdb->m_static_var_debug_info);
 }
 
-static void _codeenv_gc_mark_code(const woort_GCUnit* unit)
+static void _codeenv_gc_mark_code(const woort_GCUnit_t* unit)
 {
-    const woort_CodeEnv_Code* const code = (const woort_CodeEnv_Code*)unit;
-    assert(code->m_gc_unit.m_proxy == &g_codeenv_global_ctx->m_code_proxy);
+    const _woort_CodeEnvCode_t* const code = (const _woort_CodeEnvCode_t*)unit;
+    assert(code->m_gc_unit.m_proxy == &s_codeenv_global_ctx->m_code_proxy);
 
     _woort_mem_mark_unit_head(code->m_code_env);
 }
 
-static void _codeenv_gc_destroy_code(woort_GCUnit* unit)
+static void _codeenv_gc_destroy_code(woort_GCUnit_t* unit)
 {
-    woort_CodeEnv_Code* const code = (woort_CodeEnv_Code*)unit;
+    _woort_CodeEnvCode_t* const code = (_woort_CodeEnvCode_t*)unit;
     const woort_Bytecode* const code_begin = code->m_codes;
-    assert(code->m_gc_unit.m_proxy == &g_codeenv_global_ctx->m_code_proxy);
+    assert(code->m_gc_unit.m_proxy == &s_codeenv_global_ctx->m_code_proxy);
 
     /*
      * 代码缓冲区与 CodeEnv 是两个 GC 单元，清扫释放它们的时刻不同，而这块内存一被释放
@@ -186,39 +186,39 @@ static void _codeenv_gc_destroy_code(woort_GCUnit* unit)
      * 址，按键移除即可。
      */
     _woort_rwspinlock_write_lock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
     (void)_woort_ordermap_remove(
-        g_codeenv_global_ctx->m_codeenvs,
+        s_codeenv_global_ctx->m_codeenvs,
         &code_begin);
     _woort_rwspinlock_write_unlock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
 }
 
-static void _codeenv_gc_destroy(woort_GCUnit* unit)
+static void _codeenv_gc_destroy(woort_GCUnit_t* unit)
 {
     woort_CodeEnv* const code_env = (woort_CodeEnv*)unit;
-    assert(code_env->m_gc_unit.m_proxy == &g_codeenv_global_ctx->m_env_proxy);
+    assert(code_env->m_gc_unit.m_proxy == &s_codeenv_global_ctx->m_env_proxy);
 
     /* 先从全局容器中移除该 CodeEnv */
     _woort_rwspinlock_write_lock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
 
     woort_CodeEnv** stored_env;
     if (_woort_ordermap_find(
-        g_codeenv_global_ctx->m_codeenvs,
+        s_codeenv_global_ctx->m_codeenvs,
         &code_env->m_code_begin,
         (void**)&stored_env))
     {
         if (*stored_env == code_env)
         {
             (void)_woort_ordermap_remove(
-                g_codeenv_global_ctx->m_codeenvs,
+                s_codeenv_global_ctx->m_codeenvs,
                 &code_env->m_code_begin);
         }
     }
 
     _woort_rwspinlock_write_unlock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
 
     _woort_hashmap_deinit(&code_env->m_trap_records);
 
@@ -241,7 +241,7 @@ static void _codeenv_gc_destroy(woort_GCUnit* unit)
     /* 释放常量记录数据 */
     for (size_t i = 0; i < _woort_vector_size(&code_env->m_const_records); ++i)
     {
-        woort_ConstRecord* rec = (woort_ConstRecord*)_woort_vector_at(
+        woort_ConstRecord_t* rec = (woort_ConstRecord_t*)_woort_vector_at(
             &code_env->m_const_records, i);
         free(rec->m_lib_name);
         free(rec->m_func_name);
@@ -260,7 +260,7 @@ static void _codeenv_gc_destroy(woort_GCUnit* unit)
     {
         for (size_t i = 0; i < code_env->m_jit_function_count; ++i)
         {
-            woort_CodeEnv_JITCompiledRecord* const rec =
+            woort_CodeEnvJITCompiledRecord_t* const rec =
                 &code_env->m_jit_functions[i];
             code_env->m_jit_drop_code(&rec->m_jit_function);
         }
@@ -270,54 +270,54 @@ static void _codeenv_gc_destroy(woort_GCUnit* unit)
 
 WOORT_NODISCARD bool _woort_CodeEnv_bootup(void)
 {
-    assert(g_codeenv_global_ctx == NULL);
+    assert(s_codeenv_global_ctx == NULL);
 
-    g_codeenv_global_ctx =
-        malloc(sizeof(struct _woort_CodeEnv_GlobalCtx));
+    s_codeenv_global_ctx =
+        malloc(sizeof(struct _woort_CodeEnvGlobalCtx));
 
-    if (g_codeenv_global_ctx == NULL)
+    if (s_codeenv_global_ctx == NULL)
     {
         WOORT_DEBUG("Out of memory");
         return false;
     }
 
-    _woort_rwspinlock_init(&g_codeenv_global_ctx->m_codeenvs_lock);
+    _woort_rwspinlock_init(&s_codeenv_global_ctx->m_codeenvs_lock);
 
     /* 初始化存储 CodeEnv 指针的 OrderMap */
     if (!_woort_ordermap_create(
         sizeof(const woort_Bytecode*), sizeof(woort_CodeEnv*),
         &_compare_code_begin,
-        &g_codeenv_global_ctx->m_codeenvs))
+        &s_codeenv_global_ctx->m_codeenvs))
     {
-        _woort_rwspinlock_deinit(&g_codeenv_global_ctx->m_codeenvs_lock);
-        free(g_codeenv_global_ctx);
-        g_codeenv_global_ctx = NULL;
+        _woort_rwspinlock_deinit(&s_codeenv_global_ctx->m_codeenvs_lock);
+        free(s_codeenv_global_ctx);
+        s_codeenv_global_ctx = NULL;
         return false;
     }
 
-    g_codeenv_global_ctx->m_env_proxy.m_marker = NULL;
-    g_codeenv_global_ctx->m_env_proxy.m_destructor =
+    s_codeenv_global_ctx->m_env_proxy.m_marker = NULL;
+    s_codeenv_global_ctx->m_env_proxy.m_destructor =
         &_codeenv_gc_destroy;
 
-    g_codeenv_global_ctx->m_code_proxy.m_marker =
+    s_codeenv_global_ctx->m_code_proxy.m_marker =
         &_codeenv_gc_mark_code;
-    g_codeenv_global_ctx->m_code_proxy.m_destructor =
+    s_codeenv_global_ctx->m_code_proxy.m_destructor =
         &_codeenv_gc_destroy_code;
 
     return true;
 }
 void _woort_CodeEnv_shutdown(void)
 {
-    assert(g_codeenv_global_ctx != NULL);
+    assert(s_codeenv_global_ctx != NULL);
 
     /* 清理存储 CodeEnv 指针的 OrderMap */
-    _woort_ordermap_destroy(g_codeenv_global_ctx->m_codeenvs);
+    _woort_ordermap_destroy(s_codeenv_global_ctx->m_codeenvs);
 
-    _woort_rwspinlock_deinit(&g_codeenv_global_ctx->m_codeenvs_lock);
+    _woort_rwspinlock_deinit(&s_codeenv_global_ctx->m_codeenvs_lock);
 
-    free(g_codeenv_global_ctx);
+    free(s_codeenv_global_ctx);
 
-    g_codeenv_global_ctx = NULL;
+    s_codeenv_global_ctx = NULL;
 }
 
 WOORT_NODISCARD bool _woort_CodeEnv_create(
@@ -332,11 +332,11 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
     _Static_assert(_Alignof(woort_CodeEnv) == _Alignof(woort_Value),
         "woort_CodeEnv and woort_Value must have the same align.");
 
-    woort_CodeEnv_Code* codes;
+    _woort_CodeEnvCode_t* codes;
     woort_CodeEnv* code_env_instance;
 
     codes = _woort_GCUnit_alloc_delay_init(
-        sizeof(woort_CodeEnv_Code)
+        sizeof(_woort_CodeEnvCode_t)
         + bytecodes_count * sizeof(woort_Bytecode));
 
     code_env_instance = _woort_GCUnit_alloc_delay_init(
@@ -346,7 +346,7 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
     assert(codes != NULL && code_env_instance != NULL);
 
     codes->m_gc_unit.m_proxy =
-        &g_codeenv_global_ctx->m_code_proxy;
+        &s_codeenv_global_ctx->m_code_proxy;
     codes->m_code_env = code_env_instance;
 
     memcpy(
@@ -355,7 +355,7 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
         bytecodes_count * sizeof(woort_Bytecode));
 
     code_env_instance->m_gc_unit.m_proxy =
-        &g_codeenv_global_ctx->m_env_proxy;
+        &s_codeenv_global_ctx->m_env_proxy;
 
     code_env_instance->m_hold = true;
     code_env_instance->m_mutex = NULL;
@@ -368,7 +368,7 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
     _codeenv_pdb_init(&code_env_instance->m_pdb);
 
     _woort_vector_init(&code_env_instance->m_function_boundaries,
-        sizeof(woort_FunctionBoundary));
+        sizeof(woort_FunctionBoundary_t));
 
     code_env_instance->m_data_count = total_data_count;
 
@@ -386,7 +386,7 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
         &_woort_util_cstr_hash,
         &_woort_util_cstr_equal);
 
-    _woort_vector_init(&code_env_instance->m_const_records, sizeof(woort_ConstRecord));
+    _woort_vector_init(&code_env_instance->m_const_records, sizeof(woort_ConstRecord_t));
 
     bool succ = true;
 
@@ -410,7 +410,7 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
         }
         else
         {
-            memset(buffer, 0, sizeof(woort_ConstRecord) * constant_storage_count);
+            memset(buffer, 0, sizeof(woort_ConstRecord_t) * constant_storage_count);
         }
     }
 
@@ -435,12 +435,12 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
 
     if (succ)
     {
-        _woort_rwspinlock_write_lock(&g_codeenv_global_ctx->m_codeenvs_lock);
+        _woort_rwspinlock_write_lock(&s_codeenv_global_ctx->m_codeenvs_lock);
 
         woort_CodeEnv** env_storage;
-        const woort_ordermap_Result register_result =
+        const woort_OrdermapResult_t register_result =
             _woort_ordermap_get_or_emplace(
-                g_codeenv_global_ctx->m_codeenvs,
+                s_codeenv_global_ctx->m_codeenvs,
                 &code_env_instance->m_code_begin,
                 (void**)&env_storage);
 
@@ -450,7 +450,7 @@ WOORT_NODISCARD bool _woort_CodeEnv_create(
             succ = false;
 
         _woort_rwspinlock_write_unlock(
-            &g_codeenv_global_ctx->m_codeenvs_lock);
+            &s_codeenv_global_ctx->m_codeenvs_lock);
     }
 
     /* MF：代码缓冲区被清扫时就从全局表移除这个 CodeEnv（见 _codeenv_gc_destroy_code） */
@@ -486,28 +486,28 @@ void _woort_CodeEnv_unlock_state(woort_CodeEnv* code_env)
  * 锁可以嵌套：记下本线程经这对接口进入作用域的深度，以及这把锁是不是它取到的——
  * 取不到的线程（有 VM 在运行，或者已经直接持锁）在 unlock 时也不该放锁。
  */
-static WOORT_THREAD_LOCAL uint32_t g_codeenv_scope_depth;
-static WOORT_THREAD_LOCAL bool g_codeenv_scope_acquired;
+static WOORT_THREAD_LOCAL uint32_t t_codeenv_scope_depth;
+static WOORT_THREAD_LOCAL bool t_codeenv_scope_acquired;
 
 void woort_CodeEnv_lock(const woort_CodeEnv* code_env)
 {
     (void)code_env;
 
     if (woort_GC_sync_marking_lock())
-        g_codeenv_scope_acquired = true;
+        t_codeenv_scope_acquired = true;
 
-    ++g_codeenv_scope_depth;
+    ++t_codeenv_scope_depth;
 }
 
 void woort_CodeEnv_unlock(const woort_CodeEnv* code_env)
 {
     (void)code_env;
 
-    assert(g_codeenv_scope_depth != 0);
+    assert(t_codeenv_scope_depth != 0);
 
-    if (--g_codeenv_scope_depth == 0 && g_codeenv_scope_acquired)
+    if (--t_codeenv_scope_depth == 0 && t_codeenv_scope_acquired)
     {
-        g_codeenv_scope_acquired = false;
+        t_codeenv_scope_acquired = false;
         woort_GC_sync_marking_unlock();
     }
 }
@@ -521,15 +521,15 @@ void woort_CodeEnv_drop(
 void _woort_CodeEnv_drop_all(void)
 {
     _woort_rwspinlock_read_lock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
 
     (void)_woort_ordermap_foreach(
-        g_codeenv_global_ctx->m_codeenvs,
+        s_codeenv_global_ctx->m_codeenvs,
         &_codeenv_drop_callback,
         NULL);
 
     _woort_rwspinlock_read_unlock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
 }
 
 WOORT_NODISCARD bool woort_CodeEnv_query_function(
@@ -556,13 +556,13 @@ WOORT_NODISCARD bool _woort_CodeEnv_find(
 {
     /* 获取读锁，允许多线程并发查找 */
     _woort_rwspinlock_read_lock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
 
     woort_CodeEnv** value_addr;
 
     bool found = false;
     if (_woort_ordermap_find_le(
-        g_codeenv_global_ctx->m_codeenvs,
+        s_codeenv_global_ctx->m_codeenvs,
         &addr,
         NULL,
         (void**)&value_addr))
@@ -576,36 +576,36 @@ WOORT_NODISCARD bool _woort_CodeEnv_find(
     }
 
     _woort_rwspinlock_read_unlock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
     return found;
 }
 
 void _woort_CodeEnv_GC_mark_all_envs(void)
 {
     _woort_rwspinlock_read_lock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
 
     (void)_woort_ordermap_foreach(
-        g_codeenv_global_ctx->m_codeenvs,
+        s_codeenv_global_ctx->m_codeenvs,
         &_codeenv_mark_callback,
         NULL);
 
     _woort_rwspinlock_read_unlock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
 }
 
 void _woort_CodeEnv_JIT_unjit_all_envs(void)
 {
     _woort_rwspinlock_read_lock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
 
     (void)_woort_ordermap_foreach(
-        g_codeenv_global_ctx->m_codeenvs,
+        s_codeenv_global_ctx->m_codeenvs,
         &_codeenv_unjit_callback,
         NULL);
 
     _woort_rwspinlock_read_unlock(
-        &g_codeenv_global_ctx->m_codeenvs_lock);
+        &s_codeenv_global_ctx->m_codeenvs_lock);
 }
 
 /*
@@ -722,7 +722,7 @@ WOORT_NODISCARD woort_Bytecode woort_CodeEnv_raw_trap(
 
 WOORT_NODISCARD bool _woort_CodeEnv_set_source_maps(
     woort_CodeEnv* env,
-    const woort_Vector* function_source_map)
+    const woort_Vector_t* function_source_map)
 {
     const uint32_t func_count = (uint32_t)_woort_vector_size(function_source_map);
 
@@ -730,9 +730,9 @@ WOORT_NODISCARD bool _woort_CodeEnv_set_source_maps(
     uint32_t total_entries = 0;
     for (uint32_t i = 0; i < func_count; ++i)
     {
-        const woort_Function_SourceMap* fsm =
-            (const woort_Function_SourceMap*)_woort_vector_at(
-                (woort_Vector*)function_source_map, i);
+        const woort_FunctionSourceMap_t* fsm =
+            (const woort_FunctionSourceMap_t*)_woort_vector_at(
+                function_source_map, i);
 
         total_entries += (uint32_t)_woort_vector_size(&fsm->m_entries);
     }
@@ -744,8 +744,8 @@ WOORT_NODISCARD bool _woort_CodeEnv_set_source_maps(
     }
 
     /* 分配合并的条目数组 */
-    woort_SourceMap_Entry* entries = (woort_SourceMap_Entry*)malloc(
-        sizeof(woort_SourceMap_Entry) * total_entries);
+    woort_SourceMapEntry_t* entries = (woort_SourceMapEntry_t*)malloc(
+        sizeof(woort_SourceMapEntry_t) * total_entries);
 
     if (entries == NULL)
         goto build_function_boundaries; /* OOM: 映射丢失不影响正确性 */
@@ -754,15 +754,15 @@ WOORT_NODISCARD bool _woort_CodeEnv_set_source_maps(
     uint32_t offset = 0;
     for (uint32_t i = 0; i < func_count; ++i)
     {
-        const woort_Function_SourceMap* fsm =
-            (const woort_Function_SourceMap*)_woort_vector_at(
-                (woort_Vector*)function_source_map, i);
-        const woort_Vector* vec = &fsm->m_entries;
+        const woort_FunctionSourceMap_t* fsm =
+            (const woort_FunctionSourceMap_t*)_woort_vector_at(
+                function_source_map, i);
+        const woort_Vector_t* vec = &fsm->m_entries;
         for (size_t j = 0; j < _woort_vector_size(vec); ++j)
         {
-            const woort_SourceMap_Entry* src =
-                (const woort_SourceMap_Entry*)_woort_vector_at(
-                    (woort_Vector*)vec, j);
+            const woort_SourceMapEntry_t* src =
+                (const woort_SourceMapEntry_t*)_woort_vector_at(
+                    vec, j);
 
             entries[offset] = *src;
 
@@ -798,12 +798,12 @@ build_function_boundaries:
 
     for (uint32_t i = 0; i < func_count; ++i)
     {
-        const woort_Function_SourceMap* fsm =
-            (const woort_Function_SourceMap*)_woort_vector_at(
-                (woort_Vector*)function_source_map, i);
+        const woort_FunctionSourceMap_t* fsm =
+            (const woort_FunctionSourceMap_t*)_woort_vector_at(
+                function_source_map, i);
         const woort_IRFunction* f = fsm->m_ir_function;
 
-        woort_FunctionBoundary boundary;
+        woort_FunctionBoundary_t boundary;
         boundary.m_offset_begin = (uint32_t)f->m_code_offset;
         boundary.m_code_length = (uint32_t)f->m_code_length;
 
@@ -835,8 +835,8 @@ build_function_boundaries:
 
 void _woort_CodeEnv_set_debug_info(
     woort_CodeEnv* env,
-    const woort_Vector* function_source_map,
-    const woort_Vector* static_var_debug)
+    const woort_Vector_t* function_source_map,
+    const woort_Vector_t* static_var_debug)
 {
     const uint32_t func_count = (uint32_t)_woort_vector_size(function_source_map);
     const uint32_t static_count = (uint32_t)_woort_vector_size(static_var_debug);
@@ -850,20 +850,20 @@ void _woort_CodeEnv_set_debug_info(
 
     for (uint32_t i = 0; i < func_count; ++i)
     {
-        const woort_Function_SourceMap* const fsm =
-            (const woort_Function_SourceMap*)_woort_vector_at(
-                (woort_Vector*)function_source_map, i);
+        const woort_FunctionSourceMap_t* const fsm =
+            (const woort_FunctionSourceMap_t*)_woort_vector_at(
+                function_source_map, i);
         const woort_IRFunction* const f = fsm->m_ir_function;
-        const woort_FunctionBoundary* const boundary =
-            (const woort_FunctionBoundary*)_woort_vector_at(
+        const woort_FunctionBoundary_t* const boundary =
+            (const woort_FunctionBoundary_t*)_woort_vector_at(
                 &env->m_function_boundaries, i);
 
         if (_woort_vector_size(&f->m_local_var_records) == 0 &&
             _woort_vector_size(&f->m_var_locations) == 0)
             continue;
 
-        woort_Vector* bucket = NULL;
-        const woort_hashmap_Result emplace_result =
+        woort_Vector_t* bucket = NULL;
+        const woort_HashmapResult_t emplace_result =
             _woort_hashmap_get_or_emplace(
                 &env->m_pdb.m_local_var_debug_info,
                 &boundary,
@@ -875,7 +875,7 @@ void _woort_CodeEnv_set_debug_info(
 
         /* 新桶需初始化；已存在的桶直接返回其现有 vector */
         if (emplace_result == WOORT_HASHMAP_RESULT_OK)
-            _woort_vector_init(bucket, sizeof(woort_VarLocation));
+            _woort_vector_init(bucket, sizeof(woort_VarLocation_t));
 
         /*
          * 调试变量模式下登记的变量各占一个寄存器，整个函数里都在；
@@ -883,11 +883,11 @@ void _woort_CodeEnv_set_debug_info(
          */
         for (size_t j = 0; j < _woort_vector_size(&f->m_local_var_records); ++j)
         {
-            const woort_LocalVarRecord* const rec =
-                (const woort_LocalVarRecord*)_woort_vector_at(
-                    (woort_Vector*)&f->m_local_var_records, j);
+            const woort_LocalVarRecord_t* const rec =
+                (const woort_LocalVarRecord_t*)_woort_vector_at(
+                    &f->m_local_var_records, j);
 
-            woort_VarLocation location;
+            woort_VarLocation_t location;
             location.m_name = _woort_StringPool_intern(
                 &env->m_pdb.m_srcloc_string_pool, rec->m_name);
             location.m_stack_offset = _woort_IR_fact_offset(rec->m_ir_value->m_assigned_stack_offset);
@@ -911,11 +911,11 @@ void _woort_CodeEnv_set_debug_info(
         /* 变量位置表：finish 里已经把区间换成了最终的字节码偏移 */
         for (size_t j = 0; j < _woort_vector_size(&f->m_var_locations); ++j)
         {
-            const woort_VarLocation* const src =
-                (const woort_VarLocation*)_woort_vector_at(
-                    (woort_Vector*)&f->m_var_locations, j);
+            const woort_VarLocation_t* const src =
+                (const woort_VarLocation_t*)_woort_vector_at(
+                    &f->m_var_locations, j);
 
-            woort_VarLocation location = *src;
+            woort_VarLocation_t location = *src;
             location.m_name = _woort_StringPool_intern(
                 &env->m_pdb.m_srcloc_string_pool, src->m_name);
 
@@ -932,11 +932,11 @@ void _woort_CodeEnv_set_debug_info(
      */
     for (uint32_t i = 0; i < static_count; ++i)
     {
-        const woort_StaticVarDebugInfo* src =
-            (const woort_StaticVarDebugInfo*)_woort_vector_at(
-                (woort_Vector*)static_var_debug, i);
+        const woort_StaticVarDebugInfo_t* src =
+            (const woort_StaticVarDebugInfo_t*)_woort_vector_at(
+                static_var_debug, i);
 
-        woort_StaticVarDebugInfo info = *src;
+        woort_StaticVarDebugInfo_t info = *src;
         info.m_name = _woort_StringPool_intern(
             &env->m_pdb.m_srcloc_string_pool,
             src->m_name);
@@ -960,11 +960,11 @@ WOORT_NODISCARD bool woort_CodeEnv_find_srcloc_by_offset(
 }
 
 WOORT_NODISCARD
-/* OPTIONAL */ const woort_FunctionBoundary* _woort_CodeEnv_find_function_boundary_by_offset(
+/* OPTIONAL */ const woort_FunctionBoundary_t* _woort_CodeEnv_find_function_boundary_by_offset(
     const woort_CodeEnv* env,
     uint32_t bytecode_offset)
 {
-    const woort_Vector* vec = &env->m_function_boundaries;
+    const woort_Vector_t* vec = &env->m_function_boundaries;
     const uint32_t count = (uint32_t)_woort_vector_size(vec);
 
     if (count == 0)
@@ -981,9 +981,9 @@ WOORT_NODISCARD
     while (lo < hi)
     {
         uint32_t mid = lo + (hi - lo) / 2;
-        const woort_FunctionBoundary* mid_entry =
-            (const woort_FunctionBoundary*)_woort_vector_at(
-                (woort_Vector*)vec, mid);
+        const woort_FunctionBoundary_t* mid_entry =
+            (const woort_FunctionBoundary_t*)_woort_vector_at(
+                vec, mid);
         if (mid_entry->m_offset_begin <= bytecode_offset)
             lo = mid + 1;
         else
@@ -993,9 +993,9 @@ WOORT_NODISCARD
     if (lo == 0)
         return NULL;
 
-    const woort_FunctionBoundary* found =
-        (const woort_FunctionBoundary*)_woort_vector_at(
-            (woort_Vector*)vec, lo - 1);
+    const woort_FunctionBoundary_t* found =
+        (const woort_FunctionBoundary_t*)_woort_vector_at(
+            vec, lo - 1);
 
     /* 验证偏移量在函数范围内 */
     if (bytecode_offset >= found->m_offset_begin + found->m_code_length)
@@ -1006,13 +1006,13 @@ WOORT_NODISCARD
 
 WOORT_NODISCARD bool _woort_CodeEnv_find_local_vars_by_boundary(
     const woort_CodeEnv* env,
-    const woort_FunctionBoundary* boundary,
-    /* OPTIONAL */ const woort_Vector/* woort_VarLocation */** out_locals)
+    const woort_FunctionBoundary_t* boundary,
+    /* OPTIONAL */ const woort_Vector_t/* woort_VarLocation_t */** out_locals)
 {
-    woort_Vector* bucket = NULL;
+    woort_Vector_t* bucket = NULL;
 
     if (!_woort_hashmap_find(
-        (woort_HashMap*)&env->m_pdb.m_local_var_debug_info,
+        &env->m_pdb.m_local_var_debug_info,
         &boundary,
         (void**)&bucket))
         return false;
@@ -1027,7 +1027,7 @@ WOORT_NODISCARD /* OPTIONAL */ const char* woort_CodeEnv_find_function_name_by_o
     const woort_CodeEnv* env,
     uint32_t bytecode_offset)
 {
-    const woort_FunctionBoundary* const found_boundary =
+    const woort_FunctionBoundary_t* const found_boundary =
         _woort_CodeEnv_find_function_boundary_by_offset(env, bytecode_offset);
 
     if (found_boundary == NULL)
@@ -1073,7 +1073,7 @@ WOORT_NODISCARD bool woort_CodeEnv_foreach_offset_by_srcloc(
     const char* filepath,
     uint32_t line,
     woort_CodeEnv_OffsetCallback callback,
-    void* user_data)
+    /* OPTIONAL */ void* user_data)
 {
     /*
      * 与 woort_CodeEnv_find_offset_by_srcloc 相同：
@@ -1114,7 +1114,7 @@ WOORT_NODISCARD bool woort_CodeEnv_register_extern_constant(
 
     memcpy(name_copy, name, name_len + 1);
 
-    woort_hashmap_Result result = _woort_hashmap_insert(
+    woort_HashmapResult_t result = _woort_hashmap_insert(
         &env->m_extern_constants, &name_copy, &cidx);
 
     if (result == WOORT_HASHMAP_RESULT_ALREADY_EXIST
@@ -1137,7 +1137,7 @@ WOORT_NODISCARD bool woort_CodeEnv_find_extern_constant(
     assert(out_cidx != NULL);
 
     void* value_addr;
-    if (!_woort_hashmap_find((woort_HashMap*)&env->m_extern_constants, &name, &value_addr))
+    if (!_woort_hashmap_find(&env->m_extern_constants, &name, &value_addr))
         return false;
 
     *out_cidx = *(woort_IRConstantIndex*)value_addr;
@@ -1163,14 +1163,14 @@ WOORT_NODISCARD bool woort_CodeEnv_add_extern_lib(
 WOORT_NODISCARD bool _woort_CodeEnv_set_const_record(
     woort_CodeEnv* env,
     woort_IRConstantIndex cidx,
-    woort_ConstRecordType type,
+    woort_ConstRecordType_t type,
     /* OPTIONAL */ const char* lib_name,
     /* OPTIONAL */ const char* func_name)
 {
     assert(env != NULL);
     assert((size_t)cidx < _woort_vector_size(&env->m_const_records));
 
-    woort_ConstRecord* rec = (woort_ConstRecord*)_woort_vector_at(
+    woort_ConstRecord_t* rec = (woort_ConstRecord_t*)_woort_vector_at(
         &env->m_const_records, cidx);
 
     rec->m_type = type;
@@ -1210,30 +1210,30 @@ void _woort_CodeEnv_foreach(
     woort_CodeEnv_ForeachCallback callback,
     void* user_data)
 {
-    _woort_rwspinlock_read_lock(&g_codeenv_global_ctx->m_codeenvs_lock);
+    _woort_rwspinlock_read_lock(&s_codeenv_global_ctx->m_codeenvs_lock);
 
-    struct CodeEnv_Foreach_Ctx ctx = { callback, user_data };
+    struct _woort_CodeEnv_Foreach_Ctx_t ctx = { callback, user_data };
     (void)_woort_ordermap_foreach(
-        g_codeenv_global_ctx->m_codeenvs,
+        s_codeenv_global_ctx->m_codeenvs,
         &_codeenv_foreach_callback,
         &ctx);
 
-    _woort_rwspinlock_read_unlock(&g_codeenv_global_ctx->m_codeenvs_lock);
+    _woort_rwspinlock_read_unlock(&s_codeenv_global_ctx->m_codeenvs_lock);
 }
 
-WOORT_NODISCARD woort_Opcode_Global _woort_CodeEnv_cidx_for_script_function(
+WOORT_NODISCARD woort_OpcodeGlobal_t _woort_CodeEnv_cidx_for_script_function(
     const woort_CodeEnv* cenv,
     const woort_Bytecode* script_function)
 {
-    const woort_ConstRecord* const env_constants =
-        (const woort_ConstRecord*)cenv->m_const_records.m_data;
+    const woort_ConstRecord_t* const env_constants =
+        (const woort_ConstRecord_t*)cenv->m_const_records.m_data;
 
     for (size_t i = 0; i < _woort_vector_size(&cenv->m_const_records); ++i)
     {
         if (env_constants[i].m_type == WOORT_CONST_TYPE_SCRIPT_FUNC
             && cenv->m_data_begin[i].m_script_function == script_function)
         {
-            return (woort_Opcode_Global)i;
+            return (woort_OpcodeGlobal_t)i;
         }
     }
 
@@ -1246,8 +1246,8 @@ static void _codeenv_dejit(woort_CodeEnv* cenv)
     if (!cenv->m_jit_linked)
         return;
 
-    const woort_ConstRecord* const env_constants =
-        (const woort_ConstRecord*)cenv->m_const_records.m_data;
+    const woort_ConstRecord_t* const env_constants =
+        (const woort_ConstRecord_t*)cenv->m_const_records.m_data;
 
     /*
      * SCRIPT_FUNC slots are no longer touched during JIT, so nothing to restore
@@ -1257,7 +1257,7 @@ static void _codeenv_dejit(woort_CodeEnv* cenv)
     {
         if (env_constants[cidx].m_type == WOORT_CONST_TYPE_SCRIPT_CLOSURE)
         {
-            ((woort_GCClosure*)cenv->m_data_begin[cidx].m_closure)->m_jit_function = NULL;
+            ((woort_GCClosure_t*)cenv->m_data_begin[cidx].m_closure)->m_jit_function = NULL;
         }
     }
 
@@ -1272,12 +1272,12 @@ static void _codeenv_dejit(woort_CodeEnv* cenv)
     {
         if (WOORT_BYTECODE(OP6, *current_opcode) == WOORT_OPCODE_CALLNJIT)
         {
-            const woort_Opcode_Global jit_index =
+            const woort_OpcodeGlobal_t jit_index =
                 WOORT_BYTECODE(MABC26, *current_opcode);
             const woort_Bytecode* const target_script_function =
                 cenv->m_jit_functions[jit_index].m_script_function;
 
-            const woort_Opcode_Global cidx =
+            const woort_OpcodeGlobal_t cidx =
                 _woort_CodeEnv_cidx_for_script_function(cenv, target_script_function);
 
             *(woort_Bytecode*)current_opcode = _woort_OpcodeFormal_OP6_MABC26_cons(

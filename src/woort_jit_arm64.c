@@ -5,7 +5,7 @@
 
 /* -------------------------------------------------------------------------- */
 
-static const woort_OpcodeDispatchers WOORT_JIT_BACKEND_CODE_DISPATCHERS_IMPL_ARM64 = {
+static const woort_OpcodeDispatchers_t WOORT_JIT_BACKEND_CODE_DISPATCHERS_IMPL_ARM64 = {
     .m_NOP = _woort_JIT_Backend_arm64_NOP,
     .m_LOAD = _woort_JIT_Backend_arm64_LOAD,
     .m_STORE = _woort_JIT_Backend_arm64_STORE,
@@ -191,7 +191,7 @@ static const woort_OpcodeDispatchers WOORT_JIT_BACKEND_CODE_DISPATCHERS_IMPL_ARM
     .m_CHKDIVILR = _woort_JIT_Backend_arm64_CHKDIVILR,
 };
 
-const woort_JIT_Backend WOORT_JIT_BACKEND_IMPL_ARM64 = {
+const woort_JITBackend_t WOORT_JIT_BACKEND_IMPL_ARM64 = {
     .m_emit_prologue = _woort_JIT_Backend_arm64_prologue,
     .m_emit_epilogue = _woort_JIT_Backend_arm64_epilogue,
     .m_post_dispatch = _woort_JIT_Backend_arm64_post_dispatch,

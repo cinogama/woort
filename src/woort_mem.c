@@ -79,17 +79,17 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_allocate_begin(size_t size)
             size);
     }
 
-    woort_mem_PageHead* const huge_unit_page =
+    woort_MemPageHead_t* const huge_unit_page =
         _woort_mem_global_context_allocate_huge_page(
-            sizeof(woort_mem_PageHead)
-            + sizeof(woort_mem_UnitHead)
+            sizeof(woort_MemPageHead_t)
+            + sizeof(woort_MemUnitHead_t)
             + size);
 
     if (huge_unit_page == NULL)
         return NULL;
 
-    woort_mem_UnitHead* const huge_unit_head =
-        (woort_mem_UnitHead*)(huge_unit_page + 1);
+    woort_MemUnitHead_t* const huge_unit_head =
+        (woort_MemUnitHead_t*)(huge_unit_page + 1);
 
     huge_unit_head->m_next_free_unit_offset = 0;
     _woort_atomic_store_explicit(
@@ -104,11 +104,11 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_allocate_begin(size_t size)
 
 void _woort_mem_allocate_end(void* p, int attrib)
 {
-    woort_mem_UnitHead* const unit_head =
-        (woort_mem_UnitHead*)p - 1;
+    woort_MemUnitHead_t* const unit_head =
+        (woort_MemUnitHead_t*)p - 1;
 
     unit_head->m_age = 15;
-    unit_head->m_timing = woort_mem_gc_marking_round_counter;
+    unit_head->m_timing = g_woort_mem_gc_marking_round_counter;
     unit_head->m_attribute = (uint8_t)attrib;
     _woort_atomic_store_explicit(
         &unit_head->m_life,
@@ -118,8 +118,8 @@ void _woort_mem_allocate_end(void* p, int attrib)
 
 void _woort_mem_allocate_end_as_root(void* p, int attrib)
 {
-    woort_mem_UnitHead* const unit_head =
-        (woort_mem_UnitHead*)p - 1;
+    woort_MemUnitHead_t* const unit_head =
+        (woort_MemUnitHead_t*)p - 1;
 
     _woort_mem_gc_register_root_unit_head(g_woort_mem_gc, unit_head);
     _woort_mem_allocate_end(p, attrib);
@@ -127,8 +127,8 @@ void _woort_mem_allocate_end_as_root(void* p, int attrib)
 
 void _woort_mem_remove_from_root_set(void* p)
 {
-    woort_mem_UnitHead* const unit_head =
-        (woort_mem_UnitHead*)p - 1;
+    woort_MemUnitHead_t* const unit_head =
+        (woort_MemUnitHead_t*)p - 1;
 
     _woort_mem_gc_unregister_root_unit_head(g_woort_mem_gc, unit_head);
 }
@@ -137,8 +137,8 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_reallocate(void* ptr, size_t siz
 {
     assert(ptr != NULL);
 
-    woort_mem_UnitHead* const unit_head =
-        (woort_mem_UnitHead*)ptr - 1;
+    woort_MemUnitHead_t* const unit_head =
+        (woort_MemUnitHead_t*)ptr - 1;
 
     const size_t existed_unit_available_space =
         _woort_mem_unit_get_available_size(unit_head);
@@ -162,7 +162,7 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr(/* OPTIONAL */ voi
     if (ptr_may_invalid == NULL)
         return NULL;
 
-    woort_mem_PageHead* const page_head =
+    woort_MemPageHead_t* const page_head =
         _woort_mem_chunk_validate(
             &g_woort_mem_global_context.m_chunk, ptr_may_invalid);
 
@@ -171,16 +171,16 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr(/* OPTIONAL */ voi
             &page_head->m_page_just_allocated,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
     {
-        woort_mem_UnitHead* unit_head;
+        woort_MemUnitHead_t* unit_head;
 
         if (page_head->m_page_count_if_huge == 0)
         {
-            woort_mem_PageUnitAlloc* const page_alloc_head =
-                (woort_mem_PageUnitAlloc*)(page_head + 1);
+            woort_MemPageUnitAlloc_t* const page_alloc_head =
+                (woort_MemPageUnitAlloc_t*)(page_head + 1);
 
             const size_t unit_size_with_head =
                 page_alloc_head->m_unit_size_in_page
-                + sizeof(woort_mem_UnitHead);
+                + sizeof(woort_MemUnitHead_t);
 
             const uintptr_t addr = (uintptr_t)ptr_may_invalid;
             const uintptr_t storage_begin =
@@ -193,12 +193,12 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr(/* OPTIONAL */ voi
             const size_t unit_index =
                 offset_in_units / unit_size_with_head;
 
-            unit_head = (woort_mem_UnitHead*)(
+            unit_head = (woort_MemUnitHead_t*)(
                 storage_begin + unit_index * unit_size_with_head);
         }
         else
         {
-            unit_head = (woort_mem_UnitHead*)(page_head + 1);
+            unit_head = (woort_MemUnitHead_t*)(page_head + 1);
         }
 
         if (_woort_atomic_load_explicit(
@@ -223,19 +223,19 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr_head(
 
 WOORT_NODISCARD size_t _woort_mem_get_capacity_of_addr_head(const void* ptr)
 {
-    return _woort_mem_unit_get_available_size((woort_mem_UnitHead*)ptr - 1);
+    return _woort_mem_unit_get_available_size((woort_MemUnitHead_t*)ptr - 1);
 }
 
 void _woort_mem_mark_unit_head(/* OPTIONAL */ void* ptr_head_may_null)
 {
     if (ptr_head_may_null != NULL)
     {
-        woort_mem_GCWorker* const worker =
+        woort_MemGCWorker_t* const worker =
             _woort_mem_get_thread_context()->m_gc_marking_context;
         if (worker != NULL)
             _woort_mem_gcworker_mark_unit_to_gray(
                 worker,
-                (woort_mem_UnitHead*)ptr_head_may_null - 1);
+                (woort_MemUnitHead_t*)ptr_head_may_null - 1);
     }
 }
 
@@ -257,7 +257,7 @@ void _woort_mem_mark_root_unit_head(/* OPTIONAL */ void* ptr_head_may_null)
     {
         _woort_mem_gc_mark_root_unit_to_gray(
             g_woort_mem_gc,
-            (woort_mem_UnitHead*)ptr_head_may_null - 1);
+            (woort_MemUnitHead_t*)ptr_head_may_null - 1);
     }
 }
 

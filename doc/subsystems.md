@@ -50,9 +50,9 @@ typedef enum woort_CodeEnv_RestoreResult {
 * **Magic**：`0x54524f57`（ASCII `"WORT"`）
 * **Version**：`10`。v10 把「局部变量调试信息」的每一条从一个栈槽（名字加偏移）换成一条位置区间：名字、所属函数、停点区间 `[begin, end)`（函数内的字节码偏移）、位置（栈槽的 `SB` 偏移，或者常量池的下标）与一个标志字节（最高位：值在常量池里；其余位为 0）。两头都是 0 的区间只有名字（变量在整个函数里都没有位置）。v9 及更早的存档不再接受，要重新生成。v8、v9 与 v7 字段相同，只是字节码指令集有更新。
 * **布局**：32 字节头部（magic、version、code_size、data_count、constant_count）→ 代码段 → 字符串池（长度前缀，二进制安全）→ 外部库表 → 常量数据 → 外部常量映射 → 函数边界 / 源码映射 / trap / 局部变量 / 静态变量调试信息。详见 `src/woort_codeenv_bin.c` 文件顶部的布局注释。
-* **外部函数恢复**：常量池中的 extern 函数/闭包记录了库名与函数名（见 `woort_ConstRecord`），反序列化时通过 Dylib 子系统重新解析符号。库先在存档的外部库表里找；表里没有的按常量记的库名取（IRv2 编出来的 CodeEnv 只把库名记在常量上，外部库表是空的）——已登记的库直接拿到，没有登记的按库名搜文件——取到的库挂到读回来的 CodeEnv 上。
+* **外部函数恢复**：常量池中的 extern 函数/闭包记录了库名与函数名（见 `woort_ConstRecord_t`），反序列化时通过 Dylib 子系统重新解析符号。库先在存档的外部库表里找；表里没有的按常量记的库名取（IRv2 编出来的 CodeEnv 只把库名记在常量上，外部库表是空的）——已登记的库直接拿到，没有登记的按库名搜文件——取到的库挂到读回来的 CodeEnv 上。
 
-> 序列化要求常量池的每个槽都通过 `_woort_CodeEnv_set_const_record()` 记录了类型元数据（`woort_ConstRecordType`），因为 `woort_Value` 是无标签联合体，无法从其二进制表示反推类型。
+> 序列化要求常量池的每个槽都通过 `_woort_CodeEnv_set_const_record()` 记录了类型元数据（`woort_ConstRecordType_t`），因为 `woort_Value` 是无标签联合体，无法从其二进制表示反推类型。
 
 ---
 
@@ -246,7 +246,7 @@ bool woort_CodeEnv_clear_trap(woort_CodeEnv* env, woort_Bytecode* code);      /*
 woort_Bytecode woort_CodeEnv_raw_trap(woort_CodeEnv* env, const woort_Bytecode* code); /* 读原始指令 */
 ```
 
-* `set_trap`：把 `code` 处的字节码替换为 `DEBUGTRAP`，原指令存入 `m_trap_records`（`woort_HashMap`）。线程安全（先持 `m_mutex`，再持 `m_trap_mutex`）。返回 `false` 表示该地址已有陷阱或 OOM。
+* `set_trap`：把 `code` 处的字节码替换为 `DEBUGTRAP`，原指令存入 `m_trap_records`（`woort_HashMap_t`）。线程安全（先持 `m_mutex`，再持 `m_trap_mutex`）。返回 `false` 表示该地址已有陷阱或 OOM。
 * `clear_trap`：恢复原指令并移除记录，加锁顺序同上。
 * `raw_trap`：透明读取「陷阱前」的原始指令（用于反汇编，也用于 JIT 编译、去 JIT 化时解码指令），无陷阱则原样返回；只持 `m_trap_mutex`。
 
@@ -272,7 +272,7 @@ IR 层可用 `woort_IR_debugtrap(f)` 发射 `DEBUGTRAP` 指令（见 [ir.md](./i
 
 ### 读局部变量
 
-调试器按名字读当前选中帧的局部变量（`do_get_variable_by_name`、`do_query_local`、`do_get_local_count`）。每个函数在 PDB 里有一桶位置区间（`woort_VarLocation`：名字、函数内字节码偏移的 `[begin, end)`、栈槽的 `SB` 偏移或者常量池的下标）。停点在函数内的偏移落在区间里，变量才读得到：在栈上的按 `SB` 偏移读那一帧，是常量的直接报常量池的下标。停点上没有任何区间包含它的变量是被优化掉了（值不在任何地方），不报。两头都是 0 的区间只有名字：这个变量在整个函数里都没有位置，任何停点上都读不到，命令行的 `p` 据此回答「没有被存下来的值」，而不是「没有这个变量」。
+调试器按名字读当前选中帧的局部变量（`do_get_variable_by_name`、`do_query_local`、`do_get_local_count`）。每个函数在 PDB 里有一桶位置区间（`woort_VarLocation_t`：名字、函数内字节码偏移的 `[begin, end)`、栈槽的 `SB` 偏移或者常量池的下标）。停点在函数内的偏移落在区间里，变量才读得到：在栈上的按 `SB` 偏移读那一帧，是常量的直接报常量池的下标。停点上没有任何区间包含它的变量是被优化掉了（值不在任何地方），不报。两头都是 0 的区间只有名字：这个变量在整个函数里都没有位置，任何停点上都读不到，命令行的 `p` 据此回答「没有被存下来的值」，而不是「没有这个变量」。
 
 栈槽偏移是运行期的实际偏移，不是 LIR 值的 `m_assigned_stack_offset`：帧很深时，LIR 里 `<= -126` 的槽整体再往下 3 格，让出来的 `-126`/`-127`/`-128` 是字节码指令操作数放不下时的临时槽（`_woort_IR_fact_offset`）。
 
@@ -283,7 +283,7 @@ CodeEnv 带哪些调试信息由编译它的那一层决定。IRv2 编译器的�
 ### 分层结构
 
 * **`src/woort_vm_debugger_api.h`**：底层 VM 调试回调管道。`_woort_VMRuntime_Debugger_attach(callback, context, destroy_callback)` 注册通用回调（调试器对象带引用计数，回调在全局执行互斥下运行，同一时刻只有一个调试器回调在执行），VM 在检查点调用；`try_breakdown_any_vm` 的 GC 传播与 `EXTERNAL_DEBUG_BREAK` race 仲裁也在这里实现。
-* **`src/woort_waipo_debugger.h/.c`**：WAIPO 调试器本体（引擎与状态）。断点集中在 `woort_WAIPO_BreakpointCollection`：
+* **`src/woort_waipo_debugger.h/.c`**：WAIPO 调试器本体（引擎与状态）。断点集中在 `woort_WAIPOBreakpointCollection_t`：
   * `m_breakpoints`：普通断点（ip → 计数）；
   * `m_debug_breakpoints`：无条件断点（无视 focus，总中断）；
   * `m_user_breakpoints`：用户通过 break 命令设置的断点（一条源码行可对应多个指令地址，用于列表/删除）。每个断点带创建时分配的稳定编号（`m_id`，由 `m_next_breakpoint_id` 单调递增供给、永不复用），删除某个断点不会使其余断点编号移位，`delete` 命令按编号查找。
@@ -299,9 +299,9 @@ CodeEnv 带哪些调试信息由编译它的那一层决定。IRv2 编译器的�
 
 `src/woort_threads.h` 提供 OS 线程抽象，**不**通过 `woort.h` 公开：
 
-* `woort_Thread` + `_woort_thread_start/join/sleep_ms/yield`
-* 互斥锁族：`woort_Mutex`、`woort_TimeMutex`、`woort_RecursiveMutex`、`woort_TimeRecursiveMutex`
-* 条件变量：`woort_ConditionVariable`（wait/timed_wait/signal/broadcast）
+* `woort_Thread_t` + `_woort_thread_start/join/sleep_ms/yield`
+* 互斥锁族：`woort_Mutex_t`、`woort_TimeMutex_t`、`woort_RecursiveMutex_t`、`woort_TimeRecursiveMutex_t`
+* 条件变量：`woort_ConditionVariable_t`（wait/timed_wait/signal/broadcast）
 * `WOORT_THREAD_LOCAL` 宏
 
 后端选择：C11 线程 / Win32 / pthread。

@@ -8,9 +8,9 @@ woort_gc_struct_types.h
 
 #include <stddef.h>
 
-struct woort_GCStruct
+struct woort_GCStruct_t
 {
-    woort_GCUnit    m_gc_unit;
+    woort_GCUnit_t    m_gc_unit;
     /* =========================== */
 
     size_t          m_size;

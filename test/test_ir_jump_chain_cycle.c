@@ -8,19 +8,19 @@
 
 /* ========== Test Infrastructure ========== */
 
-static int g_tests_run = 0;
-static int g_tests_passed = 0;
+static int s_tests_run = 0;
+static int s_tests_passed = 0;
 
 #define TEST_BEGIN(name)                                        \
     do {                                                        \
         const char* _test_name = (name);                        \
-        g_tests_run++;                                          \
+        s_tests_run++;                                          \
         (void)printf("  [TEST] %-45s ", _test_name);            \
         fflush(stdout);
 
 #define TEST_END()                                              \
         (void)printf("PASS\n");                                 \
-        g_tests_passed++;                                       \
+        s_tests_passed++;                                       \
     } while(0)
 
 #define TEST_ASSERT(cond)                                       \
@@ -80,7 +80,7 @@ static int g_tests_passed = 0;
 
     Phase 0 追踪：L_entry -> L_a -> L_b -> L_a -> L_b -> ...  永不回到 L_entry
 */
-static void test_jump_chain_two_node_cycle(void)
+static void _test_jump_chain_two_node_cycle(void)
 {
     TEST_BEGIN("jump_chain_two_node_cycle (dead-code L_a<->L_b)");
 
@@ -166,7 +166,7 @@ static void test_jump_chain_two_node_cycle(void)
 
     Phase 0 追踪：L_entry -> L_a -> L_b -> L_c -> L_a -> ...  永不回到 L_entry
 */
-static void test_jump_chain_three_node_cycle(void)
+static void _test_jump_chain_three_node_cycle(void)
 {
     TEST_BEGIN("jump_chain_three_node_cycle (dead-code 3-ring)");
 
@@ -256,7 +256,7 @@ static void test_jump_chain_three_node_cycle(void)
 
     Phase 0 追踪：L_p1 -> L_p2 -> L_a -> L_b -> L_a -> ...  永不回到 L_p1
 */
-static void test_jump_chain_hop_then_cycle(void)
+static void _test_jump_chain_hop_then_cycle(void)
 {
     TEST_BEGIN("jump_chain_hop_then_cycle (dead-code, 2 hops to ring)");
 
@@ -341,12 +341,12 @@ int main(int argc, char** argv)
     (void)printf("NOTE: Without the _phase0_jump_chaining fix, these tests\n");
     (void)printf("      hang forever inside woort_IRCompiler_finish().\n\n");
 
-    test_jump_chain_two_node_cycle();
-    test_jump_chain_three_node_cycle();
-    test_jump_chain_hop_then_cycle();
+    _test_jump_chain_two_node_cycle();
+    _test_jump_chain_three_node_cycle();
+    _test_jump_chain_hop_then_cycle();
 
-    (void)printf("\n  %d/%d tests passed.\n\n", g_tests_passed, g_tests_run);
+    (void)printf("\n  %d/%d tests passed.\n\n", s_tests_passed, s_tests_run);
 
     woort_shutdown(NULL, NULL);
-    return (g_tests_passed == g_tests_run) ? 0 : 1;
+    return (s_tests_passed == s_tests_run) ? 0 : 1;
 }

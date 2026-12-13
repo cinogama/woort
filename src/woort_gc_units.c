@@ -10,16 +10,16 @@
 
 #include <assert.h>
 
-woort_Mutex* g_gcunit_alloc_failed_log_mx;
+woort_Mutex_t* g_woort_gcunit_alloc_failed_log_mx;
 
 WOORT_NODISCARD bool _woort_GCUnit_bootup(void)
 {
-    return _woort_mutex_create(&g_gcunit_alloc_failed_log_mx);
+    return _woort_mutex_create(&g_woort_gcunit_alloc_failed_log_mx);
 }
 
 void _woort_GCUnit_shutdown(void)
 {
-    _woort_mutex_destroy(g_gcunit_alloc_failed_log_mx);
+    _woort_mutex_destroy(g_woort_gcunit_alloc_failed_log_mx);
 }
 
 void _woort_GCUnit_alloc_failed(void)
@@ -36,16 +36,16 @@ void _woort_GCUnit_alloc_failed(void)
     if (marking_scope)
         woort_GC_sync_marking_unlock();
 
-    if (WOORT_t_this_thread_vm != NULL)
+    if (t_woort_this_thread_vm != NULL)
     {
-        current_vm = WOORT_t_this_thread_vm;
+        current_vm = t_woort_this_thread_vm;
 
-        _woort_mutex_lock(g_gcunit_alloc_failed_log_mx);
+        _woort_mutex_lock(g_woort_gcunit_alloc_failed_log_mx);
         {
             _woort_log(WOORT_ANSI_HIY "GC Allocate failed " WOORT_ANSI_RST ", ");
             woort_VMRuntime_print_backtrace(current_vm, 8);
         }
-        _woort_mutex_unlock(g_gcunit_alloc_failed_log_mx);
+        _woort_mutex_unlock(g_woort_gcunit_alloc_failed_log_mx);
 
         osp = current_vm->m_sp;
         current_vm->m_sp = current_vm->m_stack;
@@ -59,6 +59,7 @@ void _woort_GCUnit_alloc_failed(void)
     {
         const bool locked = woort_GC_sync_marking_lock();
         assert(locked);
+        (void)locked;
     }
 
     if (current_vm != NULL)

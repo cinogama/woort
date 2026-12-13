@@ -88,7 +88,7 @@ WOORT_NODISCARD bool _woort_util_cstr_equal(
     return strcmp(s1, s2) == 0;
 }
 
-WOORT_NODISCARD char* _woort_dupstr_with_format_v(
+WOORT_NODISCARD /* OPTIONAL */ char* _woort_dupstr_with_format_v(
     const char* format, va_list args)
 {
     va_list args_copy;

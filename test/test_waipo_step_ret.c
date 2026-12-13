@@ -66,7 +66,7 @@
 
 /* ===================================================================== */
 
-static int g_failures = 0;
+static int s_failures = 0;
 
 #define CHECK(cond)                                                     \
     do                                                                  \
@@ -74,7 +74,7 @@ static int g_failures = 0;
         if (!(cond))                                                    \
         {                                                               \
             printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);      \
-            ++g_failures;                                               \
+            ++s_failures;                                               \
         }                                                               \
     } while (0)
 
@@ -87,21 +87,21 @@ static int g_failures = 0;
 
 #define MAX_TRAPS 64
 
-static woort_CodeEnv* g_cenv = NULL;
-static woort_IRConstantIndex g_c_closure; /* 脚本闭包 c */
+static woort_CodeEnv* s_cenv = NULL;
+static woort_IRConstantIndex s_c_closure; /* 脚本闭包 c */
 
-static const woort_Bytecode* g_main_entry = NULL;
-static const woort_Bytecode* g_f2_entry = NULL;
+static const woort_Bytecode* WOORT_MAIN_ENTRY = NULL;
+static const woort_Bytecode* WOORT_F2_ENTRY = NULL;
 
-static const woort_Bytecode* g_trap_ips[MAX_TRAPS];
-static size_t g_trap_count = 0;
+static const woort_Bytecode* WOORT_TRAP_IPS[MAX_TRAPS];
+static size_t s_trap_count = 0;
 
 /* 三个 native 各自被调起的次数，以及闭包 c 经它们返回的值 */
-static size_t g_direct_calls = 0;
-static size_t g_nested_calls = 0;
-static size_t g_inner_calls = 0;
-static woort_Int g_direct_got = 0;
-static woort_Int g_inner_got = 0;
+static size_t s_direct_calls = 0;
+static size_t s_nested_calls = 0;
+static size_t s_inner_calls = 0;
+static woort_Int s_direct_got = 0;
+static woort_Int s_inner_got = 0;
 
 /* ===================================================================== */
 
@@ -110,7 +110,7 @@ static woort_Int g_inner_got = 0;
  * out_skipped 返回越过的 FROM_NATIVE 帧数（可为 NULL）。
  * 返回 false 表示向上没有可回到的脚本帧。
  */
-static bool legacy_ret_next_ip(
+WOORT_NODISCARD static bool _legacy_ret_next_ip(
     woort_VMRuntime* vm,
     const woort_Bytecode** out_next_ip,
     /* OPTIONAL */ size_t* out_skipped)
@@ -138,7 +138,7 @@ static bool legacy_ret_next_ip(
  * 第 0 层是当前帧，其后每层来自更内一帧保存的返回地址，返回地址为 NULL 即止
  * （见 woort_VMRuntime_trace_next）。
  */
-static size_t trace_call_ways(
+WOORT_NODISCARD static size_t _trace_call_ways(
     woort_VMRuntime* vm,
     /* OPTIONAL */ woort_CallWay* out_ways,
     size_t max_count)
@@ -158,9 +158,9 @@ static size_t trace_call_ways(
 }
 
 /* ip 处的原始指令是否为 RET/RETV/RETVC（POPRS 不算返回） */
-static bool ip_is_ret(const woort_Bytecode* ip)
+WOORT_NODISCARD static bool _ip_is_ret(const woort_Bytecode* ip)
 {
-    const woort_Bytecode bc = woort_CodeEnv_raw_trap(g_cenv, ip);
+    const woort_Bytecode bc = woort_CodeEnv_raw_trap(s_cenv, ip);
     const uint8_t op6 = (uint8_t)WOORT_BYTECODE(OP6, bc);
     const uint8_t m2 = (uint8_t)WOORT_BYTECODE(M2, bc);
 
@@ -168,29 +168,29 @@ static bool ip_is_ret(const woort_Bytecode* ip)
 }
 
 /* ip 所在函数的入口地址 */
-static const woort_Bytecode* function_entry_of(const woort_Bytecode* ip)
+WOORT_NODISCARD static const woort_Bytecode* _function_entry_of(const woort_Bytecode* ip)
 {
-    const woort_FunctionBoundary* const boundary =
+    const woort_FunctionBoundary_t* const boundary =
         _woort_CodeEnv_find_function_boundary_by_offset(
-            g_cenv, (uint32_t)(ip - g_cenv->m_code_begin));
+            s_cenv, (uint32_t)(ip - s_cenv->m_code_begin));
     if (boundary == NULL)
         return NULL;
-    return g_cenv->m_code_begin + boundary->m_offset_begin;
+    return s_cenv->m_code_begin + boundary->m_offset_begin;
 }
 
-static size_t record_trap(const woort_Bytecode* ip)
+WOORT_NODISCARD static size_t _record_trap(const woort_Bytecode* ip)
 {
-    const size_t index = g_trap_count;
+    const size_t index = s_trap_count;
     if (index < MAX_TRAPS)
-        g_trap_ips[index] = ip;
-    ++g_trap_count;
+        WOORT_TRAP_IPS[index] = ip;
+    ++s_trap_count;
 
-    const woort_Bytecode* const entry = function_entry_of(ip);
+    const woort_Bytecode* const entry = _function_entry_of(ip);
     printf("trap[%zu] %s+0x%02x%s\n",
         index,
-        entry == g_main_entry ? "main" : entry == g_f2_entry ? "f2" : "c",
-        (unsigned)(ip - g_cenv->m_code_begin),
-        ip_is_ret(ip) ? " RET" : "");
+        entry == WOORT_MAIN_ENTRY ? "main" : entry == WOORT_F2_ENTRY ? "f2" : "c",
+        (unsigned)(ip - s_cenv->m_code_begin),
+        _ip_is_ret(ip) ? " RET" : "");
     return index;
 }
 
@@ -198,53 +198,53 @@ static size_t record_trap(const woort_Bytecode* ip)
 
 /* ===== 场景 1：断点处 STEPIR 跨过 RET ===== */
 
-static bool g_expect_pending = false;                    /* 已从 RET 步出，等待落点 */
-static const woort_Bytecode* g_expect_ip = NULL;
-static const woort_Bytecode* g_undeterminable_ip = NULL; /* 上次因无法确定落点而原地回调 */
+static bool s_expect_pending = false;                    /* 已从 RET 步出，等待落点 */
+static const woort_Bytecode* WOORT_EXPECT_IP = NULL;
+static const woort_Bytecode* WOORT_UNDETERMINABLE_IP = NULL; /* 上次因无法确定落点而原地回调 */
 
-static size_t g_near_steps = 0;
-static size_t g_from_native_steps[3] = { 0, 0, 0 }; /* 下标为越过的 FROM_NATIVE 帧数 */
-static size_t g_undeterminable_count = 0;
+static size_t s_near_steps = 0;
+static size_t s_from_native_steps[3] = { 0, 0, 0 }; /* 下标为越过的 FROM_NATIVE 帧数 */
+static size_t s_undeterminable_count = 0;
 
-static woort_WAIPO_TrapEndBehavior step_ret_trap(woort_VMRuntime* vm)
+WOORT_NODISCARD static woort_WAIPO_TrapEndBehavior _step_ret_trap(woort_VMRuntime* vm)
 {
     const woort_Bytecode* const ip = vm->m_ip;
-    (void)record_trap(ip);
+    (void)_record_trap(ip);
 
     /* 回归时不得原地无限回调 */
-    if (g_trap_count > MAX_TRAPS)
+    if (s_trap_count > MAX_TRAPS)
         return WOORT_WAIPO_TRAP_CONTINUE;
 
-    if (g_undeterminable_ip != NULL)
+    if (WOORT_UNDETERMINABLE_IP != NULL)
     {
         /* 无法确定落点后，下一次回调必须还在原指令上 */
-        CHECK(ip == g_undeterminable_ip);
-        g_undeterminable_ip = NULL;
+        CHECK(ip == WOORT_UNDETERMINABLE_IP);
+        WOORT_UNDETERMINABLE_IP = NULL;
         return WOORT_WAIPO_TRAP_CONTINUE;
     }
 
-    if (ip_is_ret(ip))
+    if (_ip_is_ret(ip))
     {
         /* 不得带着尚未兑现的落点期望遇到另一条 RET */
-        CHECK(!g_expect_pending);
+        CHECK(!s_expect_pending);
 
         const woort_Bytecode* next_ip = NULL;
         size_t skipped = 0;
         woort_CallWay ways[4];
-        if (legacy_ret_next_ip(vm, &next_ip, &skipped))
+        if (_legacy_ret_next_ip(vm, &next_ip, &skipped))
         {
             if (vm->m_sb[1].m_ret_bp.m_way == WOORT_CALL_WAY_FROM_NATIVE)
             {
                 /* c 由 native 调起：向上越过 native 的帧（直接调起 1 层，经 m 调起 2 层） */
                 CHECK(skipped == 1 || skipped == 2);
-                ++g_from_native_steps[skipped];
+                ++s_from_native_steps[skipped];
 
                 /*
                  * trace 须穿过 c 与被越过的 native 帧到达 main，由内向外依次是：
                  * c（以及经 m 调起时 m 自己的帧）为 FROM_NATIVE，发起 CALLNFP 的
                  * native 帧为 NEAR，main 为顶层帧（FROM_NATIVE）；再往外无帧
                  */
-                CHECK(trace_call_ways(vm, ways, 4) == 2 + skipped);
+                CHECK(_trace_call_ways(vm, ways, 4) == 2 + skipped);
                 for (size_t i = 0; i < skipped; ++i)
                     CHECK(ways[i] == WOORT_CALL_WAY_FROM_NATIVE);
                 CHECK(ways[skipped] == WOORT_CALL_WAY_NEAR);
@@ -253,31 +253,31 @@ static woort_WAIPO_TrapEndBehavior step_ret_trap(woort_VMRuntime* vm)
             else
             {
                 CHECK(skipped == 0);
-                ++g_near_steps;
+                ++s_near_steps;
 
-                CHECK(trace_call_ways(vm, ways, 2) == 2); /* f2、main，再往外无帧 */
+                CHECK(_trace_call_ways(vm, ways, 2) == 2); /* f2、main，再往外无帧 */
                 CHECK(ways[0] == WOORT_CALL_WAY_NEAR);
                 CHECK(ways[1] == WOORT_CALL_WAY_FROM_NATIVE);
             }
-            g_expect_pending = true;
-            g_expect_ip = next_ip;
+            s_expect_pending = true;
+            WOORT_EXPECT_IP = next_ip;
         }
         else
         {
-            ++g_undeterminable_count;
-            g_undeterminable_ip = ip;
+            ++s_undeterminable_count;
+            WOORT_UNDETERMINABLE_IP = ip;
 
             /* 顶层帧：宿主调起（FROM_NATIVE），返回地址为 NULL，再往外无帧 */
-            CHECK(trace_call_ways(vm, ways, 1) == 1);
+            CHECK(_trace_call_ways(vm, ways, 1) == 1);
             CHECK(ways[0] == WOORT_CALL_WAY_FROM_NATIVE);
         }
         return WOORT_WAIPO_TRAP_STEPIR;
     }
 
-    if (g_expect_pending)
+    if (s_expect_pending)
     {
-        CHECK(ip == g_expect_ip);
-        g_expect_pending = false;
+        CHECK(ip == WOORT_EXPECT_IP);
+        s_expect_pending = false;
         return WOORT_WAIPO_TRAP_CONTINUE;
     }
 
@@ -287,7 +287,7 @@ static woort_WAIPO_TrapEndBehavior step_ret_trap(woort_VMRuntime* vm)
 
 /* ===== 场景 2：STEPIN / STEPOVER / STEPOUT，续走路径（refill）跨过 RET ===== */
 
-static const woort_WAIPO_TrapEndBehavior g_script[] = {
+static const woort_WAIPO_TrapEndBehavior WOORT_SCRIPT[] = {
     /* [0] main 首指令（断点）     STEPIN   → 同行后续指令源码位置未变，续走 */
     /* [1] 同行主指令（断点）      STEPIN   用户断点压过步进续走，在此停下 */
     /* [2] CALLNWO(f2)             STEPIN   → 进入 f2 */
@@ -304,15 +304,15 @@ static const woort_WAIPO_TrapEndBehavior g_script[] = {
     WOORT_WAIPO_TRAP_STEPOUT,
     WOORT_WAIPO_TRAP_CONTINUE,
 };
-#define SCRIPT_LEN (sizeof(g_script) / sizeof(g_script[0]))
+#define SCRIPT_LEN (sizeof(WOORT_SCRIPT) / sizeof(WOORT_SCRIPT[0]))
 
-static const woort_Bytecode* g_out_expect = NULL; /* 步越/步出尚未兑现的落点 */
-static const woort_Bytecode* g_landing_ips[2] = { NULL, NULL }; /* 两次落回 main 的地址 */
+static const woort_Bytecode* WOORT_OUT_EXPECT = NULL; /* 步越/步出尚未兑现的落点 */
+static const woort_Bytecode* WOORT_LANDING_IPS[2] = { NULL, NULL }; /* 两次落回 main 的地址 */
 
-static woort_WAIPO_TrapEndBehavior scripted_trap(woort_VMRuntime* vm)
+WOORT_NODISCARD static woort_WAIPO_TrapEndBehavior _scripted_trap(woort_VMRuntime* vm)
 {
     const woort_Bytecode* const ip = vm->m_ip;
-    const size_t index = record_trap(ip);
+    const size_t index = _record_trap(ip);
     CHECK(index < SCRIPT_LEN);
     if (index >= SCRIPT_LEN)
         return WOORT_WAIPO_TRAP_CONTINUE;
@@ -320,76 +320,76 @@ static woort_WAIPO_TrapEndBehavior scripted_trap(woort_VMRuntime* vm)
     switch (index)
     {
     case 0:
-        CHECK(ip == g_main_entry);
+        CHECK(ip == WOORT_MAIN_ENTRY);
         break;
     case 1:
     case 2:
-        CHECK(ip != g_main_entry && function_entry_of(ip) == g_main_entry);
+        CHECK(ip != WOORT_MAIN_ENTRY && _function_entry_of(ip) == WOORT_MAIN_ENTRY);
         break;
     case 3:
     case 5:
         /* 当前帧的 RET 落点：步越/步出都会在 f2 的 RET 处续走 */
-        CHECK(ip == g_f2_entry);
-        CHECK(g_out_expect == NULL);
-        CHECK(legacy_ret_next_ip(vm, &g_out_expect, NULL));
-        g_landing_ips[index == 3 ? 0 : 1] = g_out_expect;
+        CHECK(ip == WOORT_F2_ENTRY);
+        CHECK(WOORT_OUT_EXPECT == NULL);
+        CHECK(_legacy_ret_next_ip(vm, &WOORT_OUT_EXPECT, NULL));
+        WOORT_LANDING_IPS[index == 3 ? 0 : 1] = WOORT_OUT_EXPECT;
         break;
     default:
-        CHECK(ip == g_out_expect);
-        CHECK(function_entry_of(ip) == g_main_entry);
-        g_out_expect = NULL;
+        CHECK(ip == WOORT_OUT_EXPECT);
+        CHECK(_function_entry_of(ip) == WOORT_MAIN_ENTRY);
+        WOORT_OUT_EXPECT = NULL;
         break;
     }
-    return g_script[index];
+    return WOORT_SCRIPT[index];
 }
 
 /* ===================================================================== */
 
 typedef enum TrapMode
 {
-    TRAP_MODE_STEP_RET,
-    TRAP_MODE_SCRIPTED
+    WOORT_TRAP_MODE_STEP_RET,
+    WOORT_TRAP_MODE_SCRIPTED
 
 } TrapMode;
 
-static TrapMode g_trap_mode = TRAP_MODE_STEP_RET;
+static TrapMode s_trap_mode = WOORT_TRAP_MODE_STEP_RET;
 
-static woort_WAIPO_TrapEndBehavior trap_cb(
+WOORT_NODISCARD static woort_WAIPO_TrapEndBehavior _trap_cb(
     woort_WAIPO_Debugger* debugger, woort_VMRuntime* vm)
 {
     (void)debugger;
 
-    return g_trap_mode == TRAP_MODE_STEP_RET
-        ? step_ret_trap(vm)
-        : scripted_trap(vm);
+    return s_trap_mode == WOORT_TRAP_MODE_STEP_RET
+        ? _step_ret_trap(vm)
+        : _scripted_trap(vm);
 }
 
 /* ===================================================================== */
 
 /* 第 0 个参数是脚本闭包：经 woort_invoke 进入脚本，建立 FROM_NATIVE 帧 */
-woort_api native_call_closure(void)
+static WOORT_NODISCARD woort_Api _native_call_closure(void)
 {
-    ++g_direct_calls;
+    ++s_direct_calls;
 
     if (woort_invoke(WOORT_RETURN_SLOT, 0) == WOORT_VM_CALL_STATUS_ABORTED)
         return woort_ret_panic("Failed to invoke closure.");
 
-    g_direct_got = woort_int(WOORT_RETURN_SLOT);
+    s_direct_got = woort_int(WOORT_RETURN_SLOT);
     return woort_ret();
 }
 
 /* 自身是 native，再经 woort_invoke 调起常量池里的脚本闭包 */
-woort_api native_call_closure_const(void)
+static WOORT_NODISCARD woort_Api _native_call_closure_const(void)
 {
-    ++g_inner_calls;
+    ++s_inner_calls;
 
     woort_StackValue sv;
     if (!woort_push_reserve(2, &sv))
         return woort_ret_panic("Stack overflow.");
 
-    woort_CodeEnv_load_const(sv, g_cenv, g_c_closure);
+    woort_CodeEnv_load_const(sv, s_cenv, s_c_closure);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    g_inner_got = woort_int(sv + 1);
+    s_inner_got = woort_int(sv + 1);
     woort_pop(2);
 
     if (st == WOORT_VM_CALL_STATUS_ABORTED)
@@ -399,9 +399,9 @@ woort_api native_call_closure_const(void)
 }
 
 /* 第 1 个参数是 native 闭包：经 woort_invoke 调起它，形成连续两层 FROM_NATIVE 帧 */
-woort_api native_call_native(void)
+static WOORT_NODISCARD woort_Api _native_call_native(void)
 {
-    ++g_nested_calls;
+    ++s_nested_calls;
 
     if (woort_invoke(WOORT_IGNORE, 1) == WOORT_VM_CALL_STATUS_ABORTED)
         return woort_ret_panic("Failed to invoke closure.");
@@ -410,7 +410,7 @@ woort_api native_call_native(void)
 }
 
 /* 运行一次 main 闭包，返回执行结果（调用失败时为 -1） */
-static woort_Int run_main_once(
+WOORT_NODISCARD static woort_Int _run_main_once(
     woort_IRConstantIndex c_main, woort_VmCallStatus* out_status)
 {
     woort_VMRuntime* vm;
@@ -419,7 +419,7 @@ static woort_Int run_main_once(
 
     woort_StackValue sv;
     (void)woort_push_reserve(2, &sv);
-    woort_CodeEnv_load_const(sv, g_cenv, c_main);
+    woort_CodeEnv_load_const(sv, s_cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
     const woort_Int result =
@@ -514,39 +514,39 @@ int main(int argc, char** argv)
         woort_IRFunction_pop_srcloc(f_main);
     }
 
-    (void)woort_IRCompiler_finish(irc, &g_cenv);
+    (void)woort_IRCompiler_finish(irc, &s_cenv);
 
     const woort_Bytecode* f2_addr;
     const woort_Bytecode* c_addr;
-    (void)woort_CodeEnv_query_function(g_cenv, f2, &f2_addr);
-    (void)woort_CodeEnv_query_function(g_cenv, c, &c_addr);
-    (void)woort_CodeEnv_query_function(g_cenv, f_main, &g_main_entry);
-    g_f2_entry = f2_addr;
-    g_c_closure = c_c;
+    (void)woort_CodeEnv_query_function(s_cenv, f2, &f2_addr);
+    (void)woort_CodeEnv_query_function(s_cenv, c, &c_addr);
+    (void)woort_CodeEnv_query_function(s_cenv, f_main, &WOORT_MAIN_ENTRY);
+    WOORT_F2_ENTRY = f2_addr;
+    s_c_closure = c_c;
 
     bool locked = woort_GC_sync_marking_lock();
-    woort_CodeEnv_set_const_int(g_cenv, c_a, 30);
-    woort_CodeEnv_set_const_int(g_cenv, c_b, 12);
+    woort_CodeEnv_set_const_int(s_cenv, c_a, 30);
+    woort_CodeEnv_set_const_int(s_cenv, c_b, 12);
     /* CALLNWO 读常量槽的 m_script_function（裸函数地址），须用 script_function 而非闭包 */
-    woort_CodeEnv_set_const_script_function(g_cenv, c_f2, f2_addr);
-    woort_CodeEnv_set_const_script_closure(g_cenv, c_c, c_addr);
-    woort_CodeEnv_set_const_script_closure(g_cenv, c_main, g_main_entry);
-    (void)woort_CodeEnv_set_const_extern_function(g_cenv, c_direct, native_call_closure, NULL, NULL);
-    (void)woort_CodeEnv_set_const_extern_function(g_cenv, c_nested, native_call_native, NULL, NULL);
-    (void)woort_CodeEnv_set_const_extern_closure(g_cenv, c_inner, native_call_closure_const, NULL, NULL);
+    woort_CodeEnv_set_const_script_function(s_cenv, c_f2, f2_addr);
+    woort_CodeEnv_set_const_script_closure(s_cenv, c_c, c_addr);
+    woort_CodeEnv_set_const_script_closure(s_cenv, c_main, WOORT_MAIN_ENTRY);
+    (void)woort_CodeEnv_set_const_extern_function(s_cenv, c_direct, _native_call_closure, NULL, NULL);
+    (void)woort_CodeEnv_set_const_extern_function(s_cenv, c_nested, _native_call_native, NULL, NULL);
+    (void)woort_CodeEnv_set_const_extern_closure(s_cenv, c_inner, _native_call_closure_const, NULL, NULL);
     if (locked) woort_GC_sync_marking_unlock();
 
     /* ===== 0. 无调试器：结果正确，三条 native 路径各走一次 ===== */
     {
         woort_VmCallStatus st;
-        const woort_Int r = run_main_once(c_main, &st);
+        const woort_Int r = _run_main_once(c_main, &st);
         CHECK(st == WOORT_VM_CALL_STATUS_NORMAL);
         CHECK(r == 42 + 42 + 42);
-        CHECK(g_direct_calls == 1);
-        CHECK(g_nested_calls == 1);
-        CHECK(g_inner_calls == 1);
-        CHECK(g_direct_got == 42);
-        CHECK(g_inner_got == 42);
+        CHECK(s_direct_calls == 1);
+        CHECK(s_nested_calls == 1);
+        CHECK(s_inner_calls == 1);
+        CHECK(s_direct_got == 42);
+        CHECK(s_inner_got == 42);
     }
 
     /* 空闲的 VM（尚未调起任何函数，m_sb 停在栈顶）：第 0 层按宿主边界计为 FROM_NATIVE */
@@ -567,7 +567,7 @@ int main(int argc, char** argv)
     }
 
     woort_WAIPO_Debugger* dbg = NULL;
-    CHECK(woort_WAIPO_Debugger_attach(&trap_cb, &dbg)
+    CHECK(woort_WAIPO_Debugger_attach(&_trap_cb, &dbg)
         == WOORT_DEBUGGER_ATTACH_RESULT_SUCCESS);
 
     /* ===== 1. 断点处 STEPIR 跨过 RET：普通帧 / 从 native 进入的帧 / 顶层帧 ===== */
@@ -578,33 +578,33 @@ int main(int argc, char** argv)
     CHECK(woort_WAIPO_Debugger_set_source_breakpoint(dbg, TEST_FILE, LINE_C, &id_c));
     CHECK(woort_WAIPO_Debugger_set_source_breakpoint(dbg, TEST_FILE, LINE_MAIN_RET, &id_ret));
 
-    g_trap_mode = TRAP_MODE_STEP_RET;
-    g_trap_count = 0;
+    s_trap_mode = WOORT_TRAP_MODE_STEP_RET;
+    s_trap_count = 0;
     {
         woort_VmCallStatus st;
-        const woort_Int r = run_main_once(c_main, &st);
+        const woort_Int r = _run_main_once(c_main, &st);
         CHECK(st == WOORT_VM_CALL_STATUS_NORMAL);
         CHECK(r == 42 + 42 + 42); /* 步进不得破坏执行 */
-        CHECK(g_direct_calls == 2);
-        CHECK(g_nested_calls == 2);
-        CHECK(g_inner_calls == 2);
+        CHECK(s_direct_calls == 2);
+        CHECK(s_nested_calls == 2);
+        CHECK(s_inner_calls == 2);
 
         /*
          * f2 两次调用、c 两次调用各「入口 → 3 条指令 → RET → 落回 main」6 次停顿，
          * main 的 ret 处「无法确定 → 原地再次回调」2 次
          */
-        CHECK(g_trap_count == 6 * 4 + 2);
-        CHECK(g_near_steps == 2);
-        CHECK(g_from_native_steps[0] == 0);
-        CHECK(g_from_native_steps[1] == 1);
-        CHECK(g_from_native_steps[2] == 1);
-        CHECK(g_undeterminable_count == 1);
-        CHECK(!g_expect_pending);
-        CHECK(g_undeterminable_ip == NULL);
+        CHECK(s_trap_count == 6 * 4 + 2);
+        CHECK(s_near_steps == 2);
+        CHECK(s_from_native_steps[0] == 0);
+        CHECK(s_from_native_steps[1] == 1);
+        CHECK(s_from_native_steps[2] == 1);
+        CHECK(s_undeterminable_count == 1);
+        CHECK(!s_expect_pending);
+        CHECK(WOORT_UNDETERMINABLE_IP == NULL);
 
         /* 无法确定落点的两次回调之间，VM 的指令指针保持不动 */
-        CHECK(g_trap_count >= 2
-            && g_trap_ips[g_trap_count - 1] == g_trap_ips[g_trap_count - 2]);
+        CHECK(s_trap_count >= 2
+            && WOORT_TRAP_IPS[s_trap_count - 1] == WOORT_TRAP_IPS[s_trap_count - 2]);
     }
 
     CHECK(woort_WAIPO_Debugger_delete_breakpoint(dbg, id_f2));
@@ -615,36 +615,36 @@ int main(int argc, char** argv)
     woort_WAIPO_Debugger_BreakpointId id_first = 0;
     CHECK(woort_WAIPO_Debugger_set_source_breakpoint(dbg, TEST_FILE, LINE_MAIN_FIRST, &id_first));
 
-    g_out_expect = NULL;
-    g_trap_mode = TRAP_MODE_SCRIPTED;
-    g_trap_count = 0;
+    WOORT_OUT_EXPECT = NULL;
+    s_trap_mode = WOORT_TRAP_MODE_SCRIPTED;
+    s_trap_count = 0;
     {
         woort_VmCallStatus st;
-        const woort_Int r = run_main_once(c_main, &st);
+        const woort_Int r = _run_main_once(c_main, &st);
         CHECK(st == WOORT_VM_CALL_STATUS_NORMAL);
         CHECK(r == 42 + 42 + 42);
-        CHECK(g_trap_count == SCRIPT_LEN);
-        CHECK(g_out_expect == NULL); /* 两次落点均已兑现 */
+        CHECK(s_trap_count == SCRIPT_LEN);
+        CHECK(WOORT_OUT_EXPECT == NULL); /* 两次落点均已兑现 */
 
         /* 分别落回第一个、第二个 CALLNWO 之后 */
-        CHECK(g_landing_ips[0] != NULL
-            && g_landing_ips[1] != NULL
-            && g_landing_ips[0] < g_landing_ips[1]
-            && function_entry_of(g_landing_ips[0]) == g_main_entry);
+        CHECK(WOORT_LANDING_IPS[0] != NULL
+            && WOORT_LANDING_IPS[1] != NULL
+            && WOORT_LANDING_IPS[0] < WOORT_LANDING_IPS[1]
+            && _function_entry_of(WOORT_LANDING_IPS[0]) == WOORT_MAIN_ENTRY);
     }
 
     /* ===== 清理 ===== */
-    woort_CodeEnv_drop(g_cenv);
+    woort_CodeEnv_drop(s_cenv);
     woort_IRCompiler_close(irc);
 
     woort_shutdown(NULL, NULL);
 
-    if (g_failures == 0)
+    if (s_failures == 0)
     {
         printf("test_waipo_step_ret: ALL PASS\n");
         return 0;
     }
-    printf("test_waipo_step_ret: %d FAILURES\n", g_failures);
+    printf("test_waipo_step_ret: %d FAILURES\n", s_failures);
     return 1;
 }
 

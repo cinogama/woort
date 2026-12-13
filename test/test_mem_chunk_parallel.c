@@ -12,76 +12,77 @@ Ported from woomem/test/test_chunk_parallel.cpp to C11.
 
 #include <time.h>
 
-int g_failures = 0;
+int s_failures = 0;
 
 /* ================================================================ */
 /* BoundedQueue for producer_consumer_pattern                      */
 /* ================================================================ */
 
 typedef struct {
-    woort_mem_PageHead** buf;
-    int head, tail, count, cap;
-    bool closed;
-    woort_Mutex* mtx;
-    woort_ConditionVariable* not_empty;
-    woort_ConditionVariable* not_full;
+    woort_MemPageHead_t**     m_buf;
+    int                      m_head, m_tail, m_count, m_cap;
+    bool                     m_closed;
+    woort_Mutex_t*             m_mtx;
+    woort_ConditionVariable_t* m_not_empty;
+    woort_ConditionVariable_t* m_not_full;
 } BoundedQueue;
 
-static void bq_init(BoundedQueue* q, int cap)
+static void _bq_init(BoundedQueue* q, int cap)
 {
-    q->buf = (woort_mem_PageHead**)calloc((size_t)cap, sizeof(woort_mem_PageHead*));
-    q->head = q->tail = q->count = 0;
-    q->cap = cap;
-    q->closed = false;
-    CHECK(_woort_mutex_create(&q->mtx));
-    CHECK(_woort_condition_variable_create(&q->not_empty));
-    CHECK(_woort_condition_variable_create(&q->not_full));
+    q->m_buf = (woort_MemPageHead_t**)calloc((size_t)cap, sizeof(woort_MemPageHead_t*));
+    CHECK(q->m_buf != NULL);
+    q->m_head = q->m_tail = q->m_count = 0;
+    q->m_cap = cap;
+    q->m_closed = false;
+    CHECK(_woort_mutex_create(&q->m_mtx));
+    CHECK(_woort_condition_variable_create(&q->m_not_empty));
+    CHECK(_woort_condition_variable_create(&q->m_not_full));
 }
 
-static void bq_deinit(BoundedQueue* q)
+static void _bq_deinit(BoundedQueue* q)
 {
-    _woort_condition_variable_destroy(q->not_empty);
-    _woort_condition_variable_destroy(q->not_full);
-    _woort_mutex_destroy(q->mtx);
-    free(q->buf);
+    _woort_condition_variable_destroy(q->m_not_empty);
+    _woort_condition_variable_destroy(q->m_not_full);
+    _woort_mutex_destroy(q->m_mtx);
+    free(q->m_buf);
 }
 
-static void bq_push(BoundedQueue* q, woort_mem_PageHead* p)
+static void _bq_push(BoundedQueue* q, woort_MemPageHead_t* p)
 {
-    _woort_mutex_lock(q->mtx);
-    while (q->count >= q->cap)
-        _woort_condition_variable_wait(q->not_full, q->mtx);
-    q->buf[q->tail] = p;
-    q->tail = (q->tail + 1) % q->cap;
-    q->count++;
-    _woort_condition_variable_signal(q->not_empty);
-    _woort_mutex_unlock(q->mtx);
+    _woort_mutex_lock(q->m_mtx);
+    while (q->m_count >= q->m_cap)
+        _woort_condition_variable_wait(q->m_not_full, q->m_mtx);
+    q->m_buf[q->m_tail] = p;
+    q->m_tail = (q->m_tail + 1) % q->m_cap;
+    q->m_count++;
+    _woort_condition_variable_signal(q->m_not_empty);
+    _woort_mutex_unlock(q->m_mtx);
 }
 
-static bool bq_pop(BoundedQueue* q, woort_mem_PageHead** out)
+WOORT_NODISCARD static bool _bq_pop(BoundedQueue* q, woort_MemPageHead_t** out)
 {
-    _woort_mutex_lock(q->mtx);
-    while (q->count == 0 && !q->closed)
-        _woort_condition_variable_wait(q->not_empty, q->mtx);
-    if (q->count == 0)
+    _woort_mutex_lock(q->m_mtx);
+    while (q->m_count == 0 && !q->m_closed)
+        _woort_condition_variable_wait(q->m_not_empty, q->m_mtx);
+    if (q->m_count == 0)
     {
-        _woort_mutex_unlock(q->mtx);
+        _woort_mutex_unlock(q->m_mtx);
         return false;
     }
-    *out = q->buf[q->head];
-    q->head = (q->head + 1) % q->cap;
-    q->count--;
-    _woort_condition_variable_signal(q->not_full);
-    _woort_mutex_unlock(q->mtx);
+    *out = q->m_buf[q->m_head];
+    q->m_head = (q->m_head + 1) % q->m_cap;
+    q->m_count--;
+    _woort_condition_variable_signal(q->m_not_full);
+    _woort_mutex_unlock(q->m_mtx);
     return true;
 }
 
-static void bq_close(BoundedQueue* q)
+static void _bq_close(BoundedQueue* q)
 {
-    _woort_mutex_lock(q->mtx);
-    q->closed = true;
-    _woort_condition_variable_broadcast(q->not_empty);
-    _woort_mutex_unlock(q->mtx);
+    _woort_mutex_lock(q->m_mtx);
+    q->m_closed = true;
+    _woort_condition_variable_broadcast(q->m_not_empty);
+    _woort_mutex_unlock(q->m_mtx);
 }
 
 /* ================================================================ */
@@ -92,48 +93,48 @@ static void bq_close(BoundedQueue* q)
 #define T1_K_ITERS   2000
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    int tid;
-    woort_AtomicInt32* total_ops;
+    woort_MemChunk_t*   m_chunk;
+    int                m_tid;
+    woort_AtomicInt32_t* m_total_ops;
 } T1Ctx;
 
-static void t1_worker(void* user_data)
+static void _t1_worker(void* user_data)
 {
     T1Ctx* ctx = (T1Ctx*)user_data;
-    prng_t rng;
-    prng_seed(&rng, (uint64_t)(ctx->tid + 1000));
+    Prng rng;
+    _prng_seed(&rng, (uint64_t)(ctx->m_tid + 1000));
 
     for (int i = 0; i < T1_K_ITERS; i++)
     {
-        if (prng_range(&rng, 0, 1) == 0)
+        if (_prng_range(&rng, 0, 1) == 0)
         {
-            woort_mem_PageHead* p = _woort_mem_chunk_allocate_page(ctx->chunk);
+            woort_MemPageHead_t* p = _woort_mem_chunk_allocate_page(ctx->m_chunk);
             if (p)
             {
-                CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, p), p);
-                _woort_mem_chunk_free_page(ctx->chunk, p);
+                CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, p), p);
+                _woort_mem_chunk_free_page(ctx->m_chunk, p);
                 _woort_atomic_fetch_add_explicit(
-                    ctx->total_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                    ctx->m_total_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             }
         }
         else
         {
-            woort_mem_PageHead* a = _woort_mem_chunk_allocate_page(ctx->chunk);
-            woort_mem_PageHead* b = _woort_mem_chunk_allocate_page(ctx->chunk);
+            woort_MemPageHead_t* a = _woort_mem_chunk_allocate_page(ctx->m_chunk);
+            woort_MemPageHead_t* b = _woort_mem_chunk_allocate_page(ctx->m_chunk);
             if (a && b)
             {
                 CHECK_NE(a, b);
-                CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, a), a);
-                CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, b), b);
-                _woort_mem_chunk_free_page(ctx->chunk, a);
-                _woort_mem_chunk_free_page(ctx->chunk, b);
+                CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, a), a);
+                CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, b), b);
+                _woort_mem_chunk_free_page(ctx->m_chunk, a);
+                _woort_mem_chunk_free_page(ctx->m_chunk, b);
                 _woort_atomic_fetch_add_explicit(
-                    ctx->total_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                    ctx->m_total_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             }
             else
             {
-                if (a) _woort_mem_chunk_free_page(ctx->chunk, a);
-                if (b) _woort_mem_chunk_free_page(ctx->chunk, b);
+                if (a) _woort_mem_chunk_free_page(ctx->m_chunk, a);
+                if (b) _woort_mem_chunk_free_page(ctx->m_chunk, b);
             }
         }
     }
@@ -141,19 +142,19 @@ static void t1_worker(void* user_data)
 
 TEST(massive_parallel_alloc_free)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 32 * 1024 * 1024));
 
-    woort_AtomicInt32 total_ops;
+    woort_AtomicInt32_t total_ops;
     _woort_atomic_init(&total_ops, 0);
 
     T1Ctx ctxs[T1_K_THREADS];
-    woort_Thread* threads[T1_K_THREADS];
+    woort_Thread_t* threads[T1_K_THREADS];
 
     for (int i = 0; i < T1_K_THREADS; i++)
     {
-        ctxs[i] = (T1Ctx){ .chunk = &chunk, .tid = i, .total_ops = &total_ops };
-        CHECK(_woort_thread_start(t1_worker, &ctxs[i], &threads[i]));
+        ctxs[i] = (T1Ctx){ .m_chunk = &chunk, .m_tid = i, .m_total_ops = &total_ops };
+        CHECK(_woort_thread_start(_t1_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < T1_K_THREADS; i++)
         _woort_thread_join(threads[i]);
@@ -175,54 +176,54 @@ TEST(massive_parallel_alloc_free)
 #define T2_K_ITERS          1000
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    woort_AtomicInt32* ops;
+    woort_MemChunk_t*   m_chunk;
+    woort_AtomicInt32_t* m_ops;
 } T2Ctx;
 
-static void t2_worker(void* user_data)
+static void _t2_worker(void* user_data)
 {
     T2Ctx* ctx = (T2Ctx*)user_data;
     for (int i = 0; i < T2_K_ITERS; i++)
     {
-        woort_mem_PageHead* a = _woort_mem_chunk_allocate_page(ctx->chunk);
-        woort_mem_PageHead* b = _woort_mem_chunk_allocate_page(ctx->chunk);
+        woort_MemPageHead_t* a = _woort_mem_chunk_allocate_page(ctx->m_chunk);
+        woort_MemPageHead_t* b = _woort_mem_chunk_allocate_page(ctx->m_chunk);
         if (a && b)
         {
             CHECK_NE(a, b);
-            CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, a), a);
-            _woort_mem_chunk_free_page(ctx->chunk, a);
-            _woort_mem_chunk_free_page(ctx->chunk, b);
+            CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, a), a);
+            _woort_mem_chunk_free_page(ctx->m_chunk, a);
+            _woort_mem_chunk_free_page(ctx->m_chunk, b);
             _woort_atomic_fetch_add_explicit(
-                ctx->ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                ctx->m_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         }
         else
         {
-            if (a) _woort_mem_chunk_free_page(ctx->chunk, a);
-            if (b) _woort_mem_chunk_free_page(ctx->chunk, b);
+            if (a) _woort_mem_chunk_free_page(ctx->m_chunk, a);
+            if (b) _woort_mem_chunk_free_page(ctx->m_chunk, b);
         }
     }
 }
 
 TEST(multi_chunk_parallel_isolated)
 {
-    woort_mem_Chunk chunks[T2_K_CHUNKS];
+    woort_MemChunk_t chunks[T2_K_CHUNKS];
     for (int i = 0; i < T2_K_CHUNKS; i++)
         CHECK(_woort_mem_chunk_init(&chunks[i], 4 * 1024 * 1024));
 
-    woort_AtomicInt32 ops;
+    woort_AtomicInt32_t ops;
     _woort_atomic_init(&ops, 0);
 
     int total_threads = T2_K_CHUNKS * T2_K_THREADS_PER;
     T2Ctx ctxs[16];
-    woort_Thread* threads[16];
+    woort_Thread_t* threads[16];
 
     int idx = 0;
     for (int c = 0; c < T2_K_CHUNKS; c++)
     {
         for (int t = 0; t < T2_K_THREADS_PER; t++)
         {
-            ctxs[idx] = (T2Ctx){ .chunk = &chunks[c], .ops = &ops };
-            CHECK(_woort_thread_start(t2_worker, &ctxs[idx], &threads[idx]));
+            ctxs[idx] = (T2Ctx){ .m_chunk = &chunks[c], .m_ops = &ops };
+            CHECK(_woort_thread_start(_t2_worker, &ctxs[idx], &threads[idx]));
             idx++;
         }
     }
@@ -248,102 +249,102 @@ TEST(multi_chunk_parallel_isolated)
 #define T3_K_ITEMS      10000
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    BoundedQueue* queue;
-    woort_AtomicInt32* produced;
-    woort_AtomicInt32* consumed;
-    woort_AtomicInt32* active_producers;
-    woort_Spinlock* alloc_mx;
-    woort_HashMap* allocated;
+    woort_MemChunk_t*   m_chunk;
+    BoundedQueue*      m_queue;
+    woort_AtomicInt32_t* m_produced;
+    woort_AtomicInt32_t* m_consumed;
+    woort_AtomicInt32_t* m_active_producers;
+    woort_Spinlock_t*    m_alloc_mx;
+    woort_HashMap_t*     m_allocated;
 } T3Ctx;
 
-static void t3_producer(void* user_data)
+static void _t3_producer(void* user_data)
 {
     T3Ctx* ctx = (T3Ctx*)user_data;
     for (;;)
     {
         int old = (int)_woort_atomic_fetch_add_explicit(
-            ctx->produced, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+            ctx->m_produced, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         if (old >= T3_K_ITEMS) break;
 
-        woort_mem_PageHead* p = NULL;
+        woort_MemPageHead_t* p = NULL;
         while (!p)
         {
-            p = _woort_mem_chunk_allocate_page(ctx->chunk);
-            if (!p) spin_yield();
+            p = _woort_mem_chunk_allocate_page(ctx->m_chunk);
+            if (!p) _spin_yield();
         }
 
-        CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, p), p);
+        CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, p), p);
 
-        _woort_spinlock_lock(ctx->alloc_mx);
-        (void)_woort_hashmap_insert(ctx->allocated, &p, NULL);
-        _woort_spinlock_unlock(ctx->alloc_mx);
+        _woort_spinlock_lock(ctx->m_alloc_mx);
+        (void)_woort_hashmap_insert(ctx->m_allocated, &p, NULL);
+        _woort_spinlock_unlock(ctx->m_alloc_mx);
 
-        bq_push(ctx->queue, p);
+        _bq_push(ctx->m_queue, p);
     }
     if (_woort_atomic_fetch_sub_explicit(
-        ctx->active_producers, 1, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL) == 1)
-        bq_close(ctx->queue);
+        ctx->m_active_producers, 1, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL) == 1)
+        _bq_close(ctx->m_queue);
 }
 
-static void t3_consumer(void* user_data)
+static void _t3_consumer(void* user_data)
 {
     T3Ctx* ctx = (T3Ctx*)user_data;
-    woort_mem_PageHead* p;
-    while (bq_pop(ctx->queue, &p))
+    woort_MemPageHead_t* p;
+    while (_bq_pop(ctx->m_queue, &p))
     {
         CHECK_NE(p, NULL);
 
-        _woort_spinlock_lock(ctx->alloc_mx);
-        bool found = _woort_hashmap_contains(ctx->allocated, &p);
+        _woort_spinlock_lock(ctx->m_alloc_mx);
+        bool found = _woort_hashmap_contains(ctx->m_allocated, &p);
         CHECK(found);
         if (found)
-            (void)_woort_hashmap_remove(ctx->allocated, &p);
-        _woort_spinlock_unlock(ctx->alloc_mx);
+            (void)_woort_hashmap_remove(ctx->m_allocated, &p);
+        _woort_spinlock_unlock(ctx->m_alloc_mx);
 
-        _woort_mem_chunk_free_page(ctx->chunk, p);
+        _woort_mem_chunk_free_page(ctx->m_chunk, p);
         _woort_atomic_fetch_add_explicit(
-            ctx->consumed, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+            ctx->m_consumed, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     }
 }
 
 TEST(producer_consumer_pattern)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 8 * 1024 * 1024));
 
     BoundedQueue queue;
-    bq_init(&queue, T3_K_QUEUE);
+    _bq_init(&queue, T3_K_QUEUE);
 
-    woort_AtomicInt32 produced, consumed, active;
+    woort_AtomicInt32_t produced, consumed, active;
     _woort_atomic_init(&produced, 0);
     _woort_atomic_init(&consumed, 0);
     _woort_atomic_init(&active, T3_K_PRODUCERS);
 
-    woort_Spinlock alloc_mx;
+    woort_Spinlock_t alloc_mx;
     _woort_spinlock_init(&alloc_mx);
 
-    woort_HashMap allocated;
-    _woort_hashmap_init(&allocated, sizeof(woort_mem_PageHead*), 0,
+    woort_HashMap_t allocated;
+    _woort_hashmap_init(&allocated, sizeof(woort_MemPageHead_t*), 0,
         _woort_util_ptr_hash, _woort_util_ptr_equal);
 
     T3Ctx pctxs[T3_K_PRODUCERS], cctxs[T3_K_CONSUMERS];
-    woort_Thread* threads[T3_K_PRODUCERS + T3_K_CONSUMERS];
+    woort_Thread_t* threads[T3_K_PRODUCERS + T3_K_CONSUMERS];
 
     for (int i = 0; i < T3_K_PRODUCERS; i++)
     {
         pctxs[i] = (T3Ctx){
-            .chunk = &chunk, .queue = &queue,
-            .produced = &produced, .consumed = &consumed,
-            .active_producers = &active,
-            .alloc_mx = &alloc_mx, .allocated = &allocated,
+            .m_chunk = &chunk, .m_queue = &queue,
+            .m_produced = &produced, .m_consumed = &consumed,
+            .m_active_producers = &active,
+            .m_alloc_mx = &alloc_mx, .m_allocated = &allocated,
         };
-        CHECK(_woort_thread_start(t3_producer, &pctxs[i], &threads[i]));
+        CHECK(_woort_thread_start(_t3_producer, &pctxs[i], &threads[i]));
     }
     for (int i = 0; i < T3_K_CONSUMERS; i++)
     {
         cctxs[i] = pctxs[0]; /* copy shared fields */
-        CHECK(_woort_thread_start(t3_consumer, &cctxs[i], &threads[T3_K_PRODUCERS + i]));
+        CHECK(_woort_thread_start(_t3_consumer, &cctxs[i], &threads[T3_K_PRODUCERS + i]));
     }
 
     for (int i = 0; i < T3_K_PRODUCERS + T3_K_CONSUMERS; i++)
@@ -356,7 +357,7 @@ TEST(producer_consumer_pattern)
 
     _woort_hashmap_deinit(&allocated);
     _woort_spinlock_deinit(&alloc_mx);
-    bq_deinit(&queue);
+    _bq_deinit(&queue);
     _woort_mem_chunk_deinit(&chunk);
 }
 
@@ -368,90 +369,90 @@ TEST(producer_consumer_pattern)
 #define T4_K_ITERS   800
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    int tid;
-    woort_AtomicInt32* ops;
+    woort_MemChunk_t*   m_chunk;
+    int                m_tid;
+    woort_AtomicInt32_t* m_ops;
 } T4Ctx;
 
-static void t4_worker(void* user_data)
+static void _t4_worker(void* user_data)
 {
     T4Ctx* ctx = (T4Ctx*)user_data;
-    prng_t rng;
-    prng_seed(&rng, (uint64_t)(ctx->tid + 42));
+    Prng rng;
+    _prng_seed(&rng, (uint64_t)(ctx->m_tid + 42));
 
     for (int i = 0; i < T4_K_ITERS; i++)
     {
-        int choice = prng_range(&rng, 0, 4);
-        woort_mem_PageHead* p = NULL;
+        int choice = _prng_range(&rng, 0, 4);
+        woort_MemPageHead_t* p = NULL;
 
         switch (choice)
         {
         case 0:
-            p = _woort_mem_chunk_allocate_page(ctx->chunk);
-            if (p) CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, p), p);
+            p = _woort_mem_chunk_allocate_page(ctx->m_chunk);
+            if (p) CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, p), p);
             break;
         case 1:
-            p = _woort_mem_chunk_allocate_huge_page(ctx->chunk, K_PAGE_SIZE * 2);
+            p = _woort_mem_chunk_allocate_huge_page(ctx->m_chunk, K_PAGE_SIZE * 2);
             if (p)
             {
                 void* interior = (char*)p + K_PAGE_SIZE + 32;
-                CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, interior), p);
+                CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, interior), p);
             }
             break;
         case 2:
-            p = _woort_mem_chunk_allocate_huge_page(ctx->chunk, K_PAGE_SIZE * 4);
+            p = _woort_mem_chunk_allocate_huge_page(ctx->m_chunk, K_PAGE_SIZE * 4);
             if (p)
             {
                 void* interior = (char*)p + K_PAGE_SIZE * 3 + 11;
-                CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, interior), p);
+                CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, interior), p);
             }
             break;
         default:
         {
-            woort_mem_PageHead* a = _woort_mem_chunk_allocate_page(ctx->chunk);
-            woort_mem_PageHead* b = _woort_mem_chunk_allocate_page(ctx->chunk);
+            woort_MemPageHead_t* a = _woort_mem_chunk_allocate_page(ctx->m_chunk);
+            woort_MemPageHead_t* b = _woort_mem_chunk_allocate_page(ctx->m_chunk);
             if (a && b)
             {
                 CHECK_NE(a, b);
-                CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, a), a);
-                CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, b), b);
-                _woort_mem_chunk_free_page(ctx->chunk, b);
+                CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, a), a);
+                CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, b), b);
+                _woort_mem_chunk_free_page(ctx->m_chunk, b);
                 _woort_atomic_fetch_add_explicit(
-                    ctx->ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                    ctx->m_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             }
             else
             {
-                if (b) _woort_mem_chunk_free_page(ctx->chunk, b);
+                if (b) _woort_mem_chunk_free_page(ctx->m_chunk, b);
             }
-            if (a) _woort_mem_chunk_free_page(ctx->chunk, a);
+            if (a) _woort_mem_chunk_free_page(ctx->m_chunk, a);
             continue;
         }
         }
 
         if (p)
         {
-            _woort_mem_chunk_free_page(ctx->chunk, p);
+            _woort_mem_chunk_free_page(ctx->m_chunk, p);
             _woort_atomic_fetch_add_explicit(
-                ctx->ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                ctx->m_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         }
     }
 }
 
 TEST(mixed_order_concurrent)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 16 * 1024 * 1024));
 
-    woort_AtomicInt32 ops;
+    woort_AtomicInt32_t ops;
     _woort_atomic_init(&ops, 0);
 
     T4Ctx ctxs[T4_K_THREADS];
-    woort_Thread* threads[T4_K_THREADS];
+    woort_Thread_t* threads[T4_K_THREADS];
 
     for (int i = 0; i < T4_K_THREADS; i++)
     {
-        ctxs[i] = (T4Ctx){ .chunk = &chunk, .tid = i, .ops = &ops };
-        CHECK(_woort_thread_start(t4_worker, &ctxs[i], &threads[i]));
+        ctxs[i] = (T4Ctx){ .m_chunk = &chunk, .m_tid = i, .m_ops = &ops };
+        CHECK(_woort_thread_start(_t4_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < T4_K_THREADS; i++)
         _woort_thread_join(threads[i]);
@@ -473,103 +474,103 @@ TEST(mixed_order_concurrent)
 #define T5_DURATION   1500
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    woort_AtomicUInt8* stop;
-    woort_AtomicInt32* validate_ops;
-    woort_AtomicInt32* validate_ok;
-    int tid;
-    int role; /* 0=alloc, 1=validate */
+    woort_MemChunk_t*   m_chunk;
+    woort_AtomicUInt8_t* m_stop;
+    woort_AtomicInt32_t* m_validate_ops;
+    woort_AtomicInt32_t* m_validate_ok;
+    int                m_tid;
+    int                m_role;         /* 0=alloc, 1=validate */
 } T5Ctx;
 
-static void t5_worker(void* user_data)
+static void _t5_worker(void* user_data)
 {
     T5Ctx* ctx = (T5Ctx*)user_data;
-    prng_t rng;
-    prng_seed(&rng, ctx->role == 0
-        ? (uint64_t)(time(NULL) + ctx->tid)
-        : (uint64_t)(ctx->tid + 5000));
+    Prng rng;
+    _prng_seed(&rng, ctx->m_role == 0
+        ? (uint64_t)(time(NULL) + ctx->m_tid)
+        : (uint64_t)(ctx->m_tid + 5000));
 
-    if (ctx->role == 0)
+    if (ctx->m_role == 0)
     {
-        while (!_woort_atomic_load_explicit(ctx->stop, WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
+        while (!_woort_atomic_load_explicit(ctx->m_stop, WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
         {
-            woort_mem_PageHead* p;
-            if (prng_range(&rng, 0, 2) == 0)
-                p = _woort_mem_chunk_allocate_huge_page(ctx->chunk, K_PAGE_SIZE * 2);
+            woort_MemPageHead_t* p;
+            if (_prng_range(&rng, 0, 2) == 0)
+                p = _woort_mem_chunk_allocate_huge_page(ctx->m_chunk, K_PAGE_SIZE * 2);
             else
-                p = _woort_mem_chunk_allocate_page(ctx->chunk);
+                p = _woort_mem_chunk_allocate_page(ctx->m_chunk);
 
             if (p)
             {
-                spin_yield();
-                _woort_mem_chunk_free_page(ctx->chunk, p);
+                _spin_yield();
+                _woort_mem_chunk_free_page(ctx->m_chunk, p);
             }
         }
     }
     else
     {
-        while (!_woort_atomic_load_explicit(ctx->stop, WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
+        while (!_woort_atomic_load_explicit(ctx->m_stop, WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
         {
-            woort_mem_PageHead* p = _woort_mem_chunk_allocate_page(ctx->chunk);
+            woort_MemPageHead_t* p = _woort_mem_chunk_allocate_page(ctx->m_chunk);
             if (!p)
             {
-                spin_yield();
+                _spin_yield();
                 continue;
             }
 
-            woort_mem_PageHead* result = _woort_mem_chunk_validate(ctx->chunk, p);
+            woort_MemPageHead_t* result = _woort_mem_chunk_validate(ctx->m_chunk, p);
             _woort_atomic_fetch_add_explicit(
-                ctx->validate_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                ctx->m_validate_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             if (result != NULL)
                 _woort_atomic_fetch_add_explicit(
-                    ctx->validate_ok, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                    ctx->m_validate_ok, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-            ptrdiff_t off = (ptrdiff_t)prng_range(&rng, 1, (int)K_PAGE_SIZE - 1);
+            ptrdiff_t off = (ptrdiff_t)_prng_range(&rng, 1, (int)K_PAGE_SIZE - 1);
             void* interior = (char*)p + off;
-            result = _woort_mem_chunk_validate(ctx->chunk, interior);
+            result = _woort_mem_chunk_validate(ctx->m_chunk, interior);
             _woort_atomic_fetch_add_explicit(
-                ctx->validate_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                ctx->m_validate_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             if (result != NULL)
                 _woort_atomic_fetch_add_explicit(
-                    ctx->validate_ok, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                    ctx->m_validate_ok, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-            _woort_mem_chunk_free_page(ctx->chunk, p);
+            _woort_mem_chunk_free_page(ctx->m_chunk, p);
         }
     }
 }
 
 TEST(validate_under_pressure)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 8 * 1024 * 1024));
 
-    woort_AtomicUInt8 stop;
-    woort_AtomicInt32 validate_ops, validate_ok;
+    woort_AtomicUInt8_t stop;
+    woort_AtomicInt32_t validate_ops, validate_ok;
     _woort_atomic_init(&stop, 0);
     _woort_atomic_init(&validate_ops, 0);
     _woort_atomic_init(&validate_ok, 0);
 
     T5Ctx ctxs[T5_K_ALLOC + T5_K_VALIDATE];
-    woort_Thread* threads[T5_K_ALLOC + T5_K_VALIDATE];
+    woort_Thread_t* threads[T5_K_ALLOC + T5_K_VALIDATE];
 
     for (int i = 0; i < T5_K_ALLOC; i++)
     {
         ctxs[i] = (T5Ctx){
-            .chunk = &chunk, .stop = &stop,
-            .validate_ops = &validate_ops, .validate_ok = &validate_ok,
-            .tid = i, .role = 0,
+            .m_chunk = &chunk, .m_stop = &stop,
+            .m_validate_ops = &validate_ops, .m_validate_ok = &validate_ok,
+            .m_tid = i, .m_role = 0,
         };
-        CHECK(_woort_thread_start(t5_worker, &ctxs[i], &threads[i]));
+        CHECK(_woort_thread_start(_t5_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < T5_K_VALIDATE; i++)
     {
         int idx = T5_K_ALLOC + i;
         ctxs[idx] = (T5Ctx){
-            .chunk = &chunk, .stop = &stop,
-            .validate_ops = &validate_ops, .validate_ok = &validate_ok,
-            .tid = i, .role = 1,
+            .m_chunk = &chunk, .m_stop = &stop,
+            .m_validate_ops = &validate_ops, .m_validate_ok = &validate_ok,
+            .m_tid = i, .m_role = 1,
         };
-        CHECK(_woort_thread_start(t5_worker, &ctxs[idx], &threads[idx]));
+        CHECK(_woort_thread_start(_t5_worker, &ctxs[idx], &threads[idx]));
     }
 
     _woort_thread_sleep_ms(T5_DURATION);
@@ -595,44 +596,44 @@ TEST(validate_under_pressure)
 #define T6_K_CYCLES  100
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    woort_AtomicInt32* successes;
+    woort_MemChunk_t*   m_chunk;
+    woort_AtomicInt32_t* m_successes;
 } T6Ctx;
 
-static void t6_worker(void* user_data)
+static void _t6_worker(void* user_data)
 {
     T6Ctx* ctx = (T6Ctx*)user_data;
     for (int cycle = 0; cycle < T6_K_CYCLES; cycle++)
     {
         for (int i = 0; i < 32; i++)
         {
-            woort_mem_PageHead* p = _woort_mem_chunk_allocate_page(ctx->chunk);
+            woort_MemPageHead_t* p = _woort_mem_chunk_allocate_page(ctx->m_chunk);
             if (p)
             {
-                CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, p), p);
+                CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, p), p);
                 _woort_atomic_fetch_add_explicit(
-                    ctx->successes, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                    ctx->m_successes, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             }
         }
-        spin_yield();
+        _spin_yield();
     }
 }
 
 TEST(near_exhaustion_thrash)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 1 * 1024 * 1024));
 
-    woort_AtomicInt32 successes;
+    woort_AtomicInt32_t successes;
     _woort_atomic_init(&successes, 0);
 
     T6Ctx ctxs[T6_K_THREADS];
-    woort_Thread* threads[T6_K_THREADS];
+    woort_Thread_t* threads[T6_K_THREADS];
 
     for (int i = 0; i < T6_K_THREADS; i++)
     {
-        ctxs[i] = (T6Ctx){ .chunk = &chunk, .successes = &successes };
-        CHECK(_woort_thread_start(t6_worker, &ctxs[i], &threads[i]));
+        ctxs[i] = (T6Ctx){ .m_chunk = &chunk, .m_successes = &successes };
+        CHECK(_woort_thread_start(_t6_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < T6_K_THREADS; i++)
         _woort_thread_join(threads[i]);
@@ -652,60 +653,60 @@ TEST(near_exhaustion_thrash)
 #define T7_K_ITERS   500
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    int tid;
-    woort_AtomicInt32* ops;
-    woort_AtomicInt32* huge_ops;
+    woort_MemChunk_t*   m_chunk;
+    int                m_tid;
+    woort_AtomicInt32_t* m_ops;
+    woort_AtomicInt32_t* m_huge_ops;
 } T7Ctx;
 
-static void t7_worker(void* user_data)
+static void _t7_worker(void* user_data)
 {
     T7Ctx* ctx = (T7Ctx*)user_data;
-    prng_t rng;
-    prng_seed(&rng, (uint64_t)(ctx->tid * 7919 + 12345));
+    Prng rng;
+    _prng_seed(&rng, (uint64_t)(ctx->m_tid * 7919 + 12345));
 
     for (int i = 0; i < T7_K_ITERS; i++)
     {
-        int order = prng_range(&rng, 0, 5);
+        int order = _prng_range(&rng, 0, 5);
         size_t sz = K_PAGE_SIZE * ((size_t)1 << order);
-        woort_mem_PageHead* p = _woort_mem_chunk_allocate_huge_page(ctx->chunk, sz);
+        woort_MemPageHead_t* p = _woort_mem_chunk_allocate_huge_page(ctx->m_chunk, sz);
 
         if (p)
         {
             if (order > 0)
                 _woort_atomic_fetch_add_explicit(
-                    ctx->huge_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                    ctx->m_huge_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-            ptrdiff_t off = (ptrdiff_t)(prng_u32(&rng) % (sz > 100 ? 100 : 1));
+            ptrdiff_t off = (ptrdiff_t)(_prng_u32(&rng) % (sz > 100 ? 100 : 1));
             void* interior = (char*)p + off;
-            CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, interior), p);
+            CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, interior), p);
 
-            _woort_mem_chunk_free_page(ctx->chunk, p);
+            _woort_mem_chunk_free_page(ctx->m_chunk, p);
             _woort_atomic_fetch_add_explicit(
-                ctx->ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                ctx->m_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         }
     }
 }
 
 TEST(random_power2_allocations)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 32 * 1024 * 1024));
 
-    woort_AtomicInt32 ops, huge_ops;
+    woort_AtomicInt32_t ops, huge_ops;
     _woort_atomic_init(&ops, 0);
     _woort_atomic_init(&huge_ops, 0);
 
     T7Ctx ctxs[T7_K_THREADS];
-    woort_Thread* threads[T7_K_THREADS];
+    woort_Thread_t* threads[T7_K_THREADS];
 
     for (int i = 0; i < T7_K_THREADS; i++)
     {
         ctxs[i] = (T7Ctx){
-            .chunk = &chunk, .tid = i,
-            .ops = &ops, .huge_ops = &huge_ops,
+            .m_chunk = &chunk, .m_tid = i,
+            .m_ops = &ops, .m_huge_ops = &huge_ops,
         };
-        CHECK(_woort_thread_start(t7_worker, &ctxs[i], &threads[i]));
+        CHECK(_woort_thread_start(_t7_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < T7_K_THREADS; i++)
         _woort_thread_join(threads[i]);
@@ -728,48 +729,48 @@ TEST(random_power2_allocations)
 #define T8_K_SLOTS   128
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    int tid;
-    woort_AtomicPtr* slots;
-    woort_AtomicInt32* ops;
+    woort_MemChunk_t*   m_chunk;
+    int                m_tid;
+    woort_AtomicPtr_t*   m_slots;
+    woort_AtomicInt32_t* m_ops;
 } T8Ctx;
 
-static void t8_worker(void* user_data)
+static void _t8_worker(void* user_data)
 {
     T8Ctx* ctx = (T8Ctx*)user_data;
-    prng_t rng;
-    prng_seed(&rng, (uint64_t)(ctx->tid + 9999));
+    Prng rng;
+    _prng_seed(&rng, (uint64_t)(ctx->m_tid + 9999));
 
     for (int i = 0; i < T8_K_ITERS; i++)
     {
-        int slot = prng_range(&rng, 0, T8_K_SLOTS - 1);
+        int slot = _prng_range(&rng, 0, T8_K_SLOTS - 1);
         void* old = _woort_atomic_exchange_explicit(
-            &ctx->slots[slot], NULL, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
-        woort_mem_PageHead* oldp = (woort_mem_PageHead*)old;
+            &ctx->m_slots[slot], NULL, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+        woort_MemPageHead_t* oldp = (woort_MemPageHead_t*)old;
 
         if (oldp)
         {
-            CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, oldp), oldp);
-            _woort_mem_chunk_free_page(ctx->chunk, oldp);
+            CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, oldp), oldp);
+            _woort_mem_chunk_free_page(ctx->m_chunk, oldp);
         }
         else
         {
-            woort_mem_PageHead* p = _woort_mem_chunk_allocate_page(ctx->chunk);
+            woort_MemPageHead_t* p = _woort_mem_chunk_allocate_page(ctx->m_chunk);
             if (p)
             {
-                CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, p), p);
+                CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, p), p);
                 void* expected = NULL;
                 if (_woort_atomic_compare_exchange_strong_explicit(
-                    &ctx->slots[slot], &expected, p,
+                    &ctx->m_slots[slot], &expected, p,
                     WOORT_ATOMIC_MEMORY_ORDER_RELEASE,
                     WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
                 {
                     _woort_atomic_fetch_add_explicit(
-                        ctx->ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                        ctx->m_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
                 }
                 else
                 {
-                    _woort_mem_chunk_free_page(ctx->chunk, p);
+                    _woort_mem_chunk_free_page(ctx->m_chunk, p);
                 }
             }
         }
@@ -778,34 +779,34 @@ static void t8_worker(void* user_data)
     for (int s = 0; s < T8_K_SLOTS; s++)
     {
         void* p = _woort_atomic_exchange_explicit(
-            &ctx->slots[s], NULL, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+            &ctx->m_slots[s], NULL, WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
         if (p)
-            _woort_mem_chunk_free_page(ctx->chunk, (woort_mem_PageHead*)p);
+            _woort_mem_chunk_free_page(ctx->m_chunk, (woort_MemPageHead_t*)p);
     }
 }
 
 TEST(alloc_free_interleaved_stress)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 8 * 1024 * 1024));
 
-    woort_AtomicPtr slots[T8_K_SLOTS];
+    woort_AtomicPtr_t slots[T8_K_SLOTS];
     for (int i = 0; i < T8_K_SLOTS; i++)
         _woort_atomic_init(&slots[i], NULL);
 
-    woort_AtomicInt32 ops;
+    woort_AtomicInt32_t ops;
     _woort_atomic_init(&ops, 0);
 
     T8Ctx ctxs[T8_K_THREADS];
-    woort_Thread* threads[T8_K_THREADS];
+    woort_Thread_t* threads[T8_K_THREADS];
 
     for (int i = 0; i < T8_K_THREADS; i++)
     {
         ctxs[i] = (T8Ctx){
-            .chunk = &chunk, .tid = i,
-            .slots = slots, .ops = &ops,
+            .m_chunk = &chunk, .m_tid = i,
+            .m_slots = slots, .m_ops = &ops,
         };
-        CHECK(_woort_thread_start(t8_worker, &ctxs[i], &threads[i]));
+        CHECK(_woort_thread_start(_t8_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < T8_K_THREADS; i++)
         _woort_thread_join(threads[i]);
@@ -825,21 +826,21 @@ TEST(alloc_free_interleaved_stress)
 #define T9_K_ITERS   300
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    woort_AtomicInt32* ops;
+    woort_MemChunk_t*   m_chunk;
+    woort_AtomicInt32_t* m_ops;
 } T9Ctx;
 
-static void t9_worker(void* user_data)
+static void _t9_worker(void* user_data)
 {
     T9Ctx* ctx = (T9Ctx*)user_data;
     for (int i = 0; i < T9_K_ITERS; i++)
     {
-        woort_mem_PageHead* pages[3] = { NULL, NULL, NULL };
+        woort_MemPageHead_t* pages[3] = { NULL, NULL, NULL };
         int count = 0;
 
         for (int j = 0; j < 3; j++)
         {
-            pages[j] = _woort_mem_chunk_allocate_page(ctx->chunk);
+            pages[j] = _woort_mem_chunk_allocate_page(ctx->m_chunk);
             if (pages[j])
                 count++;
             else
@@ -851,28 +852,28 @@ static void t9_worker(void* user_data)
                 CHECK_NE(pages[a], pages[b]);
 
         for (int j = 0; j < count; j++)
-            _woort_mem_chunk_free_page(ctx->chunk, pages[j]);
+            _woort_mem_chunk_free_page(ctx->m_chunk, pages[j]);
 
         _woort_atomic_fetch_add_explicit(
-            ctx->ops, count, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+            ctx->m_ops, count, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     }
 }
 
 TEST(no_double_alloc)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 2 * 1024 * 1024));
 
-    woort_AtomicInt32 ops;
+    woort_AtomicInt32_t ops;
     _woort_atomic_init(&ops, 0);
 
     T9Ctx ctxs[T9_K_THREADS];
-    woort_Thread* threads[T9_K_THREADS];
+    woort_Thread_t* threads[T9_K_THREADS];
 
     for (int i = 0; i < T9_K_THREADS; i++)
     {
-        ctxs[i] = (T9Ctx){ .chunk = &chunk, .ops = &ops };
-        CHECK(_woort_thread_start(t9_worker, &ctxs[i], &threads[i]));
+        ctxs[i] = (T9Ctx){ .m_chunk = &chunk, .m_ops = &ops };
+        CHECK(_woort_thread_start(_t9_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < T9_K_THREADS; i++)
         _woort_thread_join(threads[i]);
@@ -892,70 +893,70 @@ TEST(no_double_alloc)
 #define T10_K_ITERS   200
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    int tid;
-    woort_AtomicInt32* ops;
-    woort_Spinlock* addr_mx;
-    woort_HashMap* allocated;
+    woort_MemChunk_t*   m_chunk;
+    int                m_tid;
+    woort_AtomicInt32_t* m_ops;
+    woort_Spinlock_t*    m_addr_mx;
+    woort_HashMap_t*     m_allocated;
 } T10Ctx;
 
-static void t10_worker(void* user_data)
+static void _t10_worker(void* user_data)
 {
     T10Ctx* ctx = (T10Ctx*)user_data;
-    prng_t rng;
-    prng_seed(&rng, (uint64_t)(ctx->tid * 31337));
+    Prng rng;
+    _prng_seed(&rng, (uint64_t)(ctx->m_tid * 31337));
 
     for (int i = 0; i < T10_K_ITERS; i++)
     {
-        int order = prng_range(&rng, 0, 4);
+        int order = _prng_range(&rng, 0, 4);
         size_t sz = K_PAGE_SIZE * ((size_t)1 << order);
-        woort_mem_PageHead* p = _woort_mem_chunk_allocate_huge_page(ctx->chunk, sz);
+        woort_MemPageHead_t* p = _woort_mem_chunk_allocate_huge_page(ctx->m_chunk, sz);
 
         if (p)
         {
-            CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, p), p);
+            CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, p), p);
 
-            _woort_spinlock_lock(ctx->addr_mx);
+            _woort_spinlock_lock(ctx->m_addr_mx);
             {
-                bool contains = _woort_hashmap_contains(ctx->allocated, &p);
+                bool contains = _woort_hashmap_contains(ctx->m_allocated, &p);
                 CHECK(!contains);
-                (void)_woort_hashmap_insert(ctx->allocated, &p, NULL);
-                (void)_woort_hashmap_remove(ctx->allocated, &p);
+                (void)_woort_hashmap_insert(ctx->m_allocated, &p, NULL);
+                (void)_woort_hashmap_remove(ctx->m_allocated, &p);
             }
-            _woort_spinlock_unlock(ctx->addr_mx);
+            _woort_spinlock_unlock(ctx->m_addr_mx);
 
-            _woort_mem_chunk_free_page(ctx->chunk, p);
+            _woort_mem_chunk_free_page(ctx->m_chunk, p);
             _woort_atomic_fetch_add_explicit(
-                ctx->ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                ctx->m_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         }
     }
 }
 
 TEST(huge_page_non_overlapping)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 16 * 1024 * 1024));
 
-    woort_AtomicInt32 ops;
+    woort_AtomicInt32_t ops;
     _woort_atomic_init(&ops, 0);
 
-    woort_Spinlock addr_mx;
+    woort_Spinlock_t addr_mx;
     _woort_spinlock_init(&addr_mx);
 
-    woort_HashMap allocated;
-    _woort_hashmap_init(&allocated, sizeof(woort_mem_PageHead*), 0,
+    woort_HashMap_t allocated;
+    _woort_hashmap_init(&allocated, sizeof(woort_MemPageHead_t*), 0,
         _woort_util_ptr_hash, _woort_util_ptr_equal);
 
     T10Ctx ctxs[T10_K_THREADS];
-    woort_Thread* threads[T10_K_THREADS];
+    woort_Thread_t* threads[T10_K_THREADS];
 
     for (int i = 0; i < T10_K_THREADS; i++)
     {
         ctxs[i] = (T10Ctx){
-            .chunk = &chunk, .tid = i, .ops = &ops,
-            .addr_mx = &addr_mx, .allocated = &allocated,
+            .m_chunk = &chunk, .m_tid = i, .m_ops = &ops,
+            .m_addr_mx = &addr_mx, .m_allocated = &allocated,
         };
-        CHECK(_woort_thread_start(t10_worker, &ctxs[i], &threads[i]));
+        CHECK(_woort_thread_start(_t10_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < T10_K_THREADS; i++)
         _woort_thread_join(threads[i]);
@@ -977,87 +978,87 @@ TEST(huge_page_non_overlapping)
 #define T11_DURATION   3000
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    int tid;
-    woort_AtomicUInt8* stop;
-    woort_AtomicInt64* total_alloc;
-    woort_AtomicInt64* total_free;
-    woort_AtomicInt64* alloc_fail;
+    woort_MemChunk_t*   m_chunk;
+    int                m_tid;
+    woort_AtomicUInt8_t* m_stop;
+    woort_AtomicInt64_t* m_total_alloc;
+    woort_AtomicInt64_t* m_total_free;
+    woort_AtomicInt64_t* m_alloc_fail;
 } T11Ctx;
 
-static void t11_worker(void* user_data)
+static void _t11_worker(void* user_data)
 {
     T11Ctx* ctx = (T11Ctx*)user_data;
-    prng_t rng;
-    prng_seed(&rng, (uint64_t)(ctx->tid + 0xDEAD));
+    Prng rng;
+    _prng_seed(&rng, (uint64_t)(ctx->m_tid + 0xDEAD));
 
-    while (!_woort_atomic_load_explicit(ctx->stop, WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
+    while (!_woort_atomic_load_explicit(ctx->m_stop, WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
     {
-        woort_mem_PageHead* p = NULL;
-        int c = prng_range(&rng, 0, 3);
+        woort_MemPageHead_t* p = NULL;
+        int c = _prng_range(&rng, 0, 3);
 
         if (c == 0)
         {
-            p = _woort_mem_chunk_allocate_page(ctx->chunk);
+            p = _woort_mem_chunk_allocate_page(ctx->m_chunk);
         }
         else if (c <= 2)
         {
-            p = _woort_mem_chunk_allocate_huge_page(ctx->chunk, K_PAGE_SIZE * 2);
+            p = _woort_mem_chunk_allocate_huge_page(ctx->m_chunk, K_PAGE_SIZE * 2);
         }
         else
         {
-            int order = prng_range(&rng, 0, 3);
+            int order = _prng_range(&rng, 0, 3);
             p = _woort_mem_chunk_allocate_huge_page(
-                ctx->chunk, K_PAGE_SIZE * ((size_t)1 << order));
+                ctx->m_chunk, K_PAGE_SIZE * ((size_t)1 << order));
         }
 
         if (p)
         {
-            CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, p), p);
+            CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, p), p);
             _woort_atomic_fetch_add_explicit(
-                ctx->total_alloc, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                ctx->m_total_alloc, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
             int64_t cur = (int64_t)_woort_atomic_load_explicit(
-                ctx->total_alloc, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                ctx->m_total_alloc, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             if (cur % 3 != 0)
-                spin_yield();
+                _spin_yield();
 
-            _woort_mem_chunk_free_page(ctx->chunk, p);
+            _woort_mem_chunk_free_page(ctx->m_chunk, p);
             _woort_atomic_fetch_add_explicit(
-                ctx->total_free, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                ctx->m_total_free, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         }
         else
         {
             _woort_atomic_fetch_add_explicit(
-                ctx->alloc_fail, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
-            spin_yield();
+                ctx->m_alloc_fail, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+            _spin_yield();
         }
     }
 }
 
 TEST(long_running_stress)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 32 * 1024 * 1024));
 
-    woort_AtomicUInt8 stop;
-    woort_AtomicInt64 total_alloc, total_free, alloc_fail;
+    woort_AtomicUInt8_t stop;
+    woort_AtomicInt64_t total_alloc, total_free, alloc_fail;
     _woort_atomic_init(&stop, 0);
     _woort_atomic_init(&total_alloc, 0);
     _woort_atomic_init(&total_free, 0);
     _woort_atomic_init(&alloc_fail, 0);
 
     T11Ctx ctxs[T11_K_THREADS];
-    woort_Thread* threads[T11_K_THREADS];
+    woort_Thread_t* threads[T11_K_THREADS];
 
     for (int i = 0; i < T11_K_THREADS; i++)
     {
         ctxs[i] = (T11Ctx){
-            .chunk = &chunk, .tid = i, .stop = &stop,
-            .total_alloc = &total_alloc, .total_free = &total_free,
-            .alloc_fail = &alloc_fail,
+            .m_chunk = &chunk, .m_tid = i, .m_stop = &stop,
+            .m_total_alloc = &total_alloc, .m_total_free = &total_free,
+            .m_alloc_fail = &alloc_fail,
         };
-        CHECK(_woort_thread_start(t11_worker, &ctxs[i], &threads[i]));
+        CHECK(_woort_thread_start(_t11_worker, &ctxs[i], &threads[i]));
     }
 
     _woort_thread_sleep_ms(T11_DURATION);
@@ -1086,54 +1087,54 @@ TEST(long_running_stress)
 /* ================================================================ */
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    woort_AtomicInt32* ops;
+    woort_MemChunk_t*   m_chunk;
+    woort_AtomicInt32_t* m_ops;
 } T12Ctx;
 
-static void t12_worker(void* user_data)
+static void _t12_worker(void* user_data)
 {
     T12Ctx* ctx = (T12Ctx*)user_data;
     for (int i = 0; i < 1000; i++)
     {
-        woort_mem_PageHead* a = _woort_mem_chunk_allocate_page(ctx->chunk);
-        woort_mem_PageHead* b = _woort_mem_chunk_allocate_page(ctx->chunk);
+        woort_MemPageHead_t* a = _woort_mem_chunk_allocate_page(ctx->m_chunk);
+        woort_MemPageHead_t* b = _woort_mem_chunk_allocate_page(ctx->m_chunk);
         if (a && b)
         {
             CHECK_NE(a, b);
-            _woort_mem_chunk_free_page(ctx->chunk, b);
-            _woort_mem_chunk_free_page(ctx->chunk, a);
+            _woort_mem_chunk_free_page(ctx->m_chunk, b);
+            _woort_mem_chunk_free_page(ctx->m_chunk, a);
             _woort_atomic_fetch_add_explicit(
-                ctx->ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+                ctx->m_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         }
         else
         {
-            if (a) _woort_mem_chunk_free_page(ctx->chunk, a);
-            if (b) _woort_mem_chunk_free_page(ctx->chunk, b);
+            if (a) _woort_mem_chunk_free_page(ctx->m_chunk, a);
+            if (b) _woort_mem_chunk_free_page(ctx->m_chunk, b);
         }
     }
 }
 
 TEST(max_concurrency_stress)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 16 * 1024 * 1024));
 
-    unsigned hw = test_hardware_concurrency();
+    unsigned hw = _test_hardware_concurrency();
     int k_threads = (int)(hw * 4 > 8 ? hw * 4 : 8);
 
-    woort_AtomicInt32 ops;
+    woort_AtomicInt32_t ops;
     _woort_atomic_init(&ops, 0);
 
     /* Cap at 64 threads to avoid excessive stack usage */
     if (k_threads > 64) k_threads = 64;
 
     T12Ctx ctxs[64];
-    woort_Thread* threads[64];
+    woort_Thread_t* threads[64];
 
     for (int i = 0; i < k_threads; i++)
     {
-        ctxs[i] = (T12Ctx){ .chunk = &chunk, .ops = &ops };
-        CHECK(_woort_thread_start(t12_worker, &ctxs[i], &threads[i]));
+        ctxs[i] = (T12Ctx){ .m_chunk = &chunk, .m_ops = &ops };
+        CHECK(_woort_thread_start(_t12_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < k_threads; i++)
         _woort_thread_join(threads[i]);
@@ -1153,52 +1154,52 @@ TEST(max_concurrency_stress)
 #define T13_K_BURSTS  50
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    woort_AtomicInt32* ops;
+    woort_MemChunk_t*   m_chunk;
+    woort_AtomicInt32_t* m_ops;
 } T13Ctx;
 
-static void t13_worker(void* user_data)
+static void _t13_worker(void* user_data)
 {
     T13Ctx* ctx = (T13Ctx*)user_data;
-    woort_mem_PageHead* batch[50];
+    woort_MemPageHead_t* batch[50];
 
     for (int burst = 0; burst < T13_K_BURSTS; burst++)
     {
         int count = 0;
         for (int j = 0; j < 50; j++)
         {
-            batch[j] = _woort_mem_chunk_allocate_page(ctx->chunk);
+            batch[j] = _woort_mem_chunk_allocate_page(ctx->m_chunk);
             if (batch[j])
                 count++;
         }
 
         for (int j = 0; j < count; j++)
         {
-            CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, batch[j]), batch[j]);
+            CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, batch[j]), batch[j]);
             if (batch[j])
-                _woort_mem_chunk_free_page(ctx->chunk, batch[j]);
+                _woort_mem_chunk_free_page(ctx->m_chunk, batch[j]);
         }
 
         _woort_atomic_fetch_add_explicit(
-            ctx->ops, count, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+            ctx->m_ops, count, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     }
 }
 
 TEST(rapid_alloc_free_burst)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 32 * 1024 * 1024));
 
-    woort_AtomicInt32 ops;
+    woort_AtomicInt32_t ops;
     _woort_atomic_init(&ops, 0);
 
     T13Ctx ctxs[T13_K_THREADS];
-    woort_Thread* threads[T13_K_THREADS];
+    woort_Thread_t* threads[T13_K_THREADS];
 
     for (int i = 0; i < T13_K_THREADS; i++)
     {
-        ctxs[i] = (T13Ctx){ .chunk = &chunk, .ops = &ops };
-        CHECK(_woort_thread_start(t13_worker, &ctxs[i], &threads[i]));
+        ctxs[i] = (T13Ctx){ .m_chunk = &chunk, .m_ops = &ops };
+        CHECK(_woort_thread_start(_t13_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < T13_K_THREADS; i++)
         _woort_thread_join(threads[i]);
@@ -1216,10 +1217,10 @@ TEST(rapid_alloc_free_burst)
 
 TEST(sequential_after_parallel)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 4 * 1024 * 1024));
 
-    woort_mem_PageHead* pages[128];
+    woort_MemPageHead_t* pages[128];
     for (int i = 0; i < 128; i++)
     {
         pages[i] = _woort_mem_chunk_allocate_page(&chunk);
@@ -1230,14 +1231,14 @@ TEST(sequential_after_parallel)
     for (int i = 0; i < 128; i++)
         _woort_mem_chunk_free_page(&chunk, pages[i]);
 
-    woort_mem_PageHead* huge =
+    woort_MemPageHead_t* huge =
         _woort_mem_chunk_allocate_huge_page(&chunk, 128 * K_PAGE_SIZE);
     CHECK(huge != NULL);
     _woort_mem_chunk_free_page(&chunk, huge);
 
     for (int i = 0; i < 64; i++)
     {
-        woort_mem_PageHead* p = _woort_mem_chunk_allocate_page(&chunk);
+        woort_MemPageHead_t* p = _woort_mem_chunk_allocate_page(&chunk);
         CHECK(p != NULL);
         _woort_mem_chunk_free_page(&chunk, p);
     }
@@ -1253,53 +1254,53 @@ TEST(sequential_after_parallel)
 #define T15_K_ROUNDS  150
 
 typedef struct {
-    woort_mem_Chunk* chunk;
-    woort_AtomicInt32* ops;
+    woort_MemChunk_t*   m_chunk;
+    woort_AtomicInt32_t* m_ops;
 } T15Ctx;
 
-static void t15_worker(void* user_data)
+static void _t15_worker(void* user_data)
 {
     T15Ctx* ctx = (T15Ctx*)user_data;
     for (int r = 0; r < T15_K_ROUNDS; r++)
     {
-        woort_mem_PageHead* huge =
-            _woort_mem_chunk_allocate_huge_page(ctx->chunk, K_PAGE_SIZE * 8);
+        woort_MemPageHead_t* huge =
+            _woort_mem_chunk_allocate_huge_page(ctx->m_chunk, K_PAGE_SIZE * 8);
         if (!huge) continue;
 
-        CHECK_EQ(_woort_mem_chunk_validate(ctx->chunk, huge), huge);
+        CHECK_EQ(_woort_mem_chunk_validate(ctx->m_chunk, huge), huge);
 
-        woort_mem_PageHead* small[4] = { NULL };
+        woort_MemPageHead_t* small[4] = { NULL };
         for (int s = 0; s < 4; s++)
-            small[s] = _woort_mem_chunk_allocate_page(ctx->chunk);
+            small[s] = _woort_mem_chunk_allocate_page(ctx->m_chunk);
 
-        _woort_mem_chunk_free_page(ctx->chunk, huge);
+        _woort_mem_chunk_free_page(ctx->m_chunk, huge);
 
         for (int s = 0; s < 4; s++)
         {
             if (small[s])
-                _woort_mem_chunk_free_page(ctx->chunk, small[s]);
+                _woort_mem_chunk_free_page(ctx->m_chunk, small[s]);
         }
 
         _woort_atomic_fetch_add_explicit(
-            ctx->ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+            ctx->m_ops, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     }
 }
 
 TEST(zigzag_order_allocation)
 {
-    woort_mem_Chunk chunk;
+    woort_MemChunk_t chunk;
     CHECK(_woort_mem_chunk_init(&chunk, 16 * 1024 * 1024));
 
-    woort_AtomicInt32 ops;
+    woort_AtomicInt32_t ops;
     _woort_atomic_init(&ops, 0);
 
     T15Ctx ctxs[T15_K_THREADS];
-    woort_Thread* threads[T15_K_THREADS];
+    woort_Thread_t* threads[T15_K_THREADS];
 
     for (int i = 0; i < T15_K_THREADS; i++)
     {
-        ctxs[i] = (T15Ctx){ .chunk = &chunk, .ops = &ops };
-        CHECK(_woort_thread_start(t15_worker, &ctxs[i], &threads[i]));
+        ctxs[i] = (T15Ctx){ .m_chunk = &chunk, .m_ops = &ops };
+        CHECK(_woort_thread_start(_t15_worker, &ctxs[i], &threads[i]));
     }
     for (int i = 0; i < T15_K_THREADS; i++)
         _woort_thread_join(threads[i]);
@@ -1336,8 +1337,8 @@ int main(void)
     RUN_TEST(sequential_after_parallel);
     RUN_TEST(zigzag_order_allocation);
 
-    printf("\n=== %d failures ===\n", g_failures);
-    return g_failures > 0 ? 1 : 0;
+    printf("\n=== %d failures ===\n", s_failures);
+    return s_failures > 0 ? 1 : 0;
 }
 
 #else

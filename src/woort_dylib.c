@@ -23,7 +23,7 @@
 #ifdef WOORT_PLATFORM_OS_WINDOWS
 #   define WOORT_DYLIB_EXT ".dll"
 
-WOORT_NODISCARD static void* _dylib_os_loadlib(const char* path)
+WOORT_NODISCARD /* OPTIONAL */ static void* _dylib_os_loadlib(const char* path)
 {
     assert(path != NULL);
 
@@ -37,7 +37,7 @@ WOORT_NODISCARD static void* _dylib_os_loadlib(const char* path)
     free(wpath);
     return handle;
 }
-WOORT_NODISCARD static void* _dylib_os_loadfunc(void* handle, const char* name)
+WOORT_NODISCARD /* OPTIONAL */ static void* _dylib_os_loadfunc(void* handle, const char* name)
 {
     return (void*)GetProcAddress((HMODULE)handle, name);
 }
@@ -53,14 +53,14 @@ static void _dylib_os_freelib(void* handle)
 #       define WOORT_DYLIB_EXT ".so"
 #   endif
 
-WOORT_NODISCARD static void* _dylib_os_loadlib(const char* path)
+WOORT_NODISCARD /* OPTIONAL */ static void* _dylib_os_loadlib(const char* path)
 {
     assert(path != NULL);
 
     return dlopen(path, RTLD_LAZY);
 }
 
-WOORT_NODISCARD static void* _dylib_os_loadfunc(void* handle, const char* name)
+WOORT_NODISCARD /* OPTIONAL */ static void* _dylib_os_loadfunc(void* handle, const char* name)
 {
     return dlsym(handle, name);
 }
@@ -98,7 +98,7 @@ WOORT_NODISCARD static bool _dylib_file_exists(const char* path)
     return stat(path, &st) == 0;
 }
 
-WOORT_NODISCARD static char* _dylib_build_search_path(const char* dir, const char* name)
+WOORT_NODISCARD /* OPTIONAL */ static char* _dylib_build_search_path(const char* dir, const char* name)
 {
     size_t dir_len = strlen(dir);
     size_t name_len = strlen(name);
@@ -112,7 +112,7 @@ WOORT_NODISCARD static char* _dylib_build_search_path(const char* dir, const cha
     return result;
 }
 
-WOORT_NODISCARD static char* _dylib_append_ext(const char* name, const char* ext)
+WOORT_NODISCARD /* OPTIONAL */ static char* _dylib_append_ext(const char* name, const char* ext)
 {
     size_t name_len = strlen(name);
     size_t ext_len = strlen(ext);
@@ -125,7 +125,7 @@ WOORT_NODISCARD static char* _dylib_append_ext(const char* name, const char* ext
     return result;
 }
 
-WOORT_NODISCARD static void* _dylib_try_open_lib(const char* path)
+WOORT_NODISCARD /* OPTIONAL */ static void* _dylib_try_open_lib(const char* path)
 {
     if (_dylib_file_exists(path))
     {
@@ -146,16 +146,16 @@ WOORT_NODISCARD static void* _dylib_try_open_lib(const char* path)
  * Global named library registry
  * ================================================================ */
 
-static woort_HashMap/* const char*, woort_Dylib* */          g_named_libs;
-static woort_RecursiveMutex* g_named_libs_mx;
+static woort_HashMap_t/* const char*, woort_Dylib* */          s_named_libs;
+static woort_RecursiveMutex_t* s_named_libs_mx;
 
 WOORT_NODISCARD bool _woort_dylib_bootup(void)
 {
-    if (!_woort_recursive_mutex_create(&g_named_libs_mx))
+    if (!_woort_recursive_mutex_create(&s_named_libs_mx))
         return false;
 
     _woort_hashmap_init(
-        &g_named_libs,
+        &s_named_libs,
         sizeof(const char*),
         sizeof(woort_Dylib*),
         _woort_util_cstr_hash,
@@ -206,7 +206,7 @@ static void _dylib_try_record_resolved(
 
     _woort_rwspinlock_write_lock(&lib->m_resolved_lock);
     {
-        woort_hashmap_Result res = _woort_hashmap_insert(
+        woort_HashmapResult_t res = _woort_hashmap_insert(
             &lib->m_resolved_funcs, &func_addr, &name_copy);
         if (res != WOORT_HASHMAP_RESULT_OK)
             free(name_copy);
@@ -292,32 +292,32 @@ WOORT_NODISCARD static bool _dylib_shutdown_foreach_callback(
 
 void _woort_dylib_shutdown(void)
 {
-    _woort_recursive_mutex_lock(g_named_libs_mx);
+    _woort_recursive_mutex_lock(s_named_libs_mx);
 
-    if (!_woort_hashmap_is_empty(&g_named_libs))
+    if (!_woort_hashmap_is_empty(&s_named_libs))
     {
-        const size_t remaining = _woort_hashmap_size(&g_named_libs);
+        const size_t remaining = _woort_hashmap_size(&s_named_libs);
 
         /* Collect dylib pointers safely via foreach
            (no removal during iteration avoids corrupting the linked list). */
-        (void)_woort_hashmap_foreach(&g_named_libs,
+        (void)_woort_hashmap_foreach(&s_named_libs,
             _dylib_shutdown_foreach_callback, NULL);
 
         _woort_log("WOORT: %zu library(s) loaded by 'woort_dylib_load' "
             "unloaded during shutdown.\n", remaining);
     }
 
-    _woort_recursive_mutex_unlock(g_named_libs_mx);
+    _woort_recursive_mutex_unlock(s_named_libs_mx);
 
-    _woort_hashmap_deinit(&g_named_libs);
-    _woort_recursive_mutex_destroy(g_named_libs_mx);
-    g_named_libs_mx = NULL;
+    _woort_hashmap_deinit(&s_named_libs);
+    _woort_recursive_mutex_destroy(s_named_libs_mx);
+    s_named_libs_mx = NULL;
 }
 
 WOORT_NODISCARD static woort_Dylib* _dylib_registry_find(const char* name)
 {
     void* value_storage = NULL;
-    if (_woort_hashmap_find(&g_named_libs, (const void*)&name, &value_storage))
+    if (_woort_hashmap_find(&s_named_libs, (const void*)&name, &value_storage))
         return *(woort_Dylib**)value_storage;
     return NULL;
 }
@@ -326,7 +326,7 @@ static void _dylib_registry_insert(woort_Dylib* dylib)
 {
     woort_Dylib* ptr = dylib;
     (void)_woort_hashmap_insert(
-        &g_named_libs, (const void*)&dylib->m_name, &ptr);
+        &s_named_libs, (const void*)&dylib->m_name, &ptr);
 
     /* Invoke WooDyn entry */
     do
@@ -370,7 +370,7 @@ static void _dylib_registry_insert(woort_Dylib* dylib)
 static void _dylib_registry_remove(const woort_Dylib* dylib)
 {
     (void)_woort_hashmap_remove(
-        &g_named_libs, (const void*)&dylib->m_name);
+        &s_named_libs, (const void*)&dylib->m_name);
 }
 
 /* ================================================================
@@ -386,7 +386,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_fake(
 
     woort_Dylib* dylib = NULL;
 
-    _woort_recursive_mutex_lock(g_named_libs_mx);
+    _woort_recursive_mutex_lock(s_named_libs_mx);
 
     if (_dylib_registry_find(libname) != NULL)
         goto _label_fail_unlock;
@@ -466,7 +466,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_fake(
 
     _dylib_registry_insert(dylib);
 
-    _woort_recursive_mutex_unlock(g_named_libs_mx);
+    _woort_recursive_mutex_unlock(s_named_libs_mx);
     return dylib;
 
 _label_fail_path:
@@ -480,7 +480,7 @@ _label_fail_dep:
         woort_dylib_unload(dependence_dylib, WOORT_DYLIB_UNREF);
     free(dylib);
 _label_fail_unlock:
-    _woort_recursive_mutex_unlock(g_named_libs_mx);
+    _woort_recursive_mutex_unlock(s_named_libs_mx);
     return NULL;
 }
 
@@ -490,14 +490,14 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_load(
     /* OPTIONAL */ const char* script_path,
     bool panic_when_fail)
 {
-    _woort_recursive_mutex_lock(g_named_libs_mx);
+    _woort_recursive_mutex_lock(s_named_libs_mx);
 
     /* Already loaded? */
     woort_Dylib* const existing = _dylib_registry_find(libname);
     if (existing != NULL)
     {
         woort_dylib_keep(existing);
-        _woort_recursive_mutex_unlock(g_named_libs_mx);
+        _woort_recursive_mutex_unlock(s_named_libs_mx);
         return existing;
     }
 
@@ -511,7 +511,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_load(
     if (name_with_ext == NULL)
     {
     _label_failed_oom:
-        _woort_recursive_mutex_unlock(g_named_libs_mx);
+        _woort_recursive_mutex_unlock(s_named_libs_mx);
         if (panic_when_fail)
             woort_panic(WOORT_PANIC_USER, "Failed to load library: out of memory.");
         return NULL;
@@ -618,7 +618,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_load(
         {
             _dylib_os_freelib(native_handle);
             free(dylib);
-            _woort_recursive_mutex_unlock(g_named_libs_mx);
+            _woort_recursive_mutex_unlock(s_named_libs_mx);
             if (panic_when_fail)
                 woort_panic(WOORT_PANIC_USER, "Failed to load library: out of memory.");
             return NULL;
@@ -633,7 +633,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_load(
                 _dylib_os_freelib(native_handle);
                 free(dylib->m_name);
                 free(dylib);
-                _woort_recursive_mutex_unlock(g_named_libs_mx);
+                _woort_recursive_mutex_unlock(s_named_libs_mx);
                 if (panic_when_fail)
                     woort_panic(WOORT_PANIC_USER, "Failed to load library: out of memory.");
                 return NULL;
@@ -651,7 +651,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_load(
                 free(dylib->m_path);
                 free(dylib->m_name);
                 free(dylib);
-                _woort_recursive_mutex_unlock(g_named_libs_mx);
+                _woort_recursive_mutex_unlock(s_named_libs_mx);
                 if (panic_when_fail)
                     woort_panic(WOORT_PANIC_USER, "Failed to load library: out of memory.");
                 return NULL;
@@ -675,7 +675,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_load(
 
         _dylib_registry_insert(dylib);
 
-        _woort_recursive_mutex_unlock(g_named_libs_mx);
+        _woort_recursive_mutex_unlock(s_named_libs_mx);
 
         return dylib;
     }
@@ -684,7 +684,7 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_dylib_load(
     (void)path;
     (void)script_path;
 #endif
-    _woort_recursive_mutex_unlock(g_named_libs_mx);
+    _woort_recursive_mutex_unlock(s_named_libs_mx);
     if (panic_when_fail)
         woort_panic(WOORT_PANIC_USER, "Failed to load library '%s'.", libname);
     return NULL;
@@ -723,7 +723,7 @@ WOORT_NODISCARD /* OPTIONAL */ void* woort_dylib_load_func(
 
 WOORT_NODISCARD /* OPTIONAL */ const char* woort_dylib_get_func_name(
     woort_Dylib* lib,
-    const void* func_addr)
+    /* OPTIONAL */ const void* func_addr)
 {
     assert(lib != NULL);
     if (func_addr == NULL)
@@ -756,14 +756,14 @@ void woort_dylib_unload(woort_Dylib* lib, woort_DylibUnloadMethod method)
     if ((method & WOORT_DYLIB_BURY) != 0
         || should_free)
     {
-        _woort_recursive_mutex_lock(g_named_libs_mx);
+        _woort_recursive_mutex_lock(s_named_libs_mx);
 
         _dylib_registry_remove(lib);
 
         if (should_free)
             _dylib_leave_callback(lib);
 
-        _woort_recursive_mutex_unlock(g_named_libs_mx);
+        _woort_recursive_mutex_unlock(s_named_libs_mx);
     }
 
     if (should_free)
@@ -778,7 +778,7 @@ void woort_dylib_unload(woort_Dylib* lib, woort_DylibUnloadMethod method)
 
 void woort_dylib_keep(woort_Dylib* lib)
 {
-    _woort_atomic_fetch_add_explicit(
+    (void)_woort_atomic_fetch_add_explicit(
         &lib->m_use_count, 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 }
 
@@ -812,7 +812,7 @@ WOORT_NODISCARD static bool _dylib_find_by_resolved_func_foreach(
 
 WOORT_NODISCARD bool _woort_Dylib_get_function_name(
     woort_Dylib* dylib,
-    void* addr,
+    const void* addr,
     const char** out_name)
 {
     assert(dylib != NULL && out_name != NULL);
@@ -838,10 +838,10 @@ WOORT_NODISCARD bool _woort_Dylib_find_by_resolved_func(void* addr, woort_Dylib*
 
     void* args[2] = { addr, NULL };
 
-    _woort_recursive_mutex_lock(g_named_libs_mx);
-    (void)_woort_hashmap_foreach(&g_named_libs,
+    _woort_recursive_mutex_lock(s_named_libs_mx);
+    (void)_woort_hashmap_foreach(&s_named_libs,
         _dylib_find_by_resolved_func_foreach, args);
-    _woort_recursive_mutex_unlock(g_named_libs_mx);
+    _woort_recursive_mutex_unlock(s_named_libs_mx);
 
     if (args[1] != NULL)
     {

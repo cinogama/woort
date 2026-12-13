@@ -21,19 +21,19 @@
 
 /* ========== Test Infrastructure ========== */
 
-static int g_tests_run = 0;
-static int g_tests_passed = 0;
+static int s_tests_run = 0;
+static int s_tests_passed = 0;
 
 #define TEST_BEGIN(name)                                        \
     do {                                                        \
         const char* _test_name = (name);                        \
-        g_tests_run++;                                          \
+        s_tests_run++;                                          \
         (void)printf("  [TEST] %-45s ", _test_name);            \
         fflush(stdout);
 
 #define TEST_END()                                              \
     (void)printf("PASS\n");                                     \
-    g_tests_passed++;                                           \
+    s_tests_passed++;                                           \
     } while(0)
 
 #define TEST_ASSERT(cond)                                       \
@@ -95,7 +95,7 @@ static int g_tests_passed = 0;
  *   return r
  * 所有 v_i 的活跃区间在 ADDI 链处重叠，max_slots >= nv 且 <= nv+2。
  */
-static woort_IRFunction* build_fn_with_live_slots(
+WOORT_NODISCARD static woort_IRFunction* _build_fn_with_live_slots(
     woort_IRCompiler* irc,
     uint32_t param_count,
     uint32_t captured_count,
@@ -151,7 +151,7 @@ static woort_IRFunction* build_fn_with_live_slots(
 }
 
 /* 读取函数入口处的 PUSHRCHK 操作数（N24）。失败返回 -1。 */
-static int64_t first_pushrchk_operand(
+WOORT_NODISCARD static int64_t _first_pushrchk_operand(
     woort_IRCompiler* irc,
     const woort_IRFunction* f)
 {
@@ -169,13 +169,13 @@ static int64_t first_pushrchk_operand(
     return (int64_t)WOORT_BYTECODE(ABC24, bc);
 }
 
-static void free_env(woort_CodeEnv* cenv)
+static void _free_env(woort_CodeEnv* cenv)
 {
     woort_CodeEnv_drop(cenv);
 }
 
 /* ========== Test 1: 捕获区+局部槽越界时 PUSHRCHK 需 +3 ========== */
-static void test_stack_margin_crossing_boundary(void)
+static void _test_stack_margin_crossing_boundary(void)
 {
     TEST_BEGIN("stack_margin crossing -126 boundary (+3)");
 
@@ -188,30 +188,30 @@ static void test_stack_margin_crossing_boundary(void)
 
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
-    woort_IRFunction* f_plain = build_fn_with_live_slots(irc, 1, 0, NV);
+    woort_IRFunction* f_plain = _build_fn_with_live_slots(irc, 1, 0, NV);
     TEST_ASSERT(f_plain != NULL);
-    woort_IRFunction* f_capt = build_fn_with_live_slots(irc, 1, CAPTURED, NV);
+    woort_IRFunction* f_capt = _build_fn_with_live_slots(irc, 1, CAPTURED, NV);
     TEST_ASSERT(f_capt != NULL);
 
     woort_CodeEnv* cenv;
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
 
-    const int64_t op_plain = first_pushrchk_operand(irc, f_plain);
-    const int64_t op_capt = first_pushrchk_operand(irc, f_capt);
+    const int64_t op_plain = _first_pushrchk_operand(irc, f_plain);
+    const int64_t op_capt = _first_pushrchk_operand(irc, f_capt);
 
     TEST_ASSERT(op_plain > 0);
     TEST_ASSERT(op_plain <= 125); /* 未越界侧不带余量（差分前提） */
     TEST_ASSERT(op_capt > 0);
     TEST_ASSERT_EQ_INT(op_plain + 3, op_capt);
 
-    free_env(cenv);
+    _free_env(cenv);
     woort_IRCompiler_close(irc);
 
     TEST_END();
 }
 
 /* ========== Test 2: 未越界时不额外预留 ========== */
-static void test_stack_margin_not_crossed(void)
+static void _test_stack_margin_not_crossed(void)
 {
     TEST_BEGIN("stack_margin below boundary (no +3)");
 
@@ -220,22 +220,22 @@ static void test_stack_margin_not_crossed(void)
 
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
-    woort_IRFunction* f_plain = build_fn_with_live_slots(irc, 1, 0, NV);
+    woort_IRFunction* f_plain = _build_fn_with_live_slots(irc, 1, 0, NV);
     TEST_ASSERT(f_plain != NULL);
-    woort_IRFunction* f_capt = build_fn_with_live_slots(irc, 1, CAPTURED, NV);
+    woort_IRFunction* f_capt = _build_fn_with_live_slots(irc, 1, CAPTURED, NV);
     TEST_ASSERT(f_capt != NULL);
 
     woort_CodeEnv* cenv;
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
 
-    const int64_t op_plain = first_pushrchk_operand(irc, f_plain);
-    const int64_t op_capt = first_pushrchk_operand(irc, f_capt);
+    const int64_t op_plain = _first_pushrchk_operand(irc, f_plain);
+    const int64_t op_capt = _first_pushrchk_operand(irc, f_capt);
 
     TEST_ASSERT(op_plain > 0);
     TEST_ASSERT(op_capt > 0);
     TEST_ASSERT_EQ_INT(op_plain, op_capt);
 
-    free_env(cenv);
+    _free_env(cenv);
     woort_IRCompiler_close(irc);
 
     TEST_END();
@@ -272,7 +272,7 @@ typedef struct CaptureProbe
  *           结果为 (n+1)*(IDX+1)。vreg 区（fact 从 -(C+3) 起）与
  *           尾接区（最深 -(C+2)）紧邻，用于验证两区不重叠。
  */
-static void run_large_capture_case(
+static void _run_large_capture_case(
     uint32_t captured_count,
     const uint32_t* probe_idx,
     uint32_t probe_count,
@@ -439,32 +439,32 @@ static void run_large_capture_case(
     TEST_ASSERT(failed == 0);
 }
 
-static void test_large_capture_relocation(void)
+static void _test_large_capture_relocation(void)
 {
     TEST_BEGIN("large capture relocation (C=127..130)");
 
     /* C=130：窗口三槽全部重定位 + 窗口下方 idx 129 原地补偿 */
     {
         static const uint32_t idx130[] = { 0, 50, 125, 126, 127, 128, 129 };
-        run_large_capture_case(130, idx130, 7, 0);
+        _run_large_capture_case(130, idx130, 7, 0);
     }
 
     /* C=127：仅 idx 126 落入窗口，尾接区在捕获区之下（-129） */
     {
         static const uint32_t idx127[] = { 0, 126 };
-        run_large_capture_case(127, idx127, 2, 0);
+        _run_large_capture_case(127, idx127, 2, 0);
     }
 
     /* C=128：tail_base 分支边界（<= 129 档），2 个窗口槽重定位 */
     {
         static const uint32_t idx128[] = { 0, 126, 127 };
-        run_large_capture_case(128, idx128, 3, 0);
+        _run_large_capture_case(128, idx128, 3, 0);
     }
 
     /* C=129：tail_base 分支另一沿（恰好 3 个窗口槽，尾接最深 -131） */
     {
         static const uint32_t idx129[] = { 0, 126, 127, 128 };
-        run_large_capture_case(129, idx129, 4, 0);
+        _run_large_capture_case(129, idx129, 4, 0);
     }
 
     TEST_END();
@@ -476,28 +476,28 @@ static void test_large_capture_relocation(void)
  * -(C+2) 与 vreg 区首槽 -(C+3)（经 -3 平移后）紧邻。若两区
  * 重叠，vreg 写会破坏重定位后的捕获值，求和结果出错。
  */
-static void test_large_capture_tail_vreg_adjacency(void)
+static void _test_large_capture_tail_vreg_adjacency(void)
 {
     TEST_BEGIN("large capture tail/vreg adjacency (C=127 & C=130)");
 
     /* C=127 + 5 vreg：尾接 -129，vreg 区 -130..-134 */
     {
         static const uint32_t idxv127[] = { 0, 126 };
-        run_large_capture_case(127, idxv127, 2, 5);
+        _run_large_capture_case(127, idxv127, 2, 5);
     }
 
     /* C=130 + 5 vreg：尾接 -130..-132，vreg 区 -133..-137，
      * 同时覆盖窗口下方捕获（idx 129，物理 -129） */
     {
         static const uint32_t idxv130[] = { 126, 129 };
-        run_large_capture_case(130, idxv130, 2, 5);
+        _run_large_capture_case(130, idxv130, 2, 5);
     }
 
     TEST_END();
 }
 
 /* ========== Test 4: 参数超出 S8 时帧需预留到临时槽窗口 ========== */
-static void test_many_params_temp_reserve(void)
+static void _test_many_params_temp_reserve(void)
 {
     TEST_BEGIN("many params reserve temp window (-128)");
 
@@ -511,23 +511,23 @@ static void test_many_params_temp_reserve(void)
 
     woort_IRCompiler* irc = woort_IRCompiler_create();
 
-    woort_IRFunction* f_plain = build_fn_with_live_slots(irc, 1, 0, NV);
+    woort_IRFunction* f_plain = _build_fn_with_live_slots(irc, 1, 0, NV);
     TEST_ASSERT(f_plain != NULL);
-    woort_IRFunction* f_many = build_fn_with_live_slots(irc, MANY_PARAMS, 0, NV);
+    woort_IRFunction* f_many = _build_fn_with_live_slots(irc, MANY_PARAMS, 0, NV);
     TEST_ASSERT(f_many != NULL);
 
     woort_CodeEnv* cenv;
     TEST_ASSERT(woort_IRCompiler_finish(irc, &cenv));
 
-    const int64_t op_plain = first_pushrchk_operand(irc, f_plain);
-    const int64_t op_many = first_pushrchk_operand(irc, f_many);
+    const int64_t op_plain = _first_pushrchk_operand(irc, f_plain);
+    const int64_t op_many = _first_pushrchk_operand(irc, f_many);
 
     TEST_ASSERT(op_plain > 0);
     TEST_ASSERT(op_plain <= 125); /* 对照组不需要临时槽窗口 */
     TEST_ASSERT(op_many > 0);
     TEST_ASSERT_EQ_INT(128, op_many);
 
-    free_env(cenv);
+    _free_env(cenv);
     woort_IRCompiler_close(irc);
 
     TEST_END();
@@ -546,14 +546,14 @@ int main(int argc, char** argv)
     (void)printf("NOTE: Without the captured_count margin fix, test 1 sees\n");
     (void)printf("      identical PUSHRCHK operands (missing +3).\n\n");
 
-    test_stack_margin_crossing_boundary();
-    test_stack_margin_not_crossed();
-    test_large_capture_relocation();
-    test_large_capture_tail_vreg_adjacency();
-    test_many_params_temp_reserve();
+    _test_stack_margin_crossing_boundary();
+    _test_stack_margin_not_crossed();
+    _test_large_capture_relocation();
+    _test_large_capture_tail_vreg_adjacency();
+    _test_many_params_temp_reserve();
 
-    (void)printf("\n  %d/%d tests passed.\n\n", g_tests_passed, g_tests_run);
+    (void)printf("\n  %d/%d tests passed.\n\n", s_tests_passed, s_tests_run);
 
     woort_shutdown(NULL, NULL);
-    return (g_tests_passed == g_tests_run) ? 0 : 1;
+    return (s_tests_passed == s_tests_run) ? 0 : 1;
 }

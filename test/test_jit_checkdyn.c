@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 
-static int run_check_int(woort_Int value, uint8_t check_type, woort_Int expect)
+WOORT_NODISCARD static int _run_check_int(woort_Int value, uint8_t check_type, woort_Int expect)
 {
     int failures = 0;
 
@@ -46,11 +46,19 @@ static int run_check_int(woort_Int value, uint8_t check_type, woort_Int expect)
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL check int(%lld) as %u: status=%d\n", (long long)value, (unsigned)check_type, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL check int(%lld) as %u: status=%d\n", (long long)value, (unsigned)check_type, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != expect) { printf("FAIL check int(%lld) as %u: expected %lld got %lld\n", (long long)value, (unsigned)check_type, (long long)expect, (long long)got); ++failures; }
+        if (got != expect)
+        {
+            printf("FAIL check int(%lld) as %u: expected %lld got %lld\n", (long long)value, (unsigned)check_type, (long long)expect, (long long)got);
+            ++failures;
+        }
     }
 
     woort_pop(2);
@@ -63,7 +71,7 @@ static int run_check_int(woort_Int value, uint8_t check_type, woort_Int expect)
     return failures;
 }
 
-static int run_check_real(double value, uint8_t check_type, woort_Int expect)
+WOORT_NODISCARD static int _run_check_real(double value, uint8_t check_type, woort_Int expect)
 {
     int failures = 0;
 
@@ -105,11 +113,19 @@ static int run_check_real(double value, uint8_t check_type, woort_Int expect)
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL check real(%g) as %u: status=%d\n", value, (unsigned)check_type, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL check real(%g) as %u: status=%d\n", value, (unsigned)check_type, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != expect) { printf("FAIL check real(%g) as %u: expected %lld got %lld\n", value, (unsigned)check_type, (long long)expect, (long long)got); ++failures; }
+        if (got != expect)
+        {
+            printf("FAIL check real(%g) as %u: expected %lld got %lld\n", value, (unsigned)check_type, (long long)expect, (long long)got);
+            ++failures;
+        }
     }
 
     woort_pop(2);
@@ -122,7 +138,7 @@ static int run_check_real(double value, uint8_t check_type, woort_Int expect)
     return failures;
 }
 
-static int run_check_bool(woort_Int value, uint8_t check_type, woort_Int expect)
+WOORT_NODISCARD static int _run_check_bool(woort_Int value, uint8_t check_type, woort_Int expect)
 {
     int failures = 0;
 
@@ -164,11 +180,19 @@ static int run_check_bool(woort_Int value, uint8_t check_type, woort_Int expect)
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL check bool(%lld) as %u: status=%d\n", (long long)value, (unsigned)check_type, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL check bool(%lld) as %u: status=%d\n", (long long)value, (unsigned)check_type, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != expect) { printf("FAIL check bool(%lld) as %u: expected %lld got %lld\n", (long long)value, (unsigned)check_type, (long long)expect, (long long)got); ++failures; }
+        if (got != expect)
+        {
+            printf("FAIL check bool(%lld) as %u: expected %lld got %lld\n", (long long)value, (unsigned)check_type, (long long)expect, (long long)got);
+            ++failures;
+        }
     }
 
     woort_pop(2);
@@ -190,23 +214,23 @@ int main(int argc, char** argv)
 
     int failures = 0;
 
-    failures += run_check_int(42, WOORT_BOX_VALUE_TYPE_INT, 1);
-    failures += run_check_int(42, WOORT_BOX_VALUE_TYPE_REAL, 0);
-    failures += run_check_int(42, WOORT_BOX_VALUE_TYPE_BOOL, 0);
-    failures += run_check_int(42, WOORT_BOX_VALUE_TYPE_NIL, 0);
-    failures += run_check_int(1LL << 61, WOORT_BOX_VALUE_TYPE_INT, 1);
-    failures += run_check_int(1LL << 61, WOORT_BOX_VALUE_TYPE_REAL, 0);
-    failures += run_check_int(-(1LL << 61) - 1, WOORT_BOX_VALUE_TYPE_INT, 1);
+    failures += _run_check_int(42, WOORT_BOX_VALUE_TYPE_INT, 1);
+    failures += _run_check_int(42, WOORT_BOX_VALUE_TYPE_REAL, 0);
+    failures += _run_check_int(42, WOORT_BOX_VALUE_TYPE_BOOL, 0);
+    failures += _run_check_int(42, WOORT_BOX_VALUE_TYPE_NIL, 0);
+    failures += _run_check_int(1LL << 61, WOORT_BOX_VALUE_TYPE_INT, 1);
+    failures += _run_check_int(1LL << 61, WOORT_BOX_VALUE_TYPE_REAL, 0);
+    failures += _run_check_int(-(1LL << 61) - 1, WOORT_BOX_VALUE_TYPE_INT, 1);
 
-    failures += run_check_real(3.14, WOORT_BOX_VALUE_TYPE_REAL, 1);
-    failures += run_check_real(3.14, WOORT_BOX_VALUE_TYPE_INT, 0);
-    failures += run_check_real(3.14, WOORT_BOX_VALUE_TYPE_BOOL, 0);
-    failures += run_check_real(1.7976931348623157e308, WOORT_BOX_VALUE_TYPE_REAL, 1);
-    failures += run_check_real(1.7976931348623157e308, WOORT_BOX_VALUE_TYPE_INT, 0);
+    failures += _run_check_real(3.14, WOORT_BOX_VALUE_TYPE_REAL, 1);
+    failures += _run_check_real(3.14, WOORT_BOX_VALUE_TYPE_INT, 0);
+    failures += _run_check_real(3.14, WOORT_BOX_VALUE_TYPE_BOOL, 0);
+    failures += _run_check_real(1.7976931348623157e308, WOORT_BOX_VALUE_TYPE_REAL, 1);
+    failures += _run_check_real(1.7976931348623157e308, WOORT_BOX_VALUE_TYPE_INT, 0);
 
-    failures += run_check_bool(1, WOORT_BOX_VALUE_TYPE_BOOL, 1);
-    failures += run_check_bool(1, WOORT_BOX_VALUE_TYPE_INT, 0);
-    failures += run_check_bool(0, WOORT_BOX_VALUE_TYPE_BOOL, 1);
+    failures += _run_check_bool(1, WOORT_BOX_VALUE_TYPE_BOOL, 1);
+    failures += _run_check_bool(1, WOORT_BOX_VALUE_TYPE_INT, 0);
+    failures += _run_check_bool(0, WOORT_BOX_VALUE_TYPE_BOOL, 1);
 
     woort_shutdown(NULL, NULL);
 

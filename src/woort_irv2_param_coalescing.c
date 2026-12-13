@@ -48,7 +48,7 @@ WOORT_NODISCARD static bool _classes_clash(const uint64_t* where, uint32_t words
     return false;
 }
 
-WOORT_NODISCARD static bool _coalesce_params(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD static bool _coalesce_params(woort_IRv2LowerFunc_t* L)
 {
     const uint32_t count = L->m_param_count;
     if (count == 0)
@@ -73,7 +73,7 @@ WOORT_NODISCARD static bool _coalesce_params(_woort_IRv2LowerFunc* L)
     /* 参数按下标；每一类在哪些块里活着（位图，按块） */
     for (uint32_t i = 0; i < L->m_block_count; ++i)
     {
-        const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
+        const woort_IRv2BlockInfo_t* const info = &L->m_infos[i];
         if (!info->m_reachable)
             continue;
 
@@ -184,7 +184,7 @@ WOORT_NODISCARD static bool _coalesce_params(_woort_IRv2LowerFunc* L)
     return ok;
 }
 
-WOORT_NODISCARD bool _woort_IRv2_coalesce_params(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_coalesce_params(woort_IRv2LowerFunc_t* L)
 {
     /* 共用要看每个寄存器在哪些块里活着 */
     if (!_woort_IRv2_ensure_live(L))

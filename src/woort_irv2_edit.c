@@ -44,7 +44,7 @@ void _woort_IRv2_shift_definitions(
     woort_IRv2Block* to,
     int32_t delta)
 {
-    for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList*)&f->m_values);
+    for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList_t*)&f->m_values);
          v != NULL; v = (woort_IRv2Value*)_woort_linklist_next(v))
     {
         if (v->m_def_block != from || v->m_def_op < first)
@@ -71,7 +71,7 @@ void _woort_IRv2_dispose_block_contents(woort_IRv2Block* b, bool keep_args)
     {
         for (size_t i = 0; i < _woort_vector_size(&b->m_ops); ++i)
         {
-            woort_IRv2Op* const op = _woort_IRv2_op_at_mutable(b, i);
+            woort_IRv2Op_t* const op = _woort_IRv2_op_at_mutable(b, i);
             _woort_IRv2_free_array(op->m_args);
             _woort_IRv2_free_array(op->m_args2);
         }
@@ -114,7 +114,7 @@ void _woort_IRv2_touch_operand(const woort_IRv2Value* value, bool count)
  * 常量在函数之间共用，它的次数跟着指令走：指令被克隆、被删除时在这里加减。
  * 本函数的值在 _woort_IRv2_recompute 里按可达块重算，这里不管。
  */
-WOORT_NODISCARD bool _woort_IRv2_touch_operands(const woort_IRv2Op* op, woort_IRv2Terminator terminator, bool count, woort_Vector* operands)
+WOORT_NODISCARD bool _woort_IRv2_touch_operands(const woort_IRv2Op_t* op, woort_IRv2Terminator_t terminator, bool count, woort_Vector_t* operands)
 {
     _woort_vector_clear(operands);
     if (!_woort_IRv2_operands(op, terminator, operands))
@@ -156,14 +156,14 @@ WOORT_NODISCARD bool _woort_IRv2_recompute(const woort_IRv2Function* f, const bo
     for (size_t i = 0; i < _woort_vector_size(&f->m_blocks); ++i)
         (*(woort_IRv2Block* const*)_woort_vector_at(&f->m_blocks, i))->m_index = (uint32_t)i;
 
-    for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList*)&f->m_values);
+    for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList_t*)&f->m_values);
          v != NULL; v = (woort_IRv2Value*)_woort_linklist_next(v))
     {
         v->m_use_count = 0;
         v->m_cond_use_count = 0;
     }
 
-    woort_Vector operands;
+    woort_Vector_t operands;
     _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     bool ok = true;
@@ -179,7 +179,7 @@ WOORT_NODISCARD bool _woort_IRv2_recompute(const woort_IRv2Function* f, const bo
         for (uint32_t k = 0; ok && k <= ops; ++k)
         {
             const bool terminator = k == ops;
-            woort_IRv2Op* const op = terminator ? &b->m_term : _woort_IRv2_op_at_mutable(b, k);
+            woort_IRv2Op_t* const op = terminator ? &b->m_term : _woort_IRv2_op_at_mutable(b, k);
 
             if (!terminator)
             {
@@ -223,7 +223,7 @@ WOORT_NODISCARD bool _woort_IRv2_recompute(const woort_IRv2Function* f, const bo
  * 一个块里的指令（含终结指令）引用常量的次数：count 为真时加到常量身上，为假时退掉。
  * 终结指令两条边上的实参都算。
  */
-WOORT_NODISCARD static bool _recount_block(const woort_IRv2Block* b, bool count, woort_Vector* operands)
+WOORT_NODISCARD static bool _recount_block(const woort_IRv2Block* b, bool count, woort_Vector_t* operands)
 {
     const uint32_t ops = (uint32_t)_woort_vector_size(&b->m_ops);
     bool ok = true;
@@ -236,7 +236,7 @@ WOORT_NODISCARD static bool _recount_block(const woort_IRv2Block* b, bool count,
         if (terminator && b->m_terminator == WOORT_IRv2_TERM_NONE)
             break;
 
-        const woort_IRv2Op* const op = terminator ? &b->m_term : _woort_IRv2_op_at(b, k);
+        const woort_IRv2Op_t* const op = terminator ? &b->m_term : _woort_IRv2_op_at(b, k);
 
         _woort_vector_clear(operands);
         ok = _woort_IRv2_operands(op, terminator ? b->m_terminator : WOORT_IRv2_TERM_NONE, operands);
@@ -281,7 +281,7 @@ WOORT_NODISCARD static bool _recount_block(const woort_IRv2Block* b, bool count,
 WOORT_NODISCARD bool _woort_IRv2_recount_constants(const woort_IRv2Compiler* c)
 {
     const size_t count = _woort_vector_size(&c->m_functions);
-    woort_Vector operands;
+    woort_Vector_t operands;
     _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
     /* 可达位图与遍历栈按最大的函数分配 */
@@ -338,7 +338,7 @@ WOORT_NODISCARD bool _woort_IRv2_recount_constants(const woort_IRv2Compiler* c)
  */
 static void _irv2_detach_values(woort_IRv2Function* f, const woort_IRv2Block* block)
 {
-    for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList*)&f->m_values);
+    for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList_t*)&f->m_values);
          v != NULL; v = (woort_IRv2Value*)_woort_linklist_next(v))
     {
         if (v->m_def_block != block)
@@ -358,7 +358,7 @@ static void _irv2_detach_values(woort_IRv2Function* f, const woort_IRv2Block* bl
  * 指令引用的本函数的值留在值池里，没有人再读它们。
  * 先按指针收集要删的块再删：删掉一个块，后面的块下标就变了，reach 不能再按下标用。
  */
-WOORT_NODISCARD bool _woort_IRv2_remove_unreachable(woort_IRv2Function* f, const bool* reach, woort_Vector* operands)
+WOORT_NODISCARD bool _woort_IRv2_remove_unreachable(woort_IRv2Function* f, const bool* reach, woort_Vector_t* operands)
 {
     const uint32_t blocks = (uint32_t)_woort_vector_size(&f->m_blocks);
     woort_IRv2Block** const dead = (woort_IRv2Block**)malloc((blocks + 1) * sizeof(woort_IRv2Block*));
@@ -411,7 +411,7 @@ WOORT_NODISCARD bool _woort_IRv2_remove_unreachable(woort_IRv2Function* f, const
  * 压缩块里要删掉的指令（delete_flags 按指令下标）。留下的指令挪到前面，
  * 本块里的定义点与读取时刻按前面的删除数往前挪，被删指令对操作数的使用退掉。
  */
-WOORT_NODISCARD bool _woort_IRv2_erase_ops(const woort_IRv2Function* f, woort_IRv2Block* b, const uint8_t* delete_flags, woort_Vector* operands)
+WOORT_NODISCARD bool _woort_IRv2_erase_ops(const woort_IRv2Function* f, woort_IRv2Block* b, const uint8_t* delete_flags, woort_Vector_t* operands)
 {
     const uint32_t count = (uint32_t)_woort_vector_size(&b->m_ops);
     if (count == 0)
@@ -428,7 +428,7 @@ WOORT_NODISCARD bool _woort_IRv2_erase_ops(const woort_IRv2Function* f, woort_IR
     {
         before[i] = deleted;
 
-        woort_IRv2Op* const op = _woort_IRv2_op_at_mutable(b, i);
+        woort_IRv2Op_t* const op = _woort_IRv2_op_at_mutable(b, i);
         if (delete_flags[i] == 0)
             continue;
 
@@ -454,7 +454,7 @@ WOORT_NODISCARD bool _woort_IRv2_erase_ops(const woort_IRv2Function* f, woort_IR
         ok = _woort_vector_resize(&b->m_ops, count - deleted);
 
         /* 定义点与读取时刻 */
-        for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList*)&f->m_values);
+        for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList_t*)&f->m_values);
              v != NULL; v = (woort_IRv2Value*)_woort_linklist_next(v))
         {
             if (v->m_def_block != b ||
@@ -479,7 +479,7 @@ WOORT_NODISCARD bool _woort_IRv2_erase_ops(const woort_IRv2Function* f, woort_IR
  * 块 b 并入块 a：a 以无条件跳转到 b 结尾，b 只有 a 这一个前驱、没有参数。
  * b 的指令接在 a 的后面，a 的终结指令换成 b 的。b 从块列表里拿掉。
  */
-WOORT_NODISCARD bool _woort_IRv2_merge_block(woort_IRv2Function* f, uint32_t a_index, uint32_t b_index, woort_Vector* operands)
+WOORT_NODISCARD bool _woort_IRv2_merge_block(woort_IRv2Function* f, uint32_t a_index, uint32_t b_index, woort_Vector_t* operands)
 {
     woort_IRv2Block* const a = _woort_IRv2_block_at(f, a_index);
     woort_IRv2Block* const b = _woort_IRv2_block_at(f, b_index);
@@ -499,7 +499,7 @@ WOORT_NODISCARD bool _woort_IRv2_merge_block(woort_IRv2Function* f, uint32_t a_i
     {
         /* b 是空块时没有指令要搬（也不能取 a 末尾那个还不存在的元素） */
         if (count != 0)
-            memcpy(_woort_IRv2_op_at_mutable(a, base), b->m_ops.m_data, count * sizeof(woort_IRv2Op));
+            memcpy(_woort_IRv2_op_at_mutable(a, base), b->m_ops.m_data, count * sizeof(woort_IRv2Op_t));
 
         a->m_terminator = b->m_terminator;
         a->m_term = b->m_term;
@@ -521,7 +521,7 @@ WOORT_NODISCARD bool _woort_IRv2_merge_block(woort_IRv2Function* f, uint32_t a_i
 }
 
 void _woort_IRv2_replace_init(
-    woort_HashMap* map)
+    woort_HashMap_t* map)
 {
     _woort_hashmap_init(
         map,
@@ -532,7 +532,7 @@ void _woort_IRv2_replace_init(
 }
 
 WOORT_NODISCARD bool _woort_IRv2_replace_put(
-    woort_HashMap* map,
+    woort_HashMap_t* map,
     const woort_IRv2Value* from,
     const woort_IRv2Value* to)
 {
@@ -545,7 +545,7 @@ WOORT_NODISCARD bool _woort_IRv2_replace_put(
 }
 
 WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* _woort_IRv2_replace_resolve(
-    const woort_HashMap* map,
+    const woort_HashMap_t* map,
     /* OPTIONAL */ const woort_IRv2Value* v)
 {
     if (v == NULL || _woort_hashmap_is_empty(map))
@@ -571,8 +571,8 @@ WOORT_NODISCARD /* OPTIONAL */ const woort_IRv2Value* _woort_IRv2_replace_resolv
 }
 
 static void _rewrite_op_uses(
-    woort_IRv2Op* op,
-    const woort_HashMap* map)
+    woort_IRv2Op_t* op,
+    const woort_HashMap_t* map)
 {
     if (op->m_a != NULL)
         op->m_a = _woort_IRv2_replace_resolve(map, op->m_a);
@@ -598,7 +598,7 @@ static void _rewrite_op_uses(
 
 void _woort_IRv2_rewrite_uses(
     woort_IRv2Function* f,
-    const woort_HashMap* map)
+    const woort_HashMap_t* map)
 {
     if (_woort_hashmap_is_empty(map))
         return;
@@ -614,7 +614,7 @@ void _woort_IRv2_rewrite_uses(
         _rewrite_op_uses(&b->m_term, map);
     }
 
-    for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList*)&f->m_values);
+    for (woort_IRv2Value* v = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList_t*)&f->m_values);
          v != NULL; v = (woort_IRv2Value*)_woort_linklist_next(v))
     {
         if ((v->m_kind == WOORT_IRv2_VALUE_SPREAD ||

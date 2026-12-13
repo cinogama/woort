@@ -60,24 +60,24 @@
 #define MAX_INSTRUCTIONS 512
 #define FILLERS 130
 
-static int g_failures = 0;
-static const char* g_run_tag = "";
+static int s_failures = 0;
+static const char* WOORT_RUN_TAG = "";
 
-static int _fail(const char* fmt, ...)
+WOORT_NODISCARD static int _fail(const char* fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    (void)printf("FAIL %s: ", g_run_tag);
+    (void)printf("FAIL %s: ", WOORT_RUN_TAG);
     (void)vprintf(fmt, ap);
     (void)printf("\n");
     va_end(ap);
-    ++g_failures;
+    ++s_failures;
     return 1;
 }
 
 static void _report(const char* tag, int failures_before, int jit_linked)
 {
-    if (g_failures == failures_before)
+    if (s_failures == failures_before)
         (void)printf("ok %s%s\n", tag, jit_linked ? " [jit linked]" : "");
 }
 
@@ -97,21 +97,21 @@ typedef struct Fn
 
 } Fn;
 
-static char g_text[128];
-static size_t g_text_length;
+static char s_text[128];
+static size_t s_text_length;
 
-static int _text_callback(const char* fmt, ...)
+WOORT_NODISCARD static int _text_callback(const char* fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    const int n = vsnprintf(g_text + g_text_length, sizeof(g_text) - g_text_length, fmt, ap);
+    const int n = vsnprintf(s_text + s_text_length, sizeof(s_text) - s_text_length, fmt, ap);
     va_end(ap);
 
     if (n > 0)
     {
-        g_text_length += (size_t)n;
-        if (g_text_length >= sizeof(g_text))
-            g_text_length = sizeof(g_text) - 1;
+        s_text_length += (size_t)n;
+        if (s_text_length >= sizeof(s_text))
+            s_text_length = sizeof(s_text) - 1;
     }
 
     return n;
@@ -125,25 +125,25 @@ static void _decode(const woort_CodeEnv* cenv, const woort_IRFunction* f, Fn* fn
     fn->m_count = 0;
     while (p < end && fn->m_count < MAX_INSTRUCTIONS)
     {
-        g_text_length = 0;
-        g_text[0] = '\0';
+        s_text_length = 0;
+        s_text[0] = '\0';
 
         const woort_Bytecode* const next = _woort_disassembly(p, &_text_callback);
 
         Ins* const ins = &fn->m_ins[fn->m_count++];
         ins->m_code = p;
-        memcpy(ins->m_text, g_text, g_text_length + 1);
+        memcpy(ins->m_text, s_text, s_text_length + 1);
 
         /* 反汇编文本以换行结尾；失败信息里要把它打印成一行 */
-        if (g_text_length != 0 && ins->m_text[g_text_length - 1] == '\n')
-            ins->m_text[g_text_length - 1] = '\0';
+        if (s_text_length != 0 && ins->m_text[s_text_length - 1] == '\n')
+            ins->m_text[s_text_length - 1] = '\0';
 
         p = next;
     }
 }
 
 /* 助记符：反汇编文本的第一个词 */
-static const char* _mnemonic(const Ins* ins, char* out, size_t size)
+WOORT_NODISCARD static const char* _mnemonic(const Ins* ins, char* out, size_t size)
 {
     size_t length = 0;
     while (ins->m_text[length] != '\0' && ins->m_text[length] != ' ')
@@ -157,14 +157,14 @@ static const char* _mnemonic(const Ins* ins, char* out, size_t size)
     return out;
 }
 
-static bool _is(const Ins* ins, const char* mnemonic)
+WOORT_NODISCARD static bool _is(const Ins* ins, const char* mnemonic)
 {
     char word[32];
     return strcmp(_mnemonic(ins, word, sizeof(word)), mnemonic) == 0;
 }
 
 /* 反汇编文本里第 which 个「[SB n]」的 n（which 从 0 数） */
-static bool _sb(const Ins* ins, uint32_t which, int32_t* out)
+WOORT_NODISCARD static bool _sb(const Ins* ins, uint32_t which, int32_t* out)
 {
     const char* p = ins->m_text;
 
@@ -189,7 +189,7 @@ static void _dump(const Fn* fn)
     if (getenv("IR_MOV_FOLD_DUMP") == NULL)
         return;
 
-    (void)printf("--- %s: %u instructions\n", g_run_tag, (unsigned)fn->m_count);
+    (void)printf("--- %s: %u instructions\n", WOORT_RUN_TAG, (unsigned)fn->m_count);
     for (size_t i = 0; i < fn->m_count; ++i)
         (void)printf("%4u  %s\n", (unsigned)i, fn->m_ins[i].m_text);
 }
@@ -226,7 +226,7 @@ static void _expect_count(const Fn* fn, size_t count)
         (void)_fail("%u instructions, expected %u", (unsigned)fn->m_count, (unsigned)count);
 }
 
-static size_t _count(const Fn* fn, const char* mnemonic)
+WOORT_NODISCARD static size_t _count(const Fn* fn, const char* mnemonic)
 {
     size_t count = 0;
     for (size_t i = 0; i < fn->m_count; ++i)
@@ -242,7 +242,7 @@ static void _expect_count_of(const Fn* fn, const char* mnemonic, size_t count)
 }
 
 /* 第一条 mnemonic 指令的下标；没有时记一次失败并返回 SIZE_MAX */
-static size_t _find(const Fn* fn, const char* mnemonic)
+WOORT_NODISCARD static size_t _find(const Fn* fn, const char* mnemonic)
 {
     for (size_t i = 0; i < fn->m_count; ++i)
     {
@@ -258,7 +258,7 @@ static size_t _find(const Fn* fn, const char* mnemonic)
  * 没有改写时的形状：mnemonic 指令的结果先写进自己的栈槽，之后经一条 MOV 进参数槽 [SB +3]。
  * 返回那条 MOV 的下标；除法直接写了 [SB +3]（被改写了）或者找不到这样的 MOV 时记一次失败。
  */
-static size_t _expect_moved_into_a(const Fn* fn, const char* mnemonic)
+WOORT_NODISCARD static size_t _expect_moved_into_a(const Fn* fn, const char* mnemonic)
 {
     const size_t div = _find(fn, mnemonic);
     int32_t result = 0;
@@ -294,10 +294,10 @@ static size_t _expect_moved_into_a(const Fn* fn, const char* mnemonic)
 
 enum Callee
 {
-    NO_CALLEE,
-    INT_CALLEE,     /* func g() -> int { return 5; } */
-    VOID_CALLEE,    /* func g() {} */
-    ARG_CALLEE,     /* func g(x: int) -> int { return x + 100; } */
+    WOORT_CALLEE_NONE,
+    WOORT_CALLEE_INT,     /* func g() -> int { return 5; } */
+    WOORT_CALLEE_VOID,    /* func g() {} */
+    WOORT_CALLEE_ARG,     /* func g(x: int) -> int { return x + 100; } */
 
 };
 
@@ -334,15 +334,15 @@ static void _module_begin(Module* m, int callee, int with_static)
     if (with_static)
         m->m_s_g = woort_IRCompiler_add_static(m->m_irc);
 
-    if (callee == INT_CALLEE || callee == VOID_CALLEE)
+    if (callee == WOORT_CALLEE_INT || callee == WOORT_CALLEE_VOID)
     {
         (void)woort_IRCompiler_add_function(m->m_irc, 0, 0, &m->m_g);
-        if (callee == INT_CALLEE)
+        if (callee == WOORT_CALLEE_INT)
             (void)woort_IR_ret(m->m_g, woort_IRFunction_fetch_const(m->m_g, m->m_c_5));
         else
             (void)woort_IR_ret_void(m->m_g);
     }
-    else if (callee == ARG_CALLEE)
+    else if (callee == WOORT_CALLEE_ARG)
     {
         (void)woort_IRCompiler_add_function(m->m_irc, 1, 0, &m->m_g);
 
@@ -360,10 +360,10 @@ static void _module_finish(Module* m, int callee)
     (void)woort_IRCompiler_finish(m->m_irc, &m->m_cenv);
 
     const woort_Bytecode* f_addr = NULL;
-    const woort_Bytecode* g_addr = NULL;
+    const woort_Bytecode* addr = NULL;
     (void)woort_CodeEnv_query_function(m->m_cenv, m->m_f, &f_addr);
-    if (callee != NO_CALLEE)
-        (void)woort_CodeEnv_query_function(m->m_cenv, m->m_g, &g_addr);
+    if (callee != WOORT_CALLEE_NONE)
+        (void)woort_CodeEnv_query_function(m->m_cenv, m->m_g, &addr);
 
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(m->m_cenv, m->m_c_1, 1);
@@ -372,13 +372,13 @@ static void _module_finish(Module* m, int callee)
     woort_CodeEnv_set_const_int(m->m_cenv, m->m_c_9, 9);
     woort_CodeEnv_set_const_int(m->m_cenv, m->m_c_100, 100);
     woort_CodeEnv_set_const_script_closure(m->m_cenv, m->m_c_entry, f_addr);
-    if (callee != NO_CALLEE)
-        woort_CodeEnv_set_const_script_function(m->m_cenv, m->m_c_g, g_addr);
+    if (callee != WOORT_CALLEE_NONE)
+        woort_CodeEnv_set_const_script_function(m->m_cenv, m->m_c_g, addr);
     if (locked) woort_GC_sync_marking_unlock();
 }
 
 /* 调用 f(a, b)，返回值写到 out */
-static bool _invoke(const Module* m, woort_Int a, woort_Int b, long long* out)
+WOORT_NODISCARD static bool _invoke(const Module* m, woort_Int a, woort_Int b, long long* out)
 {
     woort_StackValue sv;
     (void)woort_push_reserve(3, &sv); /* [0] a [1] b [2] 函数，调用结束后是返回值 */
@@ -419,8 +419,8 @@ static void _run_case(
 {
     char tag[64];
     (void)snprintf(tag, sizeof(tag), "fold(%s, %s)", name, jit ? "jit" : "interpreter");
-    g_run_tag = tag;
-    const int failures_before = g_failures;
+    WOORT_RUN_TAG = tag;
+    const int failures_before = s_failures;
 
     Module m;
     _module_begin(&m, callee, with_static);
@@ -462,14 +462,14 @@ static void _run_case(
     _report(tag, failures_before, jit_linked);
 }
 
-static const Call g_divide[] = { { 7, 2, 3 }, { 9, 4, 2 } };          /* a / b */
-static const Call g_twice_divide[] = { { 7, 2, 6 }, { 9, 4, 4 } };    /* 2 * (a / b) */
-static const Call g_second[] = { { 7, 2, 2 }, { 9, 4, 4 } };          /* b */
-static const Call g_five[] = { { 7, 2, 5 }, { 9, 4, 5 } };
-static const Call g_nine[] = { { 7, 2, 9 }, { 9, 4, 9 } };
-static const Call g_b_mod_a[] = { { 7, 2, 2 }, { 9, 4, 4 } };         /* b % a */
-static const Call g_unless_smaller[] = { { 7, 2, 3 }, { 2, 7, 7 }, { 9, 4, 2 } }; /* a < b ? b : a / b */
-static const Call g_arg_and_quotient[] = { { 7, 2, 105 }, { 9, 4, 106 } };         /* (b + 100) + a / b */
+static const Call WOORT_DIVIDE[] = { { 7, 2, 3 }, { 9, 4, 2 } };          /* a / b */
+static const Call WOORT_TWICE_DIVIDE[] = { { 7, 2, 6 }, { 9, 4, 4 } };    /* 2 * (a / b) */
+static const Call WOORT_SECOND[] = { { 7, 2, 2 }, { 9, 4, 4 } };          /* b */
+static const Call WOORT_FIVE[] = { { 7, 2, 5 }, { 9, 4, 5 } };
+static const Call WOORT_NINE[] = { { 7, 2, 9 }, { 9, 4, 9 } };
+static const Call WOORT_B_MOD_A[] = { { 7, 2, 2 }, { 9, 4, 4 } };         /* b % a */
+static const Call WOORT_UNLESS_SMALLER[] = { { 7, 2, 3 }, { 2, 7, 7 }, { 9, 4, 2 } }; /* a < b ? b : a / b */
+static const Call WOORT_ARG_AND_QUOTIENT[] = { { 7, 2, 105 }, { 9, 4, 106 } };         /* (b + 100) + a / b */
 
 /* ========== 1. fold：a = a / b ========== */
 
@@ -802,7 +802,7 @@ static void _check_far_dst(const Fn* fn)
  * 调用 g 时不压栈，g 从调用者的窗口槽 0 读它唯一的实参。除法与写 slot0 的 MOV 之间没有任何指令
  * 碰 slot0，只有「调用会读窗口槽」这一条拦着：除法若提前写进 slot0，g 读到的就是 a / b 而不是 b。
  */
-static woort_IRValue* g_slot0;
+static woort_IRValue* s_slot0;
 
 static void _body_window_barrier(woort_IRFunction* f, Module* m)
 {
@@ -814,20 +814,20 @@ static void _body_window_barrier(woort_IRFunction* f, Module* m)
     woort_IRValue* const u = woort_IRFunction_new_vreg(f);
     woort_IRValue* const r = woort_IRFunction_new_vreg(f);
 
-    g_slot0 = _woort_IRFunction_new_slot(f, 0);
+    s_slot0 = _woort_IRFunction_new_slot(f, 0);
 
-    (void)woort_IR_MOV(f, g_slot0, b);         /* g 的实参 */
+    (void)woort_IR_MOV(f, s_slot0, b);         /* g 的实参 */
     (void)woort_IR_DIVI(f, t, a, b);
     (void)woort_IR_CALLNWO(f, m->m_c_g, 0, u); /* g(slot0) = slot0 + 100 */
-    (void)woort_IR_MOV(f, g_slot0, t);
-    (void)woort_IR_ADDI(f, r, u, g_slot0);
+    (void)woort_IR_MOV(f, s_slot0, t);
+    (void)woort_IR_ADDI(f, r, u, s_slot0);
     (void)woort_IR_ret(f, r);
 }
 
 /* g 返回之后，除法的结果才经 MOV 写进 slot0 */
 static void _check_window_barrier(const Fn* fn)
 {
-    const int32_t slot0 = g_slot0->m_assigned_stack_offset;
+    const int32_t slot0 = s_slot0->m_assigned_stack_offset;
     const size_t div = _find(fn, "DIVI");
     const size_t call = _find(fn, "CALLNWO");
     int32_t result = 0;
@@ -895,7 +895,7 @@ static void _check_chain_blocked_mid(const Fn* fn)
     _expect_count_of(fn, "MOV", 0);
 }
 
-static const Call g_chain_blocked[] = { { 7, 2, 9 }, { 9, 4, 14 } };
+static const Call WOORT_CHAIN_BLOCKED[] = { { 7, 2, 9 }, { 9, 4, 14 } };
 
 /* ========== 14. multi_mov_fanout：ADDI t = a + b; MOV a = t; MOV b = t ========== */
 
@@ -920,7 +920,7 @@ static void _check_multi_mov_fanout(const Fn* fn)
     _expect_count_of(fn, "MOV", 2);
 }
 
-static const Call g_twice_sum[] = { { 7, 2, 18 }, { 9, 4, 26 } };
+static const Call WOORT_TWICE_SUM[] = { { 7, 2, 18 }, { 9, 4, 26 } };
 
 /* ========== 15. reused_vreg：可变 vreg t 在不重叠的两个区段复用 ========== */
 
@@ -952,7 +952,7 @@ static void _check_reused_vreg(const Fn* fn)
     _expect_count_of(fn, "MOV", 0);
 }
 
-static const Call g_reused_vreg[] = { { 7, 2, 8 }, { 9, 4, 8 } };
+static const Call WOORT_REUSED_VREG[] = { { 7, 2, 8 }, { 9, 4, 8 } };
 
 /* ========== 16. cross_diamond：跨基本块菱形单生产者 ========== */
 
@@ -997,7 +997,7 @@ static void _check_cdiv_no_mov(const Fn* fn)
     _expect_count_of(fn, "MOV", 0);
 }
 
-static const Call g_cross_diamond[] = { { 7, 2, 14 }, { 9, 4, 15 }, { 20, 6, 14 } };
+static const Call WOORT_CROSS_DIAMOND[] = { { 7, 2, 14 }, { 9, 4, 15 }, { 20, 6, 14 } };
 
 /* ========== 17. cross_multi_producer：跨基本块多生产者合流 ========== */
 
@@ -1044,7 +1044,7 @@ static void _check_cross_multi_producer(const Fn* fn)
     _expect_count_of(fn, "MOV", 0);
 }
 
-static const Call g_cross_multi_producer[] = { { 7, 2, 3 }, { 2, 7, 9 }, { 9, 4, 2 } };
+static const Call WOORT_CROSS_MULTI_PRODUCER[] = { { 7, 2, 3 }, { 2, 7, 9 }, { 9, 4, 2 } };
 
 /* ========== 18. cross_chain：跨基本块 MOV 链 ========== */
 
@@ -1077,7 +1077,7 @@ static void _body_cross_chain(woort_IRFunction* f, Module* m)
     (void)woort_IR_ret(f, a);
 }
 
-static const Call g_cross_chain[] = { { 7, 2, 3 }, { 9, 4, 2 }, { 20, 6, 6 } };
+static const Call WOORT_CROSS_CHAIN[] = { { 7, 2, 3 }, { 9, 4, 2 }, { 20, 6, 6 } };
 
 /* ========== 19. cross_diverge_dead_dst：分叉另一支不读目的地直接返回 ========== */
 
@@ -1137,7 +1137,7 @@ static void _check_cross_diverge_killed_dst(const Fn* fn)
     _expect_count_of(fn, "MOV", 1); /* 只剩另一支的 a = b */
 }
 
-static const Call g_cross_diverge_killed[] = { { 7, 2, 3 }, { 20, 6, 12 } };
+static const Call WOORT_CROSS_DIVERGE_KILLED[] = { { 7, 2, 3 }, { 20, 6, 12 } };
 
 /* ========== 21. cross_loop_merge：循环回边合流 MOV a = t，退出块不读 a ========== */
 
@@ -1173,7 +1173,7 @@ static void _check_cross_loop_merge(const Fn* fn)
     _expect_count_of(fn, "MOV", 1);
 }
 
-static const Call g_cross_loop_merge[] = { { 7, 2, 26 }, { 9, 3, 42 } };
+static const Call WOORT_CROSS_LOOP_MERGE[] = { { 7, 2, 26 }, { 9, 3, 42 } };
 
 /* ========== 22. conflict_user_cross：ADDI t=a+b; 分支改写并使用 a; 合流 MOV a=t ========== */
 
@@ -1208,7 +1208,7 @@ static void _check_conflict_user_cross(const Fn* fn)
     (void)_expect_moved_into_a(fn, "ADDI");
 }
 
-static const Call g_conflict_user_cross[] = { { 7, 2, 18 }, { 20, 6, 37 } };
+static const Call WOORT_CONFLICT_USER_CROSS[] = { { 7, 2, 18 }, { 20, 6, 37 } };
 
 /* ========== 23. cross_diverge_reads_dst：分叉另一支读目的地 ========== */
 
@@ -1231,7 +1231,7 @@ static void _body_cross_diverge_reads_dst(woort_IRFunction* f, Module* m)
     (void)woort_IR_ret(f, a);
 }
 
-static const Call g_cross_diverge_reads_dst[] = { { 7, 2, 3 }, { 20, 6, 20 } };
+static const Call WOORT_CROSS_DIVERGE_READS_DST[] = { { 7, 2, 3 }, { 20, 6, 20 } };
 
 /* ========== 24. cross_loop_reads_dst：循环内生产者读目的地、循环外 MOV ========== */
 
@@ -1254,7 +1254,7 @@ static void _body_cross_loop_reads_dst(woort_IRFunction* f, Module* m)
     (void)woort_IR_ret(f, a);
 }
 
-static const Call g_cross_loop_reads_dst[] = { { 16, 2, 8 }, { 27, 3, 9 } };
+static const Call WOORT_CROSS_LOOP_READS_DST[] = { { 16, 2, 8 }, { 27, 3, 9 } };
 
 /* ========== 25. cross_loop_reads_src：循环内生产者读并写源寄存器、循环外 MOV ========== */
 
@@ -1307,7 +1307,7 @@ static void _check_cross_loop_reads_src(const Fn* fn)
     (void)_fail("no \"MOV [SB +3] = [SB %d]\" after the loop", (int)target);
 }
 
-static const Call g_cross_loop_reads_src[] = { { 7, 2, 17 }, { 9, 3, 24 } };
+static const Call WOORT_CROSS_LOOP_READS_SRC[] = { { 7, 2, 17 }, { 9, 3, 24 } };
 
 /* ========== 26. cross_loop_exit_reads_dst：循环回边合流 MOV 但退出块读旧目的地 ========== */
 
@@ -1341,7 +1341,7 @@ static void _check_cross_loop_exit_reads_dst(const Fn* fn)
     _expect_count_of(fn, "MOV", 3);
 }
 
-static const Call g_cross_loop_exit_reads_dst[] = { { 7, 2, 12 }, { 9, 3, 19 } };
+static const Call WOORT_CROSS_LOOP_EXIT_READS_DST[] = { { 7, 2, 12 }, { 9, 3, 19 } };
 
 /* ========== 27. cross_diverge_window_barrier：分叉另一支调用函数读窗口槽 ========== */
 
@@ -1358,9 +1358,9 @@ static void _body_cross_diverge_window_barrier(woort_IRFunction* f, Module* m)
     woort_IRValue* const u2 = woort_IRFunction_new_vreg(f);
     woort_IRLabel* const l_b1 = woort_IRFunction_new_label(f);
 
-    g_slot0 = _woort_IRFunction_new_slot(f, 0);
+    s_slot0 = _woort_IRFunction_new_slot(f, 0);
 
-    (void)woort_IR_MOV(f, g_slot0, b);
+    (void)woort_IR_MOV(f, s_slot0, b);
     (void)woort_IR_DIVI(f, t, a, b);
     (void)woort_IR_LTI(f, c, b, v5);
     (void)woort_IR_jcc(f, c, l_b1);
@@ -1369,14 +1369,14 @@ static void _body_cross_diverge_window_barrier(woort_IRFunction* f, Module* m)
     (void)woort_IR_ret(f, u);
 
     (void)woort_IR_bind(f, l_b1);
-    (void)woort_IR_MOV(f, g_slot0, t);
+    (void)woort_IR_MOV(f, s_slot0, t);
     (void)woort_IR_CALLNWO(f, m->m_c_g, 0, u2);
     (void)woort_IR_ret(f, u2);
 }
 
 static void _check_cross_diverge_window_barrier(const Fn* fn)
 {
-    const int32_t slot0 = g_slot0->m_assigned_stack_offset;
+    const int32_t slot0 = s_slot0->m_assigned_stack_offset;
     const size_t div = _find(fn, "DIVI");
     int32_t result = 0;
 
@@ -1387,7 +1387,7 @@ static void _check_cross_diverge_window_barrier(const Fn* fn)
         (void)_fail("DIVI writes window slot [SB %d] directly despite diverging CALL reading it", (int)slot0);
 }
 
-static const Call g_cross_diverge_window[] = { { 7, 2, 103 }, { 20, 6, 106 } };
+static const Call WOORT_CROSS_DIVERGE_WINDOW[] = { { 7, 2, 103 }, { 20, 6, 106 } };
 
 /* ========== 28. cross_call_between：跨基本块路径上经过调用屏障 ========== */
 
@@ -1413,8 +1413,8 @@ static void _body_cross_call_between(woort_IRFunction* f, Module* m)
 
 /* ========== 29. cross_const_load_clobber：中间块头 m_const_loads 覆写目的地槽位 ========== */
 
-static const woort_IRValue* g_clobber_c5;
-static woort_IRValue* g_clobber_dst;
+static const woort_IRValue* WOORT_CLOBBER_C5;
+static woort_IRValue* s_clobber_dst;
 
 static void _body_cross_const_load_clobber(woort_IRFunction* f, Module* m)
 {
@@ -1435,8 +1435,8 @@ static void _body_cross_const_load_clobber(woort_IRFunction* f, Module* m)
     woort_IRLabel* const l_b2b = woort_IRFunction_new_label(f);
     woort_IRLabel* const l_b3 = woort_IRFunction_new_label(f);
 
-    g_clobber_c5 = v5;
-    g_clobber_dst = dst;
+    WOORT_CLOBBER_C5 = v5;
+    s_clobber_dst = dst;
 
     /* B0：DIVI 产出 t，跳过 L_early 落入 B1（仅读参数 a，不碰局部槽） */
     (void)woort_IR_DIVI(f, t, a, b);
@@ -1473,8 +1473,8 @@ static void _body_cross_const_load_clobber(woort_IRFunction* f, Module* m)
 
 static void _check_cross_const_load_clobber(const Fn* fn)
 {
-    const int32_t c5_slot = g_clobber_c5->m_assigned_stack_offset;
-    const int32_t dst_slot = g_clobber_dst->m_assigned_stack_offset;
+    const int32_t c5_slot = WOORT_CLOBBER_C5->m_assigned_stack_offset;
+    const int32_t dst_slot = s_clobber_dst->m_assigned_stack_offset;
 
     if (c5_slot == WOORT_IRVALUE_STACK_NOT_ASSIGN || c5_slot != dst_slot)
     {
@@ -1492,7 +1492,7 @@ static void _check_cross_const_load_clobber(const Fn* fn)
             (int)dst_slot);
 }
 
-static const Call g_cross_const_load_clobber[] = {
+static const Call WOORT_CROSS_CONST_LOAD_CLOBBER[] = {
     { 7, 1, 6 },
     { 7, 2, 12 },
     { 27, 9, 21 },
@@ -1514,64 +1514,64 @@ int main(int argc, char** argv)
 
     for (int jit = 0; jit < 2; ++jit)
     {
-        _run_case("fold", &_body_fold, &_check_fold, NO_CALLEE, 0, g_divide, 2, jit);
-        _run_case("chain", &_body_chain, &_check_fold, NO_CALLEE, 0, g_divide, 2, jit);
-        _run_case("mov_chain", &_body_mov_chain, &_check_mov_chain, NO_CALLEE, 0, g_second, 2, jit);
-        _run_case("call_result", &_body_call_result, &_check_call_result, INT_CALLEE, 0, g_five, 2, jit);
-        _run_case("reads_dst", &_body_reads_dst, &_check_reads_dst, NO_CALLEE, 0, g_b_mod_a, 2, jit);
-        _run_case("multi_use", &_body_multi_use, &_check_multi_use, NO_CALLEE, 0, g_twice_divide, 2, jit);
-        _run_case("dst_written", &_body_dst_written, &_check_dst_written, NO_CALLEE, 0, g_divide, 2, jit);
-        _run_case("call_between", &_body_call_between, &_check_call_between, VOID_CALLEE, 0, g_divide, 2, jit);
-        _run_case("cas", &_body_cas, &_check_cas, NO_CALLEE, 1, g_nine, 2, jit);
-        _run_case("other_block", &_body_other_block, &_check_other_block, NO_CALLEE, 0, g_unless_smaller, 3, jit);
-        _run_case("far_dst", &_body_far_dst, &_check_far_dst, NO_CALLEE, 0, g_divide, 2, jit);
-        _run_case("window_barrier", &_body_window_barrier, &_check_window_barrier, ARG_CALLEE, 0,
-            g_arg_and_quotient, 2, jit);
-        _run_case("chain_blocked_mid", &_body_chain_blocked_mid, &_check_chain_blocked_mid, NO_CALLEE, 0,
-            g_chain_blocked, 2, jit);
-        _run_case("multi_mov_fanout", &_body_multi_mov_fanout, &_check_multi_mov_fanout, NO_CALLEE, 0,
-            g_twice_sum, 2, jit);
-        _run_case("reused_vreg", &_body_reused_vreg, &_check_reused_vreg, NO_CALLEE, 0,
-            g_reused_vreg, 2, jit);
-        _run_case("cross_diamond", &_body_cross_diamond, &_check_cdiv_no_mov, NO_CALLEE, 0,
-            g_cross_diamond, 3, jit);
-        _run_case("cross_multi_producer", &_body_cross_multi_producer, &_check_cross_multi_producer, NO_CALLEE, 0,
-            g_cross_multi_producer, 3, jit);
-        _run_case("cross_chain", &_body_cross_chain, &_check_cdiv_no_mov, NO_CALLEE, 0,
-            g_cross_chain, 3, jit);
-        _run_case("cross_diverge_dead_dst", &_body_cross_diverge_dead_dst, &_check_cdiv_no_mov, NO_CALLEE, 0,
-            g_cross_chain, 3, jit);
+        _run_case("fold", &_body_fold, &_check_fold, WOORT_CALLEE_NONE, 0, WOORT_DIVIDE, 2, jit);
+        _run_case("chain", &_body_chain, &_check_fold, WOORT_CALLEE_NONE, 0, WOORT_DIVIDE, 2, jit);
+        _run_case("mov_chain", &_body_mov_chain, &_check_mov_chain, WOORT_CALLEE_NONE, 0, WOORT_SECOND, 2, jit);
+        _run_case("call_result", &_body_call_result, &_check_call_result, WOORT_CALLEE_INT, 0, WOORT_FIVE, 2, jit);
+        _run_case("reads_dst", &_body_reads_dst, &_check_reads_dst, WOORT_CALLEE_NONE, 0, WOORT_B_MOD_A, 2, jit);
+        _run_case("multi_use", &_body_multi_use, &_check_multi_use, WOORT_CALLEE_NONE, 0, WOORT_TWICE_DIVIDE, 2, jit);
+        _run_case("dst_written", &_body_dst_written, &_check_dst_written, WOORT_CALLEE_NONE, 0, WOORT_DIVIDE, 2, jit);
+        _run_case("call_between", &_body_call_between, &_check_call_between, WOORT_CALLEE_VOID, 0, WOORT_DIVIDE, 2, jit);
+        _run_case("cas", &_body_cas, &_check_cas, WOORT_CALLEE_NONE, 1, WOORT_NINE, 2, jit);
+        _run_case("other_block", &_body_other_block, &_check_other_block, WOORT_CALLEE_NONE, 0, WOORT_UNLESS_SMALLER, 3, jit);
+        _run_case("far_dst", &_body_far_dst, &_check_far_dst, WOORT_CALLEE_NONE, 0, WOORT_DIVIDE, 2, jit);
+        _run_case("window_barrier", &_body_window_barrier, &_check_window_barrier, WOORT_CALLEE_ARG, 0,
+            WOORT_ARG_AND_QUOTIENT, 2, jit);
+        _run_case("chain_blocked_mid", &_body_chain_blocked_mid, &_check_chain_blocked_mid, WOORT_CALLEE_NONE, 0,
+            WOORT_CHAIN_BLOCKED, 2, jit);
+        _run_case("multi_mov_fanout", &_body_multi_mov_fanout, &_check_multi_mov_fanout, WOORT_CALLEE_NONE, 0,
+            WOORT_TWICE_SUM, 2, jit);
+        _run_case("reused_vreg", &_body_reused_vreg, &_check_reused_vreg, WOORT_CALLEE_NONE, 0,
+            WOORT_REUSED_VREG, 2, jit);
+        _run_case("cross_diamond", &_body_cross_diamond, &_check_cdiv_no_mov, WOORT_CALLEE_NONE, 0,
+            WOORT_CROSS_DIAMOND, 3, jit);
+        _run_case("cross_multi_producer", &_body_cross_multi_producer, &_check_cross_multi_producer, WOORT_CALLEE_NONE, 0,
+            WOORT_CROSS_MULTI_PRODUCER, 3, jit);
+        _run_case("cross_chain", &_body_cross_chain, &_check_cdiv_no_mov, WOORT_CALLEE_NONE, 0,
+            WOORT_CROSS_CHAIN, 3, jit);
+        _run_case("cross_diverge_dead_dst", &_body_cross_diverge_dead_dst, &_check_cdiv_no_mov, WOORT_CALLEE_NONE, 0,
+            WOORT_CROSS_CHAIN, 3, jit);
         _run_case("cross_diverge_killed_dst", &_body_cross_diverge_killed_dst, &_check_cross_diverge_killed_dst,
-            NO_CALLEE, 0, g_cross_diverge_killed, 2, jit);
-        _run_case("cross_loop_merge", &_body_cross_loop_merge, &_check_cross_loop_merge, NO_CALLEE, 0,
-            g_cross_loop_merge, 2, jit);
-        _run_case("conflict_user_cross", &_body_conflict_user_cross, &_check_conflict_user_cross, NO_CALLEE, 0,
-            g_conflict_user_cross, 2, jit);
-        _run_case("cross_diverge_reads_dst", &_body_cross_diverge_reads_dst, &_check_other_block, NO_CALLEE, 0,
-            g_cross_diverge_reads_dst, 2, jit);
-        _run_case("cross_loop_reads_dst", &_body_cross_loop_reads_dst, &_check_other_block, NO_CALLEE, 0,
-            g_cross_loop_reads_dst, 2, jit);
-        _run_case("cross_loop_reads_src", &_body_cross_loop_reads_src, &_check_cross_loop_reads_src, NO_CALLEE, 0,
-            g_cross_loop_reads_src, 2, jit);
+            WOORT_CALLEE_NONE, 0, WOORT_CROSS_DIVERGE_KILLED, 2, jit);
+        _run_case("cross_loop_merge", &_body_cross_loop_merge, &_check_cross_loop_merge, WOORT_CALLEE_NONE, 0,
+            WOORT_CROSS_LOOP_MERGE, 2, jit);
+        _run_case("conflict_user_cross", &_body_conflict_user_cross, &_check_conflict_user_cross, WOORT_CALLEE_NONE, 0,
+            WOORT_CONFLICT_USER_CROSS, 2, jit);
+        _run_case("cross_diverge_reads_dst", &_body_cross_diverge_reads_dst, &_check_other_block, WOORT_CALLEE_NONE, 0,
+            WOORT_CROSS_DIVERGE_READS_DST, 2, jit);
+        _run_case("cross_loop_reads_dst", &_body_cross_loop_reads_dst, &_check_other_block, WOORT_CALLEE_NONE, 0,
+            WOORT_CROSS_LOOP_READS_DST, 2, jit);
+        _run_case("cross_loop_reads_src", &_body_cross_loop_reads_src, &_check_cross_loop_reads_src, WOORT_CALLEE_NONE, 0,
+            WOORT_CROSS_LOOP_READS_SRC, 2, jit);
         _run_case("cross_loop_exit_reads_dst", &_body_cross_loop_exit_reads_dst, &_check_cross_loop_exit_reads_dst,
-            NO_CALLEE, 0, g_cross_loop_exit_reads_dst, 2, jit);
+            WOORT_CALLEE_NONE, 0, WOORT_CROSS_LOOP_EXIT_READS_DST, 2, jit);
         _run_case("cross_diverge_window_barrier", &_body_cross_diverge_window_barrier,
-            &_check_cross_diverge_window_barrier, ARG_CALLEE, 0, g_cross_diverge_window, 2, jit);
-        _run_case("cross_call_between", &_body_cross_call_between, &_check_other_block, VOID_CALLEE, 0,
-            g_cross_chain, 3, jit);
+            &_check_cross_diverge_window_barrier, WOORT_CALLEE_ARG, 0, WOORT_CROSS_DIVERGE_WINDOW, 2, jit);
+        _run_case("cross_call_between", &_body_cross_call_between, &_check_other_block, WOORT_CALLEE_VOID, 0,
+            WOORT_CROSS_CHAIN, 3, jit);
         _run_case("cross_const_load_clobber", &_body_cross_const_load_clobber, &_check_cross_const_load_clobber,
-            NO_CALLEE, 0, g_cross_const_load_clobber, 5, jit);
+            WOORT_CALLEE_NONE, 0, WOORT_CROSS_CONST_LOAD_CLOBBER, 5, jit);
     }
 
-    (void)printf("\n  %d failure(s).\n\n", g_failures);
+    (void)printf("\n  %d failure(s).\n\n", s_failures);
 
     woort_shutdown(NULL, NULL);
 
-    if (g_failures == 0)
+    if (s_failures == 0)
     {
         (void)printf("test_ir_mov_fold: ALL PASS\n");
         return 0;
     }
-    (void)printf("test_ir_mov_fold: %d FAILURES\n", g_failures);
+    (void)printf("test_ir_mov_fold: %d FAILURES\n", s_failures);
     return 1;
 }

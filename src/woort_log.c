@@ -1,4 +1,4 @@
-﻿#include "woort_log.h"
+#include "woort_log.h"
 
 #include <stdarg.h>
 #include <stdio.h>

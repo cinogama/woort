@@ -20,7 +20,7 @@
  * 各条边上以它为实参的用途随参数一起去掉。
  */
 static void _remove_promoted_param(
-    const _woort_IRv2LowerFunc* L,
+    const woort_IRv2LowerFunc_t* L,
     woort_IRv2Block* b,
     uint32_t k,
     /* OPTIONAL: 参数没有人读时 */ const woort_IRv2Value* replacement)
@@ -36,13 +36,13 @@ static void _remove_promoted_param(
      */
     for (uint32_t i = 0; i < L->m_block_count; ++i)
     {
-        const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
+        const woort_IRv2BlockInfo_t* const info = &L->m_infos[i];
         if (!info->m_reachable)
             continue;
 
         for (size_t e = 0; e < _woort_vector_size(&info->m_edges); ++e)
         {
-            _woort_IRv2Edge* const edge = (_woort_IRv2Edge*)_woort_vector_at(&info->m_edges, e);
+            woort_IRv2Edge_t* const edge = (woort_IRv2Edge_t*)_woort_vector_at(&info->m_edges, e);
             for (size_t j = 0; j < _woort_vector_size(&edge->m_promoted); ++j)
             {
                 const woort_IRv2Value** const slot =
@@ -62,12 +62,12 @@ static void _remove_promoted_param(
     }
 
     /* 进本块的边：实参一行去掉 */
-    const _woort_IRv2BlockInfo* const info = _woort_IRv2_info(L, b);
+    const woort_IRv2BlockInfo_t* const info = _woort_IRv2_info(L, b);
     for (size_t p = 0; p < info->m_pred_count; ++p)
     {
-        const _woort_IRv2PredRef* const ref =
-            (const _woort_IRv2PredRef*)_woort_vector_at(&info->m_preds, p);
-        _woort_IRv2Edge* const edge = (_woort_IRv2Edge*)_woort_vector_at(
+        const woort_IRv2PredRef_t* const ref =
+            (const woort_IRv2PredRef_t*)_woort_vector_at(&info->m_preds, p);
+        woort_IRv2Edge_t* const edge = (woort_IRv2Edge_t*)_woort_vector_at(
             &_woort_IRv2_info(L, _woort_IRv2_block_at(L->m_f, ref->m_block))->m_edges, ref->m_edge);
         const size_t j = k - declared;
         const woort_IRv2Value* const arg =
@@ -131,9 +131,9 @@ static void _remove_promoted_param(
  * 生成的参数就是这种。参数可能链在一起（外层循环头的参数以内层循环头的参数为实参），
  * 所以前一层去掉之后，后一层才变得平凡。
  */
-WOORT_NODISCARD bool _woort_IRv2_prune_params(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_prune_params(woort_IRv2LowerFunc_t* L)
 {
-    woort_HashMap replace;
+    woort_HashMap_t replace;
     _woort_IRv2_replace_init(&replace);
 
     bool ok = true;
@@ -145,7 +145,7 @@ WOORT_NODISCARD bool _woort_IRv2_prune_params(_woort_IRv2LowerFunc* L)
 
         for (uint32_t i = 0; ok && i < L->m_block_count && !again; ++i)
         {
-            const _woort_IRv2BlockInfo* const info = &L->m_infos[i];
+            const woort_IRv2BlockInfo_t* const info = &L->m_infos[i];
             if (!info->m_reachable || info->m_pred_count == 0)
                 continue;
 
@@ -164,9 +164,9 @@ WOORT_NODISCARD bool _woort_IRv2_prune_params(_woort_IRv2LowerFunc* L)
 
                 for (size_t p = 0; p < info->m_pred_count; ++p)
                 {
-                    const _woort_IRv2PredRef* const ref =
-                        (const _woort_IRv2PredRef*)_woort_vector_at(&info->m_preds, p);
-                    const _woort_IRv2Edge* const edge = (const _woort_IRv2Edge*)_woort_vector_at(
+                    const woort_IRv2PredRef_t* const ref =
+                        (const woort_IRv2PredRef_t*)_woort_vector_at(&info->m_preds, p);
+                    const woort_IRv2Edge_t* const edge = (const woort_IRv2Edge_t*)_woort_vector_at(
                         &_woort_IRv2_info(L, _woort_IRv2_block_at(L->m_f, ref->m_block))->m_edges, ref->m_edge);
                     const woort_IRv2Value* const arg =
                         *(const woort_IRv2Value* const*)_woort_vector_at(&edge->m_promoted, k - declared);

@@ -7,7 +7,7 @@
  *   3. 常量变量传播与常量折叠；
  *   4. 常量条件分支剪枝。
  * 开关是 --woort-optimize-simplify。结构编辑与记账在 IR 基础层（woort_irv2_edit.c），
- * 可达块、逆后序与支配树来自调用方的 _woort_IRv2Cfg：每一步改了结构就让它重新指向这个函数。
+ * 可达块、逆后序与支配树来自调用方的 woort_IRv2Cfg_t：每一步改了结构就让它重新指向这个函数。
  *
  * 值的使用次数：本函数的值由 _woort_IRv2_recompute 按可达块重算；常量在函数之间共用一份计数，
  * 指令被删除、实参被移走时在 _woort_IRv2_touch_operand 里退掉。化简把操作数改成指向常量的别名时
@@ -32,14 +32,14 @@
  * ======================================================================== */
 
 /* 块里 position 之前（不含）对变量 v 的最后一次写 */
-WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Op* _last_store(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Op_t* _last_store(
     const woort_IRv2Block* b, const woort_IRv2Variable* v, uint32_t position)
 {
     const uint32_t end = position < _woort_vector_size(&b->m_ops) ? position : (uint32_t)_woort_vector_size(&b->m_ops);
 
     for (uint32_t i = end; i-- > 0;)
     {
-        const woort_IRv2Op* const op = _woort_IRv2_op_at(b, i);
+        const woort_IRv2Op_t* const op = _woort_IRv2_op_at(b, i);
         if (op->m_kind == WOORT_IRV2_OP_STORE_VAR && op->m_aux == v)
             return op;
     }
@@ -52,7 +52,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Op* _last_store(
  *   - 同一块里读取之前有写，写进去的是常量；
  *   - 否则，这个变量在整个函数里所有的写写进去的都是同一个常量（那就一定是它）。
  */
-WOORT_NODISCARD static bool _propagate_constants(woort_IRv2Function* f, const bool* reach, woort_HashMap* replace, bool* changed)
+WOORT_NODISCARD static bool _propagate_constants(woort_IRv2Function* f, const bool* reach, woort_HashMap_t* replace, bool* changed)
 {
     const uint32_t variables = f->m_variable_count;
     const woort_IRv2Value** const constant = (const woort_IRv2Value**)calloc(variables + 1, sizeof(const woort_IRv2Value*));
@@ -77,7 +77,7 @@ WOORT_NODISCARD static bool _propagate_constants(woort_IRv2Function* f, const bo
         const woort_IRv2Block* const b = _woort_IRv2_block_at(f, i);
         for (size_t k = 0; k < _woort_vector_size(&b->m_ops); ++k)
         {
-            const woort_IRv2Op* const op = _woort_IRv2_op_at(b, k);
+            const woort_IRv2Op_t* const op = _woort_IRv2_op_at(b, k);
             if (op->m_kind != WOORT_IRV2_OP_STORE_VAR)
                 continue;
 
@@ -93,7 +93,7 @@ WOORT_NODISCARD static bool _propagate_constants(woort_IRv2Function* f, const bo
         }
     }
 
-    for (woort_IRv2Value* w = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList*)&f->m_values);
+    for (woort_IRv2Value* w = (woort_IRv2Value*)_woort_linklist_iter((woort_LinkList_t*)&f->m_values);
          ok && w != NULL; w = (woort_IRv2Value*)_woort_linklist_next(w))
     {
         if (w->m_kind != WOORT_IRv2_VALUE_VAR_REF || w->m_def_block == NULL ||
@@ -103,7 +103,7 @@ WOORT_NODISCARD static bool _propagate_constants(woort_IRv2Function* f, const bo
         }
 
         const woort_IRv2Variable* const variable = (const woort_IRv2Variable*)w->m_extra;
-        const woort_IRv2Op* const store = _last_store(w->m_def_block, variable, w->m_def_op);
+        const woort_IRv2Op_t* const store = _last_store(w->m_def_block, variable, w->m_def_op);
 
         const woort_IRv2Value* known = NULL;
         if (store != NULL)
@@ -146,7 +146,7 @@ WOORT_NODISCARD static bool _propagate_constants(woort_IRv2Function* f, const bo
 }
 
 /* 值的常量：是常量时返回常量表里的条目；NULL 或者不是常量时返回 NULL */
-WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Constant* _constant_of(
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Constant_t* _constant_of(
     const woort_IRv2Compiler* c, /* OPTIONAL */ const woort_IRv2Value* v)
 {
     if (v == NULL || v->m_kind != WOORT_IRv2_VALUE_CONST)
@@ -159,18 +159,18 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Constant* _constant_of(
  * 整数常量：INT，以及经 cast(x, INT) 以整数身份出现的 BOOL——BOOL 的 0 / 1 就是整数的 0 / 1。
  * NIL 是独立的类型，不是整数，它的常量不在这里。
  */
-WOORT_NODISCARD static bool _is_int_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
+WOORT_NODISCARD static bool _is_int_constant(/* OPTIONAL */ const woort_IRv2Constant_t* e)
 {
     return e != NULL && (e->m_kind == WOORT_IRV2_CONST_INT ||
         e->m_kind == WOORT_IRV2_CONST_BOOL);
 }
 
-WOORT_NODISCARD static bool _is_bool_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
+WOORT_NODISCARD static bool _is_bool_constant(/* OPTIONAL */ const woort_IRv2Constant_t* e)
 {
     return e != NULL && e->m_kind == WOORT_IRV2_CONST_BOOL;
 }
 
-WOORT_NODISCARD static bool _is_real_constant(/* OPTIONAL */ const woort_IRv2Constant* e)
+WOORT_NODISCARD static bool _is_real_constant(/* OPTIONAL */ const woort_IRv2Constant_t* e)
 {
     return e != NULL && e->m_kind == WOORT_IRV2_CONST_REAL;
 }
@@ -209,9 +209,9 @@ WOORT_NODISCARD static bool _compare_real(woort_Real a, woort_IRv2Predicate pred
  * 每种实数运算单独算一次，不与别的运算合并成融合乘加。
  */
 WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _fold_op(
-    woort_IRv2Compiler* c, const woort_IRv2Op* op, const woort_HashMap* replace)
+    woort_IRv2Compiler* c, const woort_IRv2Op_t* op, const woort_HashMap_t* replace)
 {
-    const woort_IRv2OpKind kind = op->m_kind;
+    const woort_IRv2OpKind_t kind = op->m_kind;
 
     const woort_IRv2Value* const op_a = _woort_IRv2_replace_resolve(replace, op->m_a);
     const woort_IRv2Value* const op_b = _woort_IRv2_replace_resolve(replace, op->m_b);
@@ -219,8 +219,8 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _fold_op(
     if (kind == WOORT_IRV2_OP_COPY)
         return op_a;
 
-    const woort_IRv2Constant* const a = _constant_of(c, op_a);
-    const woort_IRv2Constant* const b = op_b != NULL ? _constant_of(c, op_b) : NULL;
+    const woort_IRv2Constant_t* const a = _constant_of(c, op_a);
+    const woort_IRv2Constant_t* const b = op_b != NULL ? _constant_of(c, op_b) : NULL;
 
     switch (kind)
     {
@@ -398,7 +398,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _fold_op(
  * 常量折叠与复制传播：操作数都是常量的运算、比较、逻辑与转换在编译时算出，
  * COPY 与同类型 CAST 直接折叠为源值，指令本身删掉，随后重写函数内的操作数指针。
  */
-WOORT_NODISCARD static bool _fold_constants(woort_IRv2Function* f, const bool* reach, woort_Vector* operands, woort_HashMap* replace, bool* changed)
+WOORT_NODISCARD static bool _fold_constants(woort_IRv2Function* f, const bool* reach, woort_Vector_t* operands, woort_HashMap_t* replace, bool* changed)
 {
     woort_IRv2Compiler* const c = f->m_compiler;
     const uint32_t blocks = (uint32_t)_woort_vector_size(&f->m_blocks);
@@ -417,7 +417,7 @@ WOORT_NODISCARD static bool _fold_constants(woort_IRv2Function* f, const bool* r
 
         for (uint32_t k = 0; ok && k < ops; ++k)
         {
-            woort_IRv2Op* const op = _woort_IRv2_op_at_mutable(b, k);
+            woort_IRv2Op_t* const op = _woort_IRv2_op_at_mutable(b, k);
             if (op->m_result == NULL)
                 continue;
 
@@ -458,7 +458,7 @@ WOORT_NODISCARD static bool _fold_constants(woort_IRv2Function* f, const bool* r
  * 常量条件分支：COND_BR 的条件是常量时换成那条一定走的 BR，另一条边上的实参放掉。
  * 走不到的块由随后的 _woort_IRv2_remove_unreachable 清理。
  */
-WOORT_NODISCARD static bool _prune_branches(const woort_IRv2Function* f, const bool* reach, woort_Vector* operands, bool* changed)
+WOORT_NODISCARD static bool _prune_branches(const woort_IRv2Function* f, const bool* reach, woort_Vector_t* operands, bool* changed)
 {
     const uint32_t blocks = (uint32_t)_woort_vector_size(&f->m_blocks);
     bool ok = true;
@@ -472,7 +472,7 @@ WOORT_NODISCARD static bool _prune_branches(const woort_IRv2Function* f, const b
         if (b->m_terminator != WOORT_IRv2_TERM_COND_BR)
             continue;
 
-        const woort_IRv2Constant* const condition = _constant_of(f->m_compiler, b->m_term.m_a);
+        const woort_IRv2Constant_t* const condition = _constant_of(f->m_compiler, b->m_term.m_a);
         if (!_is_bool_constant(condition))
             continue;
 
@@ -546,7 +546,7 @@ WOORT_NODISCARD static bool _edge_to(
  * 值 v 在块 block 的入口是否一定有定义：常量、函数参数、捕获值、不会被读到的值处处有；
  * 其余的要看定义点是否支配 block（支配树来自 cfg）。
  */
-WOORT_NODISCARD static bool _defined_at_entry(const _woort_IRv2Cfg* cfg, const woort_IRv2Value* v, uint32_t block)
+WOORT_NODISCARD static bool _defined_at_entry(const woort_IRv2Cfg_t* cfg, const woort_IRv2Value* v, uint32_t block)
 {
     if (v->m_kind == WOORT_IRv2_VALUE_CONST || v->m_kind == WOORT_IRv2_VALUE_PARAM ||
         v->m_kind == WOORT_IRv2_VALUE_CAPTURE || v->m_kind == WOORT_IRv2_VALUE_NEVER_READ)
@@ -570,8 +570,8 @@ WOORT_NODISCARD static bool _defined_at_entry(const _woort_IRv2Cfg* cfg, const w
  */
 WOORT_NODISCARD static bool _prune_params(
     woort_IRv2Function* f,
-    _woort_IRv2Cfg* cfg,
-    woort_HashMap* replace,
+    woort_IRv2Cfg_t* cfg,
+    woort_HashMap_t* replace,
     bool* changed)
 {
     const bool* const reach = cfg->m_reach;
@@ -702,7 +702,7 @@ WOORT_NODISCARD static bool _prune_params(
  * 合并直线块：a 以无条件跳转到 b 结尾，b 只有 a 这一个前驱、没有参数、不是 once 的目标时，
  * b 并入 a。反复扫到没有可合并的。调用之前不可达的块已经删掉，这里所有的块都可达。
  */
-WOORT_NODISCARD static bool _merge_blocks(woort_IRv2Function* f, woort_Vector* operands, bool* changed)
+WOORT_NODISCARD static bool _merge_blocks(woort_IRv2Function* f, woort_Vector_t* operands, bool* changed)
 {
     bool ok = true;
     bool again = true;
@@ -722,7 +722,7 @@ WOORT_NODISCARD static bool _merge_blocks(woort_IRv2Function* f, woort_Vector* o
             const woort_IRv2Block* const b = _woort_IRv2_block_at(f, i);
             for (size_t k = 0; k < _woort_vector_size(&b->m_ops); ++k)
             {
-                const woort_IRv2Op* const op = _woort_IRv2_op_at(b, k);
+                const woort_IRv2Op_t* const op = _woort_IRv2_op_at(b, k);
                 if (op->m_kind == WOORT_IRV2_OP_ONCE)
                     once_target[op->m_target->m_index] = 1;
             }
@@ -769,7 +769,7 @@ WOORT_NODISCARD static bool _merge_blocks(woort_IRv2Function* f, woort_Vector* o
 /* 指向这个函数：重编下标，已有的分析全部作废，把可达块补上 */
 WOORT_NODISCARD static bool _reach(
     woort_IRv2Function* f,
-    _woort_IRv2Cfg* cfg)
+    woort_IRv2Cfg_t* cfg)
 {
     _woort_IRv2_reindex_blocks(f);
     return _woort_IRv2_cfg_reset(cfg, f) && _woort_IRv2_cfg_ensure(cfg, _WOORT_IRV2_ANALYSIS_REACH);
@@ -780,15 +780,15 @@ WOORT_NODISCARD static bool _reach(
  */
 WOORT_NODISCARD bool _woort_IRv2_simplify(
     woort_IRv2Function* f,
-    _woort_IRv2Cfg* cfg,
+    woort_IRv2Cfg_t* cfg,
     bool* out_changed)
 {
     *out_changed = false;
 
-    woort_Vector operands;
+    woort_Vector_t operands;
     _woort_vector_init(&operands, sizeof(const woort_IRv2Value*));
 
-    woort_HashMap replace;
+    woort_HashMap_t replace;
     _woort_IRv2_replace_init(&replace);
 
     bool ok = true;

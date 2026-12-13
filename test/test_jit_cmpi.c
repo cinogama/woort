@@ -10,7 +10,7 @@ typedef bool (*cmpi_builder)(
     const woort_IRValue* a,
     const woort_IRValue* b);
 
-static int run_cmpi(cmpi_builder build, woort_Int a, woort_Int b, woort_Int expect)
+WOORT_NODISCARD static int _run_cmpi(cmpi_builder build, woort_Int a, woort_Int b, woort_Int expect)
 {
     int failures = 0;
 
@@ -52,11 +52,19 @@ static int run_cmpi(cmpi_builder build, woort_Int a, woort_Int b, woort_Int expe
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL cmpi(%lld,%lld): status=%d\n", (long long)a, (long long)b, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL cmpi(%lld,%lld): status=%d\n", (long long)a, (long long)b, (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != expect) { printf("FAIL cmpi(%lld,%lld): expected %lld got %lld\n", (long long)a, (long long)b, (long long)expect, (long long)got); ++failures; }
+        if (got != expect)
+        {
+            printf("FAIL cmpi(%lld,%lld): expected %lld got %lld\n", (long long)a, (long long)b, (long long)expect, (long long)got);
+            ++failures;
+        }
     }
 
     woort_pop(2);
@@ -78,41 +86,41 @@ int main(int argc, char** argv)
 
     int failures = 0;
 
-    failures += run_cmpi(woort_IR_LTI, 1, 2, 1);
-    failures += run_cmpi(woort_IR_LTI, 2, 1, 0);
-    failures += run_cmpi(woort_IR_LTI, 5, 5, 0);
-    failures += run_cmpi(woort_IR_LTI, -5, -3, 1);
-    failures += run_cmpi(woort_IR_LTI, -(1LL << 40), (1LL << 40), 1);
+    failures += _run_cmpi(woort_IR_LTI, 1, 2, 1);
+    failures += _run_cmpi(woort_IR_LTI, 2, 1, 0);
+    failures += _run_cmpi(woort_IR_LTI, 5, 5, 0);
+    failures += _run_cmpi(woort_IR_LTI, -5, -3, 1);
+    failures += _run_cmpi(woort_IR_LTI, -(1LL << 40), (1LL << 40), 1);
 
-    failures += run_cmpi(woort_IR_GTI, 2, 1, 1);
-    failures += run_cmpi(woort_IR_GTI, 1, 2, 0);
-    failures += run_cmpi(woort_IR_GTI, 5, 5, 0);
-    failures += run_cmpi(woort_IR_GTI, -3, -5, 1);
-    failures += run_cmpi(woort_IR_GTI, (1LL << 40), -(1LL << 40), 1);
+    failures += _run_cmpi(woort_IR_GTI, 2, 1, 1);
+    failures += _run_cmpi(woort_IR_GTI, 1, 2, 0);
+    failures += _run_cmpi(woort_IR_GTI, 5, 5, 0);
+    failures += _run_cmpi(woort_IR_GTI, -3, -5, 1);
+    failures += _run_cmpi(woort_IR_GTI, (1LL << 40), -(1LL << 40), 1);
 
-    failures += run_cmpi(woort_IR_LEI, 1, 2, 1);
-    failures += run_cmpi(woort_IR_LEI, 2, 1, 0);
-    failures += run_cmpi(woort_IR_LEI, 5, 5, 1);
-    failures += run_cmpi(woort_IR_LEI, -7, -7, 1);
-    failures += run_cmpi(woort_IR_LEI, -(1LL << 50), 0, 1);
+    failures += _run_cmpi(woort_IR_LEI, 1, 2, 1);
+    failures += _run_cmpi(woort_IR_LEI, 2, 1, 0);
+    failures += _run_cmpi(woort_IR_LEI, 5, 5, 1);
+    failures += _run_cmpi(woort_IR_LEI, -7, -7, 1);
+    failures += _run_cmpi(woort_IR_LEI, -(1LL << 50), 0, 1);
 
-    failures += run_cmpi(woort_IR_GEI, 2, 1, 1);
-    failures += run_cmpi(woort_IR_GEI, 1, 2, 0);
-    failures += run_cmpi(woort_IR_GEI, 5, 5, 1);
-    failures += run_cmpi(woort_IR_GEI, -7, -7, 1);
-    failures += run_cmpi(woort_IR_GEI, 0, -(1LL << 50), 1);
+    failures += _run_cmpi(woort_IR_GEI, 2, 1, 1);
+    failures += _run_cmpi(woort_IR_GEI, 1, 2, 0);
+    failures += _run_cmpi(woort_IR_GEI, 5, 5, 1);
+    failures += _run_cmpi(woort_IR_GEI, -7, -7, 1);
+    failures += _run_cmpi(woort_IR_GEI, 0, -(1LL << 50), 1);
 
-    failures += run_cmpi(woort_IR_EQI, 5, 5, 1);
-    failures += run_cmpi(woort_IR_EQI, 5, 6, 0);
-    failures += run_cmpi(woort_IR_EQI, -5, -5, 1);
-    failures += run_cmpi(woort_IR_EQI, -(1LL << 60), -(1LL << 60), 1);
-    failures += run_cmpi(woort_IR_EQI, 0, 1, 0);
+    failures += _run_cmpi(woort_IR_EQI, 5, 5, 1);
+    failures += _run_cmpi(woort_IR_EQI, 5, 6, 0);
+    failures += _run_cmpi(woort_IR_EQI, -5, -5, 1);
+    failures += _run_cmpi(woort_IR_EQI, -(1LL << 60), -(1LL << 60), 1);
+    failures += _run_cmpi(woort_IR_EQI, 0, 1, 0);
 
-    failures += run_cmpi(woort_IR_NEI, 5, 6, 1);
-    failures += run_cmpi(woort_IR_NEI, 5, 5, 0);
-    failures += run_cmpi(woort_IR_NEI, -5, 5, 1);
-    failures += run_cmpi(woort_IR_NEI, (1LL << 60), -(1LL << 60), 1);
-    failures += run_cmpi(woort_IR_NEI, 0, 0, 0);
+    failures += _run_cmpi(woort_IR_NEI, 5, 6, 1);
+    failures += _run_cmpi(woort_IR_NEI, 5, 5, 0);
+    failures += _run_cmpi(woort_IR_NEI, -5, 5, 1);
+    failures += _run_cmpi(woort_IR_NEI, (1LL << 60), -(1LL << 60), 1);
+    failures += _run_cmpi(woort_IR_NEI, 0, 0, 0);
 
     woort_shutdown(NULL, NULL);
 

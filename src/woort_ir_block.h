@@ -5,7 +5,7 @@
  *
  * 新 IR 接口：
  *   - woort_IRLabel: 跳转目标
- *   - woort_IRBlock: 内部概念，finish() 时从 Label/跳转自动切分
+ *   - woort_IRBlock_t: 内部概念，finish() 时从 Label/跳转自动切分
  *   - woort_IR_*: 指令发射函数（在 IRFunction 上操作）
  *
  * 用户通过 woort_IR_* 函数向 IRFunction 追加指令。
@@ -46,11 +46,11 @@ struct woort_IRLabel
  * 常量加载放置信息（放置在 block 的 m_const_loads 中）
  * 由常量加载放置阶段写入，字节码发射阶段读取。
  */
-typedef struct _woort_ConstLoadInfo
+typedef struct woort_ConstLoadInfo_t
 {
     woort_IRConstantIndex m_const_index;
     int32_t m_stack_offset; /* 目标栈槽偏移 */
-} _woort_ConstLoadInfo;
+} woort_ConstLoadInfo_t;
 
 /*
  * 基本块（内部数据结构）
@@ -58,21 +58,21 @@ typedef struct _woort_ConstLoadInfo
  * 在 finish() 时由框架根据 Label 和跳转指令自动切分。
  * 用户不直接创建或操作 Block。
  */
-typedef struct woort_IRBlock
+typedef struct woort_IRBlock_t
 {
     /* 在指令列表中的范围 [m_begin, m_end) */
     uint32_t m_begin;
     uint32_t m_end;
 
     /* CFG 边 */
-    woort_Vector /* uint32_t (block index) */ m_successors;
-    woort_Vector /* uint32_t (block index) */ m_predecessors;
+    woort_Vector_t /* uint32_t (block index) */ m_successors;
+    woort_Vector_t /* uint32_t (block index) */ m_predecessors;
 
     /* 活跃性分析 */
-    woort_Bitset m_use;
-    woort_Bitset m_def;
-    woort_Bitset m_live_in;
-    woort_Bitset m_live_out;
+    woort_Bitset_t m_use;
+    woort_Bitset_t m_def;
+    woort_Bitset_t m_live_in;
+    woort_Bitset_t m_live_out;
 
     /* Dominator 分析 */
     int32_t m_idom;     /* immediate dominator block index, -1 if none */
@@ -83,15 +83,15 @@ typedef struct woort_IRBlock
     int32_t m_loop_header;  /* loop header block index, -1 if not in loop */
 
     /* 常量加载放置 */
-    woort_Vector /* _woort_ConstLoadInfo */ m_const_loads;
+    woort_Vector_t /* woort_ConstLoadInfo_t */ m_const_loads;
 
     /* 字节码发射结果 */
-    woort_Vector /* woort_Bytecode */ m_bytecodes;
+    woort_Vector_t /* woort_Bytecode */ m_bytecodes;
 
-} woort_IRBlock;
+} woort_IRBlock_t;
 
-void _woort_IRBlock_init(woort_IRBlock* block);
-void _woort_IRBlock_deinit(woort_IRBlock* block);
+void _woort_IRBlock_init(woort_IRBlock_t* block);
+void _woort_IRBlock_deinit(woort_IRBlock_t* block);
 
 /*
  * 把常量池里的常量直接加载进 dst（一条 LOAD，不经过常量自己的寄存器）。

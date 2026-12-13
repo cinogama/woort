@@ -19,9 +19,9 @@
  * LDIDSTBOX{I,R,B}。读取会移到 cast 的位置，不能跨过写入、调用或其它屏障。
  * 返回那条 get；没有这样的 get 时返回 NULL。
  */
-WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Op* _fused_field_box(
-    const _woort_IRv2LowerFunc* L,
-    const woort_IRv2Op* cast)
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Op_t* _fused_field_box(
+    const woort_IRv2LowerFunc_t* L,
+    const woort_IRv2Op_t* cast)
 {
     if (cast->m_type != WOORT_IRv2_TYPE_DYN)
         return NULL;
@@ -35,8 +35,8 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Op* _fused_field_box(
         return NULL;
     }
 
-    const woort_IRv2Op* const get =
-        (const woort_IRv2Op*)L->m_block->m_ops.m_data + field->m_def_op;
+    const woort_IRv2Op_t* const get =
+        (const woort_IRv2Op_t*)L->m_block->m_ops.m_data + field->m_def_op;
 
     if (get->m_kind != WOORT_IRV2_OP_GET ||
         get->m_a->m_type != WOORT_IRv2_TYPE_STRUCT ||
@@ -59,17 +59,17 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Op* _fused_field_box(
 /*
  * 给融进 cast 的字段读取写注记：不再单独发射，由后面那条 cast 一起发。
  */
-WOORT_NODISCARD bool _woort_IRv2_load_box_fusion(_woort_IRv2LowerFunc* L)
+WOORT_NODISCARD bool _woort_IRv2_load_box_fusion(woort_IRv2LowerFunc_t* L)
 {
     const woort_IRv2Block* const b = L->m_block;
-    const woort_IRv2Op* const ops = (const woort_IRv2Op*)b->m_ops.m_data;
+    const woort_IRv2Op_t* const ops = (const woort_IRv2Op_t*)b->m_ops.m_data;
 
     for (size_t i = 0; i < _woort_vector_size(&b->m_ops); ++i)
     {
         if (ops[i].m_kind != WOORT_IRV2_OP_CAST || L->m_op_state[i] != WOORT_IRV2_OP_STATE_NORMAL)
             continue;
 
-        const woort_IRv2Op* const get = _fused_field_box(L, &ops[i]);
+        const woort_IRv2Op_t* const get = _fused_field_box(L, &ops[i]);
         if (get == NULL)
             continue;
 

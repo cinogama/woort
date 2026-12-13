@@ -31,18 +31,18 @@
  * 下降层的运行器
  * ======================================================================== */
 
-typedef bool (*_woort_IRv2LowerSlot)(_woort_IRv2LowerFunc* L);
+typedef bool (*_woort_IRv2LowerSlot)(woort_IRv2LowerFunc_t* L);
 
-typedef struct _woort_IRv2Slot
+typedef struct _woort_IRv2Slot_t
 {
-    _woort_IRv2Stage m_stage;
-    _woort_IRv2Pass m_pass;      /* 开关 */
+    woort_IRv2Stage_t m_stage;
+    woort_IRv2Pass_t m_pass;      /* 开关 */
     _woort_IRv2LowerSlot m_run;
 
-} _woort_IRv2Slot;
+} _woort_IRv2Slot_t;
 
 /* 下降层的插槽表：同一个阶段里按表里的顺序运行 */
-static const _woort_IRv2Slot _slots[] =
+static const _woort_IRv2Slot_t WOORT_IRv2_SLOTS[] =
 {
     { WOORT_IRV2_STAGE_PARAM_PRUNING, WOORT_IRV2_PASS_PARAM_PRUNING, _woort_IRv2_prune_params },
     { WOORT_IRV2_STAGE_OUT_OF_SSA, WOORT_IRV2_PASS_PARAM_COALESCING, _woort_IRv2_coalesce_params },
@@ -58,12 +58,12 @@ static const _woort_IRv2Slot _slots[] =
 };
 
 WOORT_NODISCARD bool _woort_IRv2_run_slots(
-    _woort_IRv2LowerFunc* L,
-    _woort_IRv2Stage stage)
+    woort_IRv2LowerFunc_t* L,
+    woort_IRv2Stage_t stage)
 {
-    for (size_t i = 0; i < sizeof(_slots) / sizeof(_slots[0]); ++i)
+    for (size_t i = 0; i < sizeof(WOORT_IRv2_SLOTS) / sizeof(WOORT_IRv2_SLOTS[0]); ++i)
     {
-        const _woort_IRv2Slot* const slot = &_slots[i];
+        const _woort_IRv2Slot_t* const slot = &WOORT_IRv2_SLOTS[i];
         if (slot->m_stage != stage || (L->m_slots & WOORT_IRV2_PASS_BIT(slot->m_pass)) == 0)
             continue;
 
@@ -103,13 +103,13 @@ WOORT_NODISCARD uint32_t _woort_IRv2_lower_slots(
  * 模块层
  * ======================================================================== */
 
-typedef bool (*_woort_IRv2ModuleSlot)(woort_IRv2Function* f, _woort_IRv2Cfg* cfg, bool* out_changed);
+typedef bool (*_woort_IRv2ModuleSlot)(woort_IRv2Function* f, woort_IRv2Cfg_t* cfg, bool* out_changed);
 
 /* 跑模块层的一个插槽（开关关着时什么都不做）。返回 false 表示 OOM */
 WOORT_NODISCARD static bool _run_pass(
     woort_IRv2Function* f,
-    _woort_IRv2Cfg* cfg,
-    _woort_IRv2Pass pass,
+    woort_IRv2Cfg_t* cfg,
+    woort_IRv2Pass_t pass,
     _woort_IRv2ModuleSlot slot)
 {
     if ((_woort_setting_get_optimize_passes() & WOORT_IRV2_PASS_BIT(pass)) == 0)
@@ -139,14 +139,14 @@ WOORT_NODISCARD static bool _run_pass(
 WOORT_NODISCARD bool _woort_IRv2_run_module(
     woort_IRv2Compiler* c)
 {
-    _woort_IRv2CallGraph graph;
+    woort_IRv2CallGraph_t graph;
     if (!_woort_IRv2_callgraph(&graph, c))
         return false;
 
-    _woort_IRv2Cfg cfg;
+    woort_IRv2Cfg_t cfg;
     _woort_IRv2_cfg_init(&cfg);
 
-    _woort_IRv2Inline in;
+    woort_IRv2Inline_t in;
     bool ok = _woort_IRv2_inline_begin(&in, c, &graph);
 
     /* 调用图层：按分量的逆拓扑序逐个函数，先内联再化简——先被调方、后调用方 */

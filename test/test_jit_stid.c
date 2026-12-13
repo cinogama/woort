@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-static int run_stidveci(void)
+WOORT_NODISCARD static int _run_stidveci(void)
 {
     int failures = 0;
 
@@ -61,11 +61,19 @@ static int run_stidveci(void)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL stidveci: status=%d\n", (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL stidveci: status=%d\n", (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != 777) { printf("FAIL stidveci: got %lld\n", (long long)got); ++failures; }
+        if (got != 777)
+        {
+            printf("FAIL stidveci: got %lld\n", (long long)got);
+            ++failures;
+        }
         else printf("ok stidveci\n");
     }
 
@@ -79,7 +87,7 @@ static int run_stidveci(void)
     return failures;
 }
 
-static int run_stidvecx(void)
+WOORT_NODISCARD static int _run_stidvecx(void)
 {
     int failures = 0;
 
@@ -142,11 +150,19 @@ static int run_stidvecx(void)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL stidvecx: status=%d\n", (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL stidvecx: status=%d\n", (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != 888) { printf("FAIL stidvecx: got %lld\n", (long long)got); ++failures; }
+        if (got != 888)
+        {
+            printf("FAIL stidvecx: got %lld\n", (long long)got);
+            ++failures;
+        }
         else printf("ok stidvecx\n");
     }
 
@@ -160,7 +176,7 @@ static int run_stidvecx(void)
     return failures;
 }
 
-static int run_stidmapii(void)
+WOORT_NODISCARD static int _run_stidmapii(void)
 {
     int failures = 0;
 
@@ -209,11 +225,19 @@ static int run_stidmapii(void)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL stidmapii: status=%d\n", (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL stidmapii: status=%d\n", (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != 333) { printf("FAIL stidmapii: got %lld\n", (long long)got); ++failures; }
+        if (got != 333)
+        {
+            printf("FAIL stidmapii: got %lld\n", (long long)got);
+            ++failures;
+        }
         else printf("ok stidmapii\n");
     }
 
@@ -227,7 +251,7 @@ static int run_stidmapii(void)
     return failures;
 }
 
-static int run_stiddictii(void)
+WOORT_NODISCARD static int _run_stiddictii(void)
 {
     int failures = 0;
 
@@ -283,11 +307,19 @@ static int run_stiddictii(void)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL stiddictii: status=%d\n", (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL stiddictii: status=%d\n", (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != 222) { printf("FAIL stiddictii: got %lld\n", (long long)got); ++failures; }
+        if (got != 222)
+        {
+            printf("FAIL stiddictii: got %lld\n", (long long)got);
+            ++failures;
+        }
         else printf("ok stiddictii\n");
     }
 
@@ -301,7 +333,7 @@ static int run_stiddictii(void)
     return failures;
 }
 
-static int run_stidstruct(void)
+WOORT_NODISCARD static int _run_stidstruct(void)
 {
     int failures = 0;
 
@@ -353,11 +385,19 @@ static int run_stidstruct(void)
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
 
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL stidstruct: status=%d\n", (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL stidstruct: status=%d\n", (int)st);
+        ++failures;
+    }
     else
     {
         const woort_Int got = woort_int(sv + 1);
-        if (got != 999) { printf("FAIL stidstruct: got %lld\n", (long long)got); ++failures; }
+        if (got != 999)
+        {
+            printf("FAIL stidstruct: got %lld\n", (long long)got);
+            ++failures;
+        }
         else printf("ok stidstruct\n");
     }
 
@@ -380,11 +420,11 @@ int main(int argc, char** argv)
 
     int failures = 0;
 
-    failures += run_stidveci();
-    failures += run_stidvecx();
-    failures += run_stidmapii();
-    failures += run_stiddictii();
-    failures += run_stidstruct();
+    failures += _run_stidveci();
+    failures += _run_stidvecx();
+    failures += _run_stidmapii();
+    failures += _run_stiddictii();
+    failures += _run_stidstruct();
 
     woort_shutdown(NULL, NULL);
 

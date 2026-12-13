@@ -15,15 +15,15 @@ typedef struct Shape
     const woort_IRv2Function* m_target; /* if set, all remaining calls must target this function */
 } Shape;
 
-static Shape g_shapes[8];
-static size_t g_shape_count;
-static int g_calls;
-static int g_backedges;
-static int g_wrong_target;
-static const woort_IRv2Function* g_target;
+static Shape s_shapes[8];
+static size_t s_shape_count;
+static int s_calls;
+static int s_backedges;
+static int s_wrong_target;
+static const woort_IRv2Function* WOORT_TARGET;
 
 /* The tail-recursion pass is one switchable slot: one bit of the pass mask. */
-static bool _tail_enabled(void)
+WOORT_NODISCARD static bool _tail_enabled(void)
 {
     return (_woort_setting_get_optimize_passes() & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION)) != 0;
 }
@@ -38,12 +38,12 @@ static void _set_tail(bool enabled)
 static void _expect_calls_to(const woort_IRv2Function* f, int calls_off, int calls_on,
     /* OPTIONAL */ const woort_IRv2Function* target)
 {
-    if (g_shape_count == sizeof(g_shapes) / sizeof(g_shapes[0]))
+    if (s_shape_count == sizeof(s_shapes) / sizeof(s_shapes[0]))
     {
         _fail("too many functions to inspect");
         return;
     }
-    g_shapes[g_shape_count++] = (Shape){ f, calls_off, calls_on, target };
+    s_shapes[s_shape_count++] = (Shape){ f, calls_off, calls_on, target };
 }
 
 static void _expect_shape(const woort_IRv2Function* f, int calls_off, int calls_on)
@@ -51,26 +51,26 @@ static void _expect_shape(const woort_IRv2Function* f, int calls_off, int calls_
     _expect_calls_to(f, calls_off, calls_on, NULL);
 }
 
-static int _count_opcode(const char* fmt, ...)
+WOORT_NODISCARD static int _count_opcode(const char* fmt, ...)
 {
     /* The disassembler starts each instruction with its mnemonic. */
     if (strncmp(fmt, "CALL", 4) == 0)
     {
-        ++g_calls;
-        if (g_target != NULL)
+        ++s_calls;
+        if (WOORT_TARGET != NULL)
         {
             if (strncmp(fmt, "CALLNWO ", 8) != 0)
-                ++g_wrong_target;
+                ++s_wrong_target;
             else
             {
                 va_list ap;
                 va_start(ap, fmt);
-                g_wrong_target += va_arg(ap, uint32_t) != g_target->m_raw_const;
+                s_wrong_target += va_arg(ap, uint32_t) != WOORT_TARGET->m_raw_const;
                 va_end(ap);
             }
         }
     }
-    g_backedges += strncmp(fmt, "JBCK", 4) == 0;
+    s_backedges += strncmp(fmt, "JBCK", 4) == 0;
     return 0;
 }
 
@@ -78,9 +78,9 @@ static int _count_opcode(const char* fmt, ...)
 static void _check_shapes(woort_CodeEnv* cenv)
 {
     const bool enabled = _tail_enabled();
-    for (size_t i = 0; i < g_shape_count; ++i)
+    for (size_t i = 0; i < s_shape_count; ++i)
     {
-        const Shape* const s = &g_shapes[i];
+        const Shape* const s = &s_shapes[i];
         const woort_IRv2Function* const f = s->m_function;
         const woort_Bytecode* p = woort_IRv2_function_address(f);
         if (p == NULL || f->m_lir->m_code_length == 0)
@@ -90,10 +90,10 @@ static void _check_shapes(woort_CodeEnv* cenv)
         }
 
         const woort_Bytecode* const end = p + f->m_lir->m_code_length;
-        g_calls = 0;
-        g_backedges = 0;
-        g_wrong_target = 0;
-        g_target = s->m_target;
+        s_calls = 0;
+        s_backedges = 0;
+        s_wrong_target = 0;
+        WOORT_TARGET = s->m_target;
         while (p < end)
         {
             const woort_Bytecode* const next = _woort_disassembly(p, &_count_opcode);
@@ -107,14 +107,14 @@ static void _check_shapes(woort_CodeEnv* cenv)
 
         const int calls = enabled ? s->m_calls_on : s->m_calls_off;
         const bool want_backedge = enabled && s->m_calls_on < s->m_calls_off;
-        if (g_calls != calls || (g_backedges != 0) != want_backedge)
+        if (s_calls != calls || (s_backedges != 0) != want_backedge)
             _fail("%s: %d call(s), %d backedge(s); expected %d call(s) and %s backedge",
-                f->m_name, g_calls, g_backedges, calls, want_backedge ? "a" : "no");
-        if (g_wrong_target != 0)
-            _fail("%s: %d call(s) did not target %s", f->m_name, g_wrong_target, s->m_target->m_name);
+                f->m_name, s_calls, s_backedges, calls, want_backedge ? "a" : "no");
+        if (s_wrong_target != 0)
+            _fail("%s: %d call(s) did not target %s", f->m_name, s_wrong_target, s->m_target->m_name);
     }
-    g_target = NULL;
-    g_shape_count = 0;
+    WOORT_TARGET = NULL;
+    s_shape_count = 0;
     (void)cenv;
 }
 
@@ -129,7 +129,7 @@ static void _split_zero(woort_IRv2Compiler* c, woort_IRv2Block* e, const woort_I
 static void _build_sum(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "sum", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "sum", WOORT_TWO_INTS, 2, WOORT_IRv2_TYPE_INT, &e);
     _expect_shape(f, 1, 0);
     woort_IRv2Block* const base = _block(f);
     woort_IRv2Block* const step = _block(f);
@@ -148,7 +148,7 @@ static void _build_sum(woort_IRv2Compiler* c)
 }
 
 /* swap(n, a, b) = n == 0 ? 10*a + b : swap(n - 1, b, a). */
-static woort_IRv2Function* _make_swap(woort_IRv2Compiler* c)
+WOORT_NODISCARD static woort_IRv2Function* _make_swap(woort_IRv2Compiler* c)
 {
     static const woort_IRv2Type params[] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
     woort_IRv2Block* e = NULL;
@@ -167,10 +167,10 @@ static woort_IRv2Function* _make_swap(woort_IRv2Compiler* c)
 
 /* A fresh t is initialized on every entry. The tail arguments use old and new
  * reads of t and an alias of the original parameter (not an emitted CAST). */
-static woort_IRv2Function* _make_locals(woort_IRv2Compiler* c)
+WOORT_NODISCARD static woort_IRv2Function* _make_locals(woort_IRv2Compiler* c)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function(c, "locals", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "locals", WOORT_TWO_INTS, 2, WOORT_IRv2_TYPE_INT, &e);
     _expect_shape(f, 1, 0);
     woort_IRv2Variable* const t = _variable(f, "t");
     woort_IRv2Block* const base = _block(f);
@@ -211,7 +211,7 @@ static void _build_mixed(woort_IRv2Compiler* c)
 {
     woort_IRv2Global* const out = woort_IRv2_global(c, WOORT_IRv2_TYPE_INT, "out");
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const f = _function_void(c, "mixed", g_one_int, 1, &e);
+    woort_IRv2Function* const f = _function_void(c, "mixed", WOORT_ONE_INT, 1, &e);
     _expect_shape(f, 3, 1);
     woort_IRv2Block* const base = _block(f);
     woort_IRv2Block* const step = _block(f);
@@ -244,15 +244,15 @@ static void _build_mixed(woort_IRv2Compiler* c)
 
 typedef enum Guard
 {
-    VARIADIC, SPREAD, CALL_VALUE, DIFFERENT_RESULT, CAPTURED
+    WOORT_GUARD_VARIADIC, WOORT_GUARD_SPREAD, WOORT_GUARD_CALL_VALUE, WOORT_GUARD_DIFFERENT_RESULT, WOORT_GUARD_CAPTURED
 } Guard;
 
-static woort_IRv2Function* _make_guard(woort_IRv2Compiler* c, const char* name, Guard guard)
+WOORT_NODISCARD static woort_IRv2Function* _make_guard(woort_IRv2Compiler* c, const char* name, Guard guard)
 {
     woort_IRv2Block* e = NULL;
-    const bool captured = guard == CAPTURED;
-    woort_IRv2Function* const f = woort_IRv2_function(c, name, g_one_int, 1, guard == VARIADIC,
-        captured ? g_one_int : NULL, captured ? 1 : 0, &g_type_int, &e);
+    const bool captured = guard == WOORT_GUARD_CAPTURED;
+    woort_IRv2Function* const f = woort_IRv2_function(c, name, WOORT_ONE_INT, 1, guard == WOORT_GUARD_VARIADIC,
+        captured ? WOORT_ONE_INT : NULL, captured ? 1 : 0, &WOORT_TYPE_INT, &e);
     _NOT_NULL(f);
     _expect_shape(f, 1, 1);
     woort_IRv2Block* const base = _block(f);
@@ -263,27 +263,27 @@ static woort_IRv2Function* _make_guard(woort_IRv2Compiler* c, const char* name, 
 
     const woort_IRv2Value* const next = _sub2(step, n, _int(c, 1));
     const woort_IRv2Value* result;
-    if (guard == SPREAD)
+    if (guard == WOORT_GUARD_SPREAD)
     {
         const woort_IRv2Value* const vec = woort_IRv2_mk_vec(step, &next, 1);
         result = _call1(step, f, woort_IRv2_spread(step, vec, 1, false));
     }
-    else if (guard == CALL_VALUE)
+    else if (guard == WOORT_GUARD_CALL_VALUE)
         result = _call_value(step, woort_IRv2_const_closure(c, f), WOORT_IRv2_TYPE_INT, &next, 1);
     else
         result = _call1(step, f, next);
-    (void)woort_IRv2_ret(step, guard == DIFFERENT_RESULT ? n : result);
+    (void)woort_IRv2_ret(step, guard == WOORT_GUARD_DIFFERENT_RESULT ? n : result);
     return f;
 }
 
 static void _build_guards(woort_IRv2Compiler* c)
 {
-    const woort_IRv2Function* const variadic = _make_guard(c, "variadic", VARIADIC);
-    const woort_IRv2Function* const spread = _make_guard(c, "spread", SPREAD);
-    const woort_IRv2Function* const indirect = _make_guard(c, "call_value", CALL_VALUE);
-    const woort_IRv2Function* const different = _make_guard(c, "different_result", DIFFERENT_RESULT);
+    const woort_IRv2Function* const variadic = _make_guard(c, "variadic", WOORT_GUARD_VARIADIC);
+    const woort_IRv2Function* const spread = _make_guard(c, "spread", WOORT_GUARD_SPREAD);
+    const woort_IRv2Function* const indirect = _make_guard(c, "call_value", WOORT_GUARD_CALL_VALUE);
+    const woort_IRv2Function* const different = _make_guard(c, "different_result", WOORT_GUARD_DIFFERENT_RESULT);
     /* Direct calls to a captured function are only meaningful as a shape test. */
-    (void)_make_guard(c, "captured", CAPTURED);
+    (void)_make_guard(c, "captured", WOORT_GUARD_CAPTURED);
     woort_IRv2Block* e = NULL;
     (void)_entry(c, &e);
     const woort_IRv2Value* const start = _int(c, 5);
@@ -298,7 +298,7 @@ static void _build_debug(woort_IRv2Compiler* c)
 {
     woort_IRv2_set_debug_variables(c, true);
     _build_mixed(c);
-    g_shapes[0].m_calls_on = g_shapes[0].m_calls_off;
+    s_shapes[0].m_calls_on = s_shapes[0].m_calls_off;
 }
 
 static void _run_at(bool enabled)
@@ -344,7 +344,7 @@ static void _build_swap_calls(woort_IRv2Compiler* c, woort_IRv2InlineMode mode, 
 
 static void _build_inlined_swap(woort_IRv2Compiler* c)
 {
-    const _woort_SettingInlineCall level = _woort_setting_get_optimize_inline_call();
+    const woort_SettingInlineCall_t level = _woort_setting_get_optimize_inline_call();
     _build_swap_calls(c, level == WOORT_SETTING_INLINE_CALL_HEURISTIC ? WOORT_IRv2_INLINE_DEFAULT :
         WOORT_IRv2_INLINE_MARKED, level != WOORT_SETTING_INLINE_CALL_OFF, false);
 }
@@ -362,7 +362,7 @@ static void _build_inlined_cycle(woort_IRv2Compiler* c)
     static const woort_IRv2Type relay_types[] = { WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_INT };
     woort_IRv2Block* e = NULL;
     woort_IRv2Block* relay_entry = NULL;
-    woort_IRv2Function* const f = _function(c, "count", g_two_ints, 2, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const f = _function(c, "count", WOORT_TWO_INTS, 2, WOORT_IRv2_TYPE_INT, &e);
     woort_IRv2Function* const relay = _function(c, "relay", relay_types, 3, WOORT_IRv2_TYPE_INT, &relay_entry);
     woort_IRv2_function_set_inline(f, WOORT_IRv2_INLINE_NEVER);
     woort_IRv2_function_set_inline(relay, WOORT_IRv2_INLINE_MARKED);
@@ -393,12 +393,12 @@ static void _build_inlined_cycle(woort_IRv2Compiler* c)
 
 /* An inlined identity leaves an alias of the recursive result. This exposes
  * a tail site for the direct return, but not for the shared return block. */
-static woort_IRv2Function* _make_forwarded(woort_IRv2Compiler* c, woort_IRv2Function* identity,
+WOORT_NODISCARD static woort_IRv2Function* _make_forwarded(woort_IRv2Compiler* c, woort_IRv2Function* identity,
     bool shared, bool inlined)
 {
     woort_IRv2Block* e = NULL;
     woort_IRv2Function* const f = _function(c, shared ? "shared_return" : "direct_return",
-        g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+        WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &e);
     woort_IRv2_function_set_inline(f, WOORT_IRv2_INLINE_NEVER);
     const int calls = inlined ? 1 : 2;
     _expect_calls_to(f, calls, inlined && !shared ? 0 : calls, inlined ? f : NULL);
@@ -412,7 +412,7 @@ static woort_IRv2Function* _make_forwarded(woort_IRv2Compiler* c, woort_IRv2Func
     const woort_IRv2Value* const result = _call1(step, identity, recur);
     if (shared)
     {
-        woort_IRv2Block* const join = woort_IRv2_block(f, g_one_int, 1, NULL);
+        woort_IRv2Block* const join = woort_IRv2_block(f, WOORT_ONE_INT, 1, NULL);
         (void)woort_IRv2_br(base, join, &zero_result, 1);
         (void)woort_IRv2_br(step, join, &result, 1);
         (void)woort_IRv2_ret(join, woort_IRv2_block_param(join, 0));
@@ -428,7 +428,7 @@ static woort_IRv2Function* _make_forwarded(woort_IRv2Compiler* c, woort_IRv2Func
 static void _build_forwarded(woort_IRv2Compiler* c, woort_IRv2InlineMode mode, bool inlined)
 {
     woort_IRv2Block* e = NULL;
-    woort_IRv2Function* const identity = _function(c, "identity", g_one_int, 1, WOORT_IRv2_TYPE_INT, &e);
+    woort_IRv2Function* const identity = _function(c, "identity", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &e);
     woort_IRv2_function_set_inline(identity, mode);
     (void)woort_IRv2_ret(e, woort_IRv2_param(identity, 0));
     const woort_IRv2Function* const direct = _make_forwarded(c, identity, false, inlined);
@@ -451,7 +451,7 @@ static void _build_forced_returns(woort_IRv2Compiler* c)
 
 static void _run_inline_matrix(void)
 {
-    for (_woort_SettingInlineCall level = WOORT_SETTING_INLINE_CALL_OFF;
+    for (woort_SettingInlineCall_t level = WOORT_SETTING_INLINE_CALL_OFF;
          level <= WOORT_SETTING_INLINE_CALL_HEURISTIC; ++level)
     {
         _woort_setting_set_optimize_inline_call(level);
@@ -479,7 +479,7 @@ int main(int argc, char** argv)
 {
     woort_init(argc, argv);
     setvbuf(stdout, NULL, _IONBF, 0);
-    g_run_tag = "tail recursion option";
+    WOORT_RUN_TAG = "tail recursion option";
 
 #ifdef NDEBUG
     bool expected_setting = true;
@@ -499,6 +499,6 @@ int main(int argc, char** argv)
     _run_inline_matrix();
 
     woort_shutdown(NULL, NULL);
-    (void)printf("\ntest_irv2_tail: %d failure(s)\n", g_failures);
-    return g_failures != 0;
+    (void)printf("\ntest_irv2_tail: %d failure(s)\n", s_failures);
+    return s_failures != 0;
 }

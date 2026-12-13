@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
-static int run_box_int_case(woort_Int value)
+WOORT_NODISCARD static int _run_box_int_case(woort_Int value)
 {
     int failures = 0;
 
@@ -44,14 +44,26 @@ static int run_box_int_case(woort_Int value)
     (void)woort_push_reserve(3, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL box_int(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL box_int(%lld): status=%d\n", (long long)value, (int)st);
+        ++failures;
+    }
 
     if (failures == 0)
     {
         const woort_BoxValueType t = woort_unbox(sv + 2, sv + 1);
-        if (t != WOORT_BOX_VALUE_TYPE_INT) { printf("FAIL box_int(%lld): unbox type=%d\n", (long long)value, (int)t); ++failures; }
+        if (t != WOORT_BOX_VALUE_TYPE_INT)
+        {
+            printf("FAIL box_int(%lld): unbox type=%d\n", (long long)value, (int)t);
+            ++failures;
+        }
         const woort_Int got = woort_int(sv + 2);
-        if (got != value) { printf("FAIL box_int(%lld): roundtrip got %lld\n", (long long)value, (long long)got); ++failures; }
+        if (got != value)
+        {
+            printf("FAIL box_int(%lld): roundtrip got %lld\n", (long long)value, (long long)got);
+            ++failures;
+        }
         else printf("ok box_int(%lld)\n", (long long)value);
     }
 
@@ -65,7 +77,7 @@ static int run_box_int_case(woort_Int value)
     return failures;
 }
 
-static int run_box_real_case(double value)
+WOORT_NODISCARD static int _run_box_real_case(double value)
 {
     int failures = 0;
 
@@ -104,14 +116,26 @@ static int run_box_real_case(double value)
     (void)woort_push_reserve(3, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL box_real(%g): status=%d\n", value, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL box_real(%g): status=%d\n", value, (int)st);
+        ++failures;
+    }
 
     if (failures == 0)
     {
         const woort_BoxValueType t = woort_unbox(sv + 2, sv + 1);
-        if (t != WOORT_BOX_VALUE_TYPE_REAL) { printf("FAIL box_real(%g): unbox type=%d\n", value, (int)t); ++failures; }
+        if (t != WOORT_BOX_VALUE_TYPE_REAL)
+        {
+            printf("FAIL box_real(%g): unbox type=%d\n", value, (int)t);
+            ++failures;
+        }
         const double got = woort_real(sv + 2);
-        if (got != value) { printf("FAIL box_real(%g): roundtrip got %g\n", value, got); ++failures; }
+        if (got != value)
+        {
+            printf("FAIL box_real(%g): roundtrip got %g\n", value, got);
+            ++failures;
+        }
         else printf("ok box_real(%g)\n", value);
     }
 
@@ -125,7 +149,7 @@ static int run_box_real_case(double value)
     return failures;
 }
 
-static int run_box_bool_case(woort_Int value)
+WOORT_NODISCARD static int _run_box_bool_case(woort_Int value)
 {
     int failures = 0;
 
@@ -164,13 +188,21 @@ static int run_box_bool_case(woort_Int value)
     (void)woort_push_reserve(3, &sv);
     woort_CodeEnv_load_const(sv, cenv, c_main);
     const woort_VmCallStatus st = woort_invoke(sv + 1, sv);
-    if (st != WOORT_VM_CALL_STATUS_NORMAL) { printf("FAIL box_bool(%lld): status=%d\n", (long long)value, (int)st); ++failures; }
+    if (st != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        printf("FAIL box_bool(%lld): status=%d\n", (long long)value, (int)st);
+        ++failures;
+    }
 
     if (failures == 0)
     {
         const bool got = woort_unbox_bool(sv + 1);
         const bool expect = (value != 0);
-        if (got != expect) { printf("FAIL box_bool(%lld): roundtrip got %d\n", (long long)value, (int)got); ++failures; }
+        if (got != expect)
+        {
+            printf("FAIL box_bool(%lld): roundtrip got %d\n", (long long)value, (int)got);
+            ++failures;
+        }
         else printf("ok box_bool(%lld)\n", (long long)value);
     }
 
@@ -193,21 +225,21 @@ int main(int argc, char** argv)
 
     int failures = 0;
 
-    failures += run_box_int_case(0);
-    failures += run_box_int_case(42);
-    failures += run_box_int_case(-7);
-    failures += run_box_int_case((1LL << 61) - 1);
-    failures += run_box_int_case(1LL << 61);
-    failures += run_box_int_case(-(1LL << 61) - 1);
+    failures += _run_box_int_case(0);
+    failures += _run_box_int_case(42);
+    failures += _run_box_int_case(-7);
+    failures += _run_box_int_case((1LL << 61) - 1);
+    failures += _run_box_int_case(1LL << 61);
+    failures += _run_box_int_case(-(1LL << 61) - 1);
 
-    failures += run_box_real_case(3.14);
-    failures += run_box_real_case(-2.5);
-    failures += run_box_real_case(0.0);
-    failures += run_box_real_case(1.0);
-    failures += run_box_real_case(1.7976931348623157e308);
+    failures += _run_box_real_case(3.14);
+    failures += _run_box_real_case(-2.5);
+    failures += _run_box_real_case(0.0);
+    failures += _run_box_real_case(1.0);
+    failures += _run_box_real_case(1.7976931348623157e308);
 
-    failures += run_box_bool_case(0);
-    failures += run_box_bool_case(1);
+    failures += _run_box_bool_case(0);
+    failures += _run_box_bool_case(1);
 
     woort_shutdown(NULL, NULL);
 

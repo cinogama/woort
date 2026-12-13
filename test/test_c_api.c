@@ -23,19 +23,19 @@
 
 /* ========== 测试基础设施 ========== */
 
-static int g_tests_run = 0;
-static int g_tests_passed = 0;
+static int s_tests_run = 0;
+static int s_tests_passed = 0;
 
 #define TEST_BEGIN(name)                                        \
     do {                                                        \
         const char* _test_name = (name);                        \
-        g_tests_run++;                                          \
+        s_tests_run++;                                          \
         (void)printf("  [TEST] %-45s ", _test_name);            \
         fflush(stdout);
 
 #define TEST_END()                                              \
         (void)printf("PASS\n");                                 \
-        g_tests_passed++;                                       \
+        s_tests_passed++;                                       \
     } while(0)
 
 #define TEST_ASSERT(cond)                                       \
@@ -76,51 +76,51 @@ static int g_tests_passed = 0;
 
 /* ========== Native 函数辅助 ========== */
 
-static woort_Int g_captured_int = 0;
-static woort_Real g_captured_real = 0;
-static bool g_captured_bool = false;
-static woort_U8CString g_captured_string = NULL;
+static woort_Int s_captured_int = 0;
+static woort_Real s_captured_real = 0;
+static bool s_captured_bool = false;
+static woort_U8CString s_captured_string = NULL;
 
-static woort_api capture_int_fn(void)
+WOORT_NODISCARD static woort_Api _capture_int_fn(void)
 {
-    g_captured_int = woort_int(0);
+    s_captured_int = woort_int(0);
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-static woort_api capture_real_fn(void)
+WOORT_NODISCARD static woort_Api _capture_real_fn(void)
 {
-    g_captured_real = woort_real(0);
+    s_captured_real = woort_real(0);
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-static woort_api capture_bool_fn(void)
+WOORT_NODISCARD static woort_Api _capture_bool_fn(void)
 {
-    g_captured_bool = woort_bool(0);
+    s_captured_bool = woort_bool(0);
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-static woort_api capture_string_fn(void)
+WOORT_NODISCARD static woort_Api _capture_string_fn(void)
 {
-    g_captured_string = woort_string(0);
+    s_captured_string = woort_string(0);
     return WOORT_VM_CALL_STATUS_NORMAL;
 }
 
-static woort_api return_int_fn(void)
+WOORT_NODISCARD static woort_Api _return_int_fn(void)
 {
     return woort_ret_int(12345);
 }
 
-static woort_api return_real_fn(void)
+WOORT_NODISCARD static woort_Api _return_real_fn(void)
 {
     return woort_ret_real(3.14159);
 }
 
-static woort_api return_bool_fn(void)
+WOORT_NODISCARD static woort_Api _return_bool_fn(void)
 {
     return woort_ret_bool(true);
 }
 
-static woort_api sumThree_fn(void)
+WOORT_NODISCARD static woort_Api _sum_three_fn(void)
 {
     woort_Int a = woort_int(0);
     woort_Int b = woort_int(1);
@@ -128,20 +128,20 @@ static woort_api sumThree_fn(void)
     return woort_ret_int(a + b + c);
 }
 
-static woort_api identity_int_fn(void)
+WOORT_NODISCARD static woort_Api _identity_int_fn(void)
 {
     woort_Int val = woort_int(0);
     return woort_ret_int(val);
 }
 
-static woort_api identity_real_fn(void)
+WOORT_NODISCARD static woort_Api _identity_real_fn(void)
 {
     woort_Real val = woort_real(0);
     return woort_ret_real(val);
 }
 
 /* ========== 测试 1: Runtime 创建/销毁/Swap ========== */
-static void test_vm_runtime_lifecycle(void)
+static void _test_vm_runtime_lifecycle(void)
 {
     TEST_BEGIN("vm_runtime_lifecycle");
 
@@ -168,7 +168,7 @@ static void test_vm_runtime_lifecycle(void)
 }
 
 /* ========== 测试 2: IRCompiler add_static ========== */
-static void test_ir_add_static(void)
+static void _test_ir_add_static(void)
 {
     TEST_BEGIN("ir_add_static");
 
@@ -189,7 +189,7 @@ static void test_ir_add_static(void)
 }
 
 /* ========== 测试 3: IRFunction new_vreg/get_argument ========== */
-static void test_ir_vreg_and_argument(void)
+static void _test_ir_vreg_and_argument(void)
 {
     TEST_BEGIN("ir_vreg_and_argument");
 
@@ -218,7 +218,7 @@ static void test_ir_vreg_and_argument(void)
 }
 
 /* ========== 测试 4: IRFunction new_label/bind ========== */
-static void test_ir_label_and_bind(void)
+static void _test_ir_label_and_bind(void)
 {
     TEST_BEGIN("ir_label_and_bind");
 
@@ -276,7 +276,7 @@ static void test_ir_label_and_bind(void)
 }
 
 /* ========== 测试 5: SourceLocation push/pop ========== */
-static void test_ir_srcloc_push_pop(void)
+static void _test_ir_srcloc_push_pop(void)
 {
     TEST_BEGIN("ir_srcloc_push_pop");
 
@@ -317,7 +317,7 @@ static void test_ir_srcloc_push_pop(void)
 }
 
 /* ========== 测试 6: MOV/LOAD/STORE 指令 ========== */
-static void test_ir_mov_load_store(void)
+static void _test_ir_mov_load_store(void)
 {
     TEST_BEGIN("ir_mov_load_store");
 
@@ -371,7 +371,7 @@ static void test_ir_mov_load_store(void)
 }
 
 /* ========== 测试 7: PUSHCHK/POP/POPR 指令 ========== */
-static void test_ir_stack_ops(void)
+static void _test_ir_stack_ops(void)
 {
     TEST_BEGIN("ir_stack_ops_pushchk_pop_popr");
 
@@ -440,7 +440,7 @@ static void test_ir_stack_ops(void)
 }
 
 /* ========== 测试 8: 类型转换 ITOR/RTOI/ITOS/RTOS ========== */
-static void test_ir_type_conversions(void)
+static void _test_ir_type_conversions(void)
 {
     TEST_BEGIN("ir_type_conversions_itor_rtoi_itos_rtos");
 
@@ -500,7 +500,7 @@ static void test_ir_type_conversions(void)
 }
 
 /* ========== 测试 9: 实数运算 ADD/SUB/MUL/DIV/MOD/NEG ========== */
-static void test_ir_real_arithmetic(void)
+static void _test_ir_real_arithmetic(void)
 {
     TEST_BEGIN("ir_real_arithmetic_add_sub_mul_div_mod_neg");
 
@@ -562,7 +562,7 @@ static void test_ir_real_arithmetic(void)
 }
 
 /* ========== 测试 10: 实数比较 LT/GT/LE/GE/EQ/NE ========== */
-static void test_ir_real_comparisons(void)
+static void _test_ir_real_comparisons(void)
 {
     TEST_BEGIN("ir_real_comparisons_lt_gt_le_ge_eq_ne");
 
@@ -633,7 +633,7 @@ static void test_ir_real_comparisons(void)
 }
 
 /* ========== 测试 11: 字符串比较 LTS/GTS/LES/GES/EQS/NES ========== */
-static void test_ir_string_comparisons(void)
+static void _test_ir_string_comparisons(void)
 {
     TEST_BEGIN("ir_string_comparisons_lt_gt_le_ge_eq_ne");
 
@@ -695,7 +695,7 @@ static void test_ir_string_comparisons(void)
 }
 
 /* ========== 测试 12: 字符串连接 ADDS ========== */
-static void test_ir_string_concat(void)
+static void _test_ir_string_concat(void)
 {
     TEST_BEGIN("ir_string_concat_adds");
 
@@ -749,7 +749,7 @@ static void test_ir_string_concat(void)
 }
 
 /* ========== 测试 13: 逻辑运算 LAND/LOR/LNOT ========== */
-static void test_ir_logical_ops(void)
+static void _test_ir_logical_ops(void)
 {
     TEST_BEGIN("ir_logical_ops_land_lor_lnot");
 
@@ -811,7 +811,7 @@ static void test_ir_logical_ops(void)
 }
 
 /* ========== 测试 14: 控制流 jcc/jccz ========== */
-static void test_ir_jcc_jccz(void)
+static void _test_ir_jcc_jccz(void)
 {
     TEST_BEGIN("ir_jcc_jccz_conditional_branch");
 
@@ -870,7 +870,7 @@ static void test_ir_jcc_jccz(void)
 }
 
 /* ========== 测试 15: jcc_lt/le/gt/ge/eq/ne ========== */
-static void test_ir_jcc_variants(void)
+static void _test_ir_jcc_variants(void)
 {
     TEST_BEGIN("ir_jcc_lt_le_gt_ge_eq_ne");
 
@@ -926,7 +926,7 @@ static void test_ir_jcc_variants(void)
 }
 
 /* ========== 测试 16: WOORT_VM_CALL_STATUS 相关 ========== */
-static void test_vm_call_status(void)
+static void _test_vm_call_status(void)
 {
     TEST_BEGIN("vm_call_status_yield_abort_resume");
 
@@ -952,7 +952,7 @@ static void test_vm_call_status(void)
     (void)woort_CodeEnv_query_function(cenv, f_main, &entry_addr);
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c_arg, 0);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn, return_int_fn, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn, _return_int_fn, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -977,7 +977,7 @@ static void test_vm_call_status(void)
 }
 
 /* ========== 测试 17: CodeEnv query_function/lock/unlock ========== */
-static void test_codeenv_query_and_lock(void)
+static void _test_codeenv_query_and_lock(void)
 {
     TEST_BEGIN("codeenv_query_function_lock_unlock");
 
@@ -1024,7 +1024,7 @@ static void test_codeenv_query_and_lock(void)
 }
 
 /* ========== 测试 18: Box 类型 (set_box_int/real) ========== */
-static void test_box_types(void)
+static void _test_box_types(void)
 {
     TEST_BEGIN("box_types_const_box_int_real");
 
@@ -1082,7 +1082,7 @@ static void test_box_types(void)
 }
 
 /* ========== 测试 19: Struct 常量 ========== */
-static void test_struct_operations(void)
+static void _test_struct_operations(void)
 {
     TEST_BEGIN("struct_construction_via_codeenv");
 
@@ -1134,7 +1134,7 @@ static void test_struct_operations(void)
 }
 
 /* ========== 测试 20: Vector 操作 (基础) ========== */
-static void test_vector_operations(void)
+static void _test_vector_operations(void)
 {
     TEST_BEGIN("vector_operations_vm_api");
 
@@ -1161,7 +1161,7 @@ static void test_vector_operations(void)
 }
 
 /* ========== 测试 21: Map 操作 (基础) ========== */
-static void test_map_operations(void)
+static void _test_map_operations(void)
 {
     TEST_BEGIN("map_operations_vm_api");
 
@@ -1186,7 +1186,7 @@ static void test_map_operations(void)
 }
 
 /* ========== 测试 22: 调用约定 CALLNWO/CALLNFP ========== */
-static void test_call_conventions(void)
+static void _test_call_conventions(void)
 {
     TEST_BEGIN("call_conventions_native_fn");
 
@@ -1218,7 +1218,7 @@ static void test_call_conventions(void)
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_int(cenv, c3, 3);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn, sumThree_fn, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn, _sum_three_fn, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -1243,7 +1243,7 @@ static void test_call_conventions(void)
 }
 
 /* ========== 测试 23: extern 函数调用 ========== */
-static void test_extern_function_call(void)
+static void _test_extern_function_call(void)
 {
     TEST_BEGIN("extern_function_call");
 
@@ -1275,7 +1275,7 @@ static void test_extern_function_call(void)
     woort_CodeEnv_set_const_int(cenv, c1, 1);
     woort_CodeEnv_set_const_int(cenv, c2, 2);
     woort_CodeEnv_set_const_int(cenv, c3, 3);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn, sumThree_fn, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn, _sum_three_fn, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -1300,7 +1300,7 @@ static void test_extern_function_call(void)
 }
 
 /* ========== 测试 24: 浮点类型 set_float ========== */
-static void test_float_type(void)
+static void _test_float_type(void)
 {
     TEST_BEGIN("float_type_set_float");
 
@@ -1351,7 +1351,7 @@ static void test_float_type(void)
 }
 
 /* ========== 测试 25: woort_push_reserve/woort_pop ========== */
-static void test_stack_reserve_pop(void)
+static void _test_stack_reserve_pop(void)
 {
     TEST_BEGIN("stack_reserve_pop");
 
@@ -1412,7 +1412,7 @@ static void test_stack_reserve_pop(void)
 }
 
 /* ========== 测试 26: woort_set_nil/value/int/real/bool/string ========== */
-static void test_stack_setters(void)
+static void _test_stack_setters(void)
 {
     TEST_BEGIN("stack_setters_set_nil_int_real_bool_string");
 
@@ -1453,7 +1453,7 @@ static void test_stack_setters(void)
 }
 
 /* ========== 测试 27: woort_set_vec/map ========== */
-static void test_heap_type_setters(void)
+static void _test_heap_type_setters(void)
 {
     TEST_BEGIN("heap_type_setters_set_vec_map");
 
@@ -1480,7 +1480,7 @@ static void test_heap_type_setters(void)
 }
 
 /* ========== 测试 28: woort_set_union_* ========== */
-static void test_union_setters(void)
+static void _test_union_setters(void)
 {
     TEST_BEGIN("union_setters_set_union_without_value_value_nil");
 
@@ -1515,7 +1515,7 @@ static void test_union_setters(void)
 }
 
 /* ========== 测试 29: woort_set_option_* ========== */
-static void test_option_setters(void)
+static void _test_option_setters(void)
 {
     TEST_BEGIN("option_setters_set_option_none_value");
 
@@ -1546,7 +1546,7 @@ static void test_option_setters(void)
 }
 
 /* ========== 测试 30: woort_set_result_* ========== */
-static void test_result_setters(void)
+static void _test_result_setters(void)
 {
     TEST_BEGIN("result_setters_set_result_ok_err");
 
@@ -1573,7 +1573,7 @@ static void test_result_setters(void)
 }
 
 /* ========== 测试 31: ret 宏 (return values) ========== */
-static void test_return_macros(void)
+static void _test_return_macros(void)
 {
     TEST_BEGIN("return_macros_ret_int_ret_real_ret_bool");
 
@@ -1609,9 +1609,9 @@ static void test_return_macros(void)
     const woort_Bytecode* entry_addr;
     (void)woort_CodeEnv_query_function(cenv, f_main, &entry_addr);
     bool locked = woort_GC_sync_marking_lock();
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn_int, return_int_fn, NULL, NULL));
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn_real, return_real_fn, NULL, NULL));
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn_bool, return_bool_fn, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn_int, _return_int_fn, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn_real, _return_real_fn, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn_bool, _return_bool_fn, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -1636,7 +1636,7 @@ static void test_return_macros(void)
 }
 
 /* ========== 测试 32: unbox 操作 ========== */
-static void test_unbox_operations(void)
+static void _test_unbox_operations(void)
 {
     TEST_BEGIN("unbox_operations_vm_stack");
 
@@ -1673,7 +1673,7 @@ static void test_unbox_operations(void)
 }
 
 /* ========== 测试 33: 递归函数调用 ========== */
-static void test_recursive_fibonacci(void)
+static void _test_recursive_fibonacci(void)
 {
     TEST_BEGIN("recursive_fibonacci_fib(10)=55");
 
@@ -1760,7 +1760,7 @@ static void test_recursive_fibonacci(void)
 }
 
 /* ========== 测试 34: WOORT_VM_CALL_STATUS_RESYNC ========== */
-static void test_vm_status_resync(void)
+static void _test_vm_status_resync(void)
 {
     TEST_BEGIN("vm_status_resync");
 
@@ -1809,7 +1809,7 @@ static void test_vm_status_resync(void)
 }
 
 /* ========== 测试 35: import_value (跨 VM stack 复制) ========== */
-static void test_import_value(void)
+static void _test_import_value(void)
 {
     TEST_BEGIN("import_value_cross_vm_stack_copy");
 
@@ -1865,7 +1865,7 @@ static void test_import_value(void)
 }
 
 /* ========== 测试 36: WOORT_RET_ABORT / WOORT_RET_YIELD ========== */
-static void test_abort_and_yield(void)
+static void _test_abort_and_yield(void)
 {
     TEST_BEGIN("abort_and_yield");
 
@@ -1891,7 +1891,7 @@ static void test_abort_and_yield(void)
     (void)woort_CodeEnv_query_function(cenv, f_main, &entry_addr);
     bool locked = woort_GC_sync_marking_lock();
     woort_CodeEnv_set_const_int(cenv, c_arg, 999);
-    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn_abort, capture_int_fn, NULL, NULL));
+    TEST_ASSERT(woort_CodeEnv_set_const_extern_function(cenv, cfn_abort, _capture_int_fn, NULL, NULL));
     woort_CodeEnv_set_const_script_closure(cenv, c_entry, entry_addr);
     if (locked) woort_GC_sync_marking_unlock();
 
@@ -1903,10 +1903,10 @@ static void test_abort_and_yield(void)
     (void)woort_push_reserve(2, &sv);
     woort_CodeEnv_load_const(sv + 1, cenv, c_entry);
 
-    g_captured_int = 0;
+    s_captured_int = 0;
     woort_VmCallStatus status = woort_invoke(sv + 1, sv + 1);
     TEST_ASSERT(status == WOORT_VM_CALL_STATUS_NORMAL);
-    TEST_ASSERT_EQ_INT(999, g_captured_int);
+    TEST_ASSERT_EQ_INT(999, s_captured_int);
 
     woort_pop(2);
     (void)woort_VMRuntime_swap(NULL);
@@ -1918,7 +1918,7 @@ static void test_abort_and_yield(void)
 }
 
 /* ========== 测试 37: CodeEnv constant struct ========== */
-static void test_const_struct(void)
+static void _test_const_struct(void)
 {
     TEST_BEGIN("const_struct");
 
@@ -1971,7 +1971,7 @@ static void test_const_struct(void)
 }
 
 /* ========== 测试 38: Vector 详细操作 (push/pop/insert/erase) ========== */
-static void test_vector_detailed_ops(void)
+static void _test_vector_detailed_ops(void)
 {
     TEST_BEGIN("vector_detailed_ops_push_pop");
 
@@ -2014,7 +2014,7 @@ static void test_vector_detailed_ops(void)
 }
 
 /* ========== 测试 39: Map 详细操作 (get/set/erase/contains) ========== */
-static void test_map_detailed_ops(void)
+static void _test_map_detailed_ops(void)
 {
     TEST_BEGIN("map_detailed_ops_set_get_erase_contains");
 
@@ -2057,7 +2057,7 @@ static void test_map_detailed_ops(void)
 }
 
 /* ========== 测试: Map insert 语义（键已存在则不修改，返回 false） ========== */
-static void test_map_insert_ops(void)
+static void _test_map_insert_ops(void)
 {
     TEST_BEGIN("map_insert_if_absent_semantics");
 
@@ -2150,7 +2150,7 @@ static void test_map_insert_ops(void)
 }
 
 /* ========== 测试 40: Map 详细操作 ========== */
-static void test_struct_detailed_ops(void)
+static void _test_struct_detailed_ops(void)
 {
     TEST_BEGIN("map_detailed_insert_lookup");
 
@@ -2215,7 +2215,7 @@ static void test_struct_detailed_ops(void)
 /* ========== 主函数 ========== */
 
 /* ========== 测试: serialize/deserialize 特殊浮点值 inf/nan ========== */
-static void test_serialize_deserialize_inf_nan(void)
+static void _test_serialize_deserialize_inf_nan(void)
 {
     woort_VMRuntime* vm;
     TEST_ASSERT(woort_VMRuntime_create(&vm));
@@ -2330,7 +2330,7 @@ static void test_serialize_deserialize_inf_nan(void)
  * 把标准错误接到临时文件，在 '<' 与 ">\n" 之间调用一次 log_trace，返回捕获到的内容
  * （去掉可能随文本模式写入的回车）；重定向失败时返回 NULL。
  */
-static const char* capture_log_trace(woort_VMRuntime_TraceCallstack* trace)
+WOORT_NODISCARD static const char* _capture_log_trace(woort_VMRuntime_TraceCallstack* trace)
 {
     static char captured[256];
     FILE* const capture = tmpfile();
@@ -2377,7 +2377,7 @@ static const char* capture_log_trace(woort_VMRuntime_TraceCallstack* trace)
 }
 
 /* ========== 测试: log_trace 只输出帧信息（缩进、at、换行由调用方拼接） ========== */
-static void test_log_trace_output(void)
+static void _test_log_trace_output(void)
 {
     TEST_BEGIN("log_trace_outputs_frame_info_only");
 
@@ -2406,7 +2406,7 @@ static void test_log_trace_output(void)
         trace.m_location_begin[0] = cases[i].m_line;
         trace.m_location_begin[1] = 2;
 
-        const char* const got = capture_log_trace(&trace);
+        const char* const got = _capture_log_trace(&trace);
         TEST_ASSERT(got != NULL);
 
         char expected[256];
@@ -2425,7 +2425,7 @@ static void test_log_trace_output(void)
 }
 
 /* ========== 测试: 联合的 vec / map 变体（容器先挂到联合上，再预留空间） ========== */
-static void test_union_container_setters(void)
+static void _test_union_container_setters(void)
 {
     TEST_BEGIN("union_container_setters_set_union_vec_map");
 
@@ -2489,7 +2489,7 @@ static void test_union_container_setters(void)
 }
 
 /* ========== 测试: 装箱值的浅副本（woort_set_dup_boxed / woort_GCPin_set_dup_boxed） ========== */
-static void test_dup_boxed(void)
+static void _test_dup_boxed(void)
 {
     TEST_BEGIN("dup_boxed_vec_map_struct_and_pin");
 
@@ -2599,56 +2599,56 @@ int main(int argc, char** argv)
 
     (void)printf("\n=== C API Tests ===\n\n");
 
-    test_vm_runtime_lifecycle();
-    test_ir_add_static();
-    test_ir_vreg_and_argument();
-    test_ir_label_and_bind();
-    test_ir_srcloc_push_pop();
-    test_ir_mov_load_store();
-    test_ir_stack_ops();
-    test_ir_type_conversions();
-    test_ir_real_arithmetic();
-    test_ir_real_comparisons();
-    test_ir_string_comparisons();
-    test_ir_string_concat();
-    test_ir_logical_ops();
-    test_ir_jcc_jccz();
-    test_ir_jcc_variants();
-    test_vm_call_status();
-    test_codeenv_query_and_lock();
-    test_box_types();
-    test_struct_operations();
-    test_vector_operations();
-    test_map_operations();
-    test_call_conventions();
-    test_extern_function_call();
-    test_float_type();
-    test_stack_reserve_pop();
-    test_stack_setters();
-    test_heap_type_setters();
-    test_union_setters();
-    test_option_setters();
-    test_result_setters();
-    test_return_macros();
-    test_unbox_operations();
-    test_recursive_fibonacci();
-    test_vm_status_resync();
-    test_import_value();
-    test_abort_and_yield();
-    test_const_struct();
-    test_vector_detailed_ops();
-    test_map_detailed_ops();
-    test_map_insert_ops();
-    test_struct_detailed_ops();
-    test_serialize_deserialize_inf_nan();
-    test_log_trace_output();
-    test_union_container_setters();
-    test_dup_boxed();
+    _test_vm_runtime_lifecycle();
+    _test_ir_add_static();
+    _test_ir_vreg_and_argument();
+    _test_ir_label_and_bind();
+    _test_ir_srcloc_push_pop();
+    _test_ir_mov_load_store();
+    _test_ir_stack_ops();
+    _test_ir_type_conversions();
+    _test_ir_real_arithmetic();
+    _test_ir_real_comparisons();
+    _test_ir_string_comparisons();
+    _test_ir_string_concat();
+    _test_ir_logical_ops();
+    _test_ir_jcc_jccz();
+    _test_ir_jcc_variants();
+    _test_vm_call_status();
+    _test_codeenv_query_and_lock();
+    _test_box_types();
+    _test_struct_operations();
+    _test_vector_operations();
+    _test_map_operations();
+    _test_call_conventions();
+    _test_extern_function_call();
+    _test_float_type();
+    _test_stack_reserve_pop();
+    _test_stack_setters();
+    _test_heap_type_setters();
+    _test_union_setters();
+    _test_option_setters();
+    _test_result_setters();
+    _test_return_macros();
+    _test_unbox_operations();
+    _test_recursive_fibonacci();
+    _test_vm_status_resync();
+    _test_import_value();
+    _test_abort_and_yield();
+    _test_const_struct();
+    _test_vector_detailed_ops();
+    _test_map_detailed_ops();
+    _test_map_insert_ops();
+    _test_struct_detailed_ops();
+    _test_serialize_deserialize_inf_nan();
+    _test_log_trace_output();
+    _test_union_container_setters();
+    _test_dup_boxed();
 
     (void)printf("\n=== Results: %d/%d passed ===\n\n",
-        g_tests_passed, g_tests_run);
+        s_tests_passed, s_tests_run);
 
     woort_shutdown(NULL, NULL);
 
-    return (g_tests_passed == g_tests_run) ? 0 : 1;
+    return (s_tests_passed == s_tests_run) ? 0 : 1;
 }

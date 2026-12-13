@@ -355,7 +355,6 @@ CTestTestfile.cmake
 _deps
 
 /CMakeSettings.json
-/AGENTS.md
 
 /out/
 /build/

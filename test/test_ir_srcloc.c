@@ -20,19 +20,19 @@
 
 /* ========== 测试基础设施 ========== */
 
-static int g_tests_run = 0;
-static int g_tests_passed = 0;
+static int s_tests_run = 0;
+static int s_tests_passed = 0;
 
 #define TEST_BEGIN(name)                                        \
     do {                                                        \
         const char* _test_name = (name);                        \
-        g_tests_run++;                                          \
+        s_tests_run++;                                          \
         (void)printf("  [TEST] %-50s ", _test_name);            \
         fflush(stdout);
 
 #define TEST_END()                                              \
         (void)printf("PASS\n");                                 \
-        g_tests_passed++;                                       \
+        s_tests_passed++;                                       \
     } while(0)
 
 #define TEST_ASSERT(cond)                                       \
@@ -54,7 +54,7 @@ static int g_tests_passed = 0;
  *     return result;                // line 3
  * }
  */
-static void test_ir_srcloc_basic(void)
+static void _test_ir_srcloc_basic(void)
 {
     TEST_BEGIN("ir_srcloc_basic_compile_and_query");
 
@@ -130,7 +130,7 @@ static void test_ir_srcloc_basic(void)
 }
 
 /* ========== 测试 2: 无源码信息时的行为 ========== */
-static void test_ir_no_srcloc(void)
+static void _test_ir_no_srcloc(void)
 {
     TEST_BEGIN("ir_no_srcloc_fallback");
 
@@ -178,7 +178,7 @@ static void test_ir_no_srcloc(void)
  *   pop
  *   IR_ret            -> 无源码信息
  */
-static void test_ir_srcloc_nested_push_pop(void)
+static void _test_ir_srcloc_nested_push_pop(void)
 {
     TEST_BEGIN("ir_srcloc_nested_push_pop");
 
@@ -239,7 +239,7 @@ static void test_ir_srcloc_nested_push_pop(void)
 }
 
 /* ========== 测试 4: 多函数场景 ========== */
-static void test_ir_srcloc_multi_function(void)
+static void _test_ir_srcloc_multi_function(void)
 {
     TEST_BEGIN("ir_srcloc_multi_function");
 
@@ -322,15 +322,15 @@ int main(int argc, char** argv)
 
     (void)printf("\n=== IR Source Location Tests ===\n\n");
 
-    test_ir_srcloc_basic();
-    test_ir_no_srcloc();
-    test_ir_srcloc_nested_push_pop();
-    test_ir_srcloc_multi_function();
+    _test_ir_srcloc_basic();
+    _test_ir_no_srcloc();
+    _test_ir_srcloc_nested_push_pop();
+    _test_ir_srcloc_multi_function();
 
     (void)printf("\n=== Results: %d/%d passed ===\n\n",
-        g_tests_passed, g_tests_run);
+        s_tests_passed, s_tests_run);
 
     woort_shutdown(NULL, NULL);
 
-    return (g_tests_passed == g_tests_run) ? 0 : 1;
+    return (s_tests_passed == s_tests_run) ? 0 : 1;
 }

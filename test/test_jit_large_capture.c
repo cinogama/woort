@@ -34,7 +34,7 @@ typedef struct Probe
  * >0 = 返回 (n+1)*(IDX+1)），迫使尾接区与 vreg 区在帧内紧邻布局。
  * 返回失败数。
  */
-static int run_case(
+WOORT_NODISCARD static int _run_case(
     uint32_t captured_count,
     const uint32_t* probe_idx,
     uint32_t probe_count,
@@ -201,17 +201,17 @@ static int run_case(
     return failures;
 }
 
-static int run_jit_c130(void)
+WOORT_NODISCARD static int _run_jit_c130(void)
 {
     static const uint32_t idx130[] = { 0, 50, 125, 126, 127, 128, 129 };
-    return run_case(130, idx130, 7, 0);
+    return _run_case(130, idx130, 7, 0);
 }
 
-static int run_jit_c127_with_vregs(void)
+WOORT_NODISCARD static int _run_jit_c127_with_vregs(void)
 {
     /* 尾接区（-129）与 vreg 区（-130..）紧邻 */
     static const uint32_t idxv127[] = { 0, 126 };
-    return run_case(127, idxv127, 2, 5);
+    return _run_case(127, idxv127, 2, 5);
 }
 
 int main(int argc, char** argv)
@@ -223,8 +223,8 @@ int main(int argc, char** argv)
 
     int failures = 0;
 
-    failures += run_jit_c130();
-    failures += run_jit_c127_with_vregs();
+    failures += _run_jit_c130();
+    failures += _run_jit_c127_with_vregs();
 
     woort_shutdown(NULL, NULL);
 

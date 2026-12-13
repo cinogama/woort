@@ -41,7 +41,7 @@ _Static_assert(WOORT_OPCODE_LDIDSTBOX == 17,
 
 /* ========== 字段表与装箱格式的独立参照 ========== */
 
-typedef enum FieldType { FT_INT, FT_REAL, FT_BOOL } FieldType;
+typedef enum FieldType { WOORT_FIELD_TYPE_INT, WOORT_FIELD_TYPE_REAL, WOORT_FIELD_TYPE_BOOL } FieldType;
 
 typedef struct FieldSpec
 {
@@ -56,44 +56,44 @@ typedef struct FieldSpec
  * 整数覆盖 Int62 边界两侧与 64 位极值；实数覆盖 Float63 可表示（含负数，
  * 验证符号位）与不可表示（指数最高位与次高位相同：1e300、-0.0、次正规数）。
  */
-static const FieldSpec g_fields[] = {
-    { FT_INT,  42,                                    0.0,   "int 42" },
-    { FT_INT,  -5,                                    0.0,   "int -5" },
-    { FT_INT,  INT64_MAX,                             0.0,   "int INT64_MAX" },
-    { FT_INT,  INT64_MIN,                             0.0,   "int INT64_MIN" },
-    { FT_INT,  (woort_Int)((1ULL << 61) - 1),         0.0,   "int Int62 max" },
-    { FT_INT,  (woort_Int)(1ULL << 61),               0.0,   "int Int62 max + 1" },
-    { FT_INT,  -(woort_Int)(1ULL << 61),              0.0,   "int Int62 min" },
-    { FT_REAL, 0,                                     3.5,   "real 3.5" },
-    { FT_REAL, 0,                                     -2.25, "real -2.25" },
-    { FT_REAL, 0,                                     1e300, "real 1e300" },
-    { FT_REAL, 0,                                     -0.0,  "real -0.0" },
-    { FT_REAL, 0,                                     4.9406564584124654e-324, "real denormal" },
-    { FT_BOOL, 0,                                     0.0,   "bool false" },
-    { FT_BOOL, 1,                                     0.0,   "bool true" },
+static const FieldSpec WOORT_FIELDS[] = {
+    { WOORT_FIELD_TYPE_INT,  42,                                    0.0,   "int 42" },
+    { WOORT_FIELD_TYPE_INT,  -5,                                    0.0,   "int -5" },
+    { WOORT_FIELD_TYPE_INT,  INT64_MAX,                             0.0,   "int INT64_MAX" },
+    { WOORT_FIELD_TYPE_INT,  INT64_MIN,                             0.0,   "int INT64_MIN" },
+    { WOORT_FIELD_TYPE_INT,  (woort_Int)((1ULL << 61) - 1),         0.0,   "int Int62 max" },
+    { WOORT_FIELD_TYPE_INT,  (woort_Int)(1ULL << 61),               0.0,   "int Int62 max + 1" },
+    { WOORT_FIELD_TYPE_INT,  -(woort_Int)(1ULL << 61),              0.0,   "int Int62 min" },
+    { WOORT_FIELD_TYPE_REAL, 0,                                     3.5,   "real 3.5" },
+    { WOORT_FIELD_TYPE_REAL, 0,                                     -2.25, "real -2.25" },
+    { WOORT_FIELD_TYPE_REAL, 0,                                     1e300, "real 1e300" },
+    { WOORT_FIELD_TYPE_REAL, 0,                                     -0.0,  "real -0.0" },
+    { WOORT_FIELD_TYPE_REAL, 0,                                     4.9406564584124654e-324, "real denormal" },
+    { WOORT_FIELD_TYPE_BOOL, 0,                                     0.0,   "bool false" },
+    { WOORT_FIELD_TYPE_BOOL, 1,                                     0.0,   "bool true" },
 };
-#define FIELD_COUNT ((int)(sizeof(g_fields) / sizeof(g_fields[0])))
+#define FIELD_COUNT ((int)(sizeof(WOORT_FIELDS) / sizeof(WOORT_FIELDS[0])))
 
-static int g_failures = 0;
-static const char* g_run_tag = ""; /* 当前是哪个用例、哪一遍运行（解释器 / JIT） */
+static int s_failures = 0;
+static const char* WOORT_RUN_TAG = ""; /* 当前是哪个用例、哪一遍运行（解释器 / JIT） */
 
 /* 记一次失败并返回 1：先写明是哪一遍运行，再写具体检查 */
-static int _fail(const char* tag, const char* fmt, ...)
+WOORT_NODISCARD static int _fail(const char* tag, const char* fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    (void)printf("FAIL %s: %s: ", g_run_tag, tag);
+    (void)printf("FAIL %s: %s: ", WOORT_RUN_TAG, tag);
     (void)vprintf(fmt, ap);
     (void)printf("\n");
     va_end(ap);
-    ++g_failures;
+    ++s_failures;
     return 1;
 }
 
 /* 用例结束后打印结果：期间没有记过失败才算通过 */
 static void _report(const char* tag, int failures_before, int jit, int jit_linked)
 {
-    if (g_failures == failures_before)
+    if (s_failures == failures_before)
     {
         (void)printf("ok %s%s\n", tag,
             !jit ? "" : jit_linked ? " [jit linked]" : " [jit not linked]");
@@ -104,18 +104,18 @@ static void _report(const char* tag, int failures_before, int jit, int jit_linke
  * 独立于运行时的装箱预期（见 doc/values.md）：能内联时返回 1 并给出编码，
  * 否则返回 0，表示该值存放在 GC 分配的扩展盒中。
  */
-static int _ref_box(const FieldSpec* s, uint64_t* out_bits)
+WOORT_NODISCARD static int _ref_box(const FieldSpec* s, uint64_t* out_bits)
 {
     switch (s->m_type)
     {
-    case FT_INT:
+    case WOORT_FIELD_TYPE_INT:
         if (s->m_int >= -(woort_Int)(1ULL << 61) && s->m_int < (woort_Int)(1ULL << 61))
         {
             *out_bits = ((uint64_t)s->m_int << 2) | WOORT_BOX_VALUE_TYPE_INT;
             return 1;
         }
         return 0;
-    case FT_REAL:
+    case WOORT_FIELD_TYPE_REAL:
     {
         uint64_t bits;
         memcpy(&bits, &s->m_real, sizeof(bits));
@@ -130,7 +130,7 @@ static int _ref_box(const FieldSpec* s, uint64_t* out_bits)
         }
         return 0;
     }
-    case FT_BOOL:
+    case WOORT_FIELD_TYPE_BOOL:
         *out_bits = ((uint64_t)(s->m_int != 0) << 3) | WOORT_BOX_VALUE_TYPE_BOOL;
         return 1;
     }
@@ -138,7 +138,7 @@ static int _ref_box(const FieldSpec* s, uint64_t* out_bits)
 }
 
 /* 检查栈槽 idx 里的 DynBox：类型、拆箱后的值、是否内联，内联时原始位逐位相等 */
-static int _check_boxed(
+WOORT_NODISCARD static int _check_boxed(
     const char* tag, const FieldSpec* s, const woort_VMRuntime* vm, woort_StackValue idx)
 {
     uint64_t expect_bits = 0;
@@ -148,8 +148,8 @@ static int _check_boxed(
     const uint64_t got_bits = vm->m_sb[3 + idx].m_dynamic.m_boxed;
     const int got_inline = (got_bits & 0b111) != 0;
     const woort_BoxValueType expect_type =
-        s->m_type == FT_INT  ? WOORT_BOX_VALUE_TYPE_INT  :
-        s->m_type == FT_REAL ? WOORT_BOX_VALUE_TYPE_REAL :
+        s->m_type == WOORT_FIELD_TYPE_INT  ? WOORT_BOX_VALUE_TYPE_INT  :
+        s->m_type == WOORT_FIELD_TYPE_REAL ? WOORT_BOX_VALUE_TYPE_REAL :
                                WOORT_BOX_VALUE_TYPE_BOOL;
 
     if (woort_unbox_type(idx) != expect_type)
@@ -158,12 +158,12 @@ static int _check_boxed(
 
     switch (s->m_type)
     {
-    case FT_INT:
+    case WOORT_FIELD_TYPE_INT:
         if (woort_unbox_int(idx) != s->m_int)
             return _fail(tag, "%s: got %lld, expected %lld",
                 s->m_name, (long long)woort_unbox_int(idx), (long long)s->m_int);
         break;
-    case FT_REAL:
+    case WOORT_FIELD_TYPE_REAL:
     {
         /* 按位比较：-0.0 与次正规数用 == 区分不出来 */
         const woort_Real got = woort_unbox_real(idx);
@@ -171,7 +171,7 @@ static int _check_boxed(
             return _fail(tag, "%s: real bits differ", s->m_name);
         break;
     }
-    case FT_BOOL:
+    case WOORT_FIELD_TYPE_BOOL:
         if (woort_unbox_bool(idx) != (s->m_int != 0))
             return _fail(tag, "%s: got %d", s->m_name, (int)woort_unbox_bool(idx));
         break;
@@ -192,7 +192,7 @@ static int _check_boxed(
 /* ========== IR 构造 ========== */
 
 /* 按字段顺序压入各字段常量后 MKSTRUCT，返回装着结构体的寄存器 */
-static woort_IRValue* _emit_struct(woort_IRFunction* f, const woort_IRConstantIndex* c_field)
+WOORT_NODISCARD static woort_IRValue* _emit_struct(woort_IRFunction* f, const woort_IRConstantIndex* c_field)
 {
     for (int k = 0; k < FIELD_COUNT; ++k)
         (void)woort_IR_PUSHCHK(f, woort_IRFunction_fetch_const(f, c_field[k]));
@@ -205,11 +205,11 @@ static woort_IRValue* _emit_struct(woort_IRFunction* f, const woort_IRConstantIn
 /* 把结构体 st 的第 idx 个字段装箱到 dst */
 static void _emit_field_box(woort_IRFunction* f, woort_IRValue* dst, const woort_IRValue* st, int idx)
 {
-    switch (g_fields[idx].m_type)
+    switch (WOORT_FIELDS[idx].m_type)
     {
-    case FT_INT:  (void)woort_IR_LDIDSTBOXI(f, dst, st, (uint32_t)idx); break;
-    case FT_REAL: (void)woort_IR_LDIDSTBOXR(f, dst, st, (uint32_t)idx); break;
-    case FT_BOOL: (void)woort_IR_LDIDSTBOXB(f, dst, st, (uint32_t)idx); break;
+    case WOORT_FIELD_TYPE_INT:  (void)woort_IR_LDIDSTBOXI(f, dst, st, (uint32_t)idx); break;
+    case WOORT_FIELD_TYPE_REAL: (void)woort_IR_LDIDSTBOXR(f, dst, st, (uint32_t)idx); break;
+    case WOORT_FIELD_TYPE_BOOL: (void)woort_IR_LDIDSTBOXB(f, dst, st, (uint32_t)idx); break;
     }
 }
 
@@ -217,8 +217,8 @@ static void _emit_field_box(woort_IRFunction* f, woort_IRValue* dst, const woort
 static void _emit_field_box_ref(woort_IRFunction* f, woort_IRValue* dst, const woort_IRValue* st, int idx)
 {
     const uint8_t type =
-        g_fields[idx].m_type == FT_INT  ? WOORT_BOX_VALUE_TYPE_INT  :
-        g_fields[idx].m_type == FT_REAL ? WOORT_BOX_VALUE_TYPE_REAL :
+        WOORT_FIELDS[idx].m_type == WOORT_FIELD_TYPE_INT  ? WOORT_BOX_VALUE_TYPE_INT  :
+        WOORT_FIELDS[idx].m_type == WOORT_FIELD_TYPE_REAL ? WOORT_BOX_VALUE_TYPE_REAL :
                                           WOORT_BOX_VALUE_TYPE_BOOL;
 
     woort_IRValue* const raw = woort_IRFunction_new_vreg(f);
@@ -228,17 +228,17 @@ static void _emit_field_box_ref(woort_IRFunction* f, woort_IRValue* dst, const w
 
 /* ========== 白盒：解码函数的字节码 ========== */
 
-static const woort_Bytecode* _fn_begin(const woort_CodeEnv* cenv, const woort_IRFunction* f)
+WOORT_NODISCARD static const woort_Bytecode* _fn_begin(const woort_CodeEnv* cenv, const woort_IRFunction* f)
 {
     return cenv->m_code_begin + f->m_code_offset;
 }
 
-static const woort_Bytecode* _fn_end(const woort_CodeEnv* cenv, const woort_IRFunction* f)
+WOORT_NODISCARD static const woort_Bytecode* _fn_end(const woort_CodeEnv* cenv, const woort_IRFunction* f)
 {
     return _fn_begin(cenv, f) + f->m_code_length;
 }
 
-static int _is_ldidstbox(woort_Bytecode bc)
+WOORT_NODISCARD static int _is_ldidstbox(woort_Bytecode bc)
 {
     return (uint8_t)WOORT_BYTECODE(OP6, bc) == WOORT_OPCODE_LDIDSTBOX;
 }
@@ -266,8 +266,8 @@ static void _check_field_emission(const woort_CodeEnv* cenv, const woort_IRFunct
                 const int a8 = (int)(uint8_t)WOORT_BYTECODE(A8, bc);
                 const int b8 = (int)(int8_t)WOORT_BYTECODE(B8, bc);
                 const int expect_mode =
-                    g_fields[seen].m_type == FT_INT  ? 0 :
-                    g_fields[seen].m_type == FT_REAL ? 1 : 2;
+                    WOORT_FIELDS[seen].m_type == WOORT_FIELD_TYPE_INT  ? 0 :
+                    WOORT_FIELDS[seen].m_type == WOORT_FIELD_TYPE_REAL ? 1 : 2;
 
                 if (mode != expect_mode || a8 != seen)
                     (void)_fail(tag, "LDIDSTBOX #%d: mode %d field %d, expected mode %d field %d",
@@ -303,10 +303,15 @@ typedef struct Ctx
 
 } Ctx;
 
-static woort_IRConstantIndex* _add_field_consts(Ctx* ctx)
+WOORT_NODISCARD static woort_IRConstantIndex* _add_field_consts(Ctx* ctx)
 {
     woort_IRConstantIndex* const c_field =
         (woort_IRConstantIndex*)malloc(FIELD_COUNT * sizeof(woort_IRConstantIndex));
+    if (c_field == NULL)
+    {
+        fprintf(stderr, "out of memory\n");
+        exit(2);
+    }
 
     for (int k = 0; k < FIELD_COUNT; ++k)
         c_field[k] = woort_IRCompiler_add_constant(ctx->m_irc);
@@ -321,10 +326,10 @@ static void _ctx_finish(Ctx* ctx, const woort_IRConstantIndex* c_field)
     bool locked = woort_GC_sync_marking_lock();
     for (int k = 0; k < FIELD_COUNT; ++k)
     {
-        if (g_fields[k].m_type == FT_REAL)
-            woort_CodeEnv_set_const_real(ctx->m_cenv, c_field[k], g_fields[k].m_real);
+        if (WOORT_FIELDS[k].m_type == WOORT_FIELD_TYPE_REAL)
+            woort_CodeEnv_set_const_real(ctx->m_cenv, c_field[k], WOORT_FIELDS[k].m_real);
         else
-            woort_CodeEnv_set_const_int(ctx->m_cenv, c_field[k], g_fields[k].m_int);
+            woort_CodeEnv_set_const_int(ctx->m_cenv, c_field[k], WOORT_FIELDS[k].m_int);
     }
     if (locked) woort_GC_sync_marking_unlock();
 }
@@ -393,9 +398,9 @@ static void _invoke_vector(
 
 /* ---------- 1. 字段装箱：与 LDIDSTRUCT + BOXDYN 基准对比 ---------- */
 
-static int _check_field(const woort_VMRuntime* vm, int k, woort_StackValue elem)
+WOORT_NODISCARD static int _check_field(const woort_VMRuntime* vm, int k, woort_StackValue elem)
 {
-    return _check_boxed("fields", &g_fields[k], vm, elem);
+    return _check_boxed("fields", &WOORT_FIELDS[k], vm, elem);
 }
 
 /* 建结构体，逐字段装箱，压栈成向量返回：vec[k] = box(st.k) */
@@ -422,12 +427,12 @@ static void _emit_boxed_vector(
     (void)woort_IR_ret(f, vec);
 }
 
-static void run_fields(int jit)
+static void _run_fields(int jit)
 {
     char tag[64];
     (void)snprintf(tag, sizeof(tag), "fields(%s)", jit ? "jit" : "interpreter");
-    g_run_tag = tag;
-    const int failures_before = g_failures;
+    WOORT_RUN_TAG = tag;
+    const int failures_before = s_failures;
 
     Ctx ctx;
     ctx.m_irc = woort_IRCompiler_create();
@@ -461,26 +466,26 @@ static void run_fields(int jit)
 /* ---------- 2. 指令不改动 sp ---------- */
 
 /* 向量：[box(st.0), box(st.2), box(st.8), box(st.13), box(弹出的值)] */
-static int _check_sp(const woort_VMRuntime* vm, int k, woort_StackValue elem)
+WOORT_NODISCARD static int _check_sp(const woort_VMRuntime* vm, int k, woort_StackValue elem)
 {
-    static const FieldSpec sentinel = { FT_INT, 12345, 0.0, "popped sentinel" };
+    static const FieldSpec sentinel = { WOORT_FIELD_TYPE_INT, 12345, 0.0, "popped sentinel" };
 
     switch (k)
     {
-    case 0: return _check_boxed("sp_untouched", &g_fields[0], vm, elem);
-    case 1: return _check_boxed("sp_untouched", &g_fields[2], vm, elem);
-    case 2: return _check_boxed("sp_untouched", &g_fields[8], vm, elem);
-    case 3: return _check_boxed("sp_untouched", &g_fields[13], vm, elem);
+    case 0: return _check_boxed("sp_untouched", &WOORT_FIELDS[0], vm, elem);
+    case 1: return _check_boxed("sp_untouched", &WOORT_FIELDS[2], vm, elem);
+    case 2: return _check_boxed("sp_untouched", &WOORT_FIELDS[8], vm, elem);
+    case 3: return _check_boxed("sp_untouched", &WOORT_FIELDS[13], vm, elem);
     default: return _check_boxed("sp_untouched", &sentinel, vm, elem);
     }
 }
 
-static void run_sp_untouched(int jit)
+static void _run_sp_untouched(int jit)
 {
     char tag[64];
     (void)snprintf(tag, sizeof(tag), "sp_untouched(%s)", jit ? "jit" : "interpreter");
-    g_run_tag = tag;
-    const int failures_before = g_failures;
+    WOORT_RUN_TAG = tag;
+    const int failures_before = s_failures;
 
     Ctx ctx;
     ctx.m_irc = woort_IRCompiler_create();
@@ -537,27 +542,27 @@ static void run_sp_untouched(int jit)
 
 /* ---------- 3. 结构体与目标槽超出 S8：经临时槽中转 ---------- */
 
-static int _check_far(const woort_VMRuntime* vm, int k, woort_StackValue elem)
+WOORT_NODISCARD static int _check_far(const woort_VMRuntime* vm, int k, woort_StackValue elem)
 {
-    static const FieldSpec sum = { FT_INT, 200, 0.0, "filler sum" };
+    static const FieldSpec sum = { WOORT_FIELD_TYPE_INT, 200, 0.0, "filler sum" };
 
     switch (k)
     {
-    case 0: return _check_boxed("far_slots", &g_fields[0], vm, elem);
-    case 1: return _check_boxed("far_slots", &g_fields[2], vm, elem);
-    case 2: return _check_boxed("far_slots", &g_fields[8], vm, elem);
-    case 3: return _check_boxed("far_slots", &g_fields[13], vm, elem);
+    case 0: return _check_boxed("far_slots", &WOORT_FIELDS[0], vm, elem);
+    case 1: return _check_boxed("far_slots", &WOORT_FIELDS[2], vm, elem);
+    case 2: return _check_boxed("far_slots", &WOORT_FIELDS[8], vm, elem);
+    case 3: return _check_boxed("far_slots", &WOORT_FIELDS[13], vm, elem);
     default: return _check_boxed("far_slots", &sum, vm, elem);
     }
 }
 
-static void run_far_slots(int jit)
+static void _run_far_slots(int jit)
 {
     enum { FILLERS = 200 };
     char tag[64];
     (void)snprintf(tag, sizeof(tag), "far_slots(%s)", jit ? "jit" : "interpreter");
-    g_run_tag = tag;
-    const int failures_before = g_failures;
+    WOORT_RUN_TAG = tag;
+    const int failures_before = s_failures;
 
     Ctx ctx;
     ctx.m_irc = woort_IRCompiler_create();
@@ -659,32 +664,32 @@ static void run_far_slots(int jit)
 
 /* ---------- 4. mode 3 留空 ---------- */
 
-static char g_dis_text[512];
-static size_t g_dis_len;
+static char s_dis_text[512];
+static size_t s_dis_len;
 
-static int _dis_callback(const char* fmt, ...)
+WOORT_NODISCARD static int _dis_callback(const char* fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    const int n = vsnprintf(g_dis_text + g_dis_len, sizeof(g_dis_text) - g_dis_len, fmt, ap);
+    const int n = vsnprintf(s_dis_text + s_dis_len, sizeof(s_dis_text) - s_dis_len, fmt, ap);
     va_end(ap);
     if (n > 0)
-        g_dis_len += (size_t)n;
+        s_dis_len += (size_t)n;
     return n;
 }
 
-static const char* _disassemble(const woort_Bytecode* p, const woort_Bytecode** out_next)
+WOORT_NODISCARD static const char* _disassemble(const woort_Bytecode* p, const woort_Bytecode** out_next)
 {
-    g_dis_len = 0;
-    g_dis_text[0] = '\0';
+    s_dis_len = 0;
+    s_dis_text[0] = '\0';
     *out_next = _woort_disassembly(p, &_dis_callback);
-    return g_dis_text;
+    return s_dis_text;
 }
 
-static int g_panic_reason;
-static char g_panic_message[256];
+static int s_panic_reason;
+static char s_panic_message[256];
 
-static woort_PanicHandler_Action _catch_panic(
+WOORT_NODISCARD static woort_PanicHandler_Action _catch_panic(
     woort_VMRuntime* vm,
     const char* funcname,
     const char* location,
@@ -696,16 +701,16 @@ static woort_PanicHandler_Action _catch_panic(
     (void)funcname;
     (void)location;
     (void)line;
-    g_panic_reason = reason;
-    (void)snprintf(g_panic_message, sizeof(g_panic_message), "%s", message != NULL ? message : "");
+    s_panic_reason = reason;
+    (void)snprintf(s_panic_message, sizeof(s_panic_message), "%s", message != NULL ? message : "");
     return WOORT_PANIC_HANDLER_ACTION_ABORT;
 }
 
-static void run_mode3(void)
+static void _run_mode3(void)
 {
     const char* const tag = "mode3(interpreter)";
-    g_run_tag = tag;
-    const int failures_before = g_failures;
+    WOORT_RUN_TAG = tag;
+    const int failures_before = s_failures;
 
     Ctx ctx;
     ctx.m_irc = woort_IRCompiler_create();
@@ -745,7 +750,7 @@ static void run_mode3(void)
         const woort_Bytecode bc = target[0];
 
         if (strncmp(_disassemble(target, &next), "LDIDSTBOXI [SB ", 15) != 0)
-            (void)_fail(tag, "disassembly of LDIDSTBOXI: \"%s\"", g_dis_text);
+            (void)_fail(tag, "disassembly of LDIDSTBOXI: \"%s\"", s_dis_text);
 
         /* 把 mode 改成 3 */
         *(woort_Bytecode*)target = _woort_OpCodeFormal_cons(
@@ -753,12 +758,12 @@ static void run_mode3(void)
             (uint8_t)WOORT_BYTECODE(A8, bc), (uint8_t)WOORT_BYTECODE(B8, bc), (uint8_t)WOORT_BYTECODE(C8, bc));
 
         if (strncmp(_disassemble(target, &next), "UNKNOWN_OPCODE(17)", 18) != 0 || next != target + 1)
-            (void)_fail(tag, "disassembly of mode 3: \"%s\"", g_dis_text);
+            (void)_fail(tag, "disassembly of mode 3: \"%s\"", s_dis_text);
 
         /* 解释器：panic Bad command */
         const woort_PanicHandlerFunction prev = woort_set_panic_callback(&_catch_panic);
-        g_panic_reason = -1;
-        g_panic_message[0] = '\0';
+        s_panic_reason = -1;
+        s_panic_message[0] = '\0';
 
         woort_StackValue sv;
         (void)woort_push_reserve(2, &sv);
@@ -769,11 +774,11 @@ static void run_mode3(void)
         (void)woort_set_panic_callback(prev);
 
         if (st != WOORT_VM_CALL_STATUS_ABORTED
-            || g_panic_reason != WOORT_PANIC_BAD_BYTE_CODE
-            || strncmp(g_panic_message, "Bad command(", 12) != 0)
+            || s_panic_reason != WOORT_PANIC_BAD_BYTE_CODE
+            || strncmp(s_panic_message, "Bad command(", 12) != 0)
         {
             (void)_fail(tag, "status %d, panic reason 0x%x \"%s\"",
-                (int)st, (unsigned)g_panic_reason, g_panic_message);
+                (int)st, (unsigned)s_panic_reason, s_panic_message);
         }
     }
 
@@ -793,23 +798,23 @@ int main(int argc, char** argv)
 
     (void)printf("\n=== LDIDSTBOXI/R/B (struct field boxed to a stack slot) ===\n\n");
 
-    run_fields(0);
-    run_fields(1);
-    run_sp_untouched(0);
-    run_sp_untouched(1);
-    run_far_slots(0);
-    run_far_slots(1);
-    run_mode3();
+    _run_fields(0);
+    _run_fields(1);
+    _run_sp_untouched(0);
+    _run_sp_untouched(1);
+    _run_far_slots(0);
+    _run_far_slots(1);
+    _run_mode3();
 
-    (void)printf("\n  %d failure(s).\n\n", g_failures);
+    (void)printf("\n  %d failure(s).\n\n", s_failures);
 
     woort_shutdown(NULL, NULL);
 
-    if (g_failures == 0)
+    if (s_failures == 0)
     {
         (void)printf("test_ir_ldidstbox: ALL PASS\n");
         return 0;
     }
-    (void)printf("test_ir_ldidstbox: %d FAILURES\n", g_failures);
+    (void)printf("test_ir_ldidstbox: %d FAILURES\n", s_failures);
     return 1;
 }

@@ -18,7 +18,7 @@
 #include <inttypes.h>
 #include <assert.h>
 
-typedef enum woort_WAIPO_CommandResult
+typedef enum _woort_WAIPOCommandResult_t
 {
     WOORT_WAIPO_CMD_REINPUT,
     WOORT_WAIPO_CMD_CONTINUE,
@@ -27,22 +27,22 @@ typedef enum woort_WAIPO_CommandResult
     WOORT_WAIPO_CMD_STEPOVER,
     WOORT_WAIPO_CMD_STEPOUT,
 
-} woort_WAIPO_CommandResult;
+} _woort_WAIPOCommandResult_t;
 
-typedef woort_WAIPO_CommandResult(*woort_WAIPO_CommandHandler)(
+typedef _woort_WAIPOCommandResult_t(*woort_WAIPO_CommandHandler)(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
     size_t arg_count);
 
-typedef struct woort_WAIPO_CommandEntry
+typedef struct _woort_WAIPOCommandEntry_t
 {
     const char* m_name;
     const char* m_alias;
     woort_WAIPO_CommandHandler m_handler;
-} woort_WAIPO_CommandEntry;
+} _woort_WAIPOCommandEntry_t;
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_help(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_help(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -97,7 +97,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_help(
     return WOORT_WAIPO_CMD_REINPUT;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_continue(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_continue(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -110,7 +110,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_continue(
     return WOORT_WAIPO_CMD_CONTINUE;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_quit(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_quit(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -125,7 +125,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_quit(
     return WOORT_WAIPO_CMD_CONTINUE;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_exit(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_exit(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -201,7 +201,7 @@ WOORT_NODISCARD static size_t _waipo_print_callstack(
     return depth;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_backtrace(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_backtrace(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -236,7 +236,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_backtrace(
     return WOORT_WAIPO_CMD_REINPUT;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_clear(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_clear(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -256,16 +256,16 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_clear(
     return WOORT_WAIPO_CMD_REINPUT;
 }
 
-typedef struct _woort_WAIPO_ListCodeEnvContext
+typedef struct _woort_ListCodeEnvContext_t
 {
     size_t m_index;
-} _woort_WAIPO_ListCodeEnvContext;
+} _woort_ListCodeEnvContext_t;
 
 WOORT_NODISCARD static bool _waipo_list_codeenv_callback(
     woort_CodeEnv* cenv, void* user_data)
 {
-    _woort_WAIPO_ListCodeEnvContext* ctx =
-        (_woort_WAIPO_ListCodeEnvContext*)user_data;
+    _woort_ListCodeEnvContext_t* ctx =
+        (_woort_ListCodeEnvContext_t*)user_data;
 
     (void)printf(
         "[%zu] %p  hold=%d  codes=[%p-%p]  data=%zu  const=%zu  funcs=%zu\n",
@@ -282,14 +282,14 @@ WOORT_NODISCARD static bool _waipo_list_codeenv_callback(
     return true;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_list_codeenv(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_list_codeenv(
     const woort_WAIPO_Debugger* dbg,
     const woort_VMRuntime* vm)
 {
     (void)dbg;
     (void)vm;
 
-    _woort_WAIPO_ListCodeEnvContext ctx;
+    _woort_ListCodeEnvContext_t ctx;
     ctx.m_index = 0;
 
     _woort_CodeEnv_foreach(&_waipo_list_codeenv_callback, &ctx);
@@ -300,17 +300,17 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_list_codeenv(
     return WOORT_WAIPO_CMD_REINPUT;
 }
 
-typedef struct _woort_WAIPO_ListVMContext
+typedef struct _woort_ListVMContext_t
 {
     size_t m_index;
     /* OPTIONAL */ const woort_VMRuntime* m_current;
-} _woort_WAIPO_ListVMContext;
+} _woort_ListVMContext_t;
 
 WOORT_NODISCARD static bool _waipo_list_vm_callback(
     woort_VMRuntime* vm, void* user_data)
 {
-    _woort_WAIPO_ListVMContext* ctx =
-        (_woort_WAIPO_ListVMContext*)user_data;
+    _woort_ListVMContext_t* ctx =
+        (_woort_ListVMContext_t*)user_data;
 
     const size_t stack_total = (size_t)(vm->m_stack_end - vm->m_stack);
     const size_t stack_used = (size_t)(vm->m_stack_end - vm->m_sp);
@@ -338,13 +338,13 @@ WOORT_NODISCARD static bool _waipo_list_vm_callback(
     return true;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_list_vm(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_list_vm(
     const woort_WAIPO_Debugger* dbg,
     const woort_VMRuntime* vm)
 {
     (void)dbg;
 
-    _woort_WAIPO_ListVMContext ctx;
+    _woort_ListVMContext_t ctx;
     ctx.m_index = 0;
     ctx.m_current = vm;
 
@@ -356,7 +356,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_list_vm(
     return WOORT_WAIPO_CMD_REINPUT;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_list(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_list(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -447,7 +447,7 @@ static void _waipo_emit_source_line(
  * 查询行号是否落在断点行集合中（元素为 srcloc 起始行，0 起始）。
  */
 WOORT_NODISCARD static bool _waipo_bp_lines_contains(
-    const woort_Vector* bp_lines, size_t line)
+    const woort_Vector_t* bp_lines, size_t line)
 {
     for (size_t i = 0; i < _woort_vector_size(bp_lines); ++i)
     {
@@ -475,10 +475,10 @@ static void _waipo_print_source_file(
         return;
     }
 
-    woort_Vector /* size_t */ bp_lines;
+    woort_Vector_t /* size_t */ bp_lines;
     _woort_vector_init(&bp_lines, sizeof(size_t));
 
-    woort_Vector /* const woort_Bytecode* */ bp_ips;
+    woort_Vector_t /* const woort_Bytecode* */ bp_ips;
     _woort_vector_init(&bp_ips, sizeof(const woort_Bytecode*));
     /* Collecet breakpoints in this file. */
     _woort_WAIPO_BreakpointCollection_collect_debug_breakpoints(
@@ -620,7 +620,7 @@ static void _waipo_print_source_file(
 
 #undef WOORT_WAIPO_DOT
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_source(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_source(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -702,7 +702,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_source(
     return WOORT_WAIPO_CMD_REINPUT;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_frame(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_frame(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -773,7 +773,7 @@ static void _waipo_dump_disassembly_range(
     (void)printf("\n");
 }
 
-typedef struct _woort_WAIPO_DisSearchFuncContext
+typedef struct _woort_DisSearchFuncContext_t
 {
     const char* m_funcname;
     size_t m_funcname_len;
@@ -782,20 +782,20 @@ typedef struct _woort_WAIPO_DisSearchFuncContext
     const woort_CodeEnv* m_last_cenv;
     uint32_t m_last_offset_begin;
     uint32_t m_last_code_length;
-} _woort_WAIPO_DisSearchFuncContext;
+} _woort_DisSearchFuncContext_t;
 
 WOORT_NODISCARD static bool _waipo_dis_search_func_callback(
     woort_CodeEnv* cenv, void* user_data)
 {
-    _woort_WAIPO_DisSearchFuncContext* ctx =
-        (_woort_WAIPO_DisSearchFuncContext*)user_data;
+    _woort_DisSearchFuncContext_t* ctx =
+        (_woort_DisSearchFuncContext_t*)user_data;
 
     const size_t boundary_count = _woort_vector_size(&cenv->m_function_boundaries);
     for (size_t i = 0; i < boundary_count; ++i)
     {
-        const woort_FunctionBoundary* boundary =
-            (const woort_FunctionBoundary*)_woort_vector_at(
-                (woort_Vector*)&cenv->m_function_boundaries, i);
+        const woort_FunctionBoundary_t* boundary =
+            (const woort_FunctionBoundary_t*)_woort_vector_at(
+                &cenv->m_function_boundaries, i);
 
         if (boundary->m_name == NULL)
             continue;
@@ -826,7 +826,7 @@ WOORT_NODISCARD static bool _waipo_dis_search_func_callback(
     return true;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_dis(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_dis(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -864,9 +864,9 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_dis(
             const size_t boundary_count = _woort_vector_size(&cenv->m_function_boundaries);
             for (size_t i = 0; i < boundary_count; ++i)
             {
-                const woort_FunctionBoundary* boundary =
-                    (const woort_FunctionBoundary*)_woort_vector_at(
-                        (woort_Vector*)&cenv->m_function_boundaries, i);
+                const woort_FunctionBoundary_t* boundary =
+                    (const woort_FunctionBoundary_t*)_woort_vector_at(
+                        &cenv->m_function_boundaries, i);
 
                 if (boundary->m_name != NULL
                     && strcmp(boundary->m_name, func_name) == 0)
@@ -929,7 +929,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_dis(
         return WOORT_WAIPO_CMD_REINPUT;
     }
 
-    _woort_WAIPO_DisSearchFuncContext ctx;
+    _woort_DisSearchFuncContext_t ctx;
     ctx.m_funcname = first_arg;
     ctx.m_funcname_len = strlen(first_arg);
     ctx.m_fullmatch = false;
@@ -949,7 +949,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_dis(
  * where / w command
  * ==================================================================== */
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_where(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_where(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -998,7 +998,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_where(
     (void)printf("Offset +%04zu in CodeEnv(%p):\n", offset, (void*)cenv);
 
     /* 函数归属：由函数边界表反查。 */
-    const woort_FunctionBoundary* const boundary =
+    const woort_FunctionBoundary_t* const boundary =
         _woort_CodeEnv_find_function_boundary_by_offset(
             cenv, (uint32_t)offset);
 
@@ -1054,7 +1054,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_where(
     return WOORT_WAIPO_CMD_REINPUT;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_stepir(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_stepir(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -1064,7 +1064,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_stepir(
     return WOORT_WAIPO_CMD_STEPIR;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_step(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_step(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -1074,7 +1074,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_step(
     return WOORT_WAIPO_CMD_STEPIN;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_next(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_next(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -1084,7 +1084,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_next(
     return WOORT_WAIPO_CMD_STEPOVER;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_return(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_return(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -1098,15 +1098,15 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_return(
  * print / p command
  * ==================================================================== */
 
-void _woort_WAIPO_print_value(woort_DynBox boxed, bool is_fuzzy)
+void _woort_WAIPO_print_value(woort_DynBox_t boxed, bool is_fuzzy)
 {
-    woort_Vector buf;
+    woort_Vector_t buf;
     _woort_vector_init(&buf, sizeof(char));
 
-    woort_HashMap visited_set;
+    woort_HashMap_t visited_set;
     _woort_hashmap_init(
         &visited_set,
-        sizeof(const woort_GCUnit*),
+        sizeof(const woort_GCUnit_t*),
         0,
         _woort_util_ptr_hash,
         _woort_util_ptr_equal);
@@ -1121,20 +1121,20 @@ void _woort_WAIPO_print_value(woort_DynBox boxed, bool is_fuzzy)
     _woort_hashmap_deinit(&visited_set);
 }
 
-typedef struct _woort_WAIPO_PrintVarContext
+typedef struct _woort_PrintVarContext_t
 {
     size_t m_found_count;
 
     /* 当前 CodeEnv 的常量个数：数据区下标小于它的条目是值在常量池里的局部变量 */
     size_t m_const_count;
 
-} _woort_WAIPO_PrintVarContext;
+} _woort_PrintVarContext_t;
 
 WOORT_NODISCARD static bool _waipo_print_var_callback(
     const woort_WAIPO_Debugger_VariableInfo* info,
     void* userdata)
 {
-    _woort_WAIPO_PrintVarContext* const ctx = userdata;
+    _woort_PrintVarContext_t* const ctx = userdata;
 
     /* 值在常量池里的局部变量：数据区下标小于常量个数（静态变量的下标不小于它） */
     const bool in_pool =
@@ -1169,7 +1169,7 @@ WOORT_NODISCARD static bool _waipo_print_var_callback(
     return true;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_print(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_print(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -1188,7 +1188,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_print(
     /*
      * 按名检索当前帧在这个停点上读得到的局部变量，以及当前 CodeEnv 的静态变量。
      */
-    _woort_WAIPO_PrintVarContext ctx;
+    _woort_PrintVarContext_t ctx;
     ctx.m_found_count = 0;
     ctx.m_const_count = _woort_WAIPO_Debugger_current_const_count(dbg);
 
@@ -1214,7 +1214,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_print(
  * global / g command
  * ==================================================================== */
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_global(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_global(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -1271,9 +1271,9 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_global(
 
     if (global_index < const_count)
     {
-        const woort_ConstRecord* record =
-            (const woort_ConstRecord*)_woort_vector_at(
-                (woort_Vector*)&cenv->m_const_records, global_index);
+        const woort_ConstRecord_t* record =
+            (const woort_ConstRecord_t*)_woort_vector_at(
+                &cenv->m_const_records, global_index);
 
         if (record->m_func_name != NULL)
             (void)printf("[const]  %s@G[%zu] = ",
@@ -1290,9 +1290,9 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_global(
         for (size_t i = 0;
             i < _woort_vector_size(&cenv->m_pdb.m_static_var_debug_info); ++i)
         {
-            const woort_StaticVarDebugInfo* info =
-                (const woort_StaticVarDebugInfo*)_woort_vector_at(
-                    (woort_Vector*)&cenv->m_pdb.m_static_var_debug_info, i);
+            const woort_StaticVarDebugInfo_t* info =
+                (const woort_StaticVarDebugInfo_t*)_woort_vector_at(
+                    &cenv->m_pdb.m_static_var_debug_info, i);
 
             if ((size_t)info->m_static_idx == static_idx)
             {
@@ -1366,7 +1366,7 @@ WOORT_NODISCARD static const woort_Value* _waipo_frame_sp(
     return sp;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_stack(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_stack(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -1445,7 +1445,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_stack(
  * 落一个源码行断点并打印结果，break 的三种源码行形式
  * （行号 / 文件:行号 / 文件 行号）共用此收尾。
  */
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_break_at_source(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_break_at_source(
     woort_WAIPO_Debugger* dbg,
     const char* file,
     uint32_t line)
@@ -1465,17 +1465,17 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_break_at_source(
     return WOORT_WAIPO_CMD_REINPUT;
 }
 
-typedef struct _woort_WAIPO_ListBreakpointContext
+typedef struct _woort_ListBreakpointContext_t
 {
     size_t m_count;
 
-} _woort_WAIPO_ListBreakpointContext;
+} _woort_ListBreakpointContext_t;
 
 WOORT_NODISCARD static bool _waipo_list_breakpoint_callback(
     const woort_WAIPO_Debugger_BreakpointInfo* info,
     void* userdata)
 {
-    _woort_WAIPO_ListBreakpointContext* const ctx = userdata;
+    _woort_ListBreakpointContext_t* const ctx = userdata;
 
     /* 表头随首条输出打印，空表由命令体提示 */
     if (ctx->m_count == 0)
@@ -1493,7 +1493,7 @@ WOORT_NODISCARD static bool _waipo_list_breakpoint_callback(
     return true;
 }
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_break(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_break(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -1504,7 +1504,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_break(
         /*
          * 枚举当前全部用户断点。
          */
-        _woort_WAIPO_ListBreakpointContext ctx;
+        _woort_ListBreakpointContext_t ctx;
         ctx.m_count = 0;
 
         (void)woort_WAIPO_Debugger_query_breakpoints(
@@ -1583,7 +1583,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_break(
  * delete / d command
  * ==================================================================== */
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_delete(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_delete(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -1618,18 +1618,18 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_delete(
     return WOORT_WAIPO_CMD_REINPUT;
 }
 
-typedef struct _woort_WAIPO_SwitchVMContext
+typedef struct _woort_SwitchVMContext_t
 {
     long m_id;
     /* OPTIONAL */ woort_VMRuntime* m_target;
 
-} _woort_WAIPO_SwitchVMContext;
+} _woort_SwitchVMContext_t;
 
 WOORT_NODISCARD static bool _waipo_count_vm_to_break(
     woort_VMRuntime* vm, void* user_data)
 {
-    _woort_WAIPO_SwitchVMContext* const ctx =
-        (_woort_WAIPO_SwitchVMContext*)user_data;
+    _woort_SwitchVMContext_t* const ctx =
+        (_woort_SwitchVMContext_t*)user_data;
 
     if (ctx->m_id < 0)
         return false;
@@ -1651,7 +1651,7 @@ WOORT_NODISCARD static bool _waipo_count_vm_to_break(
  * vm command
  * ==================================================================== */
 
-WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_vm(
+WOORT_NODISCARD static _woort_WAIPOCommandResult_t _waipo_cmd_vm(
     woort_WAIPO_Debugger* dbg,
     woort_VMRuntime* vm,
     char** args,
@@ -1669,7 +1669,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_vm(
 
     const long id = strtol(args[1], NULL, 10);
 
-    _woort_WAIPO_SwitchVMContext ctx = {
+    _woort_SwitchVMContext_t ctx = {
         .m_id = id,
         .m_target = NULL,
     };
@@ -1697,7 +1697,7 @@ WOORT_NODISCARD static woort_WAIPO_CommandResult _waipo_cmd_vm(
     return WOORT_WAIPO_CMD_CONTINUE;
 }
 
-static const woort_WAIPO_CommandEntry _woort_WAIPO_command_table[] = {
+static const _woort_WAIPOCommandEntry_t WOORT_WAIPO_COMMAND_TABLE[] = {
     { "help",      "?",    &_waipo_cmd_help },
     { "continue",  "c",    &_waipo_cmd_continue },
     { "quit",      NULL,   &_waipo_cmd_quit },
@@ -1721,20 +1721,20 @@ static const woort_WAIPO_CommandEntry _woort_WAIPO_command_table[] = {
     { "vm",        NULL,   &_waipo_cmd_vm },
 };
 
-static const size_t _woort_WAIPO_command_table_size =
-sizeof(_woort_WAIPO_command_table) / sizeof(_woort_WAIPO_command_table[0]);
+static const size_t WOORT_WAIPO_COMMAND_TABLE_SIZE =
+sizeof(WOORT_WAIPO_COMMAND_TABLE) / sizeof(WOORT_WAIPO_COMMAND_TABLE[0]);
 
 WOORT_NODISCARD static /* OPTIONAL */ woort_WAIPO_CommandHandler _waipo_find_command(
     const char* name)
 {
-    for (size_t i = 0; i < _woort_WAIPO_command_table_size; ++i)
+    for (size_t i = 0; i < WOORT_WAIPO_COMMAND_TABLE_SIZE; ++i)
     {
-        if (strcmp(name, _woort_WAIPO_command_table[i].m_name) == 0)
-            return _woort_WAIPO_command_table[i].m_handler;
+        if (strcmp(name, WOORT_WAIPO_COMMAND_TABLE[i].m_name) == 0)
+            return WOORT_WAIPO_COMMAND_TABLE[i].m_handler;
 
-        if (_woort_WAIPO_command_table[i].m_alias != NULL
-            && strcmp(name, _woort_WAIPO_command_table[i].m_alias) == 0)
-            return _woort_WAIPO_command_table[i].m_handler;
+        if (WOORT_WAIPO_COMMAND_TABLE[i].m_alias != NULL
+            && strcmp(name, WOORT_WAIPO_COMMAND_TABLE[i].m_alias) == 0)
+            return WOORT_WAIPO_COMMAND_TABLE[i].m_handler;
     }
     return NULL;
 }
@@ -1888,7 +1888,7 @@ WOORT_NODISCARD woort_WAIPO_TrapEndBehavior _woort_WAIPO_Debugger_process_cmdlin
             continue;
         }
 
-        woort_WAIPO_CommandResult result =
+        _woort_WAIPOCommandResult_t result =
             handler(debugger_instance, vm, tokens, token_count);
 
         switch (result)

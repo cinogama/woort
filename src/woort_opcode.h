@@ -4,7 +4,7 @@
 woort_opcode.h
 */
 
-typedef enum woort_Opcode
+typedef enum woort_Opcode_t
 {
     /*
     WooRT Stack model:
@@ -317,4 +317,4 @@ typedef enum woort_Opcode
     /*      PANICC              |_______2________|___________________R_ONLY_C24__________________|_______X_______|  */
     /*      <RESERVED>          |_______3________|_______________|_______________|_______________|_______________|  */
     WOORT_OPCODE_COUNT,
-} woort_Opcode;
+} woort_Opcode_t;

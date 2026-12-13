@@ -17,9 +17,9 @@ extern "C"{
 #   include <stdbool.h>
 #endif
 
-extern uint8_t  woort_mem_gc_marking_round_counter;
-extern bool     woort_mem_gc_marking_state_flag;
-extern size_t   woort_mem_gc_memory_size_after_last_round_sweep;
+extern uint8_t  g_woort_mem_gc_marking_round_counter;
+extern bool     g_woort_mem_gc_marking_state_flag;
+extern size_t   g_woort_mem_gc_memory_size_after_last_round_sweep;
 
 typedef enum woort_mem_Attrib
 {

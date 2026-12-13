@@ -40,9 +40,9 @@ void _woort_GC_suspend_all_vm_to_do_sth(
 void _woort_GC_raise_debug_request_in_next_round(void);
 
 static inline void _woort_GC_mixed_write_barrier_gcaddr(
-    void** modified_unit_addr, void* src_unit)
+    void** modified_unit_addr, /* OPTIONAL */ void* src_unit)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
     {
         _woort_mem_mark_fuzzy_unit(src_unit);
         _woort_mem_mark_fuzzy_unit(*modified_unit_addr);
@@ -51,9 +51,9 @@ static inline void _woort_GC_mixed_write_barrier_gcaddr(
 }
 
 static inline void _woort_GC_mixed_write_barrier_gcunit(
-    void** modified_unit_addr, void* src_unit)
+    void** modified_unit_addr, /* OPTIONAL */ void* src_unit)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
     {
         _woort_mem_mark_unit_head(src_unit);
         _woort_mem_mark_fuzzy_unit_head(*modified_unit_addr);
@@ -64,7 +64,7 @@ static inline void _woort_GC_mixed_write_barrier_gcunit(
 static inline void _woort_GC_mixed_write_barrier_value(
     woort_Value* modified_value, woort_Value src_value)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
     {
         _woort_mem_mark_fuzzy_unit(src_value.m_gcinstance);
         _woort_mem_mark_fuzzy_unit(modified_value->m_gcinstance);
@@ -73,9 +73,9 @@ static inline void _woort_GC_mixed_write_barrier_value(
 }
 
 static inline void _woort_GC_mixed_write_barrier_dynbox(
-    woort_DynBox* modified_box, woort_DynBox src_box)
+    woort_DynBox_t* modified_box, woort_DynBox_t src_box)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
     {
         if (src_box.m_boxed != 0
             && 0 == (src_box.m_boxed & 0b0111))
@@ -92,30 +92,30 @@ static inline void _woort_GC_mixed_write_barrier_dynbox(
 }
 
 static inline void _woort_GC_delete_barrier_gcaddr(
-    void* addr)
+    /* OPTIONAL */ void* addr)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
         _woort_mem_mark_fuzzy_unit(addr);
 }
 
 static inline void _woort_GC_delete_barrier_gcunit(
-    void* unit)
+    /* OPTIONAL */ void* unit)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
         _woort_mem_mark_fuzzy_unit_head(unit);
 }
 
 static inline void _woort_GC_delete_barrier_value(
     woort_Value value)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
         _woort_mem_mark_fuzzy_unit(value.m_gcinstance);
 }
 
 static inline void _woort_GC_delete_barrier_dynbox(
-    woort_DynBox box)
+    woort_DynBox_t box)
 {
-    if (woort_mem_gc_marking_state_flag
+    if (g_woort_mem_gc_marking_state_flag
         && box.m_boxed != 0 
         && 0 == (box.m_boxed & 0b0111))
     {
@@ -124,9 +124,9 @@ static inline void _woort_GC_delete_barrier_dynbox(
 }
 
 static inline void _woort_GC_init_write_barrier_gcaddr(
-    void** modified_unit_addr, void* src_unit)
+    void** modified_unit_addr, /* OPTIONAL */ void* src_unit)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
     {
         _woort_mem_mark_fuzzy_unit(src_unit);
     }
@@ -134,9 +134,9 @@ static inline void _woort_GC_init_write_barrier_gcaddr(
 }
 
 static inline void _woort_GC_init_write_barrier_gcunit(
-    void** modified_unit_addr, void* src_unit)
+    void** modified_unit_addr, /* OPTIONAL */ void* src_unit)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
     {
         _woort_mem_mark_unit_head(src_unit);
     }
@@ -146,7 +146,7 @@ static inline void _woort_GC_init_write_barrier_gcunit(
 static inline void _woort_GC_init_write_barrier_value(
     woort_Value* modified_value, woort_Value src_value)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
     {
         _woort_mem_mark_fuzzy_unit(src_value.m_gcinstance);
     }
@@ -154,9 +154,9 @@ static inline void _woort_GC_init_write_barrier_value(
 }
 
 static inline void _woort_GC_init_write_barrier_dynbox(
-    woort_DynBox* modified_box, woort_DynBox src_box)
+    woort_DynBox_t* modified_box, woort_DynBox_t src_box)
 {
-    if (woort_mem_gc_marking_state_flag)
+    if (g_woort_mem_gc_marking_state_flag)
     {
         if (src_box.m_boxed != 0
             && 0 == (src_box.m_boxed & 0b0111))

@@ -39,17 +39,17 @@
 
 typedef enum Kind
 {
-    K_MKVEC, K_MKVECEXT, K_MKVECNP,
-    K_MKMAP, K_MKMAPEXT, K_MKMAPNP,
-    K_MKSTRUCT, K_MKSTRUCTEXT, K_MKSTRUCTNP,
-    K_MKCLOSURE, K_MKCLOSURENP,
-    K_MKUNION, K_MKUNIONEXT,
-    K_PACKARG,
-    K_COUNT
+    WOORT_KIND_MKVEC, WOORT_KIND_MKVECEXT, WOORT_KIND_MKVECNP,
+    WOORT_KIND_MKMAP, WOORT_KIND_MKMAPEXT, WOORT_KIND_MKMAPNP,
+    WOORT_KIND_MKSTRUCT, WOORT_KIND_MKSTRUCTEXT, WOORT_KIND_MKSTRUCTNP,
+    WOORT_KIND_MKCLOSURE, WOORT_KIND_MKCLOSURENP,
+    WOORT_KIND_MKUNION, WOORT_KIND_MKUNIONEXT,
+    WOORT_KIND_PACKARG,
+    WOORT_KIND_COUNT
 
 } Kind;
 
-static const char* const g_kind_name[K_COUNT] = {
+static const char* const WOORT_KIND_NAME[WOORT_KIND_COUNT] = {
     "MKVEC", "MKVECEXT", "MKVECNP",
     "MKMAP", "MKMAPEXT", "MKMAPNP",
     "MKSTRUCT", "MKSTRUCTEXT", "MKSTRUCTNP",
@@ -59,7 +59,7 @@ static const char* const g_kind_name[K_COUNT] = {
 };
 
 /* 每种指令目的槽可选的位置个数 */
-static const int g_kind_positions[K_COUNT] = {
+static const int WOORT_KIND_POSITIONS[WOORT_KIND_COUNT] = {
     3, 3, 3,
     4, 4, 4,
     3, 3, 3,
@@ -68,23 +68,23 @@ static const int g_kind_positions[K_COUNT] = {
     3,
 };
 
-#define PACK_REST_COUNT 3
-#define PACK_SKIP_COUNT 2
+#define PACWOORT_KIND_REST_COUNT 3
+#define PACWOORT_KIND_SKIP_COUNT 2
 #define UNION_ID 9
 #define UNION_PAYLOAD 1
 
 /* 装箱整数常量：0..2 是向量元素 / map 的值 / 剩余参数，3..4 是 map 的键 */
 #define BOX_N 5
-static const woort_Int g_box_value[BOX_N] = { 1000, 1001, 1002, 10, 20 };
+static const woort_Int WOORT_BOX_VALUE[BOX_N] = { 1000, 1001, 1002, 10, 20 };
 
 /* 普通整数常量：下标即数值（结构体字段、捕获值、联合的负载、实参个数） */
 #define INT_N 8
 
-static int g_failures = 0;
-static int g_jit_linked_runs = 0;
-static int g_jit_requested_runs = 0;
+static int s_failures = 0;
+static int s_jit_linked_runs = 0;
+static int s_jit_requested_runs = 0;
 
-static int _fail(const char* tag, const char* fmt, ...)
+WOORT_NODISCARD static int _fail(const char* tag, const char* fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
@@ -92,7 +92,7 @@ static int _fail(const char* tag, const char* fmt, ...)
     (void)vprintf(fmt, ap);
     (void)printf("\n");
     va_end(ap);
-    ++g_failures;
+    ++s_failures;
     return 1;
 }
 
@@ -139,18 +139,18 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
 {
     switch (kind)
     {
-    case K_MKVEC:
-    case K_MKVECEXT:
-    case K_MKVECNP:
-    case K_MKSTRUCT:
-    case K_MKSTRUCTEXT:
-    case K_MKSTRUCTNP:
+    case WOORT_KIND_MKVEC:
+    case WOORT_KIND_MKVECEXT:
+    case WOORT_KIND_MKVECNP:
+    case WOORT_KIND_MKSTRUCT:
+    case WOORT_KIND_MKSTRUCTEXT:
+    case WOORT_KIND_MKSTRUCTNP:
     {
         /*
          * PUSHRCHK 4：sp = SB-4。MKVEC / MKSTRUCT 读 sp[1..3] = SB-3..SB-1，第 e 个元素
          * 落在 datas[e]，放在 SB-1-e；第 p 个元素槽即 SB-1-p。
          */
-        const int is_vec = (kind <= K_MKVECNP);
+        const int is_vec = (kind <= WOORT_KIND_MKVECNP);
         const woort_IRConstantIndex* const elem = is_vec ? c_box : (c_int + 1);
         const int dst = -1 - p;
 
@@ -160,20 +160,20 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
 
         switch (kind)
         {
-        case K_MKVEC:      _w(c, _woort_OpCode_MKVEC(3, (int16_t)dst)); break;
-        case K_MKVECEXT:   _w(c, _woort_OpCode_MKVECEXT((int16_t)dst)); _ex(c, 3); break;
-        case K_MKVECNP:    _w(c, _woort_OpCode_MKVECNP(3, (int16_t)dst)); break;
-        case K_MKSTRUCT:   _w(c, _woort_OpCode_MKSTRUCT(3, (int16_t)dst)); break;
-        case K_MKSTRUCTEXT:_w(c, _woort_OpCode_MKSTRUCTEXT((int16_t)dst)); _ex(c, 3); break;
+        case WOORT_KIND_MKVEC:      _w(c, _woort_OpCode_MKVEC(3, (int16_t)dst)); break;
+        case WOORT_KIND_MKVECEXT:   _w(c, _woort_OpCode_MKVECEXT((int16_t)dst)); _ex(c, 3); break;
+        case WOORT_KIND_MKVECNP:    _w(c, _woort_OpCode_MKVECNP(3, (int16_t)dst)); break;
+        case WOORT_KIND_MKSTRUCT:   _w(c, _woort_OpCode_MKSTRUCT(3, (int16_t)dst)); break;
+        case WOORT_KIND_MKSTRUCTEXT:_w(c, _woort_OpCode_MKSTRUCTEXT((int16_t)dst)); _ex(c, 3); break;
         default:           _w(c, _woort_OpCode_MKSTRUCTNP(3, (int16_t)dst)); break;
         }
 
         _ret_slot(c, dst);
         break;
     }
-    case K_MKMAP:
-    case K_MKMAPEXT:
-    case K_MKMAPNP:
+    case WOORT_KIND_MKMAP:
+    case WOORT_KIND_MKMAPEXT:
+    case WOORT_KIND_MKMAPNP:
     {
         /*
          * PUSHRCHK 5：sp = SB-5。第 i 对的值在 sp[1 + 2i]、键在 sp[2 + 2i]，
@@ -187,9 +187,9 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
         _load(c, c_box[1], -2);
         _load(c, c_box[4], -1);
 
-        if (kind == K_MKMAP)
+        if (kind == WOORT_KIND_MKMAP)
             _w(c, _woort_OpCode_MKMAP(2, (int16_t)dst));
-        else if (kind == K_MKMAPEXT)
+        else if (kind == WOORT_KIND_MKMAPEXT)
         {
             _w(c, _woort_OpCode_MKMAPEXT((int16_t)dst));
             _ex(c, 2);
@@ -200,8 +200,8 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
         _ret_slot(c, dst);
         break;
     }
-    case K_MKCLOSURE:
-    case K_MKCLOSURENP:
+    case WOORT_KIND_MKCLOSURE:
+    case WOORT_KIND_MKCLOSURENP:
     {
         /*
          * PUSHRCHK 4：sp = SB-4。捕获按 sp[1..3] = SB-3..SB-1 的顺序进 m_datas，
@@ -213,7 +213,7 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
         for (int k = 0; k < 3; ++k)
             _load(c, c_int[1 + k], -3 + k);
 
-        _w(c, kind == K_MKCLOSURE
+        _w(c, kind == WOORT_KIND_MKCLOSURE
             ? _woort_OpCode_MKCLOSURE(3, (int16_t)dst)
             : _woort_OpCode_MKCLOSURENP(3, (int16_t)dst));
         _ex(c, (uint32_t)c_callee);
@@ -221,14 +221,14 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
         _ret_slot(c, dst);
         break;
     }
-    case K_MKUNION:
-    case K_MKUNIONEXT:
+    case WOORT_KIND_MKUNION:
+    case WOORT_KIND_MKUNIONEXT:
     {
         _w(c, _woort_OpCode_PUSHRCHK(2));
         _load(c, c_int[UNION_PAYLOAD], -1);
 
         /* 负载槽就是目的槽 */
-        if (kind == K_MKUNION)
+        if (kind == WOORT_KIND_MKUNION)
             _w(c, _woort_OpCode_MKUNION(UNION_ID, -1, -1));
         else
         {
@@ -239,13 +239,13 @@ static void _build_main(Code* c, Kind kind, int p, int skip, woort_IRConstantInd
         _ret_slot(c, -1);
         break;
     }
-    case K_PACKARG:
+    case WOORT_KIND_PACKARG:
     {
         /*
          * 调用变参函数：PUSHRCHK (skip + n + 2)，sp = SB-(skip+n+2)，sp[1] 是实参个数
          * （固定参数 + 剩余参数），sp[2..] 依次是固定参数与剩余参数，然后 CALLC。
          */
-        const int total = skip + PACK_REST_COUNT;
+        const int total = skip + PACWOORT_KIND_REST_COUNT;
 
         _w(c, _woort_OpCode_PUSHRCHK((uint32_t)(total + 2)));
         _load(c, c_int[total], -(total + 1));
@@ -352,7 +352,7 @@ static void _ctx_new(Ctx* ctx)
     woort_CodeEnv_set_const_script_closure(ctx->m_cenv, ctx->m_c_entry, main_addr);
     woort_CodeEnv_set_const_script_closure(ctx->m_cenv, ctx->m_c_callee, callee_addr);
     for (int i = 0; i < BOX_N; ++i)
-        woort_CodeEnv_set_const_box_int(ctx->m_cenv, ctx->m_c_box[i], g_box_value[i]);
+        woort_CodeEnv_set_const_box_int(ctx->m_cenv, ctx->m_c_box[i], WOORT_BOX_VALUE[i]);
     for (int i = 0; i < INT_N; ++i)
         woort_CodeEnv_set_const_int(ctx->m_cenv, ctx->m_c_int[i], (woort_Int)i);
     if (locked) woort_GC_sync_marking_unlock();
@@ -454,7 +454,7 @@ static void _check_map(const char* tag, woort_StackValue map)
 static void _check_closure(const char* tag, const Ctx* ctx, woort_StackValue ret)
 {
     /* woort_StackValue 是相对 sb 的下标，闭包实例只能从栈槽里取 */
-    const woort_GCClosure* const closure = ctx->m_vm->m_sb[3 + ret].m_closure;
+    const woort_GCClosure_t* const closure = ctx->m_vm->m_sb[3 + ret].m_closure;
 
     if (closure == NULL)
     {
@@ -484,13 +484,13 @@ static void _check_closure(const char* tag, const Ctx* ctx, woort_StackValue ret
 static void _run_case(Kind kind, int p, int skip, int jit)
 {
     char tag[96];
-    const int failures_before = g_failures;
+    const int failures_before = s_failures;
 
-    if (kind == K_PACKARG)
-        (void)snprintf(tag, sizeof(tag), "%s skip=%d dst=arg[%d](%s)", g_kind_name[kind], skip, p,
+    if (kind == WOORT_KIND_PACKARG)
+        (void)snprintf(tag, sizeof(tag), "%s skip=%d dst=arg[%d](%s)", WOORT_KIND_NAME[kind], skip, p,
             jit ? "jit" : "interpreter");
     else
-        (void)snprintf(tag, sizeof(tag), "%s dst=slot[%d](%s)", g_kind_name[kind], p,
+        (void)snprintf(tag, sizeof(tag), "%s dst=slot[%d](%s)", WOORT_KIND_NAME[kind], p,
             jit ? "jit" : "interpreter");
 
     Ctx ctx;
@@ -502,7 +502,7 @@ static void _run_case(Kind kind, int p, int skip, int jit)
 
     Code callee_code;
     memset(&callee_code, 0, sizeof(callee_code));
-    if (kind == K_PACKARG)
+    if (kind == WOORT_KIND_PACKARG)
         _build_callee(&callee_code, skip, p);
     else
         _w(&callee_code, _woort_OpCode_RET());
@@ -512,10 +512,10 @@ static void _run_case(Kind kind, int p, int skip, int jit)
 
     if (jit)
     {
-        ++g_jit_requested_runs;
+        ++s_jit_requested_runs;
         woort_CodeEnv_jit(ctx.m_cenv);
         if (ctx.m_cenv->m_jit_linked)
-            ++g_jit_linked_runs;
+            ++s_jit_linked_runs;
     }
 
     (void)woort_VMRuntime_create(&ctx.m_vm);
@@ -534,31 +534,31 @@ static void _run_case(Kind kind, int p, int skip, int jit)
     {
         switch (kind)
         {
-        case K_MKVEC:
-        case K_MKVECEXT:
-        case K_MKVECNP:
-        case K_PACKARG:
+        case WOORT_KIND_MKVEC:
+        case WOORT_KIND_MKVECEXT:
+        case WOORT_KIND_MKVECNP:
+        case WOORT_KIND_PACKARG:
             _check_boxed_vector(tag, sv + 1, 1000);
             break;
-        case K_MKMAP:
-        case K_MKMAPEXT:
-        case K_MKMAPNP:
+        case WOORT_KIND_MKMAP:
+        case WOORT_KIND_MKMAPEXT:
+        case WOORT_KIND_MKMAPNP:
             _check_map(tag, sv + 1);
             break;
-        case K_MKSTRUCT:
-        case K_MKSTRUCTEXT:
-        case K_MKSTRUCTNP:
+        case WOORT_KIND_MKSTRUCT:
+        case WOORT_KIND_MKSTRUCTEXT:
+        case WOORT_KIND_MKSTRUCTNP:
         {
             static const woort_Int fields[3] = { 1, 2, 3 };
             _check_int_struct(tag, sv + 1, fields, 3);
             break;
         }
-        case K_MKCLOSURE:
-        case K_MKCLOSURENP:
+        case WOORT_KIND_MKCLOSURE:
+        case WOORT_KIND_MKCLOSURENP:
             _check_closure(tag, &ctx, sv + 1);
             break;
-        case K_MKUNION:
-        case K_MKUNIONEXT:
+        case WOORT_KIND_MKUNION:
+        case WOORT_KIND_MKUNIONEXT:
         {
             /* { id, 负载 } */
             const woort_Int fields[2] = { UNION_ID, UNION_PAYLOAD };
@@ -572,7 +572,7 @@ static void _run_case(Kind kind, int p, int skip, int jit)
 
     woort_pop(2);
 
-    if (g_failures == failures_before)
+    if (s_failures == failures_before)
     {
         (void)printf("ok %s%s\n", tag,
             !jit ? "" : ctx.m_cenv->m_jit_linked ? " [jit linked]" : " [jit not linked]");
@@ -594,32 +594,32 @@ int main(int argc, char** argv)
 
     for (int jit = 0; jit < 2; ++jit)
     {
-        for (int kind = 0; kind < K_COUNT; ++kind)
+        for (int kind = 0; kind < WOORT_KIND_COUNT; ++kind)
         {
-            if (kind == K_PACKARG)
+            if (kind == WOORT_KIND_PACKARG)
             {
-                for (int skip = 0; skip < PACK_SKIP_COUNT; ++skip)
-                    for (int p = 0; p < PACK_REST_COUNT; ++p)
+                for (int skip = 0; skip < PACWOORT_KIND_SKIP_COUNT; ++skip)
+                    for (int p = 0; p < PACWOORT_KIND_REST_COUNT; ++p)
                         _run_case((Kind)kind, p, skip, jit);
             }
             else
             {
-                for (int p = 0; p < g_kind_positions[kind]; ++p)
+                for (int p = 0; p < WOORT_KIND_POSITIONS[kind]; ++p)
                     _run_case((Kind)kind, p, 0, jit);
             }
         }
     }
 
     (void)printf("\n  %d failure(s). JIT linked in %d of %d requested runs.\n\n",
-        g_failures, g_jit_linked_runs, g_jit_requested_runs);
+        s_failures, s_jit_linked_runs, s_jit_requested_runs);
 
     woort_shutdown(NULL, NULL);
 
-    if (g_failures == 0)
+    if (s_failures == 0)
     {
         (void)printf("test_cons_overlap: ALL PASS\n");
         return 0;
     }
-    (void)printf("test_cons_overlap: %d FAILURES\n", g_failures);
+    (void)printf("test_cons_overlap: %d FAILURES\n", s_failures);
     return 1;
 }
