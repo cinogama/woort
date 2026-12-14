@@ -310,7 +310,7 @@ WOORT_NODISCARD static bool _shutdown_and_capture(void)
     bool ok = saved_stderr >= 0
         && TEST_DUP2(TEST_FILENO(capture), 2) >= 0;
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     (void)fflush(stderr);
     if (saved_stderr >= 0)

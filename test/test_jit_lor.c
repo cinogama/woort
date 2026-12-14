@@ -108,7 +108,7 @@ int main(int argc, char** argv)
     failures += _run_lor(woort_IR_LOR, INT64_MIN, INT64_MIN, 1);
     failures += _run_lor(woort_IR_LOR, 0, 0, 0);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

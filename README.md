@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
     woort_CodeEnv_drop(cenv);
     woort_VMRuntime_swap(NULL);
     woort_VMRuntime_destroy(vm);
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
     return 0;
 }
 ```
@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
     woort_CodeEnv_drop(cenv);
     woort_VMRuntime_swap(NULL);
     woort_VMRuntime_destroy(vm);
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
     return 0;
 }
 ```

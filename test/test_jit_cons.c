@@ -269,7 +269,7 @@ int main(int argc, char** argv)
     failures += _run_mkunion_case(5);
     failures += _run_mkclosure_case();
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

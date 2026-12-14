@@ -198,7 +198,7 @@ int main(int argc, char** argv)
     failures += _run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_REAL, WOORT_CHECK_KIND_BAD_CAST, 0, 0, NULL, "nil->real(bad cast)");
     failures += _run(WOORT_BOX_VALUE_TYPE_GCUNIT, 0, 0, 0, WOORT_BOX_VALUE_TYPE_BOOL, WOORT_CHECK_KIND_BAD_CAST, 0, 0, NULL, "nil->bool(bad cast)");
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

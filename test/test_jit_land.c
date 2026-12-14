@@ -107,7 +107,7 @@ int main(int argc, char** argv)
     failures += _run_land(woort_IR_LAND, INT64_MIN, 0, 0);
     failures += _run_land(woort_IR_LAND, INT64_MIN, INT64_MIN, 1);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

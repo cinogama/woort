@@ -498,7 +498,7 @@ int main(int argc, char** argv)
     _run_at(!configured);
     _run_inline_matrix();
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
     (void)printf("\ntest_irv2_tail: %d failure(s)\n", s_failures);
     return s_failures != 0;
 }

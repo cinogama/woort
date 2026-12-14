@@ -258,7 +258,7 @@ int main(int argc, char** argv)
     failures += _run_jifinited_multi_invoke();
     failures += _run_cas();
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

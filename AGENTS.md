@@ -211,7 +211,7 @@ ctest --test-dir build -C Debug -R test_c_api --output-on-failure
 ### Writing a test
 
 - Each `test/*.c` is its own executable, linked against `woort` and `woort_options`, with `include/` and `src/` on the include path, so tests include internal headers (`woort_vm.h`, `woort_irv2_core.h`) directly. Keep scratch drivers out of `test/`.
-- Skeleton. Both runtime calls take exactly these arguments:
+- Skeleton:
 
   ```c
   #include "woort.h"
@@ -224,7 +224,7 @@ ctest --test-dir build -C Debug -R test_c_api --output-on-failure
       woort_VMRuntime_create(&vm);
       /* ... */
       woort_VMRuntime_destroy(vm);
-      woort_shutdown(NULL, NULL);
+      woort_shutdown();
       return 0;
   }
   ```

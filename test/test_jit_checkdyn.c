@@ -232,7 +232,7 @@ int main(int argc, char** argv)
     failures += _run_check_bool(1, WOORT_BOX_VALUE_TYPE_INT, 0);
     failures += _run_check_bool(0, WOORT_BOX_VALUE_TYPE_BOOL, 1);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

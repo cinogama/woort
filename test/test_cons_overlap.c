@@ -613,7 +613,7 @@ int main(int argc, char** argv)
     (void)printf("\n  %d failure(s). JIT linked in %d of %d requested runs.\n\n",
         s_failures, s_jit_linked_runs, s_jit_requested_runs);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (s_failures == 0)
     {

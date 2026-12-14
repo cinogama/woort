@@ -381,7 +381,7 @@ int main(int argc, char** argv)
     (void)printf("\n=== Results: %d/%d passed ===\n\n",
         s_tests_passed, s_tests_run);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     return (s_tests_passed == s_tests_run) ? 0 : 1;
 }

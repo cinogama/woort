@@ -811,7 +811,7 @@ int main(int argc, char** argv)
     woort_CodeEnv_drop(cenv);
     woort_IRCompiler_close(irc);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (s_failures == 0)
     {

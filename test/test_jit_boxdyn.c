@@ -241,7 +241,7 @@ int main(int argc, char** argv)
     failures += _run_box_bool_case(0);
     failures += _run_box_bool_case(1);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

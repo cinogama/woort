@@ -34,12 +34,12 @@ typedef int32_t woort_StackValue;
 int main(int argc, char** argv) {
     woort_init(argc, argv);        /* 必须最先调用；会同时 setlocale */
     /* ... 使用运行时 ... */
-    woort_shutdown(NULL, NULL);    /* 必须最后调用 */
+    woort_shutdown();              /* 必须最后调用 */
     return 0;
 }
 ```
 
-> **签名变更**：`woort_init` 现在接收 `(int argc, char** argv)`（通常直接传 `main` 的参数）。`woort_shutdown` 接收一个可选的 post-callback 及其自定义数据。
+> **签名变更**：`woort_init` 现在接收 `(int argc, char** argv)`（通常直接传 `main` 的参数）。
 
 `woort_init` 会：
 
@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
     /* 6. 清理 */
     woort_VMRuntime_swap(NULL);
     woort_VMRuntime_destroy(vm);
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
     return 0;
 }
 ```
@@ -492,7 +492,7 @@ void woort_VMRuntime_print_backtrace(woort_VMRuntime* vm, size_t max_depth);  /*
 
 ## 注意事项
 
-1. **初始化顺序**：先 `woort_init(argc, argv)`，最后 `woort_shutdown(NULL, NULL)`。
+1. **初始化顺序**：先 `woort_init(argc, argv)`，最后 `woort_shutdown()`。
 2. **当前 VM**：所有栈操作 API 作用于 `woort_VMRuntime_current()`。线程内切换用 `woort_VMRuntime_swap`。
 3. **常量池写入**：调用方要处在 GC 作用域里（有 VM 在运行，或持有 `woort_GC_sync_marking_lock()`），且索引需在 `finish()` 前预留；每个槽只写一次。
 4. **GC 对象**：字符串、向量、映射、结构体、闭包由 GC 管理，无需手动释放。

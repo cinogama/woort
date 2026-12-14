@@ -122,7 +122,7 @@ int main(int argc, char** argv)
     failures += _run_cmpi(woort_IR_NEI, (1LL << 60), -(1LL << 60), 1);
     failures += _run_cmpi(woort_IR_NEI, 0, 0, 0);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

@@ -118,22 +118,13 @@ WOORT_LIB_API void woort_init(int argc, /* OPTIONAL: argc == 0 */ char** argv);
         setlocale(LC_CTYPE, woort_env_locale_name());   \
     } while (0)
 
-typedef void(*woort_ShutdownPostCallback)(void*);
-
 /**
  * @brief Shut down the Woolang runtime.
  *
  * Releases all runtime resources. No woort API functions may be called
  * after this function returns. Must be paired with a prior woort_init() call.
- *
- * @param do_after_shutdown  OPTIONAL callback invoked after the GC and the
- *                           other core subsystems are released; NULL to skip.
- * @param custom_data        Opaque data passed to do_after_shutdown.
- *                           May be NULL.
  */
-WOORT_LIB_API void woort_shutdown(
-    /* OPTIONAL */ woort_ShutdownPostCallback do_after_shutdown,
-    /* OPTIONAL */ void* custom_data);
+WOORT_LIB_API void woort_shutdown(void);
 
 /* ========== Runtime Options Help API ========== */
 

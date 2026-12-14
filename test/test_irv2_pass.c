@@ -1147,7 +1147,7 @@ int main(int argc, char** argv)
     _woort_setting_set_optimize_passes(saved_passes);
 
     (void)printf("\n  %d failure(s).\n\n", s_failures);
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (s_failures == 0)
     {

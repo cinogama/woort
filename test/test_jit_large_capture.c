@@ -226,7 +226,7 @@ int main(int argc, char** argv)
     failures += _run_jit_c130();
     failures += _run_jit_c127_with_vregs();
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

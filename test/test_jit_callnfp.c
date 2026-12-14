@@ -170,7 +170,7 @@ int main(int argc, char** argv)
     failures += _run_jit_callnfp_witharg();
     failures += _run_jit_callnfp_noarg();
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

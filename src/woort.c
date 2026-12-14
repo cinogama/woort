@@ -316,23 +316,16 @@ void woort_print_runtime_help(void)
     for (uint32_t pass = 0; pass < WOORT_IRV2_PASS_COUNT; ++pass)
         printf("        %s: %s\n", WOORT_OPTIMIZE_PASS_NAMES[pass], WOORT_OPTIMIZE_PASS_HELP[pass]);
 }
-void woort_shutdown(
-    /* OPTIONAL */ woort_ShutdownPostCallback do_after_shutdown,
-    /* OPTIONAL */ void* custom_data)
+void woort_shutdown(void)
 {
     if (_woort_setting_get_hook_ctrl_c_bring_up_debugger())
         woort_ctrlc_teardown();
 
     _woort_VMRuntime_Debugger_shutdown();
-
     _woort_GC_shutdown();
     _woort_GCUnit_shutdown();
     _woort_GCPin_shutdown();
     _woort_builtin_shutdown();
-
-    if (do_after_shutdown != NULL)
-        do_after_shutdown(custom_data);
-
     _woort_CodeEnv_shutdown();
     _woort_path_shutdown();
     _woort_vfs_shutdown();

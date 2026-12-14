@@ -391,7 +391,7 @@ int main(int argc, char** argv)
         failures += _diff_compound_divmod(1, "CMODI", dpairs[i].m_a, dpairs[i].m_b);
     }
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

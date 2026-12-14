@@ -201,7 +201,7 @@ int main(int argc, char** argv)
     failures += _run_str_cmpop(woort_IR_NES, "nes", "abc", "abc", 0);  /* 内容相等 -> 0 */
     failures += _run_str_cmpop(woort_IR_NES, "nes", "foo", "bar", 1);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

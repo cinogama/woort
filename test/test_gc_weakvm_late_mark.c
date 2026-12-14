@@ -402,7 +402,7 @@ int main(int argc, char** argv)
     free(s_blocker_roots);
     free(WOORT_BLOCKERS);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failed == 0)
         printf("test_gc_weakvm_late_mark: PASS\n");

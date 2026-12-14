@@ -85,7 +85,7 @@ int main(int argc, char** argv)
     failures += _run_negi(-(1LL << 40), 1LL << 40);
     failures += _run_negi(1LL << 62, -(1LL << 62));
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

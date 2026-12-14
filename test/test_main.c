@@ -128,6 +128,6 @@ int main(int argc, char** argv) {
     woort_VMRuntime_destroy(vm);
     woort_IRCompiler_close(irc);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
     return 0;
 }

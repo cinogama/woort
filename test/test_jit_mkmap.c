@@ -128,7 +128,7 @@ int main(int argc, char** argv)
     failures += _run_mkmap_case(1);
     failures += _run_mkmap_case(3);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

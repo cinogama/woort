@@ -319,7 +319,7 @@ int main(int argc, char** argv)
     failures += _run_real_cmpop(woort_IR_NER, "ner", -3.0, 3.0, 1);
     failures += _run_real_cmpop(woort_IR_NER, "ner", 0.1 + 0.2, 0.3, 1);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

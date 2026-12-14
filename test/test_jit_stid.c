@@ -426,7 +426,7 @@ int main(int argc, char** argv)
     failures += _run_stiddictii();
     failures += _run_stidstruct();
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

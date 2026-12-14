@@ -215,7 +215,7 @@ int main(int argc, char** argv)
     failures += _run_ldidxvecx(3, 2);
     failures += _run_ldidxvecx(4, 3);
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {

@@ -141,7 +141,7 @@ int main(int argc, char** argv)
     failures += _run_compound(WOORT_OP_KIND_MOD, -17, -5, -2);
     failures += _run_compound(WOORT_OP_KIND_MOD, 7, 7, 0);           /* a %= a */
 
-    woort_shutdown(NULL, NULL);
+    woort_shutdown();
 
     if (failures == 0)
     {
