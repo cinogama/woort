@@ -475,6 +475,44 @@ static void _run_inline_matrix(void)
     }
 }
 
+/*
+ * Regression for the module-layer runner. The CFG analysis is one object shared by every function of the
+ * module, and its buffers only grow: for the biggest function seen so far they are exactly full. Tail
+ * elimination adds an entry block to that function, so the runner must point the analysis at the function
+ * again (which resizes the buffers); only invalidating the results would recompute them past the end of
+ * the buffers, which the Debug heap does not report once a later function grows them again.
+ * _woort_IRv2_cfg_ensure asserts on a function with more blocks than the buffers hold, so without the
+ * runner's reset this case asserts in Debug builds. A bigger function elsewhere in the module and inlining
+ * the body into its caller both raise the capacity and hide the condition: main is one block, and the
+ * function is never inlined, at every inlining level.
+ */
+static void _build_largest_function(woort_IRv2Compiler* c)
+{
+    woort_IRv2Function* const f = _make_swap(c);
+    woort_IRv2_function_set_inline(f, WOORT_IRv2_INLINE_NEVER);
+    _expect_calls_to(f, 1, 0, f);
+
+    /* swap(4, 2, 3) visits 4 -> 3 -> 2 -> 1 -> 0 and returns 10 * 2 + 3. */
+    woort_IRv2Block* e = NULL;
+    (void)_entry(c, &e);
+    const woort_IRv2Value* const args[3] = { _int(c, 4), _int(c, 2), _int(c, 3) };
+    const woort_IRv2Value* const result = _call(e, f, args, 3);
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, &result, 1));
+}
+
+static void _run_largest_function(void)
+{
+    _set_tail(true);
+    for (woort_SettingInlineCall_t level = WOORT_SETTING_INLINE_CALL_OFF;
+         level <= WOORT_SETTING_INLINE_CALL_HEURISTIC; ++level)
+    {
+        _woort_setting_set_optimize_inline_call(level);
+        (void)printf("\nTail recursion on the largest function, inlining level %d:\n", (int)level);
+        _run_both("tail recursion on the largest function", &_build_largest_function, &_check_shapes, NULL,
+            (const long long[]){ 23 }, 1);
+    }
+}
+
 int main(int argc, char** argv)
 {
     woort_init(argc, argv);
@@ -502,6 +540,7 @@ int main(int argc, char** argv)
     _run_at(configured);
     _run_at(!configured);
     _run_inline_matrix();
+    _run_largest_function();
 
     woort_shutdown();
     (void)printf("\ntest_irv2_tail: %d failure(s)\n", s_failures);

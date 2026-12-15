@@ -385,8 +385,12 @@ WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
     woort_IRv2Cfg_t* cfg,
     uint32_t analyses)
 {
-    /* 没有先 _woort_IRv2_cfg_reset 指向函数就来要分析：调用方的错 */
+    /*
+     * 没有先 _woort_IRv2_cfg_reset 指向函数就来要分析：调用方的错；
+     * 函数的块数超过了缓冲区的容量也是：加了块的改动之后只作废分析不够，要重新 reset 重配缓冲区
+     */
     assert(cfg->m_f != NULL);
+    assert(_woort_vector_size(&cfg->m_f->m_blocks) <= cfg->m_capacity);
 
     if ((analyses & _WOORT_IRV2_ANALYSIS_REACH) != 0 && (cfg->m_valid & _WOORT_IRV2_ANALYSIS_REACH) == 0)
     {

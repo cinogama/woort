@@ -6,7 +6,8 @@
  * IRv2 的 IR 基础层：分析。一个函数的 CFG 分析（可达块、逆后序、支配树）与模块的调用图。
  *
  * 一个函数的分析放在 woort_IRv2Cfg_t 里：缓冲区按需增长、换函数时复用，结果按需计算——
- * 改了 IR 就 _woort_IRv2_cfg_invalidate，要用时 _woort_IRv2_cfg_ensure。模块层的插槽用它；
+ * 改了 IR 而块数没有超过缓冲区的容量就 _woort_IRv2_cfg_invalidate，要用时 _woort_IRv2_cfg_ensure；
+ * 加了块、块数可能超过容量的改动之后要重新 _woort_IRv2_cfg_reset。模块层的插槽用它；
  * 下降核心的上下文里也有一份（woort_irv2_lower.h），下降一个函数期间有效。
  */
 
@@ -63,18 +64,25 @@ void _woort_IRv2_cfg_deinit(woort_IRv2Cfg_t* cfg);
 
 /*
  * 指向另一个函数（块的下标必须有效），已有的分析全部失效；
- * 缓冲区放不下更大的函数时重新分配。返回 false 表示 OOM（此后的 ensure 都会失败）。
+ * 缓冲区放不下更大的函数时重新分配。返回 false 表示 OOM：容量没有更新，此后的 ensure 是误用
+ * （Debug 构建下断言），调用方必须就此停下。
  */
 WOORT_NODISCARD bool _woort_IRv2_cfg_reset(
     woort_IRv2Cfg_t* cfg,
     const woort_IRv2Function* f);
 
-/* 改了 IR：这些分析（连同依赖它们的后面的那些）不再有效 */
+/*
+ * 改了 IR：这些分析（连同依赖它们的后面的那些）不再有效。
+ * 缓冲区不动，所以只用于块数没有超过容量的改动；加了块、块数可能超过容量时用 _woort_IRv2_cfg_reset
+ */
 void _woort_IRv2_cfg_invalidate(
     woort_IRv2Cfg_t* cfg,
     uint32_t analyses);
 
-/* 把缺的分析补上（必须已经用 _woort_IRv2_cfg_reset 指向一个函数）。返回 false 表示 OOM */
+/*
+ * 把缺的分析补上：必须已经用 _woort_IRv2_cfg_reset 指向一个函数，此后函数的块数没有超过缓冲区的容量，
+ * 两条都是误用（Debug 构建下断言）。返回 false 表示 OOM
+ */
 WOORT_NODISCARD bool _woort_IRv2_cfg_ensure(
     woort_IRv2Cfg_t* cfg,
     uint32_t analyses);
