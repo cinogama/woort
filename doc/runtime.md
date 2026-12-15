@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
 | `--woort-optimize-branch-fusion <0\|1>` | `0` 关闭，`1` 开启 | `1` | IRv2 指令选择：比较融进条件跳转 |
 | `--woort-optimize-copy-hoisting <0\|1>` | `0` 关闭，`1` 开启 | `1` | IRv2 出 SSA：条件跳转边上的搬运提前到分支之前 |
 | `--woort-optimize-div-check <0\|1>` | `0` 关闭，`1` 开启 | `1` | IRv2 指令选择：除数是 0 和 -1 以外的常量时省掉除法检查 |
+| `--woort-optimize-identity-call <0\|1>` | `0` 关闭，`1` 开启 | `1` | IRv2 [身份调用消除](./irv2.md#身份调用消除)：内置 `woostd_return_it_self` 的单实参原生调用直接留下实参 |
 | `--woort-gc-max-reserved-memory <MB>` | 十进制整数（MB） | `1024` | GC 最多预留的内存 |
 | `--woort-halt-panic-vm <0\|1\|2\|3>` | `0`、`1`、`2` 或 `3`，否则报错并忽略该项 | `0` | VM panic 时的行为：`0` 交互式提示，`1` 只中止出错的 VM，`2` `abort()` 整个进程，`3` `raise(SIGABRT)` |
 

@@ -128,7 +128,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _copy_op(
         return woort_IRv2_or(latch, a, b);
 
     case WOORT_IRV2_OP_COPY:
-        return _woort_IRv2_copy(latch, a);
+        return _woort_IRv2_copy(latch, a, op->m_type);
 
     case WOORT_IRV2_OP_CAST:
         return woort_IRv2_cast(latch, a, op->m_type);

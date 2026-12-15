@@ -604,7 +604,11 @@ WOORT_NODISCARD bool _woort_IRv2_cast_is_free(
     woort_IRv2Type from,
     woort_IRv2Type to);
 
-/* 追加一条内部同类型复制指令 WOORT_IRV2_OP_COPY；返回 NULL 表示 OOM */
+/*
+ * 追加一条内部复制指令 WOORT_IRV2_OP_COPY，结果类型为 type（可与源不同，按位复制）。
+ * 返回 NULL 表示 OOM
+ */
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_copy(
     woort_IRv2Block* b,
-    const woort_IRv2Value* value);
+    const woort_IRv2Value* value,
+    woort_IRv2Type type);

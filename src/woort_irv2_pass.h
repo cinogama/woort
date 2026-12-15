@@ -25,6 +25,7 @@ typedef enum woort_IRv2Pass_t
     WOORT_IRV2_PASS_BRANCH_FUSION,       /* 分支融合 */
     WOORT_IRV2_PASS_COPY_HOISTING,       /* 搬运提前 */
     WOORT_IRV2_PASS_DIV_CHECK,           /* 除法检查省略 */
+    WOORT_IRV2_PASS_IDENTITY_CALL,       /* 身份调用消除：woostd_return_it_self 的单实参调用留下实参本身 */
 
     WOORT_IRV2_PASS_COUNT
 

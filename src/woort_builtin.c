@@ -43,6 +43,11 @@ static woort_api _builtin_return_it_self(void)
     return woort_ret_value(0);
 }
 
+WOORT_NODISCARD bool _woort_builtin_is_return_it_self(woort_NativeFunction function)
+{
+    return function == (woort_NativeFunction)&_builtin_return_it_self;
+}
+
 static woort_api _builtin_bad_function(void)
 {
     return woort_ret_panic("This function cannot be invoked.");

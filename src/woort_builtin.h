@@ -19,6 +19,11 @@ void _woort_builtin_shutdown(void);
  */
 WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_get_builtin_lib(void);
 
+/*
+ * Whether function is the built-in woostd_return_it_self native.
+ */
+WOORT_NODISCARD bool _woort_builtin_is_return_it_self(woort_NativeFunction function);
+
 #ifdef __cplusplus
 }
 #endif

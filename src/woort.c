@@ -83,6 +83,7 @@ static const char* const WOORT_OPTIMIZE_PASS_NAMES[WOORT_IRV2_PASS_COUNT] = {
     "branch-fusion",
     "copy-hoisting",
     "div-check",
+    "identity-call",
 };
 
 static const char* const WOORT_OPTIMIZE_PASS_HELP[WOORT_IRV2_PASS_COUNT] = {
@@ -98,6 +99,7 @@ static const char* const WOORT_OPTIMIZE_PASS_HELP[WOORT_IRV2_PASS_COUNT] = {
     "Fuse the integer comparison of a conditional branch into the jump.",
     "Hoist edge copies of a conditional branch above the branch when safe.",
     "Skip the divide-by-zero / overflow check when the divisor is a safe constant.",
+    "Replace a single-argument call to the built-in woostd_return_it_self with the argument itself.",
 };
 
 /*

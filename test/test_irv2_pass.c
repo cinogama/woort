@@ -17,6 +17,7 @@
  *  10. branch-fusion    —— 比较融进条件跳转
  *  11. copy-hoisting    —— 条件跳转两条边上的相同搬运只发一次
  *  12. div-check        —— 除数是安全的常量时不发除法检查
+ *  13. identity-call    —— woostd_return_it_self 的单实参调用直接留下实参
  *
  * 「预留」是入口 PUSHRCHK 的那个数：函数帧为寄存器与操作数窗口预留的格数，少一个只用一次的值就少一格。
  * 内联挡位设为 0，程序里没有强制内联的函数：内联不改变这里的形状（内联自己的挡位在
@@ -947,6 +948,84 @@ static void _check_div(const char* tag, const Fn* on, const Fn* off)
     _shape(tag, "divide checks (CHKDIV)", _count_prefix(on, "CHKDIV"), 0, _count_prefix(off, "CHKDIV"), 1);
 }
 
+/* ========== 13. 身份调用消除 ========== */
+
+static woort_api _fake_return_it_self(void)
+{
+    return woort_ret_value(0);
+}
+
+WOORT_NODISCARD static /* OPTIONAL */ woort_NativeFunction _return_it_self_native(void)
+{
+    woort_Dylib* const lib = woort_get_builtin_lib();
+    _NOT_NULL(lib);
+    if (lib == NULL)
+        return NULL;
+
+    woort_NativeFunction const function =
+        (woort_NativeFunction)woort_dylib_load_func(lib, "woostd_return_it_self");
+    if (function == NULL)
+        _fail("woostd_return_it_self is missing from the built-in library");
+    return function;
+}
+
+/*
+ * self(x) = cast_to_int(native_as_real(x)) + native_as_int(x)
+ * 两个单实参调用都是内置的 woostd_return_it_self：改写成实参本身，不再发 CALLNFP。
+ * 第一个调用把 x 的原始位按 REAL 解释再 RTOI，结果为 0，与第二个调用的 42 相加得 42：
+ * 说明只换了静态类型，没有做数值转换。多一个实参的调用、借同名符号注册的其它原生函数保持原调用。
+ */
+static void _build_identity(woort_IRv2Compiler* c)
+{
+    const woort_NativeFunction fn = _return_it_self_native();
+    if (fn == NULL)
+        return;
+
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "self", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return;
+
+    woort_IRv2Native* const as_real =
+        woort_IRv2_native(c, fn, &WOORT_TYPE_REAL, "woolang", "woostd_return_it_self");
+    woort_IRv2Native* const as_int =
+        woort_IRv2_native(c, fn, &WOORT_TYPE_INT, "woolang", "woostd_return_it_self");
+    woort_IRv2Native* const other =
+        woort_IRv2_native(c, &_fake_return_it_self, &WOORT_TYPE_INT, "woolang", "woostd_return_it_self");
+    if (as_real == NULL || as_int == NULL || other == NULL)
+        return;
+
+    const woort_IRv2Value* const x = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const raw = _call_native(e, as_real, &x, 1);
+    const woort_IRv2Value* const same = _call_native(e, as_int, &x, 1);
+    if (raw == NULL || same == NULL)
+        return;
+
+    const woort_IRv2Value* const raw_bits = woort_IRv2_cast(e, raw, WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const two_args[2] = { x, x };
+    const woort_IRv2Value* const ignored_multi = _call_native(e, as_int, two_args, 2);
+    const woort_IRv2Value* const ignored_other = _call_native(e, other, &x, 1);
+    (void)ignored_multi;
+    (void)ignored_other;
+    (void)woort_IRv2_ret(e, _add2(e, raw_bits, same));
+
+    e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const results[1] = { _call1(e, f, _int(c, 42)) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
+}
+
+static const long long WOORT_EXPECTED_IDENTITY[1] = { 42 };
+
+static void _check_identity(const char* tag, const Fn* on, const Fn* off)
+{
+    _shape(tag, "native calls (CALLNFP)", _count_op(on, WOORT_OPCODE_CALLNFP), 2,
+        _count_op(off, WOORT_OPCODE_CALLNFP), 4);
+}
+
 /* ========== 直接写入与多级下沉 ========== */
 
 typedef struct DirectSink
@@ -1133,6 +1212,8 @@ int main(int argc, char** argv)
         { "branch-fusion", WOORT_IRV2_PASS_BRANCH_FUSION, &_build_branch, "pick", &_check_branch, WOORT_EXPECTED_BRANCH, 2 },
         { "copy-hoisting", WOORT_IRV2_PASS_COPY_HOISTING, &_build_hoist, "carry", &_check_hoist, WOORT_EXPECTED_HOIST, 2 },
         { "div-check", WOORT_IRV2_PASS_DIV_CHECK, &_build_div, "third", &_check_div, WOORT_EXPECTED_DIV, 2 },
+        { "identity-call", WOORT_IRV2_PASS_IDENTITY_CALL, &_build_identity, "self", &_check_identity,
+            WOORT_EXPECTED_IDENTITY, 1 },
     };
 
     for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); ++k)

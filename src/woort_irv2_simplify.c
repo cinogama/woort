@@ -217,7 +217,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _fold_op(
     const woort_IRv2Value* const op_b = _woort_IRv2_replace_resolve(replace, op->m_b);
 
     if (kind == WOORT_IRV2_OP_COPY)
-        return op_a;
+        return op_a->m_type == op->m_type ? op_a : NULL;
 
     const woort_IRv2Constant_t* const a = _constant_of(c, op_a);
     const woort_IRv2Constant_t* const b = op_b != NULL ? _constant_of(c, op_b) : NULL;

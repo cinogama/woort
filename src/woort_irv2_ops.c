@@ -167,18 +167,20 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_IRv2Value* _emit_typed(
 
 WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_copy(
     woort_IRv2Block* b,
-    const woort_IRv2Value* value)
+    const woort_IRv2Value* value,
+    woort_IRv2Type type)
 {
     assert(b != NULL && value != NULL);
+    _woort_IRv2_check_type(type);
     _woort_IRv2_use(b->m_function, value);
 
     woort_IRv2Op_t* const op =
-        _irv2_emit_result(b, WOORT_IRV2_OP_COPY, WOORT_IRv2_VALUE_RESULT, value->m_type);
+        _irv2_emit_result(b, WOORT_IRV2_OP_COPY, WOORT_IRv2_VALUE_RESULT, type);
     if (op == NULL)
         return NULL;
 
     op->m_a = value;
-    op->m_type = value->m_type;
+    op->m_type = type;
     return op->m_result;
 }
 
