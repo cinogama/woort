@@ -2580,6 +2580,10 @@ int main(int argc, char** argv)
     woort_init(2, settings);
     setvbuf(stdout, NULL, _IONBF, 0);
 
+    /* 这里的形状断言都依赖其余插槽：两种构建的基线一致，尾递归消除保持关闭 */
+    _woort_setting_set_optimize_passes(
+        WOORT_IRV2_PASS_ALL & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION));
+
     (void)printf("\n=== IRv2 inlining: levels, shapes, nested, guards, simplify, budget, compat, const box ===\n\n");
 
     _check_levels();

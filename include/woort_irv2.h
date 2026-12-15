@@ -294,7 +294,7 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_entry(
  * fuses and hoists. Every slot is switched by its own runtime option
  * `--woort-optimize-<name> <0|1>`; inlining takes the level described at
  * woort_IRv2_function_set_inline(). All slots are on by default in Release
- * builds; Debug builds only switch tail-recursion elimination off. A slot
+ * builds and off by default in Debug builds. A slot
  * that is off does nothing and the code takes the plain path, so IR must not
  * depend on an optimization to be correct: with every slot off a program
  * computes the same result, only with more instructions.

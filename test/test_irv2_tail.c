@@ -481,6 +481,11 @@ int main(int argc, char** argv)
     setvbuf(stdout, NULL, _IONBF, 0);
     WOORT_RUN_TAG = "tail recursion option";
 
+    /* 只测尾递归这一项：其余优化显式打开，两种构建的基线一致 */
+    const uint32_t tail_bit = WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION);
+    _woort_setting_set_optimize_passes(
+        (WOORT_IRV2_PASS_ALL & ~tail_bit) | (_woort_setting_get_optimize_passes() & tail_bit));
+
 #ifdef NDEBUG
     bool expected_setting = true;
 #else

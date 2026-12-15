@@ -314,7 +314,7 @@ void woort_print_runtime_help(void)
     printf("        3 in Release builds (NDEBUG), 4 in Debug builds.\n");
     printf("    --woort-optimize-<pass> <0|1>\n");
     printf("        Switch one IRv2 optimization pass. Default: build-dependent.\n");
-    printf("        1 in Release builds (NDEBUG); 1 in Debug builds except tail-recursion (0).\n");
+    printf("        1 in Release builds (NDEBUG), 0 in Debug builds.\n");
     for (uint32_t pass = 0; pass < WOORT_IRV2_PASS_COUNT; ++pass)
         printf("        %s: %s\n", WOORT_OPTIMIZE_PASS_NAMES[pass], WOORT_OPTIMIZE_PASS_HELP[pass]);
 }

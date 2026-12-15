@@ -4301,6 +4301,9 @@ int main(int argc, char** argv)
     woort_init(2, settings);
     setvbuf(stdout, NULL, _IONBF, 0);
 
+    /* 这里的指令序列断言按优化全开的形状核对：两种构建的基线一致 */
+    _woort_setting_set_optimize_passes(WOORT_IRV2_PASS_ALL);
+
     (void)printf("\n=== IRv2 lowering: sp, instruction counts, nested constructors, window layout, limits, fusion, debug, ssa exit ===\n\n");
 
     _check_counts();

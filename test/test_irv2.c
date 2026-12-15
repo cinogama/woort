@@ -2691,7 +2691,7 @@ static void _test_debug_locations(void)
     _run_both("debug locations(deep frame)", &_build_deep, NULL, &_check_deep, WOORT_EXPECTED_DEEP, 1);
     _run_both("debug variables(deep frame)", &_build_deep_debug, NULL, &_check_deep, WOORT_EXPECTED_DEEP, 1);
 
-    /* 尾递归消除：Debug 构建下默认是关着的，这里打开 */
+    /* 尾递归消除：显式打开，两种构建的基线一致 */
     const uint32_t passes = _woort_setting_get_optimize_passes();
     const uint32_t bit = WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION);
 
@@ -6149,6 +6149,9 @@ int main(int argc, char** argv)
 {
     woort_init(argc, argv);
     setvbuf(stdout, NULL, _IONBF, 0);
+
+    /* 这里的指令形状与变量位置断言按优化全开的形状核对：两种构建的基线一致 */
+    _woort_setting_set_optimize_passes(WOORT_IRV2_PASS_ALL);
 
     /*
      * 命令行 --woort-debug-level <n> 改的是运行期设置的默认等级（15 节核对它）；

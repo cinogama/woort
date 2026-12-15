@@ -54,8 +54,7 @@ static const woort_IRv2DebugLevel     WOORT_DEFAULT_DEBUG_LEVEL   = WOORT_IRv2_D
 #else
 static const bool                     WOORT_DEFAULT_ENABLE_JIT    = false;
 static const woort_SettingInlineCall_t WOORT_DEFAULT_INLINE_CALL   = WOORT_SETTING_INLINE_CALL_OFF;
-static const uint32_t                 WOORT_DEFAULT_PASSES        =
-    WOORT_IRV2_PASS_ALL & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION);
+static const uint32_t                 WOORT_DEFAULT_PASSES        = 0;
 static const woort_IRv2DebugLevel     WOORT_DEFAULT_DEBUG_LEVEL   = WOORT_IRv2_DEBUG_FULL;
 #endif
 
@@ -83,13 +82,15 @@ static void _test_cli_invalid_keeps_defaults(void)
     /* --woort-debug-level 5 不生效，也不会把后面的合法值 2 冲掉 */
     TEST_ASSERT(_woort_setting_get_default_debug_level() == WOORT_IRv2_DEBUG_FUNCTIONS);
 
-    /* --woort-optimize-simplify 2 不生效：化简保持默认的开启 */
+    /* --woort-optimize-simplify 2 不生效：化简保持默认 */
     TEST_ASSERT((_woort_setting_get_optimize_passes()
-        & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SIMPLIFY)) != 0);
+        & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SIMPLIFY))
+        == (WOORT_DEFAULT_PASSES & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SIMPLIFY)));
 
     /* --woort-optimize-sinking 末尾缺值：忽略这一项，下沉保持默认 */
     TEST_ASSERT((_woort_setting_get_optimize_passes()
-        & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SINKING)) != 0);
+        & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SINKING))
+        == (WOORT_DEFAULT_PASSES & WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SINKING)));
 
     TEST_END();
 }
@@ -101,10 +102,9 @@ static void _test_cli_valid_applies(void)
     TEST_BEGIN("cli_valid_applies");
 
     /* --woort-halt-panic-vm 缺值：后面紧跟的 --woort-optimize-dead-code 被当成它的值，
-       它自己的值 0 就落单了，所以 dead-code 没有被关掉，两项都不生效 */
+       它自己的值 0 就落单了，所以 dead-code 保持默认，两项都不生效 */
     TEST_ASSERT(_woort_setting_get_halt_panic_vm_mode() == WOORT_HALT_PANIC_VM_MODE_DONOT_HALT);
-    TEST_ASSERT(_woort_setting_get_optimize_passes()
-        == (WOORT_DEFAULT_PASSES | WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_DEAD_CODE)));
+    TEST_ASSERT(_woort_setting_get_optimize_passes() == WOORT_DEFAULT_PASSES);
 
     /* 合法的选项照常生效 */
     TEST_ASSERT(_woort_setting_get_optimize_inline_call() == WOORT_SETTING_INLINE_CALL_MARKED);
