@@ -1,5 +1,7 @@
 #include "woort_setting.h"
 
+#include <assert.h>
+
 #ifdef NDEBUG
 #   define WOORT_SETTING_DEFAULT_ENABLE_JIT true
 #   define WOORT_SETTING_DEFAULT_INLINE_CALL WOORT_SETTING_INLINE_CALL_HEURISTIC
@@ -14,6 +16,11 @@
 /* Debug 构建全部关闭：代码走朴素路径，便于调试 */
 #   define WOORT_SETTING_DEFAULT_OPTIMIZE_PASSES 0u
 #endif
+
+/* 总挡位 1（--woort-optimize 1）：除尾递归消除、循环旋转之外的全部插槽 */
+static const uint32_t WOORT_SETTING_OPTIMIZE_LEVEL_1_PASSES = WOORT_IRV2_PASS_ALL &
+    ~(WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_TAIL_RECURSION) |
+      WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_LOOP_ROTATION));
 
 /*
  * 运行期设置。唯一的实例在下面，别处只经本文件的函数读写。
@@ -109,6 +116,32 @@ WOORT_NODISCARD uint32_t _woort_setting_get_optimize_passes(void)
 void _woort_setting_set_optimize_passes(uint32_t passes)
 {
     s_settings.m_optimize_passes = passes;
+}
+
+void _woort_setting_set_optimize_level(woort_SettingOptimizeLevel_t level)
+{
+    switch (level)
+    {
+    case WOORT_SETTING_OPTIMIZE_LEVEL_0:
+        s_settings.m_optimize_passes = 0;
+        s_settings.m_optimize_inline_call = WOORT_SETTING_INLINE_CALL_OFF;
+        break;
+    case WOORT_SETTING_OPTIMIZE_LEVEL_1:
+        s_settings.m_optimize_passes = WOORT_SETTING_OPTIMIZE_LEVEL_1_PASSES;
+        s_settings.m_optimize_inline_call = WOORT_SETTING_INLINE_CALL_OFF;
+        break;
+    case WOORT_SETTING_OPTIMIZE_LEVEL_2:
+        s_settings.m_optimize_passes = WOORT_IRV2_PASS_ALL;
+        s_settings.m_optimize_inline_call = WOORT_SETTING_INLINE_CALL_MARKED;
+        break;
+    case WOORT_SETTING_OPTIMIZE_LEVEL_3:
+        s_settings.m_optimize_passes = WOORT_IRV2_PASS_ALL;
+        s_settings.m_optimize_inline_call = WOORT_SETTING_INLINE_CALL_HEURISTIC;
+        break;
+    default:
+        assert(false && "Unknown optimize level.");
+        break;
+    }
 }
 
 WOORT_NODISCARD woort_IRv2DebugLevel _woort_setting_get_default_debug_level(void)

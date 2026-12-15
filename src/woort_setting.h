@@ -33,6 +33,23 @@ typedef enum woort_SettingInlineCall_t
 } woort_SettingInlineCall_t;
 
 /*
+ * --woort-optimize <0|1|2|3> 的优化总挡位：同时预设插槽开关与内联挡位，
+ * 同一命令行里写在后面的逐项开关可以覆盖对应的设置。
+ *   0  全部插槽关闭，内联挡位 0；
+ *   1  除尾递归消除、循环旋转外的全部插槽，内联挡位 0；
+ *   2  全部插槽，内联挡位 1；
+ *   3  全部插槽，内联挡位 2。
+ */
+typedef enum woort_SettingOptimizeLevel_t
+{
+    WOORT_SETTING_OPTIMIZE_LEVEL_0,
+    WOORT_SETTING_OPTIMIZE_LEVEL_1,
+    WOORT_SETTING_OPTIMIZE_LEVEL_2,
+    WOORT_SETTING_OPTIMIZE_LEVEL_3,
+
+} woort_SettingOptimizeLevel_t;
+
+/*
  * 运行期设置。唯一的实例在 woort_setting.c 里，别处只经下面的函数读写：
  * 这些读取都不在热路径上，不值得为它们暴露全局变量。
  */
@@ -58,6 +75,9 @@ void _woort_setting_set_optimize_inline_call(woort_SettingInlineCall_t level);
  */
 WOORT_NODISCARD uint32_t _woort_setting_get_optimize_passes(void);
 void _woort_setting_set_optimize_passes(uint32_t passes);
+
+/* 按总挡位同时设置插槽开关与内联挡位 */
+void _woort_setting_set_optimize_level(woort_SettingOptimizeLevel_t level);
 
 /*
  * IRv2 的调试等级：编译器以 WOORT_IRv2_DEBUG_DEFAULT 建立时用它（woort_IRv2_compiler），

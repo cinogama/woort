@@ -292,7 +292,9 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_set_entry(
  * own slot: it inlines direct calls, simplifies, turns direct self-tail calls
  * into backedges and rotates loops, and while lowering it prunes, merges,
  * fuses and hoists. Every slot is switched by its own runtime option
- * `--woort-optimize-<name> <0|1>`; inlining takes the level described at
+ * `--woort-optimize-<name> <0|1>`, and the overall option
+ * `--woort-optimize <0|1|2|3>` sets a preset of the slots and the inline
+ * level; inlining takes the level described at
  * woort_IRv2_function_set_inline(). All slots are on by default in Release
  * builds and off by default in Debug builds. A slot
  * that is off does nothing and the code takes the plain path, so IR must not
@@ -673,7 +675,8 @@ WOORT_NODISCARD WOORT_LIB_API const woort_Bytecode* woort_IRv2_function_address(
  * The runtime option `--woort-optimize-inline-call <0|1|2>` selects the
  * level: 0 never inlines, 1 inlines only functions marked with this function,
  * 2 additionally lets IRv2 decide by a size heuristic. The default is 2 in
- * Release builds and 0 in Debug builds.
+ * Release builds and 0 in Debug builds. The overall option
+ * `--woort-optimize <0|1|2|3>` sets it to 0, 0, 1, 2 respectively.
  *
  * @p mode overrides the level per function:
  *

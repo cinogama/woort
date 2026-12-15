@@ -68,6 +68,7 @@ WOORT_NODISCARD uint64_t woort_version_int(void)
 
 /*
     IRv2 的可选优化（插槽）：--woort-optimize-<名字> <0|1> 逐项开关。
+    --woort-optimize <0|1|2|3> 是它们的总挡位预设，映射见 woort_setting.c。
     下标即 woort_irv2_pass.h 里的位号；帮助里的说明与名字一一对应。
 */
 static const char* const WOORT_OPTIMIZE_PASS_NAMES[WOORT_IRV2_PASS_COUNT] = {
@@ -207,6 +208,11 @@ void woort_init(int argc, /* OPTIONAL: argc == 0 */ char** argv)
             if (_cli_parse_value(option, next_arg, (uintmax_t)WOORT_HALT_PANIC_VM_MODE_SIGNAL, &value))
                 _woort_setting_set_halt_panic_vm_mode((woort_HaltPanicVMMode_t)value);
         }
+        else if (strcmp(option, "--woort-optimize") == 0)
+        {
+            if (_cli_parse_value(option, next_arg, (uintmax_t)WOORT_SETTING_OPTIMIZE_LEVEL_3, &value))
+                _woort_setting_set_optimize_level((woort_SettingOptimizeLevel_t)value);
+        }
         else if (strcmp(option, "--woort-optimize-inline-call") == 0)
         {
             if (_cli_parse_value(option, next_arg, (uintmax_t)WOORT_SETTING_INLINE_CALL_HEURISTIC, &value))
@@ -304,6 +310,12 @@ void woort_print_runtime_help(void)
     printf("        1 = abort only the panicking VM.\n");
     printf("        2 = abort() the whole process.\n");
     printf("        3 = raise(SIGABRT).\n");
+    printf("    --woort-optimize <0|1|2|3>\n");
+    printf("        IRv2 optimization level preset for the slots and inlining. Default: build-dependent.\n");
+    printf("        0 = all slots off; 1 = all slots except tail-recursion and loop-rotation;\n");
+    printf("        2 = all slots and inlining marked functions; 3 = all slots and heuristic inlining.\n");
+    printf("        3 in Release builds (NDEBUG), 0 in Debug builds.\n");
+    printf("        Later --woort-optimize-* options override it.\n");
     printf("    --woort-optimize-inline-call <0|1|2>\n");
     printf("        IRv2 inlining of direct calls. Default: build-dependent.\n");
     printf("        0 = off, 1 = only functions marked for inlining, 2 = plus heuristics.\n");
@@ -313,7 +325,7 @@ void woort_print_runtime_help(void)
     printf("        0 = the build's default, 1 = none, 2 = function names, 3 = plus source locations, 4 = plus variable and static names.\n");
     printf("        3 in Release builds (NDEBUG), 4 in Debug builds.\n");
     printf("    --woort-optimize-<pass> <0|1>\n");
-    printf("        Switch one IRv2 optimization pass. Default: build-dependent.\n");
+    printf("        Switch one IRv2 optimization pass after the --woort-optimize preset. Default: build-dependent.\n");
     printf("        1 in Release builds (NDEBUG), 0 in Debug builds.\n");
     for (uint32_t pass = 0; pass < WOORT_IRV2_PASS_COUNT; ++pass)
         printf("        %s: %s\n", WOORT_OPTIMIZE_PASS_NAMES[pass], WOORT_OPTIMIZE_PASS_HELP[pass]);
