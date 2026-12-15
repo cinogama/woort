@@ -126,11 +126,13 @@ WOORT_NODISCARD static bool _run_pass(
 
     if (changed)
     {
-        /* 改动了 IR：下标重编、分析作废；Debug 构建下补齐之后校验 */
+        /* 改动了 IR：下标重编，分析缓冲区按新的块数重配并作废；Debug 构建下补齐之后校验 */
         _woort_IRv2_reindex_blocks(f);
-        _woort_IRv2_cfg_invalidate(cfg, _WOORT_IRV2_ANALYSIS_ALL);
-        if (!_woort_IRv2_cfg_ensure(cfg, _WOORT_IRV2_ANALYSIS_ALL) || !_woort_IRv2_verify(cfg))
+        if (!_woort_IRv2_cfg_reset(cfg, f) ||
+            !_woort_IRv2_cfg_ensure(cfg, _WOORT_IRV2_ANALYSIS_ALL) || !_woort_IRv2_verify(cfg))
+        {
             return false;
+        }
     }
 
     return true;
