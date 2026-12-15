@@ -255,7 +255,7 @@ typedef enum woort_IRv2OpKind_t
  *   STOREPVALUE  m_a = 指针，m_b = 值
  *   ADD..MOD     m_result，m_a，m_b；NEG  m_result，m_a
  *   CMP          m_result，m_a，m_b，m_predicate；AND / OR  m_result，m_a，m_b；NOT  m_result，m_a
- *   COPY         m_result，m_a = 源值（同类型内部赋值）
+ *   COPY         m_result，m_a = 源值（按位复制，结果类型可与源不同）
  *   CAST         m_result，m_a，m_type = 目标类型
  *   UNBOX        m_result，m_a，m_type；CHECK  同；ASSERT_TYPE  m_a，m_type
  *   GET          m_result，m_a = 容器，m_b = 下标（STRUCT 用 m_immediate = 字段号，m_b 为 NULL）
@@ -592,6 +592,9 @@ WOORT_NODISCARD uint32_t _woort_IRv2_current_srcloc(
 
 /* 指令是否是消费指令：从操作数窗口读值的调用与构造 */
 WOORT_NODISCARD bool _woort_IRv2_is_consumer(woort_IRv2OpKind_t kind);
+
+/* 是否是展开值（静态向量展开、运行期向量展开或结构体展开） */
+WOORT_NODISCARD bool _woort_IRv2_is_spread(const woort_IRv2Value* value);
 
 /*
  * 指令是否可能写内存或者陷入。下沉的定义不能跨过这样的指令：

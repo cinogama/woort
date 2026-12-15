@@ -19,13 +19,6 @@
 
 #include <assert.h>
 
-WOORT_NODISCARD static bool _is_spread(const woort_IRv2Value* value)
-{
-    return value->m_kind == WOORT_IRv2_VALUE_SPREAD ||
-        value->m_kind == WOORT_IRv2_VALUE_SPREAD_REST ||
-        value->m_kind == WOORT_IRv2_VALUE_SPREAD_STRUCT;
-}
-
 WOORT_NODISCARD bool _woort_IRv2_identity_call(
     woort_IRv2Function* f,
     woort_IRv2Cfg_t* cfg,
@@ -53,13 +46,11 @@ WOORT_NODISCARD bool _woort_IRv2_identity_call(
             }
 
             const woort_IRv2Value* const arg = op->m_args[0];
-            if (arg == NULL || _is_spread(arg))
+            if (_woort_IRv2_is_spread(arg))
                 continue;
 
             const woort_IRv2Native* const native = (const woort_IRv2Native*)op->m_aux;
             assert(native != NULL && native->m_compiler == f->m_compiler);
-            if (!native->m_returns_value)
-                continue;
 
             const woort_IRv2Constant_t* const constant =
                 _woort_IRv2_constant_at(f->m_compiler, native->m_pool_index);

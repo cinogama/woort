@@ -30,6 +30,13 @@ WOORT_NODISCARD bool _woort_IRv2_is_consumer(woort_IRv2OpKind_t kind)
         kind == WOORT_IRV2_OP_CALL_NATIVE;
 }
 
+WOORT_NODISCARD bool _woort_IRv2_is_spread(const woort_IRv2Value* value)
+{
+    return value->m_kind == WOORT_IRv2_VALUE_SPREAD ||
+        value->m_kind == WOORT_IRv2_VALUE_SPREAD_REST ||
+        value->m_kind == WOORT_IRv2_VALUE_SPREAD_STRUCT;
+}
+
 WOORT_NODISCARD bool _woort_IRv2_cast_is_free(
     woort_IRv2Type from,
     woort_IRv2Type to)
@@ -188,13 +195,6 @@ WOORT_NODISCARD /* OPTIONAL */ woort_IRv2Value* _woort_IRv2_copy(
 WOORT_NODISCARD static woort_IRv2Type _type_of(const woort_IRv2Value* v)
 {
     return v->m_type;
-}
-
-WOORT_NODISCARD static bool _is_spread(const woort_IRv2Value* v)
-{
-    return v->m_kind == WOORT_IRv2_VALUE_SPREAD ||
-        v->m_kind == WOORT_IRv2_VALUE_SPREAD_REST ||
-        v->m_kind == WOORT_IRv2_VALUE_SPREAD_STRUCT;
 }
 
 /* 检查槽属于 b 所在函数的编译器 */
@@ -852,7 +852,7 @@ WOORT_NODISCARD static bool _check_list(
     {
         const woort_IRv2Value* const a = args[i];
 
-        if (_is_spread(a))
+        if (_woort_IRv2_is_spread(a))
         {
             if (a->m_kind == WOORT_IRv2_VALUE_SPREAD_REST)
             {
@@ -1041,7 +1041,7 @@ static void _check_elements(
 
     for (uint32_t i = 0; i < count; ++i)
     {
-        if (_is_spread(elements[i]))
+        if (_woort_IRv2_is_spread(elements[i]))
         {
             assert(elements[i]->m_kind != WOORT_IRv2_VALUE_SPREAD_REST);
 

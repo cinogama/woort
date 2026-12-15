@@ -973,7 +973,8 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_NativeFunction _return_it_self_nativ
  * self(x) = cast_to_int(native_as_real(x)) + native_as_int(x)
  * 两个单实参调用都是内置的 woostd_return_it_self：改写成实参本身，不再发 CALLNFP。
  * 第一个调用把 x 的原始位按 REAL 解释再 RTOI，结果为 0，与第二个调用的 42 相加得 42：
- * 说明只换了静态类型，没有做数值转换。多一个实参的调用、借同名符号注册的其它原生函数保持原调用。
+ * 说明只换了静态类型，没有做数值转换。多一个实参的调用、单实参带展开的调用、
+ * 借同名符号注册的其它原生函数保持原调用。
  */
 static void _build_identity(woort_IRv2Compiler* c)
 {
@@ -1005,8 +1006,13 @@ static void _build_identity(woort_IRv2Compiler* c)
     const woort_IRv2Value* const two_args[2] = { x, x };
     const woort_IRv2Value* const ignored_multi = _call_native(e, as_int, two_args, 2);
     const woort_IRv2Value* const ignored_other = _call_native(e, other, &x, 1);
+    const woort_IRv2Value* const spread_items[1] = { x };
+    woort_IRv2Value* const spread_vec = woort_IRv2_mk_vec(e, spread_items, 1);
+    const woort_IRv2Value* const spread = woort_IRv2_spread(e, spread_vec, 1, false);
+    const woort_IRv2Value* const ignored_spread = _call_native(e, as_int, &spread, 1);
     (void)ignored_multi;
     (void)ignored_other;
+    (void)ignored_spread;
     (void)woort_IRv2_ret(e, _add2(e, raw_bits, same));
 
     e = NULL;
@@ -1022,8 +1028,8 @@ static const long long WOORT_EXPECTED_IDENTITY[1] = { 42 };
 
 static void _check_identity(const char* tag, const Fn* on, const Fn* off)
 {
-    _shape(tag, "native calls (CALLNFP)", _count_op(on, WOORT_OPCODE_CALLNFP), 2,
-        _count_op(off, WOORT_OPCODE_CALLNFP), 4);
+    _shape(tag, "native calls (CALLNFP)", _count_op(on, WOORT_OPCODE_CALLNFP), 3,
+        _count_op(off, WOORT_OPCODE_CALLNFP), 5);
 }
 
 /* ========== 直接写入与多级下沉 ========== */

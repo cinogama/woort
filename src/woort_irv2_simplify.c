@@ -396,7 +396,7 @@ WOORT_NODISCARD static /* OPTIONAL */ const woort_IRv2Value* _fold_op(
 
 /*
  * 常量折叠与复制传播：操作数都是常量的运算、比较、逻辑与转换在编译时算出，
- * COPY 与同类型 CAST 直接折叠为源值，指令本身删掉，随后重写函数内的操作数指针。
+ * 同类型的 COPY 与 CAST 直接折叠为源值，指令本身删掉，随后重写函数内的操作数指针。
  */
 WOORT_NODISCARD static bool _fold_constants(woort_IRv2Function* f, const bool* reach, woort_Vector_t* operands, woort_HashMap_t* replace, bool* changed)
 {

@@ -77,13 +77,6 @@
  * 小工具
  * ======================================================================== */
 
-WOORT_NODISCARD static bool _is_spread(const woort_IRv2Value* v)
-{
-    return v->m_kind == WOORT_IRv2_VALUE_SPREAD ||
-        v->m_kind == WOORT_IRv2_VALUE_SPREAD_REST ||
-        v->m_kind == WOORT_IRv2_VALUE_SPREAD_STRUCT;
-}
-
 /* 块在块列表里的下标；调用方保证块在列表里 */
 WOORT_NODISCARD static uint32_t _block_index(const woort_IRv2Function* f, const woort_IRv2Block* b)
 {
@@ -558,7 +551,7 @@ WOORT_NODISCARD static bool _has_spread_arg(const woort_IRv2Op_t* call)
 {
     for (uint32_t i = 0; i < call->m_argc; ++i)
     {
-        if (_is_spread(call->m_args[i]))
+        if (_woort_IRv2_is_spread(call->m_args[i]))
             return true;
     }
 
@@ -1020,7 +1013,7 @@ WOORT_NODISCARD static bool _clone_prepare(
             for (uint32_t a = 0; ok && a < op->m_argc; ++a)
             {
                 const woort_IRv2Value* const spread = op->m_args[a];
-                if (!_is_spread(spread) || _map_get(&k->m_values, spread) != NULL)
+                if (!_woort_IRv2_is_spread(spread) || _map_get(&k->m_values, spread) != NULL)
                     continue;
 
                 woort_IRv2Value* const copy = _woort_IRv2_new_value(caller, spread->m_kind, spread->m_type);
@@ -1130,7 +1123,7 @@ WOORT_NODISCARD static bool _clone_ops(_woort_Clone_t* k, const woort_IRv2Block*
             {
                 const woort_IRv2Value* const value = op->m_args[a];
 
-                if (_is_spread(value))
+                if (_woort_IRv2_is_spread(value))
                 {
                     woort_IRv2Value* const spread = (woort_IRv2Value*)_map_get(&k->m_values, value);
                     assert(spread != NULL);
