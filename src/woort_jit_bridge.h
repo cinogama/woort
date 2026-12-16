@@ -93,7 +93,6 @@ extern "C" {
         woort_BoxedValue_t val, woort_BoxValueType type);
 
     WOORT_NODISCARD const woort_Bytecode* _woort_JIT_CodeEnv_codes(const woort_CodeEnv* cenv);
-    WOORT_NODISCARD const woort_Bytecode* _woort_JIT_CodeEnv_code_end(const woort_CodeEnv* cenv);
     WOORT_NODISCARD size_t _woort_JIT_CodeEnv_constant_count(const woort_CodeEnv* cenv);
     WOORT_NODISCARD const woort_Value* _woort_JIT_CodeEnv_static_data(const woort_CodeEnv* cenv);
 

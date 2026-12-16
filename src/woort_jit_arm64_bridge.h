@@ -12,6 +12,7 @@ extern "C" {
     WOORT_NODISCARD bool _woort_JIT_Backend_arm64_prologue(
         const woort_CodeEnv* cenv,
         const woort_Bytecode** ip,
+        const woort_Bytecode* function_end,
         void** out_emitter);
     WOORT_NODISCARD bool _woort_JIT_Backend_arm64_epilogue(
         void* emitter,

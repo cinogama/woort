@@ -109,12 +109,15 @@ WOORT_NODISCARD static bool /* false if break loop. */ _jit_walk_through_functio
     const woort_JITBackend_t* const backend = walk_ctx->m_backend;
 
     const woort_Bytecode* current_opcode = function;
+    const woort_Bytecode* const function_end = function + context->m_boundary->m_code_length;
 
     void* func_jit_ctx;
-    if (!backend->m_emit_prologue(walk_ctx->m_cenv, &current_opcode, &func_jit_ctx))
+    if (!backend->m_emit_prologue(
+        walk_ctx->m_cenv, &current_opcode, function_end, &func_jit_ctx))
+    {
         return false;
+    }
 
-    const woort_Bytecode* const function_end = function + context->m_boundary->m_code_length;
     while (current_opcode < function_end)
     {
         if (WOORT_BYTECODE(OP6, *current_opcode) == WOORT_OPCODE_CALLNWO)

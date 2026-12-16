@@ -22,7 +22,6 @@ extern "C" WOORT_NODISCARD woort_GCVec_t* _woort_GCVec_new_sized_for_vm(size_t s
 #include <cstring>
 #include <cstddef>
 #include <cmath>
-#include <unordered_map>
 #include <optional>
 
 using namespace std;
@@ -57,7 +56,10 @@ struct _woort_JITAsmjitX64Emitter_t
     const woort_CodeEnv* cenv;
 
     const woort_Bytecode* m_cenv_codes;
-    const woort_Bytecode* m_cenv_codes_end;
+    const woort_Bytecode* const m_function_begin;
+    const woort_Bytecode* const m_function_end;
+    /* OPTIONAL: NULL when allocation failed. */
+    uint32_t* m_label_ids;
     const size_t m_cenv_constant_count;
     const woort_Value* const m_cenv_static_storage;
 
@@ -96,18 +98,21 @@ struct _woort_JITAsmjitX64Emitter_t
     Gp              m_sync_runtime_status_resume;
     size_t          m_sync_runtime_status_site_count;
 
-    unordered_map<const woort_Bytecode*, Label> m_opcode_label;
-
     _woort_JITAsmjitX64Emitter_t(const _woort_JITAsmjitX64Emitter_t&) = delete;
     _woort_JITAsmjitX64Emitter_t(_woort_JITAsmjitX64Emitter_t&&) = delete;
     _woort_JITAsmjitX64Emitter_t& operator =(const _woort_JITAsmjitX64Emitter_t&) = delete;
     _woort_JITAsmjitX64Emitter_t& operator =(_woort_JITAsmjitX64Emitter_t&&) = delete;
 
-    _woort_JITAsmjitX64Emitter_t(const woort_CodeEnv* cenv_, const woort_Bytecode** ip) noexcept
+    _woort_JITAsmjitX64Emitter_t(
+        const woort_CodeEnv* cenv_,
+        const woort_Bytecode** ip,
+        const woort_Bytecode* function_end) noexcept
         : c(nullptr)
         , cenv(cenv_)
         , m_cenv_codes(_woort_JIT_CodeEnv_codes(cenv_))
-        , m_cenv_codes_end(_woort_JIT_CodeEnv_code_end(cenv_))
+        , m_function_begin(*ip)
+        , m_function_end(function_end)
+        , m_label_ids(nullptr)
         , m_cenv_constant_count(_woort_JIT_CodeEnv_constant_count(cenv_))
         , m_cenv_static_storage(_woort_JIT_CodeEnv_static_data(cenv_))
         , m_code_holder{}
@@ -148,11 +153,26 @@ struct _woort_JITAsmjitX64Emitter_t
         m_func_node->set_arg(0, m_vm);
         m_func_node->set_arg(1, m_sb);
         m_func_node->set_arg(2, m_sp);
+
+        const size_t label_count =
+            static_cast<size_t>(m_function_end - m_function_begin);
+        if (label_count > 0)
+        {
+            m_label_ids = new (nothrow) uint32_t[label_count];
+            if (m_label_ids == nullptr)
+                m_last_error = Error::kOutOfMemory;
+            else
+            {
+                for (size_t i = 0; i < label_count; ++i)
+                    m_label_ids[i] = Globals::kInvalidId;
+            }
+        }
     }
     ~_woort_JITAsmjitX64Emitter_t() noexcept
     {
         if (c != nullptr)
             delete c;
+        delete[] m_label_ids;
     }
 
     WOORT_NODISCARD bool is_okay() const
@@ -424,13 +444,16 @@ struct _woort_JITAsmjitX64Emitter_t
     {
         auto* const em = this;
 
-        const auto it = em->m_opcode_label.find(c);
-        if (it != em->m_opcode_label.end())
-            return it->second;
-
-        const Label lbl = em->c->new_label();
-        em->m_opcode_label.emplace(c, lbl);
-        return lbl;
+        assert(em->m_label_ids != nullptr);
+        assert(c >= em->m_function_begin && c < em->m_function_end);
+        uint32_t& label_id =
+            em->m_label_ids[static_cast<size_t>(c - em->m_function_begin)];
+        if (label_id == Globals::kInvalidId)
+        {
+            const Label lbl = em->c->new_label();
+            label_id = lbl.id();
+        }
+        return Label(label_id);
     }
 
     void bind_label(const woort_Bytecode* c)
@@ -442,8 +465,8 @@ struct _woort_JITAsmjitX64Emitter_t
 
     void scan_jump_targets()
     {
-        const woort_Bytecode* cur = m_cenv_codes;
-        while (cur < m_cenv_codes_end)
+        const woort_Bytecode* cur = m_function_begin;
+        while (cur < m_function_end)
         {
             const uint32_t bc = cur[0];
             const uint8_t  op6 = (uint8_t)WOORT_BYTECODE(OP6, bc);
@@ -486,10 +509,11 @@ struct _woort_JITAsmjitX64Emitter_t
 WOORT_NODISCARD bool _woort_JIT_Backend_x64_prologue(
     const woort_CodeEnv* cenv,
     const woort_Bytecode** ip,
+    const woort_Bytecode* function_end,
     void** out_emitter)
 {
     _woort_JITAsmjitX64Emitter_t* const em =
-        new (nothrow) _woort_JITAsmjitX64Emitter_t(cenv, ip);
+        new (nothrow) _woort_JITAsmjitX64Emitter_t(cenv, ip, function_end);
 
     if (em == nullptr)
         return false;
@@ -704,9 +728,12 @@ WOORT_NODISCARD bool _woort_JIT_Backend_x64_pre_dispatch(
     _woort_JITAsmjitX64Emitter_t* const em =
         static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
 
-    const auto it = em->m_opcode_label.find(*em->m_ip);
-    if (it != em->m_opcode_label.end())
-        WOORT_JIT_CODE(bind(it->second));
+    const woort_Bytecode* const ip = *em->m_ip;
+    assert(ip >= em->m_function_begin && ip < em->m_function_end);
+    const uint32_t label_id =
+        em->m_label_ids[static_cast<size_t>(ip - em->m_function_begin)];
+    if (label_id != Globals::kInvalidId)
+        WOORT_JIT_CODE(bind(Label(label_id)));
 
     return true;
 }

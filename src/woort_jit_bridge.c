@@ -365,11 +365,6 @@ WOORT_NODISCARD const woort_Bytecode* _woort_JIT_CodeEnv_codes(const woort_CodeE
     return cenv->m_code_begin;
 }
 
-WOORT_NODISCARD const woort_Bytecode* _woort_JIT_CodeEnv_code_end(const woort_CodeEnv* cenv)
-{
-    return cenv->m_code_end;
-}
-
 WOORT_NODISCARD size_t _woort_JIT_CodeEnv_constant_count(const woort_CodeEnv* cenv)
 {
     return _woort_vector_size(&cenv->m_const_records);

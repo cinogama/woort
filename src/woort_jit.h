@@ -6,19 +6,20 @@
 #include <stdbool.h>
 
 typedef bool (*woort_JIT_Backend_EmitPrologue)(
-    const woort_CodeEnv*,
-    const woort_Bytecode**,
-    void** out_emitter);
+    const woort_CodeEnv*    /* code env instance */,
+    const woort_Bytecode**  /* ip */,
+    const woort_Bytecode*   /* function end place */,
+    void**                  /* out emitter */);
 
 typedef bool (*woort_JIT_Backend_EmitEpilogue)(
-    void*,
+    void* /* emitter */,
     woort_JitFunction* out_code);
 
 typedef bool (*woort_JIT_Backend_PreDispatch)(
-    void*);
+    void* /* emitter */);
 
 typedef bool (*woort_JIT_Backend_PostDispatch)(
-    void*);
+    void* /* emitter */);
 
 typedef void (*woort_JIT_Backend_DropCode)(
     woort_JitFunction*);
