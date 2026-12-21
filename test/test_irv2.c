@@ -5869,6 +5869,83 @@ static void _check_level_expect_restore_fail(const char* tag, Build build)
     woort_IRv2_close(c);
 }
 
+/*
+ * JIT 与调试等级无关：函数边界表哪个等级都建，JIT 按它枚举函数，NONE 下编出的程序照样被 JIT。
+ * jit_callee(x: int) -> int { return x + 1 }，不内联，main 里的调用才经 CALLNJIT；
+ * main() { return [jit_callee(41)] }
+ */
+static const long long WOORT_EXPECTED_LEVEL_JIT[1] = { 42 };
+
+static void _build_level_jit(woort_IRv2Compiler* c)
+{
+    /* 先建被调函数 */
+    woort_IRv2Block* body = NULL;
+    woort_IRv2Function* const callee =
+        _function(c, "jit_callee", WOORT_ONE_INT, 1, WOORT_IRv2_TYPE_INT, &body);
+
+    _NOT_NULL(callee);
+    if (callee == NULL)
+        return;
+
+    woort_IRv2_function_set_inline(callee, WOORT_IRv2_INLINE_NEVER);
+    (void)woort_IRv2_ret(body, _add2(body, woort_IRv2_param(callee, 0), _int(c, 1)));
+
+    /* main() */
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const main = _entry(c, &e);
+
+    if (main == NULL)
+        return;
+
+    const woort_IRv2Value* const result[1] = { _call1(e, callee, _int(c, 41)) };
+
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, result, 1));
+}
+
+/*
+ * 同一个程序按四个等级各编一次，都以 JIT 启动：结果相同，链接与否也相同，以 FULL 为基准
+ * （它的边界表一直建得全）。构建不开 JIT 时四个等级都不链接，哪一边都不多要求。
+ * NONE 下存档再读回来的也一样：读回来的边界表条目同样没有名字。
+ */
+static void _test_debug_level_jit(void)
+{
+    const int failures_before = s_failures;
+    const woort_IRv2DebugLevel saved = s_debug_level;
+
+    WOORT_RUN_TAG = "debug levels(jit)";
+
+    int linked[4] = { 0, 0, 0, 0 };
+
+    for (size_t k = 0; k < 4; ++k)
+    {
+        s_debug_level = WOORT_LEVEL_VALUES[k];
+        linked[k] = _run_program(1, &_build_level_jit, NULL, NULL, WOORT_EXPECTED_LEVEL_JIT, 1);
+    }
+
+    for (size_t k = 0; k < 3; ++k)
+    {
+        char what[80];
+
+        (void)snprintf(what, sizeof(what), "debug levels: %s is JIT-compiled as FULL is",
+            WOORT_LEVEL_NAMES[k]);
+        _check_int(what, linked[k], linked[3]);
+    }
+
+    /* NONE 下存档再读回来 */
+    s_debug_level = WOORT_IRv2_DEBUG_NONE;
+    s_refit = &_level_roundtrip;
+    const int restored_linked =
+        _run_program(1, &_build_level_jit, NULL, NULL, WOORT_EXPECTED_LEVEL_JIT, 1);
+    s_refit = NULL;
+
+    _check_int("debug levels: NONE restored from an archive is JIT-compiled as FULL is",
+        restored_linked, linked[3]);
+
+    s_debug_level = saved;
+
+    _report("debug levels(jit)", failures_before, linked[0]);
+}
+
 static void _test_debug_levels(void)
 {
     const int failures_before = s_failures;
@@ -6182,6 +6259,12 @@ int main(int argc, char** argv)
     _run_both("calls", _build_calls, NULL, NULL, WOORT_EXPECTED_CALLS, 18);
     _run_both("loops", _build_loops, NULL, NULL, WOORT_EXPECTED_LOOPS, 4);
     _run_both("loops(debug variables)", _build_debug, NULL, NULL, WOORT_EXPECTED_LOOPS, 4);
+
+    /*
+     * 排在第一次挂调试器之前：调试器一附加，JIT 后端就移除，卸载调试器也不恢复（预期行为），
+     * 之后本进程里编出的程序都不再 JIT。
+     */
+    _test_debug_level_jit();
     _test_debug_names();
     _test_debug_locations();
     _run_both("blocks", _build_ssa, NULL, NULL, WOORT_EXPECTED_SSA, 7);

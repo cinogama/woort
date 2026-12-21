@@ -219,7 +219,14 @@ void _woort_JIT_compile_env(woort_CodeEnv* cenv)
     /* OPTIONAL */const woort_JITBackend_t* const backend =
         _jit_get_backend();
 
-    if (backend == NULL || cenv->m_jit_drop_code != NULL)
+    /*
+     * Nothing to compile without a JIT backend, when already compiled, or
+     * when the CodeEnv has no function boundary: an empty CodeEnv, or an
+     * archive an older compiler produced at IRv2 debug level NONE, which
+     * built no boundaries. The bytecode then stays with the interpreter.
+     */
+    if (backend == NULL || cenv->m_jit_drop_code != NULL ||
+        _woort_vector_size(&cenv->m_function_boundaries) == 0)
         return;
 
     bool jit_compile_result = true;
@@ -269,15 +276,6 @@ void _woort_JIT_compile_env(woort_CodeEnv* cenv)
      * and be stable (never moved) for the CodeEnv's lifetime.
      */
     const size_t jit_func_count = _woort_hashmap_size(&jit_compiled_functions_record);
-    if (jit_func_count == 0)
-    {
-        /*
-         * 没有函数边界（空 CodeEnv，或旧版编译器在调试等级 NONE 下产出的存档）：
-         * 没有可以 JIT 的函数，交给解释器执行。
-         */
-        _woort_hashmap_deinit(&jit_compiled_functions_record);
-        return;
-    }
     assert(jit_func_count < (size_t)(1u << 26)); /* must fit MABC26 operand */
 
     cenv->m_jit_functions = (woort_CodeEnvJITCompiledRecord_t*)calloc(
