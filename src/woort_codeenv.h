@@ -197,8 +197,10 @@ struct woort_CodeEnv {
 
     /* === 函数边界表 === */
     /*
-     * 字节码偏移 -> 函数名 的映射表。
+     * 字节码偏移 -> 函数名的映射表，也是函数起止范围的表。
      * 按 m_offset_begin 升序排列，使用二分查找查询。
+     * 每个函数都有一条（m_name 可以是 NULL）；调试等级为 NONE 时也建，
+     * JIT 按它枚举要编译的函数。
      * 由 _woort_CodeEnv_set_source_maps() 设置。
      * CodeEnv 拥有所有权（m_name 指针指向 m_srcloc_string_pool 中的字符串）。
      */

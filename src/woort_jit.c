@@ -269,6 +269,15 @@ void _woort_JIT_compile_env(woort_CodeEnv* cenv)
      * and be stable (never moved) for the CodeEnv's lifetime.
      */
     const size_t jit_func_count = _woort_hashmap_size(&jit_compiled_functions_record);
+    if (jit_func_count == 0)
+    {
+        /*
+         * 没有函数边界（空 CodeEnv，或旧版编译器在调试等级 NONE 下产出的存档）：
+         * 没有可以 JIT 的函数，交给解释器执行。
+         */
+        _woort_hashmap_deinit(&jit_compiled_functions_record);
+        return;
+    }
     assert(jit_func_count < (size_t)(1u << 26)); /* must fit MABC26 operand */
 
     cenv->m_jit_functions = (woort_CodeEnvJITCompiledRecord_t*)calloc(

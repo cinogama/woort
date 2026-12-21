@@ -223,7 +223,7 @@ woort_IRv2Block* join = woort_IRv2_block(f, param_types, param_count, insert_bef
 
 等级只决定记什么，不改指令：IR 照常构建，给函数、变量、参数取名字与压源码位置的调用在任何等级下都有效，同一个程序各等级下的字节码逐字节相同。它不是插槽——插槽开关的是优化，改的是指令。调试等级在下降核心里决定交给 LIR 的调试信息（LIR 的 `finish` 据此建 CodeEnv 的调试数据库）：
 
-* 函数名：`NONE` 不交给 LIR，这个函数也标记为不进调试信息（`woort_IRFunction::m_no_debug_info`，见 [ir.md](./ir.md#源码位置srcloc)），LIR 不为它建函数边界；
+* 函数名：`NONE` 不交给 LIR；函数照常进边界表（JIT 按边界表枚举函数），只是条目的名字为空。边界表不是纯调试信息，`NONE` 也照建；
 * 源码位置：不到 `LOCATIONS` 不交，发射时一律当作不带（`woort_irv2_emit.c` 的 `_set_srcloc`），IRv2 的指令照旧带着自己的位置；`LOCATIONS` 起交给 LIR，源码映射与 `FULL` 的相同；
 * 变量位置表与调试名：不到 `FULL` 不算、不登记；
 * 静态变量名：不到 `FULL` 不登记。
@@ -756,7 +756,7 @@ SSA 模式下不放弃任何优化：变量提升成值，值住在随用随弃�
 | 管线 | `woort_irv2_pass.h`、`woort_irv2_pipeline.c/.h` | 插槽的编号与开关位、插槽表、运行器、模块层的骨架 |
 | 插槽 | 上表里的每个文件 | 一项优化一个文件 |
 | 下降核心 | `woort_irv2_lower.c/.h`、`woort_irv2_emit.c` | 变量提升、调试模式的变量、出 SSA 的基础、操作数窗口、常量池；按[调试等级](#调试等级)决定交给 LIR 哪些调试信息；发射时只读插槽写下的注记 |
-| LIR | `woort_IRCompiler_finish` | 不变，只是不进调试信息的函数（`m_no_debug_info`）没有源码映射与函数边界 |
+| LIR | `woort_IRCompiler_finish` | 不变，每个函数都进函数边界表（没有源码位置就没有源码映射条目） |
 
 三条规则：
 

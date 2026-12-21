@@ -2771,14 +2771,9 @@ WOORT_NODISCARD bool woort_IRCompiler_finish(woort_IRCompiler* c, woort_CodeEnv*
             }
 
             /*
-             * 不进调试信息的函数（m_no_debug_info）：它没有源码映射，也不建函数边界。
-             * 源码映射与边界表都以 function_source_map 为准，这里不追加，CodeEnv 里就没有它。
+             * 没有源码信息的函数 m_entries 为空，照样进 function_source_map：
+             * 函数边界表也由它构建，JIT 按边界表枚举函数。
              */
-            if (f->m_no_debug_info)
-            {
-                _woort_vector_deinit(&fsm.m_entries);
-                continue;
-            }
 
             /*
              * _compile_function 完成后，该函数的 m_code_offset 已确定。

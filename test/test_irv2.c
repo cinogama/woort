@@ -4962,7 +4962,7 @@ static void _test_reads(void)
 
 /*
  * woort_IRv2_compiler() 的调试等级决定 CodeEnv 带多少调试信息：
- *   NONE       什么都不带：没有函数边界表，调用栈里脚本帧报 <unknown>；
+ *   NONE       只有边界表（条目没有名字，JIT 按它枚举函数），调用栈里脚本帧报 <unknown>；
  *   FUNCTIONS  只有函数名：边界表与 FULL 的相同，没有源码位置，没有变量与静态变量的名字；
  *   LOCATIONS  有函数名与源码位置：边界表与源码映射都和 FULL 的相同，没有变量与静态变量的名字；
  *   FULL       全都带；
@@ -5162,9 +5162,9 @@ WOORT_NODISCARD static int _level_has_source_line(const woort_CodeEnv* cenv, uin
 }
 
 /*
- * cenv 的调试信息是不是 level 该有的样子：函数名 NONE 没有、其余等级都有；
- * 源码位置 LOCATIONS 起才有（核对到文件与行）；变量的位置、静态变量的名字只有 FULL 有。
- * 原生函数的库名与符号名不是调试信息：哪个等级都留着。
+ * cenv 的调试信息是不是 level 该有的样子：函数边界表每个等级都有（JIT 按它枚举函数），
+ * 函数名 NONE 没有、其余等级都有；源码位置 LOCATIONS 起才有（核对到文件与行）；
+ * 变量的位置、静态变量的名字只有 FULL 有。原生函数的库名与符号名哪个等级都留着。
  */
 static void _level_check_info(const char* which, const woort_CodeEnv* cenv, woort_IRv2DebugLevel level)
 {
@@ -5174,6 +5174,7 @@ static void _level_check_info(const char* which, const woort_CodeEnv* cenv, woor
     /* 边界表的顺序是创建顺序：先建的是被调函数 */
     const char* const step = _level_step_name(level);
     const size_t functions = _woort_vector_size(&cenv->m_function_boundaries);
+    const int has_function_names = level != WOORT_IRv2_DEBUG_NONE;
     size_t locals = 0;
     int names_ok = functions == 2;
 
@@ -5182,7 +5183,12 @@ static void _level_check_info(const char* which, const woort_CodeEnv* cenv, woor
         const woort_FunctionBoundary_t* const boundary =
             (const woort_FunctionBoundary_t*)_woort_vector_at((woort_Vector_t*)&cenv->m_function_boundaries, i);
 
-        if (boundary->m_name == NULL || strcmp(boundary->m_name, i == 0 ? step : "main") != 0)
+        if (has_function_names)
+        {
+            if (boundary->m_name == NULL || strcmp(boundary->m_name, i == 0 ? step : "main") != 0)
+                names_ok = 0;
+        }
+        else if (boundary->m_name != NULL)
             names_ok = 0;
 
         /* OPTIONAL */ const woort_Vector_t* bucket = NULL;
@@ -5197,7 +5203,6 @@ static void _level_check_info(const char* which, const woort_CodeEnv* cenv, woor
     const int named = _level_has_local(cenv, step, "x") && _level_has_local(cenv, step, "acc") &&
         _level_has_local(cenv, "main", "total");
 
-    const int has_functions = level != WOORT_IRv2_DEBUG_NONE;
     const int located = level >= WOORT_IRv2_DEBUG_LOCATIONS;
     const int full = level == WOORT_IRv2_DEBUG_FULL;
 
@@ -5218,10 +5223,10 @@ static void _level_check_info(const char* which, const woort_CodeEnv* cenv, woor
     char what[96];
 
     (void)snprintf(what, sizeof(what), "debug levels: %s: function boundaries", which);
-    _check_int(what, (long long)functions, has_functions ? 2 : 0);
+    _check_int(what, (long long)functions, 2);
 
     (void)snprintf(what, sizeof(what), "debug levels: %s: function names", which);
-    _check_int(what, names_ok, has_functions);
+    _check_int(what, names_ok, 1);
 
     (void)snprintf(what, sizeof(what), "debug levels: %s: source locations", which);
     _check_int(what, has_source, located);

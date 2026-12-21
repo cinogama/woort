@@ -156,7 +156,8 @@ typedef enum woort_IRv2DebugLevel
  *
  * - WOORT_IRv2_DEBUG_NONE: none. The CodeEnv carries no function names, no
  *   source locations and no variable names; a backtrace reports `<unknown>`
- *   for script frames.
+ *   for script frames. Function boundaries are still recorded (without a
+ *   name): the JIT enumerates the functions through them.
  * - WOORT_IRv2_DEBUG_FUNCTIONS: the function names (woort_IRv2_function()).
  *   A backtrace names the function of every frame, without file and line.
  * - WOORT_IRv2_DEBUG_LOCATIONS: the function names and the source locations
