@@ -104,39 +104,36 @@ void _woort_rwspinlock_deinit(const woort_RWSpinlock_t* lock)
 
 void _woort_rwspinlock_read_lock(woort_RWSpinlock_t* lock)
 {
-    uint32_t prev;
-    do
+    for (;;)
     {
-        /* Load current state */
-        prev = _woort_atomic_load_explicit(
-            &lock->m_state, 
+        /* Raise the reader count with one read-modify-write: readers do not
+           disturb each other. */
+        uint32_t prev = _woort_atomic_fetch_add_explicit(
+            &lock->m_state,
+            1,
             WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
-        
+
         if (!(prev & WOORT_RWSPIN_WRITE_BIT))
         {
-            /* No write bit, try to increment reader count */
-            do
-            {
-                if (_woort_atomic_compare_exchange_strong_explicit(
-                    &lock->m_state,
-                    &prev,
-                    prev + 1,
-                    WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE,
-                    WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
-                {
-                    /* Successfully acquired read lock */
-                    return;
-                }
-                
-                /* CAS failed, check if write bit appeared */
-                if (prev & WOORT_RWSPIN_WRITE_BIT)
-                    break; /* Writer arrived, retry from outer loop */
-                
-                _spin_loop_hint();
-            } while (true);
+            /* No writer holds or waits for the lock: read lock acquired */
+            return;
         }
-        _spin_loop_hint();
-    } while (true);
+
+        /* A writer holds or waits for the lock: give the count back */
+        _woort_atomic_fetch_sub_explicit(
+            &lock->m_state,
+            1,
+            WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+
+        /* Spin on a load until the write bit is gone */
+        do
+        {
+            _spin_loop_hint();
+            prev = _woort_atomic_load_explicit(
+                &lock->m_state,
+                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+        } while (prev & WOORT_RWSPIN_WRITE_BIT);
+    }
 }
 
 WOORT_NODISCARD bool _woort_rwspinlock_try_read_lock(woort_RWSpinlock_t* lock)
