@@ -7,17 +7,17 @@ static void _spin_loop_hint()
 {
     /* If in msvc */
 #if defined(WOORT_COMPILER_MSVC) && _MSC_VER >= 1900
-#   if defined(WOORT_PLATFORM_ARM64)
+#   if defined(WOORT_PLATFORM_ARM64) || defined(WOORT_PLATFORM_ARM)
     __yield();
-#   elif defined(WOORT_PLATFORM_X64)
+#   elif defined(WOORT_PLATFORM_X64) || defined(WOORT_PLATFORM_X86)
     _mm_pause();
 #   else
     _woort_thread_yield();
 #   endif
 #elif defined(WOORT_COMPILER_GCC_COMPAT)
-#   if defined(WOORT_PLATFORM_ARM64)
+#   if defined(WOORT_PLATFORM_ARM64) || (defined(WOORT_PLATFORM_ARM) && __ARM_ARCH >= 7)
     __asm__ __volatile__("yield");
-#   elif defined(WOORT_PLATFORM_X64)
+#   elif defined(WOORT_PLATFORM_X64) || defined(WOORT_PLATFORM_X86)
     __asm__ __volatile__("pause");
 #   else
     _woort_thread_yield();
