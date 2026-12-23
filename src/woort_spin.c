@@ -221,5 +221,10 @@ WOORT_NODISCARD bool _woort_rwspinlock_try_write_lock(woort_RWSpinlock_t* lock)
 
 void _woort_rwspinlock_write_unlock(woort_RWSpinlock_t* lock)
 {
-    _woort_atomic_store_explicit(&lock->m_state, 0, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+    /* Only the write bit is cleared: a reader that arrived during the write
+       section has raised the reader count and takes it back afterwards. */
+    (void)_woort_atomic_fetch_and_explicit(
+        &lock->m_state,
+        ~WOORT_RWSPIN_WRITE_BIT,
+        WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 }
