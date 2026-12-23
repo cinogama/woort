@@ -12,7 +12,8 @@ Spinlock and Read-Write Spinlock implementation using C11 atomics.
 
 typedef struct woort_Spinlock_t
 {
-    woort_AtomicFlag_t m_flag;
+    /* 0: lock is free, 1: lock is held */
+    woort_AtomicUInt32_t m_state;
 } woort_Spinlock_t;
 
 /* Initialize a spinlock. */

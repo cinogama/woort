@@ -34,7 +34,7 @@ static void _spin_loop_hint()
 
 void _woort_spinlock_init(woort_Spinlock_t* lock)
 {
-    _woort_atomic_flag_clear(&lock->m_flag);
+    _woort_atomic_init(&lock->m_state, 0);
 }
 void _woort_spinlock_deinit(const woort_Spinlock_t* lock)
 {
@@ -44,26 +44,47 @@ void _woort_spinlock_deinit(const woort_Spinlock_t* lock)
 
 void _woort_spinlock_lock(woort_Spinlock_t* lock)
 {
-    while (_woort_atomic_flag_test_and_set_explicit(
-        &lock->m_flag,
-        WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE))
+    for (;;)
     {
-        /* Spin until the lock is acquired. */
-        _spin_loop_hint();
-    }    
+        /* Spin on a load until the lock looks free: the waiters then share
+           the cache line instead of fighting for it. */
+        while (_woort_atomic_load_explicit(
+            &lock->m_state,
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED) != 0)
+        {
+            _spin_loop_hint();
+        }
+
+        /* Take the lock only once it looks free. */
+        uint32_t expected = 0;
+        if (_woort_atomic_compare_exchange_strong_explicit(
+            &lock->m_state,
+            &expected,
+            1,
+            WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE,
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
+        {
+            return;
+        }
+    }
 }
 
 WOORT_NODISCARD bool _woort_spinlock_trylock(woort_Spinlock_t* lock)
 {
-    return !_woort_atomic_flag_test_and_set_explicit(
-        &lock->m_flag,
-        WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+    uint32_t expected = 0;
+    return _woort_atomic_compare_exchange_strong_explicit(
+        &lock->m_state,
+        &expected,
+        1,
+        WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE,
+        WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 }
 
 void _woort_spinlock_unlock(woort_Spinlock_t* lock)
 {
-    _woort_atomic_flag_clear_explicit(
-        &lock->m_flag,
+    _woort_atomic_store_explicit(
+        &lock->m_state,
+        0,
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 }
 
@@ -174,8 +195,15 @@ void _woort_rwspinlock_write_lock(woort_RWSpinlock_t* lock)
             break; /* Lock acquired */
         }
 
-        /* Another writer is holding the lock, wait */
-        _spin_loop_hint();
+        /* Another writer is holding the lock: spin on a load until the
+           write bit is gone, then try again. */
+        do
+        {
+            _spin_loop_hint();
+            prev_status = _woort_atomic_load_explicit(
+                &lock->m_state,
+                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+        } while (prev_status & WOORT_RWSPIN_WRITE_BIT);
     } while (true);
 }
 
