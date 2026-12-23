@@ -10,6 +10,13 @@ Spinlock and Read-Write Spinlock implementation using C11 atomics.
 
 #include <stdbool.h>
 
+/* TODO: The lock word shares a cache line with the other members of the object
+   that holds the lock (the three locks of the GC context sit side by side, the
+   root set lock next to its map), so taking the lock and touching those members
+   invalidate each other across cores. Keeping each lock on a line of its own is
+   worth a try; it was left alone on the feeling that it would not pay, without
+   measuring. C11 gives no cache line size constant, and alignas on the lock
+   types would ask the heap-allocated owners for an aligned allocation. */
 typedef struct woort_Spinlock_t
 {
     /* 0: lock is free, 1: lock is held */
