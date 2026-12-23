@@ -169,12 +169,14 @@ void _woort_rwspinlock_write_lock(woort_RWSpinlock_t* lock)
 {
     do
     {
-        /* Phase 1: Set write bit atomically (prevents new readers) */
+        /* Phase 1: Set write bit atomically (prevents new readers)
+           Acquire is enough: nothing is published here, the hand-over is
+           the previous holder's release. */
         uint32_t prev_status =
             _woort_atomic_fetch_or_explicit(
                 &lock->m_state,
                 WOORT_RWSPIN_WRITE_BIT,
-                WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+                WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
 
         if (!(prev_status & WOORT_RWSPIN_WRITE_BIT))
         {
