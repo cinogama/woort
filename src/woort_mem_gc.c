@@ -378,6 +378,10 @@ WOORT_NODISCARD static bool _mem_gcworker_check_and_free_unmarked_unit(
         return false;
     }
 
+    /* A gray that is still here at the sweep was parked by a write barrier of
+       a thread outside the GC scope, after the final mark had drained the
+       queues. A new unit may have been grayed by one; in any other unit that
+       is a late mark, which the collector stops here in Debug on purpose. */
     assert(life != WOORT_MEM_UNIT_LIFE_SELF_MARKED
         /* Might be new unit, it has been self-marked by write-barrier. */
         || allocated_since_last_sweep);
