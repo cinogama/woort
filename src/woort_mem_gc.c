@@ -794,7 +794,13 @@ static void _mem_gc_main_thread_entry(void* user_data)
             0,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-        /* Step 1: Update GC round and state */
+        /* Step 1: Update GC round and state.
+           Both stores are plain, and a thread of the GC scope may read the
+           old round for a while after them. That is harmless: no scan begins
+           before the callbacks of the next step have synchronized with every
+           such thread, so whatever one of them leaves unmarked is still found
+           by the scans that follow, and whatever it takes gray is stamped
+           with the round its scan ends in. */
         ++g_woort_mem_gc_marking_round_counter;
         g_woort_mem_gc_marking_state_flag = true;
 
