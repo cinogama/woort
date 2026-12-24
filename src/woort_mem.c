@@ -230,12 +230,13 @@ void _woort_mem_mark_unit_head(/* OPTIONAL */ void* ptr_head_may_null)
 {
     if (ptr_head_may_null != NULL)
     {
-        woort_MemGCWorker_t* const worker =
-            _woort_mem_get_thread_context()->m_gc_marking_context;
-        if (worker != NULL)
+        woort_MemThreadContext_t* const thread_context =
+            _woort_mem_get_thread_context();
+        if (thread_context->m_gc_marking_context != NULL)
             _woort_mem_gcworker_mark_unit_to_gray(
-                worker,
-                (woort_MemUnitHead_t*)ptr_head_may_null - 1);
+                thread_context->m_gc_marking_context,
+                (woort_MemUnitHead_t*)ptr_head_may_null - 1,
+                thread_context->m_is_gc_worker_context);
     }
 }
 

@@ -45,7 +45,6 @@ typedef struct woort_MemGCWorker_t
     size_t                  m_alive_memory_size_counter;
 
     woort_Thread_t*           m_gc_worker_thread;
-    uint64_t                m_worker_thread_id;
 
 } woort_MemGCWorker_t;
 
@@ -110,4 +109,6 @@ WOORT_NODISCARD woort_MemGCWorker_t* _woort_mem_gc_fetch_thread_worker(woort_Mem
 
 /* GCWorker methods */
 void _woort_mem_gcworker_mark_unit_to_gray(
-    woort_MemGCWorker_t* self, woort_MemUnitHead_t* unit_head);
+    woort_MemGCWorker_t* self,
+    woort_MemUnitHead_t* unit_head,
+    bool from_worker_thread);

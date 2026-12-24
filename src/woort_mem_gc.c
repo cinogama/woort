@@ -251,8 +251,21 @@ void _woort_mem_gc_trigger_gc(woort_MemGC_t* self, bool async)
 /* ============================================================ */
 
 void _woort_mem_gcworker_mark_unit_to_gray(
-    woort_MemGCWorker_t* self, woort_MemUnitHead_t* unit_head)
+    woort_MemGCWorker_t* self,
+    woort_MemUnitHead_t* unit_head,
+    bool from_worker_thread)
 {
+    /* A unit is met through every reference to it but goes gray once: for the
+       rest a plain load answers, while the compare-exchange would take the
+       line for writing even though it fails. */
+    if (_woort_atomic_load_explicit(
+            &unit_head->m_life,
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
+        != WOORT_MEM_UNIT_LIFE_UNMARKED)
+    {
+        return;
+    }
+
     uint8_t expected = WOORT_MEM_UNIT_LIFE_UNMARKED;
     if (_woort_atomic_compare_exchange_strong_explicit(
         &unit_head->m_life, &expected,
@@ -260,7 +273,7 @@ void _woort_mem_gcworker_mark_unit_to_gray(
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
     {
-        if (_woort_thread_current_id() == self->m_worker_thread_id)
+        if (from_worker_thread)
         {
             if (!_woort_vector_push_back(&self->m_local_work, 1, &unit_head))
             {
@@ -540,7 +553,6 @@ static void _mem_gcworker_thread_entry(void* user_data)
 
     tc->m_is_gc_worker_context = true;
     tc->m_gc_marking_context = self;
-    self->m_worker_thread_id = _woort_thread_current_id();
 
     self->m_gc_ctx->m_worker_entry_callback();
 
@@ -585,7 +597,6 @@ static void _mem_gcworker_init(
     self->m_gc_ctx = gc_ctx;
     self->m_sweep_page_list = NULL;
     self->m_alive_memory_size_counter = 0;
-    self->m_worker_thread_id = 0;
 
     _woort_mem_mpsc_init(&self->m_gray_queue);
     _woort_spinlock_init(&self->m_local_work_spin_for_root);
