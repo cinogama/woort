@@ -574,10 +574,8 @@ static void _mem_gcworker_process_gray_units(woort_MemGCWorker_t* self)
 static void _mem_gcworker_thread_entry(void* user_data)
 {
     woort_MemGCWorker_t* self = (woort_MemGCWorker_t*)user_data;
-    woort_MemThreadContext_t* tc = _woort_mem_get_thread_context();
 
-    tc->m_is_gc_worker_context = true;
-    tc->m_gc_marking_context = self;
+    (void)_woort_mem_get_thread_context(self);
 
     self->m_gc_ctx->m_worker_entry_callback();
 

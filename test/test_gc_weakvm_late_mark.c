@@ -198,7 +198,7 @@ static void _mutator_thread_entry(void* user_data)
 
     /* Fix this thread's TLS-assigned GC worker before the round starts, so
        that nothing shifts the round's root-to-worker assignment. */
-    (void)_woort_mem_get_thread_context();
+    (void)_woort_mem_get_thread_context(NULL);
     _woort_atomic_store_explicit(
         &s_mutator_ready, 1, WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 

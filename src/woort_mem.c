@@ -75,7 +75,7 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_allocate_begin(size_t size)
     if (size <= WOORT_MEM_MAX_IN_PAGE_UNIT_SIZE)
     {
         return _woort_mem_tpc_pick_unit_in_page(
-            &_woort_mem_get_thread_context()->m_thread_page_collection,
+            &_woort_mem_get_thread_context(NULL)->m_thread_page_collection,
             size);
     }
 
@@ -233,7 +233,7 @@ void _woort_mem_mark_unit_head(/* OPTIONAL */ void* ptr_head_may_null)
     if (ptr_head_may_null != NULL)
     {
         woort_MemThreadContext_t* const thread_context =
-            _woort_mem_get_thread_context();
+            _woort_mem_get_thread_context(NULL);
         if (thread_context->m_gc_marking_context != NULL)
             _woort_mem_gcworker_mark_unit_to_gray(
                 thread_context->m_gc_marking_context,
