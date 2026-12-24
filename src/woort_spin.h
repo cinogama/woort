@@ -37,6 +37,9 @@ WOORT_NODISCARD bool _woort_spinlock_trylock(woort_Spinlock_t* lock);
 /* Release the spinlock. */
 void _woort_spinlock_unlock(woort_Spinlock_t* lock);
 
+/* Pause hint for one turn of a spin loop. */
+void _woort_spin_loop_hint(void);
+
 /* Bit 31 (0x80000000): Write lock indicator - set when a writer holds or waits for the lock
    Bits 0-30: Reader count - number of readers currently holding the lock
    0: lock is free

@@ -1160,12 +1160,18 @@ WOORT_NODISCARD static inline int _woort_atomic_compare_exchange_strong_ptr(woor
 static inline void _woort_atomic_thread_fence(woort_AtomicMemoryOrder_t order)
 {
 #if defined(WOORT_ATOMIC_MSVC)
-    (void)order;
 #   if defined(WOORT_PLATFORM_X86) || defined(WOORT_PLATFORM_X64)
-    _mm_mfence();
+    /* Loads keep their order and stores become visible in order by hardware
+       here, so only seq_cst needs an instruction; the rest stop the compiler. */
+    if (order == WOORT_ATOMIC_MEMORY_ORDER_SEQ_CST)
+        _mm_mfence();
+    else if (order != WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
+        _ReadWriteBarrier();
 #   elif defined(WOORT_PLATFORM_ARM64)
+    (void)order;
     __dmb(_ARM64_BARRIER_ISH);
 #   elif defined(WOORT_PLATFORM_ARM)
+    (void)order;
     __dmb(_ARM_BARRIER_ISH);
 #   endif
 #elif defined(WOORT_ATOMIC_GCC)

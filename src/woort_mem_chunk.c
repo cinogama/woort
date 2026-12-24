@@ -75,7 +75,9 @@ restart:
 
         if (prev != WOORT_MEM_CHUNK_INDEX_NULL)
         {
-            uint32_t prev_count = self->m_count_arr[prev];
+            const uint32_t prev_count = _woort_atomic_load_explicit(
+                &self->m_count_arr[prev],
+                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             if (prev + prev_count == idx)
             {
                 _mem_chunk_free_list_remove(self, prev);
@@ -87,7 +89,9 @@ restart:
 
         if (next != WOORT_MEM_CHUNK_INDEX_NULL)
         {
-            const uint32_t next_count = self->m_count_arr[next];
+            const uint32_t next_count = _woort_atomic_load_explicit(
+                &self->m_count_arr[next],
+                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             if (idx + count == next)
             {
                 _mem_chunk_free_list_remove(self, next);
@@ -107,7 +111,10 @@ restart:
         if (next != WOORT_MEM_CHUNK_INDEX_NULL)
             self->m_free_prev[next] = idx;
 
-        self->m_count_arr[idx] = count;
+        _woort_atomic_store_explicit(
+            &self->m_count_arr[idx],
+            count,
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     }
 }
 
@@ -117,7 +124,10 @@ WOORT_NODISCARD static uint32_t _mem_chunk_free_list_find_block(
     uint32_t curr = self->m_free_head;
     while (curr != WOORT_MEM_CHUNK_INDEX_NULL)
     {
-        if ((self->m_count_arr[curr] & WOORT_MEM_CHUNK_COUNT_MASK) >= required)
+        if ((_woort_atomic_load_explicit(
+                &self->m_count_arr[curr],
+                WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
+                & WOORT_MEM_CHUNK_COUNT_MASK) >= required)
             return curr;
         curr = self->m_free_next[curr];
     }
@@ -127,12 +137,12 @@ WOORT_NODISCARD static uint32_t _mem_chunk_free_list_find_block(
 WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_pages(
     woort_MemChunk_t* self, uint32_t required_pages)
 {
-    _woort_rwspinlock_write_lock(&self->m_rwlock);
+    _woort_spinlock_lock(&self->m_metadata_mx);
     {
         const uint32_t idx = _mem_chunk_free_list_find_block(self, required_pages);
         if (idx == WOORT_MEM_CHUNK_INDEX_NULL)
         {
-            _woort_rwspinlock_write_unlock(&self->m_rwlock);
+            _woort_spinlock_unlock(&self->m_metadata_mx);
             return NULL;
         }
 
@@ -140,13 +150,22 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
         {
             if (!_mem_chunk_commit_page(self, idx + j))
             {
-                _woort_rwspinlock_write_unlock(&self->m_rwlock);
+                _woort_spinlock_unlock(&self->m_metadata_mx);
                 return NULL;
             }
         }
 
-        const uint32_t block_count = self->m_count_arr[idx]
+        const uint32_t block_count = _woort_atomic_load_explicit(
+            &self->m_count_arr[idx],
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
             & WOORT_MEM_CHUNK_COUNT_MASK;
+
+        /* The page table changes from here on: readers retry until the
+           sequence is even again. */
+        (void)_woort_atomic_fetch_add_explicit(
+            &self->m_sequence,
+            1,
+            WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
 
         _mem_chunk_free_list_remove(self, idx);
 
@@ -155,17 +174,32 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
             const uint32_t left_idx = idx + required_pages;
             const uint32_t left_count = block_count - required_pages;
 
-            self->m_count_arr[left_idx] = left_count;
+            _woort_atomic_store_explicit(
+                &self->m_count_arr[left_idx],
+                left_count,
+                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
             for (uint32_t j = 1; j < left_count; ++j)
-                self->m_count_arr[left_idx + j] = 0;
+            {
+                _woort_atomic_store_explicit(
+                    &self->m_count_arr[left_idx + j],
+                    0,
+                    WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+            }
 
             _mem_chunk_free_list_insert(self, left_idx, left_count);
         }
 
-        self->m_count_arr[idx] = required_pages
-            | WOORT_MEM_CHUNK_ALLOCATED_FLAG;
+        _woort_atomic_store_explicit(
+            &self->m_count_arr[idx],
+            required_pages | WOORT_MEM_CHUNK_ALLOCATED_FLAG,
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         for (uint32_t j = 1; j < required_pages; ++j)
-            self->m_count_arr[idx + j] = 0;
+        {
+            _woort_atomic_store_explicit(
+                &self->m_count_arr[idx + j],
+                0,
+                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+        }
 
         woort_MemPageHead_t* const page =
             _mem_chunk_index_to_page(self, idx);
@@ -174,7 +208,12 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
             true,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-        _woort_rwspinlock_write_unlock(&self->m_rwlock);
+        (void)_woort_atomic_fetch_add_explicit(
+            &self->m_sequence,
+            1,
+            WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+
+        _woort_spinlock_unlock(&self->m_metadata_mx);
         return page;
     }
 }
@@ -192,7 +231,8 @@ WOORT_NODISCARD bool _woort_mem_chunk_init(woort_MemChunk_t* self, size_t reserv
     self->m_free_next = NULL;
     self->m_free_head = WOORT_MEM_CHUNK_INDEX_NULL;
 
-    _woort_rwspinlock_init(&self->m_rwlock);
+    _woort_spinlock_init(&self->m_metadata_mx);
+    _woort_atomic_init(&self->m_sequence, 0u);
 
     if (reserved_size == 0)
         return true;
@@ -214,13 +254,13 @@ WOORT_NODISCARD bool _woort_mem_chunk_init(woort_MemChunk_t* self, size_t reserv
     if (!meta)
         return false;
 
-    self->m_count_arr  = (uint32_t*)(meta);
+    /* The page table and the commit flags start out all zero */
+    memset(meta, 0, meta_size);
+
+    self->m_count_arr  = (woort_AtomicUInt32_t*)(meta);
     self->m_free_prev  = (uint32_t*)(meta + u32_bytes);
     self->m_free_next  = (uint32_t*)(meta + u32_bytes * 2);
     self->m_commit_arr = (uint8_t*)(meta + u32_bytes * 3);
-
-    memset(self->m_count_arr, 0, u32_bytes);
-    memset(self->m_commit_arr, 0, u8_bytes);
 
     for (size_t i = 0; i < self->m_total_pages; ++i)
     {
@@ -228,7 +268,10 @@ WOORT_NODISCARD bool _woort_mem_chunk_init(woort_MemChunk_t* self, size_t reserv
         self->m_free_next[i] = WOORT_MEM_CHUNK_INDEX_NULL;
     }
 
-    self->m_count_arr[0] = (uint32_t)self->m_total_pages;
+    _woort_atomic_store_explicit(
+        &self->m_count_arr[0],
+        (uint32_t)self->m_total_pages,
+        WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     self->m_free_head = 0;
 
     return true;
@@ -236,7 +279,7 @@ WOORT_NODISCARD bool _woort_mem_chunk_init(woort_MemChunk_t* self, size_t reserv
 
 void _woort_mem_chunk_deinit(woort_MemChunk_t* self)
 {
-    free(self->m_count_arr);
+    free((uint8_t*)self->m_count_arr);
     if (self->m_base)
     {
         if (_woort_mem_os_release_memory(self->m_base, self->m_reserved_size) != 0)
@@ -245,7 +288,7 @@ void _woort_mem_chunk_deinit(woort_MemChunk_t* self)
             abort();
         }
     }
-    _woort_rwspinlock_deinit(&self->m_rwlock);
+    _woort_spinlock_deinit(&self->m_metadata_mx);
 
     self->m_count_arr = NULL;
     self->m_commit_arr = NULL;
@@ -294,27 +337,49 @@ void _woort_mem_chunk_free_page(
         && page != NULL
         && _woort_mem_chunk_validate(self, page) == page);
 
-    _woort_rwspinlock_write_lock(&self->m_rwlock);
+    _woort_spinlock_lock(&self->m_metadata_mx);
     {
         const size_t idx = _mem_chunk_page_to_index(self, page);
-        const uint32_t c = self->m_count_arr[idx];
+        const uint32_t c = _woort_atomic_load_explicit(
+            &self->m_count_arr[idx],
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
         if (!(c & WOORT_MEM_CHUNK_ALLOCATED_FLAG))
         {
-            _woort_rwspinlock_write_unlock(&self->m_rwlock);
+            _woort_spinlock_unlock(&self->m_metadata_mx);
             return;
         }
 
         const uint32_t block_count = c & WOORT_MEM_CHUNK_COUNT_MASK;
 
-        for (uint32_t j = 0; j < block_count; ++j)
-            self->m_count_arr[idx + j] = 0;
+        /* The page table changes from here on: readers retry until the
+           sequence is even again. */
+        (void)_woort_atomic_fetch_add_explicit(
+            &self->m_sequence,
+            1,
+            WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
 
-        self->m_count_arr[idx] = block_count;
+        for (uint32_t j = 0; j < block_count; ++j)
+        {
+            _woort_atomic_store_explicit(
+                &self->m_count_arr[idx + j],
+                0,
+                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+        }
+
+        _woort_atomic_store_explicit(
+            &self->m_count_arr[idx],
+            block_count,
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
         _mem_chunk_free_list_insert(self, (uint32_t)idx, block_count);
+
+        (void)_woort_atomic_fetch_add_explicit(
+            &self->m_sequence,
+            1,
+            WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
     }
-    _woort_rwspinlock_write_unlock(&self->m_rwlock);
+    _woort_spinlock_unlock(&self->m_metadata_mx);
 }
 
 WOORT_NODISCARD woort_MemPageHead_t* _woort_mem_chunk_validate(
@@ -328,39 +393,51 @@ WOORT_NODISCARD woort_MemPageHead_t* _woort_mem_chunk_validate(
     if (addr < base_addr || addr >= base_addr + self->m_reserved_size)
         return NULL;
 
-    size_t idx = (addr - base_addr) / WOORT_MEM_NORMAL_PAGE_SIZE;
+    const size_t idx = (addr - base_addr) / WOORT_MEM_NORMAL_PAGE_SIZE;
 
-    _woort_rwspinlock_read_lock(&self->m_rwlock);
+    /* Every fuzzy mark of the runtime comes through here, from every thread
+       at once, so this takes no lock: the page table is read as it lies and
+       read again when a writer changed it in the meantime. */
+    for (;;)
     {
-        size_t head_idx = idx;
-        while (self->m_count_arr[head_idx] == 0)
+        const uint32_t sequence = _woort_atomic_load_explicit(
+            &self->m_sequence,
+            WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+
+        if ((sequence & 1u) == 0)
         {
-            if (head_idx == 0)
+            woort_MemPageHead_t* page = NULL;
+
+            size_t head_idx = idx;
+            while (_woort_atomic_load_explicit(
+                    &self->m_count_arr[head_idx],
+                    WOORT_ATOMIC_MEMORY_ORDER_RELAXED) == 0)
             {
-                _woort_rwspinlock_read_unlock(&self->m_rwlock);
-                return NULL;
+                if (head_idx == 0)
+                    break;
+                --head_idx;
             }
-            --head_idx;
+
+            const uint32_t c = _woort_atomic_load_explicit(
+                &self->m_count_arr[head_idx],
+                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+
+            if ((c & WOORT_MEM_CHUNK_ALLOCATED_FLAG) != 0
+                && idx < head_idx + (c & WOORT_MEM_CHUNK_COUNT_MASK))
+            {
+                page = _mem_chunk_index_to_page(self, head_idx);
+            }
+
+            _woort_atomic_thread_fence(WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+
+            /* The table did not change while it was read: the page holds */
+            if (sequence == _woort_atomic_load_explicit(
+                    &self->m_sequence,
+                    WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
+                return page;
         }
 
-        uint32_t c = self->m_count_arr[head_idx];
-
-        if ((c & WOORT_MEM_CHUNK_ALLOCATED_FLAG) == 0)
-        {
-            _woort_rwspinlock_read_unlock(&self->m_rwlock);
-            return NULL;
-        }
-
-        uint32_t block_count = c & WOORT_MEM_CHUNK_COUNT_MASK;
-        if (idx >= head_idx + block_count)
-        {
-            _woort_rwspinlock_read_unlock(&self->m_rwlock);
-            return NULL;
-        }
-
-        woort_MemPageHead_t* result = _mem_chunk_index_to_page(self, head_idx);
-        _woort_rwspinlock_read_unlock(&self->m_rwlock);
-        return result;
+        _woort_spin_loop_hint();
     }
 }
 

@@ -3,7 +3,7 @@
 #include "woort_threads.h"
 #include "woort_platform.h"
 
-static void _spin_loop_hint()
+void _woort_spin_loop_hint(void)
 {
     /* If in msvc */
 #if defined(WOORT_COMPILER_MSVC) && _MSC_VER >= 1900
@@ -52,7 +52,7 @@ void _woort_spinlock_lock(woort_Spinlock_t* lock)
             &lock->m_state,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED) != 0)
         {
-            _spin_loop_hint();
+            _woort_spin_loop_hint();
         }
 
         /* Take the lock only once it looks free. */
@@ -128,7 +128,7 @@ void _woort_rwspinlock_read_lock(woort_RWSpinlock_t* lock)
         /* Spin on a load until the write bit is gone */
         do
         {
-            _spin_loop_hint();
+            _woort_spin_loop_hint();
             prev = _woort_atomic_load_explicit(
                 &lock->m_state,
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
@@ -184,7 +184,7 @@ void _woort_rwspinlock_write_lock(woort_RWSpinlock_t* lock)
                 /* Still have other readers */
                 do
                 {
-                    _spin_loop_hint();
+                    _woort_spin_loop_hint();
                     prev_status = _woort_atomic_load_explicit(
                         &lock->m_state,
                         WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
@@ -198,7 +198,7 @@ void _woort_rwspinlock_write_lock(woort_RWSpinlock_t* lock)
            write bit is gone, then try again. */
         do
         {
-            _spin_loop_hint();
+            _woort_spin_loop_hint();
             prev_status = _woort_atomic_load_explicit(
                 &lock->m_state,
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED);

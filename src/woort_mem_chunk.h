@@ -8,6 +8,7 @@ buddy-list-style page allocator.
 
 #include "woort_mem_page.h"
 #include "woort_spin.h"
+#include "woort_atomic.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -19,18 +20,25 @@ buddy-list-style page allocator.
 
 typedef struct woort_MemChunk_t
 {
-    void*            m_base;
-    size_t           m_reserved_size;
-    size_t           m_total_pages;
+    void*                 m_base;
+    size_t                m_reserved_size;
+    size_t                m_total_pages;
 
-    uint32_t*        m_count_arr;
-    uint8_t*         m_commit_arr;
+    /* One entry per page. The first page of a block carries the page count of
+       the block, with WOORT_MEM_CHUNK_ALLOCATED_FLAG while the block is handed
+       out; the other pages of the block carry zero. */
+    woort_AtomicUInt32_t* m_count_arr;
+    uint8_t*              m_commit_arr;
 
-    uint32_t*        m_free_prev;
-    uint32_t*        m_free_next;
-    uint32_t         m_free_head;
+    uint32_t*             m_free_prev;
+    uint32_t*             m_free_next;
+    uint32_t              m_free_head;
 
-    woort_RWSpinlock_t m_rwlock;
+    /* Serializes the writers. m_sequence is odd while a writer changes the
+       tables above: _woort_mem_chunk_validate reads them without the lock and
+       takes its reading only when the sequence stayed the same. */
+    woort_Spinlock_t      m_metadata_mx;
+    woort_AtomicUInt32_t  m_sequence;
 
 } woort_MemChunk_t;
 
