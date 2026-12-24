@@ -10,6 +10,11 @@ woort_mem_chunk.c
 #include <string.h>
 #include <assert.h>
 
+/* The page table is carved out of one block by uint32_t arithmetic and then
+   read through the atomic type */
+_Static_assert(sizeof(woort_AtomicUInt32_t) == sizeof(uint32_t),
+    "the page table is laid out in uint32_t");
+
 /* Makes the sequence odd: the page table is changing from here on, and
    _woort_mem_chunk_validate keeps retrying until the matching end. The caller
    holds m_metadata_mx. */
