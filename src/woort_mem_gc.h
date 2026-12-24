@@ -45,7 +45,6 @@ typedef struct woort_MemGCWorker_t
     size_t                  m_alive_memory_size_counter;
 
     woort_Thread_t*           m_gc_worker_thread;
-
 } woort_MemGCWorker_t;
 
 typedef struct woort_MemGC_t
