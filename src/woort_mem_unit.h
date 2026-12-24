@@ -159,12 +159,13 @@ typedef struct woort_MemUnitHead_t
     uint16_t            m_next_free_unit_offset;
     /* The round counts only while the life says marked */
     woort_AtomicUInt16_t  m_mark_state;
-    /* g_woort_mem_gc->m_gc_cycle_count at allocation: equal to the current
-       one until the first sweep after the allocation */
-    uint8_t             m_alloc_cycle;
+    /* g_woort_mem_gc->m_gc_cycle_count at allocation, its low 16 bits: equal
+       to the current count until the first sweep after the allocation. A unit
+       that lives exactly 65536 cycles is taken for new once more and outlives
+       that sweep by one round. */
+    uint16_t            m_alloc_cycle;
     uint8_t             m_timing;
     uint8_t             m_attribute;
-    char                m_reserved;
 
 } woort_MemUnitHead_t;
 

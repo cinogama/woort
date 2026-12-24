@@ -35,6 +35,12 @@ start of every round, so no VM takes part.
 #include <stdint.h>
 #include <stdio.h>
 
+enum
+{
+    /* 等回收推进到指定位置的上限，超时即失败，免得拖住整个测试集 */
+    WAIT_LIMIT_MS = 10000,
+};
+
 WOORT_NODISCARD static bool _unit_keeps_mark_of_current_round(void* unit)
 {
     woort_MemUnitHead_t* const head = (woort_MemUnitHead_t*)unit - 1;
@@ -120,6 +126,89 @@ WOORT_NODISCARD static bool _parked_gray_counts_for_the_round_that_scans_it(void
     return ok;
 }
 
+/* 清扫对新单元网开一面的条件之一，是分配时记下的回收周期号与当前相同；单元头里只存
+   得下周期号的低位，周期号绕回之后两者又会相同。这里让周期号前进 256：只比较低 8 位的
+   话，本轮里分配的单元会被当成新单元而逃过本轮的清扫 */
+WOORT_NODISCARD static bool _unit_of_256_cycles_ago_is_swept(void)
+{
+    woort_MemGC_t* const gc = g_woort_mem_gc;
+    const uint64_t cycle_before = _woort_atomic_load_explicit(
+        &gc->m_gc_cycle_count, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+    const uint8_t round_before =
+        *(volatile uint8_t*)&g_woort_mem_gc_marking_round_counter;
+
+    /* 拿住 worker 汇报完成要用的锁，回收便停在这一轮的并行标记之前：
+       轮次已经更新，清扫还没开始 */
+    _woort_mutex_lock(gc->m_gc_worker_threshold_mx);
+    _woort_mem_trigger_gc(true);
+
+    bool ok = false;
+    for (int waited = 0; waited < WAIT_LIMIT_MS; ++waited)
+    {
+        if (*(volatile uint8_t*)&g_woort_mem_gc_marking_round_counter
+            != round_before)
+        {
+            ok = true;
+            break;
+        }
+        _woort_thread_sleep_ms(1);
+    }
+
+    /* 本轮的新单元：从现在到本轮清扫之间没有任何引用指向它 */
+    void* fresh = NULL;
+    if (ok)
+    {
+        fresh = _woort_mem_allocate_begin(sizeof(void*));
+        if (fresh == NULL)
+        {
+            printf("  [FAIL] allocation of the unit of the current round.\n");
+            ok = false;
+        }
+        else
+        {
+            _woort_mem_allocate_end(fresh, WOORT_MEM_ATTRIB_NEED_SWEEP);
+
+            (void)_woort_atomic_fetch_add_explicit(
+                &gc->m_gc_cycle_count, 256, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+        }
+    }
+    else
+        printf("  [FAIL] the round did not start.\n");
+
+    /* 放行这一轮 */
+    _woort_mutex_unlock(gc->m_gc_worker_threshold_mx);
+
+    if (ok)
+    {
+        bool swept = false;
+        for (int waited = 0; waited < WAIT_LIMIT_MS; ++waited)
+        {
+            if (_woort_atomic_load_explicit(
+                    &gc->m_gc_cycle_count, WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
+                > cycle_before + 256)
+            {
+                swept = true;
+                break;
+            }
+            _woort_thread_sleep_ms(1);
+        }
+
+        if (!swept)
+        {
+            printf("  [FAIL] the round did not finish.\n");
+            ok = false;
+        }
+        else if (_woort_mem_validate_addr(fresh) != NULL)
+        {
+            /* 它没有被标记，也不是自上次清扫以来分配的：本轮就该回收 */
+            printf("  [FAIL] a unit allocated 256 cycles of the counter ago "
+                   "was taken for new and survived its sweep.\n");
+            ok = false;
+        }
+    }
+    return ok;
+}
+
 int main(int argc, char** argv)
 {
     (void)argc;
@@ -169,6 +258,10 @@ int main(int argc, char** argv)
 
     /* 第三、四轮：迟到的灰色跨轮留在工作表里 */
     if (!_parked_gray_counts_for_the_round_that_scans_it())
+        failed = 1;
+
+    /* 第五轮：周期号绕回之后，本轮的新单元不再被当成新单元 */
+    if (!_unit_of_256_cycles_ago_is_swept())
         failed = 1;
 
     printf("checks done (failed=%d).\n", failed);

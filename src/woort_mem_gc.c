@@ -357,7 +357,7 @@ WOORT_NODISCARD static bool _mem_gcworker_check_and_free_unmarked_unit(
             == g_woort_mem_gc_marking_round_counter;
 
     const bool allocated_since_last_sweep =
-        unit->m_alloc_cycle == (uint8_t)_woort_atomic_load_explicit(
+        unit->m_alloc_cycle == (uint16_t)_woort_atomic_load_explicit(
             &g_woort_mem_gc->m_gc_cycle_count,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 

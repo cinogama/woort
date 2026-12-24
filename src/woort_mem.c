@@ -105,7 +105,7 @@ void _woort_mem_allocate_end(void* p, int attrib)
     woort_MemUnitHead_t* const unit_head =
         (woort_MemUnitHead_t*)p - 1;
 
-    unit_head->m_alloc_cycle = (uint8_t)_woort_atomic_load_explicit(
+    unit_head->m_alloc_cycle = (uint16_t)_woort_atomic_load_explicit(
         &g_woort_mem_gc->m_gc_cycle_count,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
     unit_head->m_timing = g_woort_mem_gc_marking_round_counter;
