@@ -6,7 +6,9 @@ Spinlock and Read-Write Spinlock implementation using C11 atomics.
 */
 
 #include "woort_diagnosis.h"
+#include "woort_platform.h"
 #include "woort_atomic.h"
+#include "woort_threads.h"
 
 #include <stdbool.h>
 
@@ -38,7 +40,30 @@ WOORT_NODISCARD bool _woort_spinlock_trylock(woort_Spinlock_t* lock);
 void _woort_spinlock_unlock(woort_Spinlock_t* lock);
 
 /* Pause hint for one turn of a spin loop. */
-void _woort_spin_loop_hint(void);
+static inline void _woort_spin_loop_hint(void)
+{
+    /* If in msvc */
+#if defined(WOORT_COMPILER_MSVC) && _MSC_VER >= 1900
+#   if defined(WOORT_PLATFORM_ARM64) || defined(WOORT_PLATFORM_ARM)
+    __yield();
+#   elif defined(WOORT_PLATFORM_X64) || defined(WOORT_PLATFORM_X86)
+    _mm_pause();
+#   else
+    _woort_thread_yield();
+#   endif
+#elif defined(WOORT_COMPILER_GCC_COMPAT)
+#   if defined(WOORT_PLATFORM_ARM64) || (defined(WOORT_PLATFORM_ARM) && __ARM_ARCH >= 7)
+    __asm__ __volatile__("yield");
+#   elif defined(WOORT_PLATFORM_X64) || defined(WOORT_PLATFORM_X86)
+    __asm__ __volatile__("pause");
+#   else
+    _woort_thread_yield();
+#   endif
+#else
+    /* No specific pause instruction available, use a generic hint */
+    _woort_thread_yield();
+#endif
+}
 
 /* Bit 31 (0x80000000): Write lock indicator - set when a writer holds or waits for the lock
    Bits 0-30: Reader count - number of readers currently holding the lock
