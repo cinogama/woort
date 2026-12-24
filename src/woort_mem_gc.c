@@ -166,15 +166,47 @@ void _woort_mem_gc_unregister_root_unit_head(
     _woort_spinlock_unlock(&self->m_root_gc_unit_set_mx);
 }
 
-void _woort_mem_gc_mark_root_unit_to_gray(
-    woort_MemGC_t* self, woort_MemUnitHead_t* unit_head)
+/* Makes the unit gray for the current marking round and tells whether it was
+   this call that did so. */
+WOORT_NODISCARD static bool _mem_gc_turn_unit_gray(woort_MemUnitHead_t* unit_head)
 {
-    uint8_t expected = WOORT_MEM_UNIT_LIFE_UNMARKED;
-    if (_woort_atomic_compare_exchange_strong_explicit(
+    const uint8_t life = _woort_atomic_load_explicit(
+        &unit_head->m_life,
+        WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+    const uint8_t round = g_woort_mem_gc_marking_round_counter;
+
+    if (life == WOORT_MEM_UNIT_LIFE_SELF_MARKED)
+    {
+        /* gray already: it sits in a queue and is popped in this round */
+        return false;
+    }
+
+    if (life == WOORT_MEM_UNIT_LIFE_FULL_MARKED)
+    {
+        if (unit_head->m_mark_round == round)
+            return false;   /* marked in this round already */
+    }
+    else if (life != WOORT_MEM_UNIT_LIFE_UNMARKED)
+    {
+        return false;   /* released, or still being built */
+    }
+
+    /* The round goes in front of the compare-exchange, so that whoever wins
+       it has written the round before the unit can be seen as marked. */
+    unit_head->m_mark_round = round;
+
+    uint8_t expected = life;
+    return _woort_atomic_compare_exchange_strong_explicit(
         &unit_head->m_life, &expected,
         WOORT_MEM_UNIT_LIFE_SELF_MARKED,
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE,
-        WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
+        WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+}
+
+void _woort_mem_gc_mark_root_unit_to_gray(
+    woort_MemGC_t* self, woort_MemUnitHead_t* unit_head)
+{
+    if (_mem_gc_turn_unit_gray(unit_head))
     {
         assert(g_woort_mem_gc_marking_state_flag);
 
@@ -257,21 +289,8 @@ void _woort_mem_gcworker_mark_unit_to_gray(
 {
     /* A unit is met through every reference to it but goes gray once: for the
        rest a plain load answers, while the compare-exchange would take the
-       line for writing even though it fails. */
-    if (_woort_atomic_load_explicit(
-            &unit_head->m_life,
-            WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
-        != WOORT_MEM_UNIT_LIFE_UNMARKED)
-    {
-        return;
-    }
-
-    uint8_t expected = WOORT_MEM_UNIT_LIFE_UNMARKED;
-    if (_woort_atomic_compare_exchange_strong_explicit(
-        &unit_head->m_life, &expected,
-        WOORT_MEM_UNIT_LIFE_SELF_MARKED,
-        WOORT_ATOMIC_MEMORY_ORDER_RELEASE,
-        WOORT_ATOMIC_MEMORY_ORDER_RELAXED))
+       line for writing even when it fails. */
+    if (_mem_gc_turn_unit_gray(unit_head))
     {
         if (from_worker_thread)
         {
@@ -328,40 +347,42 @@ WOORT_NODISCARD static bool _mem_gcworker_check_and_free_unmarked_unit(
     if (life == WOORT_MEM_UNIT_LIFE_PENDING)
         return true;
 
-    if (life == WOORT_MEM_UNIT_LIFE_UNMARKED)
-    {
-        if ((unit->m_age != 15
+    /* A unit keeps the mark of the round that marked it, so the mark of an
+       earlier round is met here as well and counts as no mark. */
+    const bool marked_this_round =
+        (life == WOORT_MEM_UNIT_LIFE_SELF_MARKED
+            || life == WOORT_MEM_UNIT_LIFE_FULL_MARKED)
+        && unit->m_mark_round == g_woort_mem_gc_marking_round_counter;
+
+    const bool allocated_since_last_sweep =
+        unit->m_alloc_cycle == (uint8_t)_woort_atomic_load_explicit(
+            &g_woort_mem_gc->m_gc_cycle_count,
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+
+    if (!marked_this_round
+        && (!allocated_since_last_sweep
             || unit->m_timing != g_woort_mem_gc_marking_round_counter)
-            && 0 != (unit->m_attribute & WOORT_MEM_ATTRIB_NEED_SWEEP))
-        {
-            if (unit->m_attribute & WOORT_MEM_ATTRIB_FREE_CALLBACK)
-                self->m_gc_ctx->m_user_free_callback(unit + 1);
+        && 0 != (unit->m_attribute & WOORT_MEM_ATTRIB_NEED_SWEEP))
+    {
+        if (unit->m_attribute & WOORT_MEM_ATTRIB_FREE_CALLBACK)
+            self->m_gc_ctx->m_user_free_callback(unit + 1);
 
-            _woort_atomic_store_explicit(
-                &unit->m_life,
-                WOORT_MEM_UNIT_LIFE_RELEASED,
-                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+        _woort_atomic_store_explicit(
+            &unit->m_life,
+            WOORT_MEM_UNIT_LIFE_RELEASED,
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-            if (page_may_null != NULL)
-                _woort_mem_drop_freed_unit_into_page(page_may_null, unit);
+        if (page_may_null != NULL)
+            _woort_mem_drop_freed_unit_into_page(page_may_null, unit);
 
-            return false;
-        }
-        /* Fall through to survival path */
+        return false;
     }
 
     assert(life != WOORT_MEM_UNIT_LIFE_SELF_MARKED
-        /* Might be new unit, it was been self-marked by write-barrier. */
-        || unit->m_age == 15);
+        /* Might be new unit, it has been self-marked by write-barrier. */
+        || allocated_since_last_sweep);
 
-    if (unit->m_age != 0)
-        --unit->m_age;
-
-    _woort_atomic_store_explicit(
-        &unit->m_life,
-        WOORT_MEM_UNIT_LIFE_UNMARKED,
-        WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
-
+    /* Nothing is written to a survivor: it keeps the mark of this round. */
     return true;
 }
 
@@ -524,6 +545,10 @@ static void _mem_gcworker_process_gray_units(woort_MemGCWorker_t* self)
         assert(WOORT_MEM_UNIT_LIFE_SELF_MARKED
             == _woort_atomic_load_explicit(
                 &unit->m_life, WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
+
+        /* A gray parked from an earlier round counts for this one: the markers
+           that met it in the meantime left it as it was. */
+        unit->m_mark_round = g_woort_mem_gc_marking_round_counter;
 
         if (unit->m_attribute & WOORT_MEM_ATTRIB_MARK_CALLBACK)
         {

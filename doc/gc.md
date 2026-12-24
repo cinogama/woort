@@ -320,3 +320,4 @@ if (locked) woort_GC_sync_marking_unlock();
 * 新增 GC 类型时：(1) 定义以 `woort_GCUnit_t m_gc_unit` 为首成员的结构；(2) 实现 mark/destructor；(3) 导出单例 `woort_GCUnitProxy_t`；(4) 用两阶段分配构造。
 * mark 回调中若需要访问其他 VM（如弱 VM），使用 `woort_GC_mark_weak_vm_manually` 等手动标记 API。
 * `woort_DynBox_t` 的 GCUNIT 判定：`boxed != 0 && (boxed & 0b111) == 0`（低 3 位全 0）。这是 `_dynbox` 系写屏障判断是否需要标记的依据。
+* 标记带轮次戳，sweep 不回写存活单元：单元头记着最近一次标记它的 mark 轮次（`m_mark_round`），清扫只把「本轮标记过」当作存活的依据，上一轮留下的标记视同未标记；下一轮的标记方遇到带旧轮次戳的已标记单元，会重新把它置灰。自分配以来是否被清扫过，由分配时记下的回收周期号（`m_alloc_cycle`）判断，清扫因此不必再递减年龄。

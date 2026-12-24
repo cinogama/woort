@@ -126,6 +126,11 @@ typedef struct woort_MemPageUnitAlloc_t
 _Static_assert(sizeof(woort_MemPageUnitAlloc_t) == 8,
     "PageUnitAlloc must be 8 bytes");
 
+/* A unit that was marked keeps its mark: the sweep writes nothing to a
+   survivor. Whether the mark is this round's is told by m_mark_round, so a
+   mark left by an earlier round counts as unmarked, and the marker of a new
+   round takes such a unit gray again. A gray parked from an earlier round is
+   counted for the round that pops it. */
 typedef enum woort_MemUnitLife_t
 {
     WOORT_MEM_UNIT_LIFE_RELEASED,
@@ -139,8 +144,13 @@ typedef enum woort_MemUnitLife_t
 typedef struct woort_MemUnitHead_t
 {
     uint16_t          m_next_free_unit_offset;
-    char              m_reserved[2];
-    uint8_t           m_age;
+    /* g_woort_mem_gc_marking_round_counter of the round that last marked the
+       unit; read only while m_life says marked */
+    uint8_t           m_mark_round;
+    char              m_reserved;
+    /* g_woort_mem_gc->m_gc_cycle_count at allocation: equal to the current
+       one until the first sweep after the allocation */
+    uint8_t           m_alloc_cycle;
     uint8_t           m_timing;
     uint8_t           m_attribute;
     woort_AtomicUInt8_t m_life;
