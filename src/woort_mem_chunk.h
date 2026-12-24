@@ -26,8 +26,15 @@ typedef struct woort_MemChunk_t
 
     /* One entry per page. The first page of a block carries the page count of
        the block, with WOORT_MEM_CHUNK_ALLOCATED_FLAG while the block is handed
-       out; the other pages of the block carry zero. */
+       out and without it while the block is free, or only reserved between the
+       two locked sections of an allocation whose memory is still to be
+       committed; the other pages of the block carry zero. Only a writer that
+       holds m_metadata_mx changes it: _woort_mem_chunk_validate reads it
+       without the lock and keeps a reading only when m_sequence stayed the
+       same. */
     woort_AtomicUInt32_t* m_count_arr;
+    /* One flag per page, saying whether its memory is committed; changed
+       under m_metadata_mx, and not read by _woort_mem_chunk_validate */
     uint8_t*              m_commit_arr;
 
     uint32_t*             m_free_prev;
