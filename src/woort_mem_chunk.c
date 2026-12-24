@@ -10,6 +10,27 @@ woort_mem_chunk.c
 #include <string.h>
 #include <assert.h>
 
+/* Makes the sequence odd: the page table is changing from here on, and
+   _woort_mem_chunk_validate keeps retrying until the matching end. The caller
+   holds m_metadata_mx. */
+static void _mem_chunk_seq_begin(woort_MemChunk_t* self)
+{
+    (void)_woort_atomic_fetch_add_explicit(
+        &self->m_sequence,
+        1,
+        WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+}
+
+/* Makes the sequence even again: the page table as it was written in between
+   is what a reader may take. */
+static void _mem_chunk_seq_end(woort_MemChunk_t* self)
+{
+    (void)_woort_atomic_fetch_add_explicit(
+        &self->m_sequence,
+        1,
+        WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+}
+
 WOORT_NODISCARD static size_t _mem_chunk_page_to_index(
     const woort_MemChunk_t* self, const woort_MemPageHead_t* page)
 {
@@ -153,12 +174,7 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
             & WOORT_MEM_CHUNK_COUNT_MASK;
 
-        /* The page table changes from here on: readers retry until the
-           sequence is even again. */
-        (void)_woort_atomic_fetch_add_explicit(
-            &self->m_sequence,
-            1,
-            WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+        _mem_chunk_seq_begin(self);
 
         _mem_chunk_free_list_remove(self, idx);
 
@@ -205,10 +221,7 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         }
 
-        (void)_woort_atomic_fetch_add_explicit(
-            &self->m_sequence,
-            1,
-            WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+        _mem_chunk_seq_end(self);
     }
     _woort_spinlock_unlock(&self->m_metadata_mx);
 
@@ -224,15 +237,9 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
 
         /* The reserved block goes back to the free list */
         _woort_spinlock_lock(&self->m_metadata_mx);
-        (void)_woort_atomic_fetch_add_explicit(
-            &self->m_sequence,
-            1,
-            WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+        _mem_chunk_seq_begin(self);
         _mem_chunk_free_list_insert(self, idx, required_pages);
-        (void)_woort_atomic_fetch_add_explicit(
-            &self->m_sequence,
-            1,
-            WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+        _mem_chunk_seq_end(self);
         _woort_spinlock_unlock(&self->m_metadata_mx);
         return NULL;
     }
@@ -241,10 +248,7 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
     {
         memset(self->m_commit_arr + idx, 1, required_pages);
 
-        (void)_woort_atomic_fetch_add_explicit(
-            &self->m_sequence,
-            1,
-            WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+        _mem_chunk_seq_begin(self);
 
         _woort_atomic_store_explicit(
             &self->m_count_arr[idx],
@@ -255,10 +259,7 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
             true,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-        (void)_woort_atomic_fetch_add_explicit(
-            &self->m_sequence,
-            1,
-            WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+        _mem_chunk_seq_end(self);
     }
     _woort_spinlock_unlock(&self->m_metadata_mx);
     return page;
@@ -398,12 +399,7 @@ void _woort_mem_chunk_free_page(
 
         const uint32_t block_count = c & WOORT_MEM_CHUNK_COUNT_MASK;
 
-        /* The page table changes from here on: readers retry until the
-           sequence is even again. */
-        (void)_woort_atomic_fetch_add_explicit(
-            &self->m_sequence,
-            1,
-            WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+        _mem_chunk_seq_begin(self);
 
         for (uint32_t j = 0; j < block_count; ++j)
         {
@@ -420,10 +416,7 @@ void _woort_mem_chunk_free_page(
 
         _mem_chunk_free_list_insert(self, (uint32_t)idx, block_count);
 
-        (void)_woort_atomic_fetch_add_explicit(
-            &self->m_sequence,
-            1,
-            WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+        _mem_chunk_seq_end(self);
     }
     _woort_spinlock_unlock(&self->m_metadata_mx);
 }
