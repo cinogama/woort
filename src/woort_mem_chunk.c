@@ -26,22 +26,6 @@ WOORT_NODISCARD static woort_MemPageHead_t* _mem_chunk_index_to_page(
         + idx * WOORT_MEM_NORMAL_PAGE_SIZE);
 }
 
-WOORT_NODISCARD static /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_commit_page(
-    woort_MemChunk_t* self, size_t idx)
-{
-    woort_MemPageHead_t* const p = _mem_chunk_index_to_page(self, idx);
-    if (!self->m_commit_arr[idx])
-    {
-        if (_woort_mem_os_commit_memory(p, WOORT_MEM_NORMAL_PAGE_SIZE) != 0)
-        {
-            WOORT_DEBUG("_woort_mem_os_commit_memory failed");
-            return NULL;
-        }
-        self->m_commit_arr[idx] = 1;
-    }
-    return p;
-}
-
 static void _mem_chunk_free_list_remove(
     woort_MemChunk_t* self, uint32_t idx)
 {
@@ -137,21 +121,30 @@ WOORT_NODISCARD static uint32_t _mem_chunk_free_list_find_block(
 WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_pages(
     woort_MemChunk_t* self, uint32_t required_pages)
 {
+    /* Committing memory is a system call, so it is made outside the lock. A
+       block that still needs it is only reserved by the first locked section:
+       it is in no free list and not entered as allocated, so nobody reads a
+       page whose memory is not there yet. The second locked section enters it. */
+    woort_MemPageHead_t* page;
+    uint32_t idx;
+    bool to_commit;
+
     _woort_spinlock_lock(&self->m_metadata_mx);
     {
-        const uint32_t idx = _mem_chunk_free_list_find_block(self, required_pages);
+        idx = _mem_chunk_free_list_find_block(self, required_pages);
         if (idx == WOORT_MEM_CHUNK_INDEX_NULL)
         {
             _woort_spinlock_unlock(&self->m_metadata_mx);
             return NULL;
         }
 
+        to_commit = false;
         for (uint32_t j = 0; j < required_pages; ++j)
         {
-            if (!_mem_chunk_commit_page(self, idx + j))
+            if (!self->m_commit_arr[idx + j])
             {
-                _woort_spinlock_unlock(&self->m_metadata_mx);
-                return NULL;
+                to_commit = true;
+                break;
             }
         }
 
@@ -189,9 +182,11 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
             _mem_chunk_free_list_insert(self, left_idx, left_count);
         }
 
+        const uint32_t allocated_flag =
+            to_commit ? 0u : WOORT_MEM_CHUNK_ALLOCATED_FLAG;
         _woort_atomic_store_explicit(
             &self->m_count_arr[idx],
-            required_pages | WOORT_MEM_CHUNK_ALLOCATED_FLAG,
+            required_pages | allocated_flag,
             WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         for (uint32_t j = 1; j < required_pages; ++j)
         {
@@ -201,8 +196,60 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
                 WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         }
 
-        woort_MemPageHead_t* const page =
-            _mem_chunk_index_to_page(self, idx);
+        page = _mem_chunk_index_to_page(self, idx);
+        if (!to_commit)
+        {
+            _woort_atomic_store_explicit(
+                &page->m_page_just_allocated,
+                true,
+                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+        }
+
+        (void)_woort_atomic_fetch_add_explicit(
+            &self->m_sequence,
+            1,
+            WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+    }
+    _woort_spinlock_unlock(&self->m_metadata_mx);
+
+    if (!to_commit)
+        return page;
+
+    /* One call commits the whole block */
+    if (_woort_mem_os_commit_memory(
+            page,
+            (size_t)required_pages * WOORT_MEM_NORMAL_PAGE_SIZE) != 0)
+    {
+        WOORT_DEBUG("_woort_mem_os_commit_memory failed");
+
+        /* The reserved block goes back to the free list */
+        _woort_spinlock_lock(&self->m_metadata_mx);
+        (void)_woort_atomic_fetch_add_explicit(
+            &self->m_sequence,
+            1,
+            WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+        _mem_chunk_free_list_insert(self, idx, required_pages);
+        (void)_woort_atomic_fetch_add_explicit(
+            &self->m_sequence,
+            1,
+            WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
+        _woort_spinlock_unlock(&self->m_metadata_mx);
+        return NULL;
+    }
+
+    _woort_spinlock_lock(&self->m_metadata_mx);
+    {
+        memset(self->m_commit_arr + idx, 1, required_pages);
+
+        (void)_woort_atomic_fetch_add_explicit(
+            &self->m_sequence,
+            1,
+            WOORT_ATOMIC_MEMORY_ORDER_ACQ_REL);
+
+        _woort_atomic_store_explicit(
+            &self->m_count_arr[idx],
+            required_pages | WOORT_MEM_CHUNK_ALLOCATED_FLAG,
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
         _woort_atomic_store_explicit(
             &page->m_page_just_allocated,
             true,
@@ -212,10 +259,9 @@ WOORT_NODISCARD static  /* OPTIONAL */ woort_MemPageHead_t* _mem_chunk_allocate_
             &self->m_sequence,
             1,
             WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
-
-        _woort_spinlock_unlock(&self->m_metadata_mx);
-        return page;
     }
+    _woort_spinlock_unlock(&self->m_metadata_mx);
+    return page;
 }
 
 WOORT_NODISCARD bool _woort_mem_chunk_init(woort_MemChunk_t* self, size_t reserved_size)
