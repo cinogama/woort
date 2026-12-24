@@ -92,10 +92,8 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_allocate_begin(size_t size)
         (woort_MemUnitHead_t*)(huge_unit_page + 1);
 
     huge_unit_head->m_next_free_unit_offset = 0;
-    _woort_atomic_store_explicit(
-        &huge_unit_head->m_life,
-        WOORT_MEM_UNIT_LIFE_PENDING,
-        WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+    _woort_mem_unit_set_life(
+        huge_unit_head, WOORT_MEM_UNIT_LIFE_PENDING);
 
     _woort_mem_global_context_add_new_page_into_chain(huge_unit_page);
 
@@ -113,8 +111,8 @@ void _woort_mem_allocate_end(void* p, int attrib)
     unit_head->m_timing = g_woort_mem_gc_marking_round_counter;
     unit_head->m_attribute = (uint8_t)attrib;
     _woort_atomic_store_explicit(
-        &unit_head->m_life,
-        WOORT_MEM_UNIT_LIFE_UNMARKED,
+        &unit_head->m_mark_state,
+        WOORT_MEM_UNIT_STATE(WOORT_MEM_UNIT_LIFE_UNMARKED, 0),
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
 }
 
@@ -203,10 +201,7 @@ WOORT_NODISCARD /* OPTIONAL */ void* _woort_mem_validate_addr(/* OPTIONAL */ voi
             unit_head = (woort_MemUnitHead_t*)(page_head + 1);
         }
 
-        if (_woort_atomic_load_explicit(
-            &unit_head->m_life,
-            WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
-            > WOORT_MEM_UNIT_LIFE_PENDING)
+        if (_woort_mem_unit_get_life(unit_head) > WOORT_MEM_UNIT_LIFE_PENDING)
             return unit_head + 1;
     }
 

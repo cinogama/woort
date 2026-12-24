@@ -170,20 +170,21 @@ void _woort_mem_gc_unregister_root_unit_head(
    this call that did so. */
 WOORT_NODISCARD static bool _mem_gc_turn_unit_gray(woort_MemUnitHead_t* unit_head)
 {
-    const uint8_t life = _woort_atomic_load_explicit(
-        &unit_head->m_life,
+    const uint16_t state = _woort_atomic_load_explicit(
+        &unit_head->m_mark_state,
         WOORT_ATOMIC_MEMORY_ORDER_ACQUIRE);
+    const woort_MemUnitLife_t life = WOORT_MEM_UNIT_STATE_LIFE(state);
     const uint8_t round = g_woort_mem_gc_marking_round_counter;
 
     if (life == WOORT_MEM_UNIT_LIFE_SELF_MARKED)
     {
-        /* gray already: it sits in a queue and is popped in this round */
+        /* gray already: it sits in a queue and is scanned in this round */
         return false;
     }
 
     if (life == WOORT_MEM_UNIT_LIFE_FULL_MARKED)
     {
-        if (unit_head->m_mark_round == round)
+        if (WOORT_MEM_UNIT_STATE_ROUND(state) == round)
             return false;   /* marked in this round already */
     }
     else if (life != WOORT_MEM_UNIT_LIFE_UNMARKED)
@@ -191,14 +192,13 @@ WOORT_NODISCARD static bool _mem_gc_turn_unit_gray(woort_MemUnitHead_t* unit_hea
         return false;   /* released, or still being built */
     }
 
-    /* The round goes in front of the compare-exchange, so that whoever wins
-       it has written the round before the unit can be seen as marked. */
-    unit_head->m_mark_round = round;
-
-    uint8_t expected = life;
+    /* The round arrives with the life: a marker that read the unit before
+       another one took it gray finds the word changed once that one's scan
+       is over, and does not take it gray a second time. */
+    uint16_t expected = state;
     return _woort_atomic_compare_exchange_strong_explicit(
-        &unit_head->m_life, &expected,
-        WOORT_MEM_UNIT_LIFE_SELF_MARKED,
+        &unit_head->m_mark_state, &expected,
+        WOORT_MEM_UNIT_STATE(WOORT_MEM_UNIT_LIFE_SELF_MARKED, round),
         WOORT_ATOMIC_MEMORY_ORDER_RELEASE,
         WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 }
@@ -338,8 +338,9 @@ WOORT_NODISCARD static bool _mem_gcworker_check_and_free_unmarked_unit(
     woort_MemGCWorker_t* self,
     woort_MemUnitHead_t* unit, const woort_MemPageHead_t* page_may_null)
 {
-    const uint8_t life = _woort_atomic_load_explicit(
-        &unit->m_life, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+    const uint16_t state = _woort_atomic_load_explicit(
+        &unit->m_mark_state, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+    const woort_MemUnitLife_t life = WOORT_MEM_UNIT_STATE_LIFE(state);
 
     if (life == WOORT_MEM_UNIT_LIFE_RELEASED)
         return false;
@@ -352,7 +353,8 @@ WOORT_NODISCARD static bool _mem_gcworker_check_and_free_unmarked_unit(
     const bool marked_this_round =
         (life == WOORT_MEM_UNIT_LIFE_SELF_MARKED
             || life == WOORT_MEM_UNIT_LIFE_FULL_MARKED)
-        && unit->m_mark_round == g_woort_mem_gc_marking_round_counter;
+        && WOORT_MEM_UNIT_STATE_ROUND(state)
+            == g_woort_mem_gc_marking_round_counter;
 
     const bool allocated_since_last_sweep =
         unit->m_alloc_cycle == (uint8_t)_woort_atomic_load_explicit(
@@ -367,10 +369,8 @@ WOORT_NODISCARD static bool _mem_gcworker_check_and_free_unmarked_unit(
         if (unit->m_attribute & WOORT_MEM_ATTRIB_FREE_CALLBACK)
             self->m_gc_ctx->m_user_free_callback(unit + 1);
 
-        _woort_atomic_store_explicit(
-            &unit->m_life,
-            WOORT_MEM_UNIT_LIFE_RELEASED,
-            WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+        _woort_mem_unit_set_life(
+            unit, WOORT_MEM_UNIT_LIFE_RELEASED);
 
         if (page_may_null != NULL)
             _woort_mem_drop_freed_unit_into_page(page_may_null, unit);
@@ -425,10 +425,7 @@ static void _mem_gcworker_sweep_units_in_page(
                 (woort_MemUnitHead_t*)(
                     unit_storage + i * unit_size_with_head);
 
-            if (_woort_atomic_load_explicit(
-                &unit->m_life,
-                WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
-                == WOORT_MEM_UNIT_LIFE_RELEASED)
+            if (_woort_mem_unit_get_life(unit) == WOORT_MEM_UNIT_LIFE_RELEASED)
                 continue;
 
             if (_mem_gcworker_check_and_free_unmarked_unit(
@@ -543,13 +540,11 @@ static void _mem_gcworker_process_gray_units(woort_MemGCWorker_t* self)
         (void)_woort_vector_pop_back(&self->m_local_work);
 
         assert(WOORT_MEM_UNIT_LIFE_SELF_MARKED
-            == _woort_atomic_load_explicit(
-                &unit->m_life, WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
+            == _woort_mem_unit_get_life(unit));
 
         /* A gray parked from an earlier round counts for this one: the markers
-           that met it in the meantime left it as it was. */
-        unit->m_mark_round = g_woort_mem_gc_marking_round_counter;
-
+           that met it in the meantime left it as it was. The round it is
+           scanned in is written with the life when the scan is over. */
         if (unit->m_attribute & WOORT_MEM_ATTRIB_MARK_CALLBACK)
         {
             self->m_gc_ctx->m_user_mark_callback(unit + 1);
@@ -565,8 +560,10 @@ static void _mem_gcworker_process_gray_units(woort_MemGCWorker_t* self)
         }
 
         _woort_atomic_store_explicit(
-            &unit->m_life,
-            WOORT_MEM_UNIT_LIFE_FULL_MARKED,
+            &unit->m_mark_state,
+            WOORT_MEM_UNIT_STATE(
+                WOORT_MEM_UNIT_LIFE_FULL_MARKED,
+                g_woort_mem_gc_marking_round_counter),
             WOORT_ATOMIC_MEMORY_ORDER_RELEASE);
     }
 }

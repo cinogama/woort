@@ -127,10 +127,16 @@ _Static_assert(sizeof(woort_MemPageUnitAlloc_t) == 8,
     "PageUnitAlloc must be 8 bytes");
 
 /* A unit that was marked keeps its mark: the sweep writes nothing to a
-   survivor. Whether the mark is this round's is told by m_mark_round, so a
-   mark left by an earlier round counts as unmarked, and the marker of a new
-   round takes such a unit gray again. A gray parked from an earlier round is
-   counted for the round that pops it. */
+   survivor. Whether the mark is this round's is told by the round stored with
+   the life, so a mark left by an earlier round counts as unmarked, and the
+   marker of a new round takes such a unit gray again. A gray parked from an
+   earlier round is counted for the round that scans it.
+
+   Life and round make one word, and a marker compares both when it takes a
+   unit gray: the mark an earlier round left and the one this round left after
+   scanning the unit are then different words, so a marker that read the unit
+   before it was taken gray does not take it gray again once it has been
+   scanned. A unit goes gray once a round, however many markers meet it. */
 typedef enum woort_MemUnitLife_t
 {
     WOORT_MEM_UNIT_LIFE_RELEASED,
@@ -141,24 +147,49 @@ typedef enum woort_MemUnitLife_t
 
 } woort_MemUnitLife_t;
 
+/* The life in the low byte of the state word, the marking round in the high
+   one */
+#define WOORT_MEM_UNIT_STATE_LIFE(STATE)  ((woort_MemUnitLife_t)((STATE) & 0xFFu))
+#define WOORT_MEM_UNIT_STATE_ROUND(STATE) ((uint8_t)((STATE) >> 8))
+#define WOORT_MEM_UNIT_STATE(LIFE, ROUND) \
+    ((uint16_t)(LIFE) | ((uint16_t)(ROUND) << 8))
+
 typedef struct woort_MemUnitHead_t
 {
-    uint16_t          m_next_free_unit_offset;
-    /* g_woort_mem_gc_marking_round_counter of the round that last marked the
-       unit; read only while m_life says marked */
-    uint8_t           m_mark_round;
-    char              m_reserved;
+    uint16_t            m_next_free_unit_offset;
+    /* The round counts only while the life says marked */
+    woort_AtomicUInt16_t  m_mark_state;
     /* g_woort_mem_gc->m_gc_cycle_count at allocation: equal to the current
        one until the first sweep after the allocation */
-    uint8_t           m_alloc_cycle;
-    uint8_t           m_timing;
-    uint8_t           m_attribute;
-    woort_AtomicUInt8_t m_life;
+    uint8_t             m_alloc_cycle;
+    uint8_t             m_timing;
+    uint8_t             m_attribute;
+    char                m_reserved;
 
 } woort_MemUnitHead_t;
 
 _Static_assert(sizeof(woort_MemUnitHead_t) == 8,
     "UnitHead must be 8 bytes");
+
+/* The life alone, read and written without ordering: a new unit is published
+   by the release store of _woort_mem_allocate_end. */
+WOORT_NODISCARD static inline woort_MemUnitLife_t _woort_mem_unit_get_life(
+    woort_MemUnitHead_t* unit)
+{
+    return WOORT_MEM_UNIT_STATE_LIFE(_woort_atomic_load_explicit(
+        &unit->m_mark_state,
+        WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
+}
+
+/* The round drops with the life: it counts for a marked unit only. */
+static inline void _woort_mem_unit_set_life(
+    woort_MemUnitHead_t* unit, woort_MemUnitLife_t life)
+{
+    _woort_atomic_store_explicit(
+        &unit->m_mark_state,
+        (uint16_t)life,
+        WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+}
 
 void _woort_mem_init_page_for_unit_allocating(
     woort_MemPageHead_t* page, woort_MemUnitAllocGroup_t group_type);
@@ -238,14 +269,10 @@ _woort_mem_pick_unit_from_page_without_init(const woort_MemPageHead_t* page)
                 current_offset;
 
             assert(WOORT_MEM_UNIT_LIFE_RELEASED
-                == _woort_atomic_load_explicit(
-                    &allocating_unit->m_life,
-                    WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
+                == _woort_mem_unit_get_life(allocating_unit));
 
-            _woort_atomic_store_explicit(
-                &allocating_unit->m_life,
-                WOORT_MEM_UNIT_LIFE_PENDING,
-                WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+            _woort_mem_unit_set_life(
+                allocating_unit, WOORT_MEM_UNIT_LIFE_PENDING);
             return allocating_unit;
         }
 
@@ -280,8 +307,7 @@ _woort_mem_drop_freed_unit_into_page(
         (char*)unit - (char*)page_alloc_head);
 
     assert(WOORT_MEM_UNIT_LIFE_RELEASED
-        == _woort_atomic_load_explicit(
-            &unit->m_life, WOORT_ATOMIC_MEMORY_ORDER_RELAXED));
+        == _woort_mem_unit_get_life(unit));
 
     unit->m_next_free_unit_offset = (uint16_t)_woort_atomic_load_explicit(
         &page_alloc_head->m_freed_unit_offset,

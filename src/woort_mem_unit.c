@@ -50,10 +50,8 @@ void _woort_mem_init_page_for_unit_allocating(
             (i + 1 < unit_count) ? (uint16_t)offset : 0;
         current_unit->m_timing = 0;
         current_unit->m_attribute = 0;
-        _woort_atomic_store_explicit(
-            &current_unit->m_life,
-            WOORT_MEM_UNIT_LIFE_RELEASED,
-            WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+        _woort_mem_unit_set_life(
+            current_unit, WOORT_MEM_UNIT_LIFE_RELEASED);
     }
 
     /*

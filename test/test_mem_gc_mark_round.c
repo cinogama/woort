@@ -33,10 +33,13 @@ start of every round, so no VM takes part.
 WOORT_NODISCARD static bool _unit_keeps_mark_of_current_round(void* unit)
 {
     woort_MemUnitHead_t* const head = (woort_MemUnitHead_t*)unit - 1;
+    const uint16_t state = _woort_atomic_load_explicit(
+        &head->m_mark_state, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 
-    return WOORT_MEM_UNIT_LIFE_FULL_MARKED == _woort_atomic_load_explicit(
-            &head->m_life, WOORT_ATOMIC_MEMORY_ORDER_RELAXED)
-        && head->m_mark_round == g_woort_mem_gc_marking_round_counter;
+    return WOORT_MEM_UNIT_LIFE_FULL_MARKED
+            == WOORT_MEM_UNIT_STATE_LIFE(state)
+        && WOORT_MEM_UNIT_STATE_ROUND(state)
+            == g_woort_mem_gc_marking_round_counter;
 }
 
 int main(int argc, char** argv)

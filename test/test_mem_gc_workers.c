@@ -13,6 +13,15 @@ a worker's afterwards could be handed another worker there, and its thread
 would then push into that worker's work list without the lock.
 
 Checked: the contexts of the worker threads name the workers, each once.
+
+The collector then runs rounds in which every worker meets the same
+long-lived units through a root of its own. A unit goes gray once a round,
+so its mark callback runs exactly once in each round, whatever the workers
+read of it and when: a marker that met a unit before another one took it
+gray must not take it gray again once it has been scanned. Whether a marker
+is delayed between reading a unit and making it gray is up to the machine,
+so there are many rounds: one that compares the life it read with the life
+it finds, and nothing else, is caught by them in most runs.
 */
 
 #ifdef WOORT_STATIC_LIB
@@ -35,17 +44,24 @@ Checked: the contexts of the worker threads name the workers, each once.
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 enum
 {
     WORKERS = 4,
 
-    /* No more than a few pages are allocated here */
+    /* A page or two is all that is allocated here */
     RESERVED_SIZE = 4 * 1024 * 1024,
 
     /* Gives up after this long, so that a collector that no longer behaves
        as this test expects fails visibly instead of hanging the suite */
     WAIT_LIMIT_MS = 10000,
+
+    /* Units that every worker meets in every round, one root per worker
+       holding all of them */
+    SHARED = 64,
+    HOLDERS = WORKERS,
+    ROUNDS = 3000,
 };
 
 static void _noop(void) {}
@@ -53,6 +69,16 @@ static void _noop(void) {}
 static void _ignore_unit(void* unit)
 {
     (void)unit;
+}
+
+/* How often the mark callback of each shared unit has run */
+static woort_AtomicUInt32_t s_shared_mark_runs[SHARED];
+
+static void _count_shared_mark(void* unit)
+{
+    const size_t index = *(const size_t*)unit;
+    (void)_woort_atomic_fetch_add_explicit(
+        &s_shared_mark_runs[index], 1, WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
 }
 
 /* The runtime sets g_woort_mem_gc once its collector is made, and allocation
@@ -127,6 +153,85 @@ WOORT_NODISCARD static bool _worker_contexts_collected(
     return owners->m_count == WORKERS;
 }
 
+WOORT_NODISCARD static bool _shared_units_marked_once_a_round(void)
+{
+    /* Each shared unit carries its own number, by which the mark callback
+       counts */
+    void* shared[SHARED] = { NULL };
+    bool ok = true;
+    for (size_t i = 0; i < SHARED && ok; ++i)
+    {
+        shared[i] = _woort_mem_allocate_begin(sizeof(size_t));
+        if (shared[i] == NULL)
+        {
+            printf("  [FAIL] allocation of shared unit %zu.\n", i);
+            ok = false;
+        }
+        else
+        {
+            *(size_t*)shared[i] = i;
+            _woort_mem_allocate_end(
+                shared[i],
+                WOORT_MEM_ATTRIB_NEED_SWEEP | WOORT_MEM_ATTRIB_MARK_CALLBACK);
+            _woort_atomic_init(&s_shared_mark_runs[i], 0);
+        }
+    }
+
+    /* The roots are handed out to the workers in turn, one each; the
+       references are written before a root is visible to the collector */
+    void* holders[HOLDERS] = { NULL };
+    for (size_t i = 0; i < HOLDERS && ok; ++i)
+    {
+        holders[i] = _woort_mem_allocate_begin(SHARED * sizeof(void*));
+        if (holders[i] == NULL)
+        {
+            printf("  [FAIL] allocation of holder %zu.\n", i);
+            ok = false;
+        }
+        else
+        {
+            /* The automatic scan reads the whole unit, so the slots past the
+               references must be readable as well */
+            memset(
+                holders[i],
+                0,
+                _woort_mem_get_capacity_of_addr_head(holders[i]));
+            memcpy(holders[i], shared, sizeof(shared));
+            _woort_mem_allocate_end_as_root(
+                holders[i],
+                WOORT_MEM_ATTRIB_NEED_SWEEP | WOORT_MEM_ATTRIB_AUTO_MARK);
+        }
+    }
+
+    for (int round = 0; ok && round < ROUNDS; ++round)
+    {
+        _woort_mem_trigger_gc(false);
+
+        for (size_t i = 0; i < SHARED; ++i)
+        {
+            const uint32_t runs = _woort_atomic_load_explicit(
+                &s_shared_mark_runs[i], WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+            if (runs != (uint32_t)round + 1)
+            {
+                printf("  [FAIL] after round %d the mark callback of shared "
+                       "unit %zu had run %u times in all, expected %d.\n",
+                       round + 1, i, runs, round + 1);
+                ok = false;
+                break;
+            }
+        }
+    }
+
+    /* The holders are no longer roots; the collector is dropped as a whole
+       afterwards, so the units need no reclamation of their own */
+    for (size_t i = 0; i < HOLDERS; ++i)
+    {
+        if (holders[i] != NULL)
+            _woort_mem_remove_from_root_set(holders[i]);
+    }
+    return ok;
+}
+
 int main(int argc, char** argv)
 {
     (void)argc;
@@ -134,7 +239,7 @@ int main(int argc, char** argv)
 
     int failed = 0;
 
-    if (_make_collector(&_ignore_unit) == NULL)
+    if (_make_collector(&_count_shared_mark) == NULL)
     {
         printf("test_mem_gc_workers: FAILED (collector)\n");
         return 1;
@@ -178,6 +283,9 @@ int main(int argc, char** argv)
             failed = 1;
         }
     }
+
+    if (!_shared_units_marked_once_a_round())
+        failed = 1;
 
     _drop_collector();
 
