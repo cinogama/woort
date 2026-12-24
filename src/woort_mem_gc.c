@@ -698,9 +698,9 @@ static const size_t WOORT_MEM_GC_TRIGGER_MIN_EDGE_DEFAULT =
     4ull * 1024 * 1024;
 
 static const _woort_MemGCTriggerTier_t WOORT_MEM_GC_TRIGGER_TIERS[] = {
-    { 16ull * 1024 * 1024,   3 },  /* alive <= 16MB  -> 1/3 */
-    { 64ull * 1024 * 1024,   4 },  /* alive <= 64MB  -> 1/4 */
-    { 256ull * 1024 * 1024,  6 },  /* alive <= 256MB -> 1/6 */
+    { 16ull * 1024 * 1024,   1 },  /* alive <= 16MB  -> 1/1 */
+    { 64ull * 1024 * 1024,   2 },  /* alive <= 64MB  -> 1/2 */
+    { 256ull * 1024 * 1024,  4 },  /* alive <= 256MB -> 1/4 */
     { SIZE_MAX,              8 },  /* otherwise      -> 1/8 */
 };
 

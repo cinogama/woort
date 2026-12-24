@@ -213,9 +213,9 @@ void _woort_GC_shutdown(void);                          /* woort_shutdown 内部
 
    | 存活内存（取 max 之后） | 触发比例 |
    |------------------------|---------|
-   | ≤ 16MB | 1/3 |
-   | ≤ 64MB | 1/4 |
-   | ≤ 256MB | 1/6 |
+   | ≤ 16MB | 1/1 |
+   | ≤ 64MB | 1/2 |
+   | ≤ 256MB | 1/4 |
    | > 256MB | 1/8 |
 
 2. **最小存活门限**：把参与上式计算的存活内存垫高，默认 **4MB**（对齐 Go 的 `minHeapSize` 思路），为 `src/woort_mem_gc.c` 内部常量 `WOORT_MEM_GC_TRIGGER_MIN_EDGE_DEFAULT`。
