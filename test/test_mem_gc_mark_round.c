@@ -10,6 +10,10 @@ stored in the unit head. Two rounds pin both directions:
   * a unit marked in the first round and unreachable in the second one is
     freed by the second sweep.
 
+A gray that a write barrier from outside the GC scope parked in an earlier
+round is popped and scanned in a later one, with nothing else referring to
+it: the round it is scanned in is then what keeps it through the sweep.
+
 Reachability comes from the root set, which the collector marks itself at the
 start of every round, so no VM takes part.
 */
@@ -24,6 +28,7 @@ start of every round, so no VM takes part.
 
 #include "woort_atomic.h"
 #include "woort_mem.h"
+#include "woort_mem_gc.h"
 #include "woort_mem_unit.h"
 
 #include <stdbool.h>
@@ -40,6 +45,79 @@ WOORT_NODISCARD static bool _unit_keeps_mark_of_current_round(void* unit)
             == WOORT_MEM_UNIT_STATE_LIFE(state)
         && WOORT_MEM_UNIT_STATE_ROUND(state)
             == g_woort_mem_gc_marking_round_counter;
+}
+
+/* 迟到的灰色带着它被置灰那一轮的轮次跨轮留在 worker 的工作表里，下一轮没有任何引用
+   指向它，它只被弹出并扫描：扫描结束时写回的是本轮的轮次，清扫因此认它作本轮标记 */
+WOORT_NODISCARD static bool _parked_gray_counts_for_the_round_that_scans_it(void)
+{
+    void* const parked = _woort_mem_allocate_begin(sizeof(void*));
+    void* const holder = _woort_mem_allocate_begin(sizeof(void*));
+    if (parked == NULL || holder == NULL)
+    {
+        printf("  [FAIL] allocation of the parked gray and its holder.\n");
+        return false;
+    }
+    *(void**)holder = parked;
+    _woort_mem_allocate_end(parked, WOORT_MEM_ATTRIB_NEED_SWEEP);
+    _woort_mem_allocate_end_as_root(
+        holder, WOORT_MEM_ATTRIB_NEED_SWEEP | WOORT_MEM_ATTRIB_AUTO_MARK);
+
+    /* 先经 holder 活过一轮：此后清扫不再对它用新单元的那条豁免，它能否留下只看标记 */
+    _woort_mem_trigger_gc(false);
+
+    bool ok = _unit_keeps_mark_of_current_round(parked);
+    if (!ok)
+    {
+        printf("  [FAIL] the unit to park was not marked while a root "
+               "referred to it.\n");
+    }
+
+    /* holder 不再是根：parked 从此没有任何引用指向它 */
+    _woort_mem_remove_from_root_set(holder);
+
+    if (ok)
+    {
+        /* 没有回收在进行。把它写成刚结束那一轮留下的灰色，放进一个 worker 的本地
+           工作表，如同作用域之外的写屏障迟到的置灰 */
+        woort_MemUnitHead_t* const head = (woort_MemUnitHead_t*)parked - 1;
+        _woort_atomic_store_explicit(
+            &head->m_mark_state,
+            WOORT_MEM_UNIT_STATE(
+                WOORT_MEM_UNIT_LIFE_SELF_MARKED,
+                g_woort_mem_gc_marking_round_counter),
+            WOORT_ATOMIC_MEMORY_ORDER_RELAXED);
+
+        woort_MemGCWorker_t* const worker = &g_woort_mem_gc->m_gc_worker_threads[0];
+        _woort_spinlock_lock(&worker->m_local_work_spin_for_root);
+        const bool queued =
+            _woort_vector_push_back(&worker->m_local_work, 1, &head);
+        _woort_spinlock_unlock(&worker->m_local_work_spin_for_root);
+
+        ok = queued;
+        if (!ok)
+            printf("  [FAIL] the parked gray could not be queued.\n");
+    }
+
+    if (ok)
+    {
+        /* 这一轮里它只被弹出并扫描 */
+        _woort_mem_trigger_gc(false);
+
+        if (_woort_mem_validate_addr(parked) == NULL)
+        {
+            printf("  [FAIL] a gray parked from an earlier round was swept "
+                   "although it was scanned in this one.\n");
+            ok = false;
+        }
+        else if (!_unit_keeps_mark_of_current_round(parked))
+        {
+            printf("  [FAIL] a gray scanned in this round did not end with "
+                   "this round's mark.\n");
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 int main(int argc, char** argv)
@@ -88,6 +166,10 @@ int main(int argc, char** argv)
                "its sweep.\n");
         failed = 1;
     }
+
+    /* 第三、四轮：迟到的灰色跨轮留在工作表里 */
+    if (!_parked_gray_counts_for_the_round_that_scans_it())
+        failed = 1;
 
     printf("checks done (failed=%d).\n", failed);
     fflush(stdout);
