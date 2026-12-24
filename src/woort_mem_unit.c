@@ -48,6 +48,7 @@ void _woort_mem_init_page_for_unit_allocating(
 
         current_unit->m_next_free_unit_offset =
             (i + 1 < unit_count) ? (uint16_t)offset : 0;
+        current_unit->m_alloc_cycle = 0;
         current_unit->m_timing = 0;
         current_unit->m_attribute = 0;
         _woort_mem_unit_set_life(
