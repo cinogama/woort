@@ -1550,9 +1550,6 @@ WOORT_NODISCARD static bool _emit_def_inner(
 
     switch (op->m_kind)
     {
-    case WOORT_IRV2_OP_NOP:
-        return woort_IR_NOP(lf);
-
     case WOORT_IRV2_OP_DEBUGTRAP:
         return woort_IR_debugtrap(lf);
 

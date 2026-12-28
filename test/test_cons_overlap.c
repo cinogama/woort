@@ -3,7 +3,7 @@
  * 及其 EXT、NP 变体和 PACKARG 都先把栈上的元素读完，最后才写目的槽。
  *
  * 字节码全部手工装配（src/woort_opcode_builder.h 的宏），写进用 IR 建好的占位函数
- * （只含 NOP）的代码区。需要访问 CodeEnv 的代码区与 IR 函数的代码偏移，内部头会引入
+ * （只含 DEBUGTRAP 占位指令）的代码区。需要访问 CodeEnv 的代码区与 IR 函数的代码偏移，内部头会引入
  * 完整版 woort_Value 定义，因此本翻译单元以 WOORT_IMPL 方式包含公共头（同
  * test_ir_ldidstbox.c）。
  *
@@ -276,7 +276,7 @@ static void _build_callee(Code* c, int skip, int j)
     _ret_slot(c, slot);
 }
 
-/* 占位函数的代码区里原本全是 NOP；改写成 code，其余保持 NOP */
+/* 占位函数的代码区里原本全是 DEBUGTRAP 占位指令；改写成 code，其余保持原样 */
 static void _install(const woort_CodeEnv* cenv, const woort_IRFunction* f, const Code* code)
 {
     woort_Bytecode* const words = (woort_Bytecode*)cenv->m_code_begin + f->m_code_offset;
@@ -290,9 +290,9 @@ static void _install(const woort_CodeEnv* cenv, const woort_IRFunction* f, const
 
     for (size_t i = 0; i < f->m_code_length; ++i)
     {
-        if ((uint8_t)WOORT_BYTECODE(OP6, words[i]) != WOORT_OPCODE_NOP)
+        if (words[i] != _woort_OpCode_DEBUGTRAP())
         {
-            (void)_fail("install", "placeholder function is not all NOP at word %llu", (unsigned long long)i);
+            (void)_fail("install", "placeholder function is not all DEBUGTRAP at word %llu", (unsigned long long)i);
             return;
         }
     }
@@ -318,12 +318,12 @@ typedef struct Ctx
 
 } Ctx;
 
-/* 占位函数：nop_count 条 NOP */
-static void _add_placeholder(woort_IRCompiler* irc, size_t nop_count, woort_IRFunction** out_f)
+/* 占位函数：trap_count 条 DEBUGTRAP 占位指令 */
+static void _add_placeholder(woort_IRCompiler* irc, size_t trap_count, woort_IRFunction** out_f)
 {
     (void)woort_IRCompiler_add_function(irc, 0, 0, out_f);
-    for (size_t i = 0; i < nop_count; ++i)
-        (void)woort_IR_NOP(*out_f);
+    for (size_t i = 0; i < trap_count; ++i)
+        (void)woort_IR_debugtrap(*out_f);
 }
 
 static void _ctx_new(Ctx* ctx)

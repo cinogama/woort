@@ -616,7 +616,6 @@ WOORT_NODISCARD static size_t _skip_labels(const woort_IROp_t* instrs, size_t in
         switch (instrs[idx].m_op)
         {
         case WOORT_IROP_KIND_LABEL:
-        case WOORT_IROP_KIND_NOP:
         case WOORT_IROP_KIND_EMPTY:
             idx++;
             break;
@@ -870,7 +869,7 @@ WOORT_NODISCARD static bool _phase1_split_blocks_and_build_cfg(woort_IRFunction*
  * Phase 1b: 基于CFG的死代码消除
  *
  * 从 block 0 出发 BFS 标记所有可达块，
- * 将不可达块中的非 LABEL 指令替换为 NOP（清除 dst/src）。
+ * 将不可达块中的非 LABEL 指令替换为 EMPTY（清除 dst/src）。
  * =================================================================== */
 
 static void _phase1b_eliminate_dead_blocks(const woort_IRFunction* f)
@@ -2230,8 +2229,7 @@ WOORT_NODISCARD static bool _phase5_is_valid_producer(woort_IROpKind_t kind)
 
 WOORT_NODISCARD static bool _phase5_is_nop_like(woort_IROpKind_t kind)
 {
-    return kind == WOORT_IROP_KIND_NOP ||
-        kind == WOORT_IROP_KIND_EMPTY ||
+    return kind == WOORT_IROP_KIND_EMPTY ||
         kind == WOORT_IROP_KIND_LABEL;
 }
 

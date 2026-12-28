@@ -7,7 +7,6 @@
 #define WOORT_OPCODE_DISPATCHER_TYPE_DECL(NAME, ...) \
     typedef void (*woort_OpcodeDispatcher_##NAME)(void* userctx,##__VA_ARGS__)
 
-WOORT_OPCODE_DISPATCHER_TYPE_DECL(NOP);
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(LOAD, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(STORE, woort_OpcodeGlobal_t dst, woort_OpcodeStack_t src);
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(LOADPVALUE, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
@@ -198,7 +197,6 @@ WOORT_OPCODE_DISPATCHER_TYPE_DECL(CHKDIVILR, woort_OpcodeStack_t divisor, woort_
 
 typedef struct woort_OpcodeDispatchers_t
 {
-    WOORT_OPCODE_DISPATCHER_FIELD_DECL(NOP);
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(LOAD);
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(STORE);
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(LOADPVALUE);

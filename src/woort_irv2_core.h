@@ -242,7 +242,6 @@ typedef enum woort_IRv2OpKind_t
     /* 陷阱 */
     WOORT_IRV2_OP_PANIC,
     WOORT_IRV2_OP_DEBUGTRAP,
-    WOORT_IRV2_OP_NOP,
 
 } woort_IRv2OpKind_t;
 
@@ -266,7 +265,7 @@ typedef enum woort_IRv2OpKind_t
  *   ALOAD        m_result，m_aux = 槽；ASTORE  m_aux = 槽，m_a = 值
  *   CAS          m_result，m_aux = 槽，m_a = expected，m_b = desired
  *   ONCE         m_aux = 标志槽，m_target = 目标块
- *   PANIC        m_a = 消息；DEBUGTRAP / NOP  无
+ *   PANIC        m_a = 消息；DEBUGTRAP 无
  *
  * 调用与构造从 m_args 读取值的列表；MKCLOSURE 的 m_aux 是模板函数，
  * CALL 的 m_aux 是被调函数，CALL_NATIVE 的 m_aux 是 woort_IRv2Native。

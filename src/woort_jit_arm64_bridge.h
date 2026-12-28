@@ -23,7 +23,6 @@ extern "C" {
         void* emitter);
     void _woort_JIT_Backend_arm64_dropper(
         woort_JitFunction* code);
-    void _woort_JIT_Backend_arm64_NOP(void* emitter);
     void _woort_JIT_Backend_arm64_LOAD(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
     void _woort_JIT_Backend_arm64_STORE(void* emitter, woort_OpcodeGlobal_t dst, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_arm64_LOADPVALUE(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);

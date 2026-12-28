@@ -1713,9 +1713,9 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_debug_trap(
     woort_IRv2Block* b);
 
 /**
- * @brief Emit an instruction that does nothing.
- * @param b  The block the instruction is appended to. Must not be NULL.
- * @return true on success, false on out-of-memory.
+ * @brief No-operation: retained for compatibility, emits no instruction.
+ * @param b  The block. Must not be NULL.
+ * @return Always true.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_nop(
     woort_IRv2Block* b);

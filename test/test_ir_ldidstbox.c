@@ -1,6 +1,6 @@
 /*
  * LDIDSTBOXI/R/B：索引结构体字段，按 int / real / bool 的装箱格式写入栈槽，不压栈。
- * 占用原 WOORT_OPCODE_RESERVED_0 的编码（主指令 17），mode 0/1/2 依次为 I/R/B，
+ * 占用原 WOORT_OPCODE_RESERVED_0 的编码（主指令 16），mode 0/1/2 依次为 I/R/B，
  * 操作数布局与 LDIDSTRUCT 相同（A8 字段下标、B8 结构体、C8 目标）。
  *
  * 需要访问编译器内部结构（m_committed_codes / CodeEnv 代码区），内部头会引入
@@ -14,7 +14,7 @@
  *                      原始位（Int62 / Float63 / Bool 内联，其余扩展装箱）；
  *   2. sp_untouched —— 指令不改动 sp：其后的一次 POP 取到的仍是指令之前压入的值；
  *   3. far_slots    —— 结构体与目标槽都超出 S8 时经临时槽中转；
- *   4. mode3        —— mode 3 留空：反汇编输出 UNKNOWN_OPCODE(17)，解释器 panic
+ *   4. mode3        —— mode 3 留空：反汇编输出 UNKNOWN_OPCODE(16)，解释器 panic
  *                      Bad command。
  */
 #define WOORT_IMPL
@@ -36,7 +36,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-_Static_assert(WOORT_OPCODE_LDIDSTBOX == 17,
+_Static_assert(WOORT_OPCODE_LDIDSTBOX == 16,
     "LDIDSTBOX takes over the encoding of the former RESERVED_0 (RESULT).");
 
 /* ========== 字段表与装箱格式的独立参照 ========== */
@@ -757,7 +757,7 @@ static void _run_mode3(void)
             OP6_M2_A8_B8_C8, WOORT_OPCODE_LDIDSTBOX, 3,
             (uint8_t)WOORT_BYTECODE(A8, bc), (uint8_t)WOORT_BYTECODE(B8, bc), (uint8_t)WOORT_BYTECODE(C8, bc));
 
-        if (strncmp(_disassemble(target, &next), "UNKNOWN_OPCODE(17)", 18) != 0 || next != target + 1)
+        if (strncmp(_disassemble(target, &next), "UNKNOWN_OPCODE(16)", 18) != 0 || next != target + 1)
             (void)_fail(tag, "disassembly of mode 3: \"%s\"", s_dis_text);
 
         /* 解释器：panic Bad command */

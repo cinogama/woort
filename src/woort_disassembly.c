@@ -14,12 +14,6 @@ struct _woort_DisassemblyCtx_t
 
 #define CTX ((struct _woort_DisassemblyCtx_t*)userdata)
 
-static void _dis_nop(void* userdata)
-{
-    CTX->m_callback("NOP\n");
-    CTX->m_printed = 1;
-}
-
 static void _dis_load(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
 {
     CTX->m_callback("LOAD        [SB %+d] = G[%u]\n", dst, src);
@@ -1181,7 +1175,6 @@ static void _dis_debugtrap(void* userdata)
 #undef CTX
 
 static const woort_OpcodeDispatchers_t WOORT_DISASM_DISPATCHERS = {
-    .m_NOP = _dis_nop,
     .m_LOAD = _dis_load,
     .m_STORE = _dis_store,
     .m_LOADPVALUE = _dis_loadpvalue,

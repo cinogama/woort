@@ -451,10 +451,6 @@ _label_continue_execution:
     _label_vm_dispatch_reentry_for_debug_trap:
         switch ((uint8_t)(c >> 24))
         {
-        case WOORT_VM_CASE_OP6(WOORT_OPCODE_NOP):
-        {
-            break;
-        }
         /* LOAD */
         case WOORT_VM_CASE_OP6(WOORT_OPCODE_LOAD):
         {

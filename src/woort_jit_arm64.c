@@ -6,7 +6,6 @@
 /* -------------------------------------------------------------------------- */
 
 static const woort_OpcodeDispatchers_t WOORT_JIT_BACKEND_CODE_DISPATCHERS_IMPL_ARM64 = {
-    .m_NOP = _woort_JIT_Backend_arm64_NOP,
     .m_LOAD = _woort_JIT_Backend_arm64_LOAD,
     .m_STORE = _woort_JIT_Backend_arm64_STORE,
     .m_LOADPVALUE = _woort_JIT_Backend_arm64_LOADPVALUE,

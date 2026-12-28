@@ -472,13 +472,6 @@ WOORT_NODISCARD static bool _emit_op(
     case WOORT_IROP_KIND_EMPTY:
         return true;
 
-        /* ============ NOP ============ */
-    case WOORT_IROP_KIND_NOP:
-    {
-        (void)c;
-        return _emit_bc(blk, _woort_OpCode_NOP());
-    }
-
     /* ============ MOV ============ */
     case WOORT_IROP_KIND_MOV:
     {

@@ -18,7 +18,6 @@
 
 typedef enum woort_IROpKind_t
 {
-    WOORT_IROP_KIND_NOP,            /* no-op */
     WOORT_IROP_KIND_EMPTY,          /* no-op, no code generated. */
 
     /* ============ 数据移动 ============ */

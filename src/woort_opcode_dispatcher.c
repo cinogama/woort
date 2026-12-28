@@ -25,10 +25,6 @@ _label_retry_entry:
 
     switch (op6)
     {
-    case WOORT_OPCODE_NOP:
-        DISPATCH(m_NOP);
-        return c + 1;
-
     case WOORT_OPCODE_LOAD:
         DISPATCH(m_LOAD,
             (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(C8, bc),

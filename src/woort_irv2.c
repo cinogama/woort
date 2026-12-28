@@ -408,7 +408,6 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     case WOORT_IRV2_OP_PACKARGS:
     case WOORT_IRV2_OP_ONCE:
     case WOORT_IRV2_OP_DEBUGTRAP:
-    case WOORT_IRV2_OP_NOP:
         return true;
 
     default:

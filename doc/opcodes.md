@@ -78,7 +78,7 @@ sb + 4  |_____ ARGUMENT 1 ______|
 
 | 格式名 | 字段布局 | 典型用途 |
 |--------|----------|----------|
-| `OP6` | OP6 | 无操作数（NOP） |
+| `OP6` | OP6 | 无操作数（暂无指令使用） |
 | `OP6_M2` | OP6 + M2 | 仅模式选择（RET mode=0） |
 | `OP6_MABC26` | OP6 + M2+A8+B8+C8（26 位） | 常量索引/绝对跳转地址 |
 | `OP6_MAB18_C8` | OP6 + (M2+A8+B8) + C8 | 18 位常量索引 + 8 位偏移 |
@@ -93,7 +93,6 @@ sb + 4  |_____ ARGUMENT 1 ______|
 示例：
 
 ```c
-_woort_OpCodeFormal_cons(OP6, WOORT_OPCODE_NOP)
 _woort_OpCodeFormal_cons(OP6_M2, WOORT_OPCODE_RET, 0)              /* RET（无返回值） */
 _woort_OpCodeFormal_cons(OP6_MABC26, WOORT_OPCODE_CALLNFP, 4)      /* 调用 G[4] */
 _woort_OpCodeFormal_cons(OP6_MAB18_C8, WOORT_OPCODE_LOAD, 0, 0)    /* LOAD G[0] → [SB+0] */
@@ -105,11 +104,9 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 
 ---
 
-## 1. 空操作
+## 1. 空操作（已移除）
 
-| 指令 | 格式 | 操作数 | 说明 |
-|------|------|--------|------|
-| `NOP` | `OP6` | — | 空操作，不执行任何操作 |
+`WOORT_OPCODE_NOP` 已移除，该主指令族释放给后续指令；其余指令的枚举依次前移，`WOORT_OPCODE_reserved` 插在 `WOORT_OPCODE_COUNT` 之前。低级 IR 的 `woort_IR_NOP` 与 IRv2 的 `woort_IRv2_nop` 接口保留，但为空函数，不发射任何指令。
 
 ---
 
@@ -718,7 +715,7 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 
 | 分类 | 主指令数 | 变体总数 |
 |------|----------|----------|
-| 空操作 | 1 | 1 |
+| 保留（`WOORT_OPCODE_reserved`） | 1 | — |
 | 数据加载/存储（LOAD/STORE/LDSTEX） | 3 | 6 |
 | 栈间移动（MOV） | 1 | 4 |
 | 栈操作（PUSHCHK/POP） | 2 | 8 |
@@ -742,6 +739,6 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 | 原子操作（ATOMIC） | 1 | 3 |
 | 一次性初始化（JIFINITED） | 1 | 1 |
 | 陷阱与 Panic（TRAP） | 1 | 3 |
-| **总计** | **65 个枚举值**（64 条主指令 + `count`） | — |
+| **总计** | **65 个枚举值**（63 条主指令 + 1 个保留位 + `count`） | — |
 
-> 主指令受 6 位编码约束，上限 64 条（`_Static_assert(WOORT_OPCODE_COUNT <= 64, "")`，见 `src/woort_vm.c`）。64 个编码已全部占用，且都是可用主指令：最后一个编码（17，原独立指令 `RESULT` 并入 `CALL` 族（mode 2）后空出，曾作为 `WOORT_OPCODE_RESERVED_0`）由 `LDIDSTBOX` 占用，其 mode 3 留空，按未知指令处理——解释器 panic「Bad command」，反汇编输出 `UNKNOWN_OPCODE(17)`，JIT 后端无处理器、不发射代码；`WOORT_OPCODE_COUNT` 是哨兵，不占编码。
+> 主指令受 6 位编码约束，上限 64 条（`_Static_assert(WOORT_OPCODE_COUNT <= 64, "")`，见 `src/woort_vm.c`）。64 个编码中，`WOORT_OPCODE_reserved` 占最后一个（63），留给后续新增指令；`LDIDSTBOX` 位于编码 16，其 mode 3 留空，按未知指令处理——解释器 panic「Bad command」，反汇编输出 `UNKNOWN_OPCODE(16)`，JIT 后端无处理器、不发射代码；`WOORT_OPCODE_COUNT` 是哨兵，不占编码。

@@ -7,12 +7,6 @@
  */
 
 /*
- * NOP - 无操作
- */
-#define _woort_OpCode_NOP() \
-    _woort_OpCodeFormal_cons(OP6, WOORT_OPCODE_NOP)
-
-/*
  * LOAD - 加载常量到栈
  * LOAD [SB + c8] = G[mab18]
  */

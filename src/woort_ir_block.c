@@ -2,8 +2,8 @@
  * woort_ir_block.c
  *
  * 新 IR 指令发射函数实现。
- * 所有 woort_IR_* 函数向 IRFunction 的 m_instructions (woort_Vector_t of woort_IROp_t)
- * 追加一条指令，返回 false 表示 OOM。
+ * 除保留的空接口 woort_IR_NOP 外，所有 woort_IR_* 函数向 IRFunction 的
+ * m_instructions (woort_Vector_t of woort_IROp_t) 追加一条指令，返回 false 表示 OOM。
  */
 
 #include "woort.h"
@@ -12,6 +12,7 @@
 #include "woort_ir_function.h"
 #include "woort_ir_srcloc.h"
 
+#include <assert.h>
 #include <string.h>
 
 /* ========== IRBlock 初始化/析构 ========== */
@@ -194,8 +195,9 @@ void _woort_IRBlock_deinit(woort_IRBlock_t* block)
 
 WOORT_NODISCARD bool woort_IR_NOP(woort_IRFunction* f)
 {
-    _EMIT_BEGIN(f, WOORT_IROP_KIND_NOP);
-    _EMIT_END();
+    assert(f != NULL);
+    (void)f;
+    return true;
 }
 
 WOORT_NODISCARD bool woort_IR_MOV(

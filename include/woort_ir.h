@@ -521,10 +521,10 @@ WOORT_LIB_API void woort_IRCompiler_record_static_var(
  /**@{*/
 
 /**
- * @brief No-operation: occupies a code slot but has no runtime effect.
+ * @brief No-operation: retained for compatibility, emits no instruction.
  *
- * @param f  The function receiving the instruction.
- * @return true on success, false on OOM.
+ * @param f  The function. Must not be NULL.
+ * @return Always true.
  */
 WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NOP(
     woort_IRFunction* f);

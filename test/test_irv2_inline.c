@@ -2393,7 +2393,7 @@ static void _build_big_leaf(woort_IRv2Compiler* c)
     _ret_vec(e, _call1(e, f, _int(c, 0)));
 }
 
-/* 调用方很大（很多条空操作 NOP）：内联会让它超过增长预算吗 */
+/* 调用方很大（很多条 DEBUGTRAP 占位）：内联会让它超过增长预算吗 */
 static void _build_big_caller(woort_IRv2Compiler* c)
 {
     s_f_count = 0;
@@ -2404,7 +2404,7 @@ static void _build_big_caller(woort_IRv2Compiler* c)
 
     e = _entry_vec(c);
     for (int i = 0; i < s_ops; ++i)
-        (void)woort_IRv2_nop(e);
+        (void)woort_IRv2_debug_trap(e);
     _ret_vec(e, _call1(e, f, _int(c, 0)));
 }
 

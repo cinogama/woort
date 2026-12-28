@@ -1382,5 +1382,7 @@ WOORT_NODISCARD bool woort_IRv2_debug_trap(
 WOORT_NODISCARD bool woort_IRv2_nop(
     woort_IRv2Block* b)
 {
-    return _woort_IRv2_emit(b, WOORT_IRV2_OP_NOP) != NULL;
+    assert(b != NULL);
+    (void)b;
+    return true;
 }

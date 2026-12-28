@@ -804,11 +804,6 @@ void _woort_JIT_Backend_arm64_dropper(
 /* 指令派发接口                                                               */
 /* -------------------------------------------------------------------------- */
 
-void _woort_JIT_Backend_arm64_NOP(void* emitter)
-{
-    (void)emitter;
-}
-
 void _woort_JIT_Backend_arm64_LOAD(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
 {
     _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
