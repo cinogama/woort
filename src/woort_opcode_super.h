@@ -1,0 +1,27 @@
+#pragma once
+
+/*
+woort_opcode_super.h
+*/
+
+typedef enum woort_Opcode_SuperCode_t
+{
+    /* ___________________________________________________________________________________________________________
+       |__Main_Command(6bits)___|__Mode_(2bits)__|__A_(8bits)__ _|__B_(8bits)____|__C_(8bits)____|__EX_(32bits)__| */
+    /* ExampleA */              /*_______________|_______________|_______________|_______X_______|_______________|  */
+    WOORT_OPCODE_SUPER_VECLEN,  /*_______________|___R_ONLY_S8___|___W_ONLY_S8___|_______X_______|_______X_______|  */
+    WOORT_OPCODE_SUPER_MAPLEN,  /*_______________|___R_ONLY_S8___|___W_ONLY_S8___|_______X_______|_______X_______|  */
+    WOORT_OPCODE_SUPER_STRLEN,  /*_______________|___R_ONLY_S8___|___W_ONLY_S8___|_______X_______|_______X_______|  */
+    WOORT_OPCODE_SUPER_STRUCTLEN, /*_____________|___R_ONLY_S8___|___W_ONLY_S8___|_______X_______|_______X_______|  */
+    WOORT_OPCODE_SUPER_LDEXVECLEN, /*____________|__________W_ONLY_S16___________|_______X_______|__R_ONLY_C32___|  */
+    WOORT_OPCODE_SUPER_LDEXMAPLEN, /*____________|__________W_ONLY_S16___________|_______X_______|__R_ONLY_C32___|  */
+    WOORT_OPCODE_SUPER_LDEXSTRLEN, /*____________|__________W_ONLY_S16___________|_______X_______|__R_ONLY_C32___|  */
+    WOORT_OPCODE_SUPER_LDEXSTRUCTLEN, /*_________|__________W_ONLY_S16___________|_______X_______|__R_ONLY_C32___|  */
+    WOORT_OPCODE_SUPER_VECEMPTY,  /*_____________|___R_ONLY_S8___|___W_ONLY_S8___|_______X_______|_______X_______|  */
+    WOORT_OPCODE_SUPER_MAPEMPTY,  /*_____________|___R_ONLY_S8___|___W_ONLY_S8___|_______X_______|_______X_______|  */
+    WOORT_OPCODE_SUPER_LDEXVECEMPTY, /*__________|__________W_ONLY_S16___________|_______X_______|__R_ONLY_C32___|  */
+    WOORT_OPCODE_SUPER_LDEXMAPEMPTY, /*__________|__________W_ONLY_S16___________|_______X_______|__R_ONLY_C32___|  */
+    WOORT_OPCODE_SUPER_VECADD,  /*_______________|_____R_M_S8____|___R_ONLY_S8___|_______X_______|_______X_______|  */
+    
+    
+}woort_Opcode_SuperCode_t;
