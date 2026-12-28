@@ -106,7 +106,7 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 
 ## 1. 空操作（已移除）
 
-`WOORT_OPCODE_NOP` 已移除，该主指令族释放给后续指令；其余指令的枚举依次前移，`WOORT_OPCODE_reserved` 插在 `WOORT_OPCODE_COUNT` 之前。低级 IR 的 `woort_IR_NOP` 与 IRv2 的 `woort_IRv2_nop` 接口保留，但为空函数，不发射任何指令。
+`WOORT_OPCODE_NOP` 已移除，该主指令族释放给后续指令；其余指令的枚举依次前移，`WOORT_OPCODE_reserved` 插在 `WOORT_OPCODE_COUNT` 之前。低级 IR 的 `woort_IR_NOP` 与 IRv2 的 `woort_IRv2_nop` 接口保留（已弃用），但为空函数，不发射任何指令。
 
 ---
 

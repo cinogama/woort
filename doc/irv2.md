@@ -390,7 +390,7 @@ map 的两种写法是两个接口，值本身不区分：`set_map` 对应 `STID
 |------|------|
 | `woort_IRv2_panic(b, message)` | 带着消息终止程序；块之后仍要有一条终结指令 |
 | `woort_IRv2_debug_trap(b)` | 断点：有调试器时停在这里，没有时什么都不做 |
-| `woort_IRv2_nop(b)` | 空函数，保留接口，不发射指令 |
+| `woort_IRv2_nop(b)` | 已弃用；空函数，保留接口，不发射指令 |
 
 ## 调用与容器的 lowering：操作数窗口
 

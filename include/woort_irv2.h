@@ -1713,11 +1713,15 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_debug_trap(
     woort_IRv2Block* b);
 
 /**
- * @brief No-operation: retained for compatibility, emits no instruction.
+ * @brief Deprecated. No-operation: retained for compatibility, emits no instruction.
+ *
+ * The NOP instruction has been removed. This function does nothing and
+ * always returns true.
+ *
  * @param b  The block. Must not be NULL.
  * @return Always true.
  */
-WOORT_NODISCARD WOORT_LIB_API bool woort_IRv2_nop(
+WOORT_NODISCARD WOORT_DEPRECATED WOORT_LIB_API bool woort_IRv2_nop(
     woort_IRv2Block* b);
 
 /* ========== Introspection and Debug Information ========== */

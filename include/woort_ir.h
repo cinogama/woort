@@ -521,12 +521,15 @@ WOORT_LIB_API void woort_IRCompiler_record_static_var(
  /**@{*/
 
 /**
- * @brief No-operation: retained for compatibility, emits no instruction.
+ * @brief Deprecated. No-operation: retained for compatibility, emits no instruction.
+ *
+ * The bytecode NOP opcode has been removed. This function does nothing and
+ * always returns true.
  *
  * @param f  The function. Must not be NULL.
  * @return Always true.
  */
-WOORT_NODISCARD WOORT_LIB_API bool woort_IR_NOP(
+WOORT_NODISCARD WOORT_DEPRECATED WOORT_LIB_API bool woort_IR_NOP(
     woort_IRFunction* f);
 
 /**
