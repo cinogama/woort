@@ -10,10 +10,13 @@
  * VECLEN 一类指令读一个只被它读的 LOAD（常量或静态槽），算术读一个只被它读的 LDIDSTRUCT。
  * 每个用例在插槽打开与关掉两种设置下各跑一遍：打开时反汇编里是对应的超指令，关掉时是合并前的
  * 两条指令，两种设置下结果相同。
- * LDEX 族用静态存储槽（vec / map）与常量槽（string）覆盖 C32 的两条来源；LDIDSTEX 族的字段下标取
- * 257 / 513 / 769，让 N10 的高两位落在 M2 上。LDIDSTEX 族还看三种形状：读完字段紧跟着算术；
+ * LDEX 族用静态存储槽（vec / map）与常量槽（string）覆盖 C32 的两条来源，静态槽在读它之后被换成
+ * 另一个向量时读取不能挪过去，不合并；LDIDSTEX 族的字段下标取
+ * 257 / 513 / 769，让 N10 的高两位落在 M2 上。LDIDSTEX 族还看六种形状：读完字段紧跟着算术；
  * 中间先写累加器再把字段运算到累加器上（中间写的是右操作数的槽，照常合并，字段在右边也行）；
- * 结构体所在的寄存器在读字段之后被改写（读取不能挪过它，这一处不合并，其后紧跟着的那次读取照常合并）。
+ * 结构体所在的寄存器在读字段之后被改写（读取不能挪过它，这一处不合并，其后紧跟着的那次读取照常合并）；
+ * 读字段之后先把字段写成右操作数（直接写，或经另一个寄存器里的同一个对象写）或者先调用一个写这个字段的
+ * 函数，再做算术（读取不能挪过写字段与调用，不合并，结果是改动之前的字段值参与运算）。
  * BIT* 每个用例在参数下标小（近，S8）与大（远，S16，落在 AB16 与 EX 字上）两种操作数放置下各跑一遍，
  * 移位量的 63 / 64 / -1 与负数操作数覆盖低位取模与逻辑/算术右移的差别。
  */
@@ -231,12 +234,14 @@ typedef enum SuperInputKind
 
 } SuperInputKind;
 
-/* 容器从哪儿来：寄存器（不合并）、静态槽或常量槽（合并成 LDEX*） */
+/* 容器从哪儿来：寄存器（不合并）、静态槽或常量槽（合并成 LDEX*）；
+   静态槽在读它之后被换成另一个容器时读取挪不过去，也不合并 */
 typedef enum SuperSourceKind
 {
     SUPER_SOURCE_REGISTER,
     SUPER_SOURCE_STATIC,
     SUPER_SOURCE_CONST,
+    SUPER_SOURCE_STATIC_REWRITTEN,
 
 } SuperSourceKind;
 
@@ -373,7 +378,8 @@ static void _run_len_case(const SuperCase* tc)
             woort_IRValue* const dst = woort_IRFunction_get_argument(f_target, 1);
             const woort_IRValue* src = NULL;
 
-            if (tc->m_source == SUPER_SOURCE_STATIC)
+            if (tc->m_source == SUPER_SOURCE_STATIC ||
+                tc->m_source == SUPER_SOURCE_STATIC_REWRITTEN)
             {
                 /* 静态槽里的容器先进一个只被长度指令读的寄存器 */
                 woort_IRValue* const loaded = woort_IRFunction_new_vreg(f_target);
@@ -393,6 +399,19 @@ static void _run_len_case(const SuperCase* tc)
             else
             {
                 src = woort_IRFunction_get_argument(f_target, 0);
+            }
+
+            if (tc->m_source == SUPER_SOURCE_STATIC_REWRITTEN)
+            {
+                /* 长度指令之前静态槽换成另一个向量：读取不能挪过写这个槽的指令，不合并 */
+                const woort_IRValue* const other = _emit_container(f_target, SUPER_INPUT_VEC, 1,
+                    c_box_item, c_map_key, c_map_val, c_str);
+                if (other == NULL || !woort_IR_STORE(f_target, s_slot, other))
+                {
+                    (void)_fail(tag, "emit STORE failed");
+                    woort_IRCompiler_close(irc);
+                    return;
+                }
             }
 
             if (!_emit_len(f_target, dst, src, tc->m_input, tc->m_empty) ||
@@ -424,7 +443,8 @@ static void _run_len_case(const SuperCase* tc)
 
             /* 后压栈的是第 0 个实参 */
             bool ok = true;
-            if (tc->m_source == SUPER_SOURCE_STATIC)
+            if (tc->m_source == SUPER_SOURCE_STATIC ||
+                tc->m_source == SUPER_SOURCE_STATIC_REWRITTEN)
             {
                 ok = woort_IR_STORE(f_main, s_slot, container) &&
                     woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy0)) &&
@@ -483,8 +503,9 @@ static void _run_len_case(const SuperCase* tc)
         if (locked)
             woort_GC_sync_marking_unlock();
 
-        /* 读 G 的用例在插槽打开时合并成 LDEX*，其余情形都是不读 G 的那条 */
-        const bool fused = enabled != 0 && tc->m_source != SUPER_SOURCE_REGISTER;
+        /* 读静态槽与常量槽的用例在插槽打开时合并成 LDEX*，其余情形都是不读 G 的那条 */
+        const bool fused = enabled != 0 &&
+            (tc->m_source == SUPER_SOURCE_STATIC || tc->m_source == SUPER_SOURCE_CONST);
         const char* const plain = _len_name(tc->m_input, tc->m_empty, false);
         const char* const lex = _len_name(tc->m_input, tc->m_empty, true);
 
@@ -521,6 +542,12 @@ typedef enum LdidstexShape
     LDIDSTEX_SHAPE_PLAIN,      /* 读字段，紧跟着算术 */
     LDIDSTEX_SHAPE_ACC,        /* 读完字段先写累加器（r op r），再把字段运算到累加器上：中间写的是右操作数的槽，照常合并 */
     LDIDSTEX_SHAPE_REWRITTEN,  /* 结构体放在寄存器里，读完字段后换成另一个结构体：读取不能挪过它，这一处不合并 */
+
+    /* 读完字段先把这个字段写成右操作数（直接写，或经另一个寄存器里的同一个对象写）或者先调用一个写它的函数，
+       再做算术：读取不能挪过去，不合并，结果是改动之前的字段值参与运算 */
+    LDIDSTEX_SHAPE_STORE,
+    LDIDSTEX_SHAPE_ALIAS_STORE,
+    LDIDSTEX_SHAPE_CALL,
 
 } LdidstexShape;
 
@@ -601,6 +628,24 @@ static void _run_ldidstex_case(const LdidstexCase* tc)
         const woort_IRConstantIndex c_field = woort_IRCompiler_add_constant(irc);
         const woort_IRConstantIndex c_fill = woort_IRCompiler_add_constant(irc);
         const woort_IRConstantIndex c_rhs = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_set = woort_IRCompiler_add_constant(irc);
+
+        /* 写这个字段的函数（调用形状用）：f_set(st, v) 把 st.n 写成 v */
+        woort_IRFunction* f_set = NULL;
+        if (!woort_IRCompiler_add_function(irc, 2, 0, &f_set))
+        {
+            (void)_fail(tag, "add_function(set) failed");
+            woort_IRCompiler_close(irc);
+            return;
+        }
+        if (!woort_IR_STIDSTRUCT(f_set, woort_IRFunction_get_argument(f_set, 0),
+                (uint32_t)tc->m_field_index, woort_IRFunction_get_argument(f_set, 1)) ||
+            !woort_IR_ret_void(f_set))
+        {
+            (void)_fail(tag, "emit set failed");
+            woort_IRCompiler_close(irc);
+            return;
+        }
 
         /* 目标函数：3 个参数（SB+3 结构体、SB+4 右操作数、SB+5 改写形状用的第二个结构体） */
         woort_IRFunction* f_target = NULL;
@@ -639,6 +684,36 @@ static void _run_ldidstex_case(const LdidstexCase* tc)
                     _emit_arith(f_target, result, result, old_field, tc->m_op, tc->m_is_real);
                 break;
 
+            case LDIDSTEX_SHAPE_STORE:
+                /* old_field = st.n；st.n = rhs；result = old_field (op) rhs；st.n 改回原值 */
+                ok = ok &&
+                    woort_IR_LDIDSTRUCT(f_target, old_field, st, index) &&
+                    woort_IR_STIDSTRUCT(f_target, st, index, rhs) &&
+                    _emit_arith(f_target, result, old_field, rhs, tc->m_op, tc->m_is_real) &&
+                    woort_IR_STIDSTRUCT(f_target, st, index, woort_IRFunction_fetch_const(f_target, c_field));
+                break;
+
+            case LDIDSTEX_SHAPE_ALIAS_STORE:
+                /* old_field = st.n；st2.n = rhs（入口给 st 与 st2 的是同一个对象）；result = old_field (op) rhs；
+                   st.n 改回原值 */
+                ok = ok &&
+                    woort_IR_LDIDSTRUCT(f_target, old_field, st, index) &&
+                    woort_IR_STIDSTRUCT(f_target, st2, index, rhs) &&
+                    _emit_arith(f_target, result, old_field, rhs, tc->m_op, tc->m_is_real) &&
+                    woort_IR_STIDSTRUCT(f_target, st, index, woort_IRFunction_fetch_const(f_target, c_field));
+                break;
+
+            case LDIDSTEX_SHAPE_CALL:
+                /* old_field = st.n；f_set(st, rhs)；result = old_field (op) rhs；st.n 改回原值（后压栈的是第 0 个实参） */
+                ok = ok &&
+                    woort_IR_LDIDSTRUCT(f_target, old_field, st, index) &&
+                    woort_IR_PUSHCHK(f_target, rhs) &&
+                    woort_IR_PUSHCHK(f_target, st) &&
+                    woort_IR_CALLNWO(f_target, c_set, 2, NULL) &&
+                    _emit_arith(f_target, result, old_field, rhs, tc->m_op, tc->m_is_real) &&
+                    woort_IR_STIDSTRUCT(f_target, st, index, woort_IRFunction_fetch_const(f_target, c_field));
+                break;
+
             default:
                 /* box = st；old_field = box.n；box = st2；new_field = box.n；
                    result = old_field (op) rhs；result = result (op) new_field。
@@ -661,7 +736,7 @@ static void _run_ldidstex_case(const LdidstexCase* tc)
             }
         }
 
-        /* 入口函数：依次压入第二个结构体、右操作数、结构体后调用目标函数 */
+        /* 入口函数：依次压入第二个结构体、右操作数、结构体后调用目标函数（别名形状里两个结构体是同一个对象） */
         woort_IRFunction* f_main = NULL;
         if (!woort_IRCompiler_add_function(irc, 0, 0, &f_main))
         {
@@ -670,9 +745,11 @@ static void _run_ldidstex_case(const LdidstexCase* tc)
             return;
         }
         {
+            const woort_IRConstantIndex c_second =
+                tc->m_shape == LDIDSTEX_SHAPE_ALIAS_STORE ? c_struct : c_struct2;
             woort_IRValue* const result = woort_IRFunction_new_vreg(f_main);
             if (result == NULL ||
-                !woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_struct2)) ||
+                !woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_second)) ||
                 !woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_rhs)) ||
                 !woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_struct)) ||
                 !woort_IR_CALLNWO(f_main, c_fn, 3, result) ||
@@ -694,8 +771,10 @@ static void _run_ldidstex_case(const LdidstexCase* tc)
 
         const woort_Bytecode* target_addr = NULL;
         const woort_Bytecode* main_addr = NULL;
+        const woort_Bytecode* set_addr = NULL;
         (void)woort_CodeEnv_query_function(cenv, f_target, &target_addr);
         (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
+        (void)woort_CodeEnv_query_function(cenv, f_set, &set_addr);
 
         /* 第一个结构体里只有用例指定的字段是测试值，其余都是填充值；第二个结构体全是填充值 */
         woort_IRConstantIndex members[LDIDSTEX_FIELD_COUNT];
@@ -710,6 +789,7 @@ static void _run_ldidstex_case(const LdidstexCase* tc)
         {
             woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
             woort_CodeEnv_set_const_script_function(cenv, c_fn, target_addr);
+            woort_CodeEnv_set_const_script_function(cenv, c_set, set_addr);
             woort_CodeEnv_set_const_int(cenv, c_fill, 7);
             if (tc->m_is_real)
             {
@@ -727,22 +807,35 @@ static void _run_ldidstex_case(const LdidstexCase* tc)
         if (locked)
             woort_GC_sync_marking_unlock();
 
-        /* 插槽打开时，紧跟着读它的算术把字段读取并进去；关掉时是 LDIDSTRUCT 加一条算术 */
+        /* 插槽打开时，紧跟着读它的算术把字段读取并进去；关掉时是 LDIDSTRUCT 加一条算术。
+           读完字段先写它或者先调用的三种形状，读取挪不过去，打开时也不合并 */
+        const bool blocked = tc->m_shape == LDIDSTEX_SHAPE_STORE ||
+            tc->m_shape == LDIDSTEX_SHAPE_ALIAS_STORE ||
+            tc->m_shape == LDIDSTEX_SHAPE_CALL;
         const char* const merged = _ldidstex_name(tc->m_op, tc->m_is_real, true);
         const char* const arith = _ldidstex_name(tc->m_op, tc->m_is_real, false);
 
-        /* 没有并进去的字段读取：改写形状里被挡住的那一次 */
-        const size_t read_count = tc->m_shape == LDIDSTEX_SHAPE_REWRITTEN
-            ? (enabled != 0 ? 1 : 2)
-            : (enabled != 0 ? 0 : 1);
+        /* 函数里读取字段的次数：改写形状两次，其余一次 */
+        const size_t reads = tc->m_shape == LDIDSTEX_SHAPE_REWRITTEN ? 2 : 1;
+
+        /* 没有并进去的字段读取：关掉时全在；打开时只剩被挡住的——改写形状里栈被改写的那一次，
+           写字段与调用形状里的那一次 */
+        const size_t read_count = enabled == 0 ? reads : (blocked ? 1 : reads - 1);
 
         /* 留下的算术：每个没并进去的读取一条，累加器形状再加上不读字段的那一条 */
         const size_t arith_count = read_count + (tc->m_shape == LDIDSTEX_SHAPE_ACC ? 1 : 0);
 
+        /* 写字段与调用留在目标函数里：写字段的两种形状各有「写成右操作数」与「改回原值」两条（结构体在
+           常量池里，解释器与 JIT 各跑一遍，算完要改回去，下一遍才从原值开始），调用形状只有改回去的那一条 */
+        const bool calls = tc->m_shape == LDIDSTEX_SHAPE_CALL;
+        const size_t stores = blocked ? (calls ? 1 : 2) : 0;
+
         _disassemble_function(target_addr, f_target->m_code_length);
-        _check_count(tag, merged, _count_lines(merged), enabled != 0 ? 1 : 0);
+        _check_count(tag, merged, _count_lines(merged), (enabled != 0 && !blocked) ? 1 : 0);
         _check_count(tag, "LDIDSTRUCT", _count_lines("LDIDSTRUCT"), read_count);
         _check_count(tag, arith, _count_arith_lines(arith), arith_count);
+        _check_count(tag, "STIDSTRUCT", _count_lines("STIDSTRUCT"), stores);
+        _check_count(tag, "CALLNWO", _count_lines("CALLNWO"), calls ? 1 : 0);
 
         const ExpectValue expected = {
             tc->m_is_real, tc->m_expected_int, tc->m_expected_real
@@ -963,6 +1056,9 @@ int main(int argc, char** argv)
         { "ldexvecempty(2)=0",   SUPER_INPUT_VEC, SUPER_SOURCE_STATIC,   2, true,  0 },
         { "ldexmapempty(0)=1",   SUPER_INPUT_MAP, SUPER_SOURCE_STATIC,   0, true,  1 },
         { "ldexmapempty(2)=0",   SUPER_INPUT_MAP, SUPER_SOURCE_STATIC,   2, true,  0 },
+
+        /* 静态槽在读它之后被换成另一个向量：不合并，长度是换之前那个向量的 */
+        { "static rewritten veclen(2)", SUPER_INPUT_VEC, SUPER_SOURCE_STATIC_REWRITTEN, 2, false, 2 },
     };
 
     for (size_t i = 0; i < sizeof(WOORT_CASES) / sizeof(WOORT_CASES[0]); ++i)
@@ -983,6 +1079,13 @@ int main(int argc, char** argv)
 
         /* 改写形状：result = (字段 op r) op 7，第二个结构体的字段是填充值 */
         { "rewritten addi[257]", LDIDSTEX_SHAPE_REWRITTEN, LDIDSTEX_OP_ADD, false, 257, 5000000000LL, 7000000000LL,  12000000007LL, 0.0,  0.0, 0.0  },
+
+        /* 读字段之后先把字段写成右操作数（直接写，或经同一个对象的另一个寄存器写）或者先调用写它的函数：
+           不合并，result = 字段(改动之前) op r；合并了的话读到的是右操作数 */
+        { "store addi[257]",       LDIDSTEX_SHAPE_STORE,       LDIDSTEX_OP_ADD, false, 257, 5000000000LL, 7000000000LL,  12000000000LL, 0.0,  0.0, 0.0  },
+        { "alias store subi[513]", LDIDSTEX_SHAPE_ALIAS_STORE, LDIDSTEX_OP_SUB, false, 513, 5000000000LL, 7000000000LL,  -2000000000LL, 0.0,  0.0, 0.0  },
+        { "call muli[769]",        LDIDSTEX_SHAPE_CALL,        LDIDSTEX_OP_MUL, false, 769, 3000000000LL, 5,            15000000000LL, 0.0,  0.0, 0.0  },
+        { "store addr[258]",       LDIDSTEX_SHAPE_STORE,       LDIDSTEX_OP_ADD, true,  258, 0,            0,            0,             2.5,  0.5, 3.0  },
     };
 
     for (size_t i = 0; i < sizeof(WOORT_LDIDSTEX_CASES) / sizeof(WOORT_LDIDSTEX_CASES[0]); ++i)

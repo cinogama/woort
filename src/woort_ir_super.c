@@ -6,7 +6,8 @@
  *
  *   LDIDSTRUCT a = st.n；ADDI d = a (op) r    ->  LDIDSTEX*  d = st.n (op) r
  *     字段号不超过 1023，a 只被这条算术读；读取挪到算术的位置，中间不能有写 st
- *     所在栈槽的指令。可交换的加乘允许字段在右边，减只有「字段 - r」一种形式。
+ *     所在栈槽的指令，也不能有调用或写这个字段的指令（结构体经别的寄存器别名时认不出来，同下标的都算）。
+ *     可交换的加乘允许字段在右边，减只有「字段 - r」一种形式。
  *   VECLEN d = len(v)，v 是常量的寄存器       ->  LDEX*  d = len(G[常量])
  *   VECLEN d = len(v)，v 只被它读，由 LOAD / LOADCONST 定义
  *                                             ->  LDEX*  d = len(G[槽])
@@ -123,13 +124,19 @@ WOORT_NODISCARD static bool _slot_written_between(
     return false;
 }
 
-/* from 到 to 之间（不含两端）可能改写静态槽 storage：调用，或写这个槽的指令 */
-WOORT_NODISCARD static bool _static_written_between(
+/*
+ * from 到 to 之间（不含两端）可能改写 load 读到的那处内存：调用，或者写它的指令。
+ * LOAD 读的是静态槽 G[static]，写它的是 STORE / ASTORE / CAS；LDIDSTRUCT 读的是结构体的第 index 个字段，
+ * 写它的是 SDIDSTRUCT——结构体经别的寄存器别名时认不出来，同一个下标的都算。
+ */
+WOORT_NODISCARD static bool _source_written_between(
     const woort_IROp_t* instrs,
     uint32_t from,
     uint32_t to,
-    woort_IRStaticIndex storage)
+    const woort_IROp_t* load)
 {
+    const bool field = load->m_op == WOORT_IROP_KIND_LDIDSTRUCT;
+
     for (uint32_t k = from + 1; k < to; ++k)
     {
         switch (instrs[k].m_op)
@@ -140,10 +147,15 @@ WOORT_NODISCARD static bool _static_written_between(
         case WOORT_IROP_KIND_CALL:
             return true;
 
+        case WOORT_IROP_KIND_SDIDSTRUCT:
+            if (field && instrs[k].m_index == load->m_index)
+                return true;
+            break;
+
         case WOORT_IROP_KIND_STORE:
         case WOORT_IROP_KIND_ASTORE:
         case WOORT_IROP_KIND_CAS:
-            if (instrs[k].m_static_index == storage)
+            if (!field && instrs[k].m_static_index == load->m_static_index)
                 return true;
             break;
 
@@ -202,10 +214,11 @@ static void _merge_arith(
 
             const woort_IRValue* const st = load->m_src[0];
 
-            /* st 改在算术处才读：它的槽从读取到算术不能被写（st 若到读取就死了，槽可能已分给别的寄存器）。
-               右操作数仍在算术处读，不受读取挪位影响 */
+            /* st 与字段都改在算术处才读：st 的槽从读取到算术不能被写（st 若到读取就死了，槽可能已分给别的
+               寄存器），中间也不能有调用或写这个字段。右操作数仍在算术处读，不受读取挪位影响 */
             const int32_t st_slot = _slot(st);
-            if (_slot_written_between(instrs, read, index, st_slot))
+            if (_slot_written_between(instrs, read, index, st_slot) ||
+                _source_written_between(instrs, read, index, load))
                 continue;
 
             op->m_op = entry->m_merged;
@@ -255,7 +268,7 @@ static void _merge_len(
         woort_IROp_t* const load = &instrs[def];
         if (load->m_op == WOORT_IROP_KIND_LOAD)
         {
-            if (_static_written_between(instrs, def, index, load->m_static_index))
+            if (_source_written_between(instrs, def, index, load))
                 return;
 
             global_index = load->m_static_index + f->m_ircompiler->m_constant_alloc_count;
