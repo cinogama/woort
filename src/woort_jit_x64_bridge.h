@@ -205,6 +205,19 @@ extern "C" {
     void _woort_JIT_Backend_x64_CHKDIVIR(void* emitter, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_x64_CHKDIVIRZ(void* emitter, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_x64_CHKDIVILR(void* emitter, woort_OpcodeStack_t divisor, woort_OpcodeStack_t dividend);
+    void _woort_JIT_Backend_x64_VECLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
+    void _woort_JIT_Backend_x64_MAPLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
+    void _woort_JIT_Backend_x64_STRLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
+    void _woort_JIT_Backend_x64_STRUCTLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
+    void _woort_JIT_Backend_x64_LDEXVECLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
+    void _woort_JIT_Backend_x64_LDEXMAPLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
+    void _woort_JIT_Backend_x64_LDEXSTRLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
+    void _woort_JIT_Backend_x64_LDEXSTRUCTLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
+    void _woort_JIT_Backend_x64_VECEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
+    void _woort_JIT_Backend_x64_MAPEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
+    void _woort_JIT_Backend_x64_LDEXVECEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
+    void _woort_JIT_Backend_x64_LDEXMAPEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
+    void _woort_JIT_Backend_x64_VECADD(void* emitter, woort_OpcodeStack_t vec, woort_OpcodeStack_t src);
 
 #ifdef __cplusplus
 }

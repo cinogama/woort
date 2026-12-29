@@ -85,7 +85,8 @@ sb + 4  |_____ ARGUMENT 1 ______|
 | `OP6_M2_ABC24` | OP6 + M2 + (A8+B8+C8) | 模式 + 24 位计数/偏移 |
 | `OP6_M2_BC16` | OP6 + M2 + (B8+C8) | 模式 + 16 位偏移 |
 | `OP6_M2_A8_BC16` | OP6 + M2 + A8 + (B8+C8) | 模式 + 8 位 + 16 位偏移 |
-| `OP6_M2_A8_B8_C8` | OP6 + M2 + A8 + B8 + C8 | 三个独立 8 位偏移 |
+| `OP6_M2_A8_B8_C8` | OP6 + M2 + A8 + B8 + C8 | 三个独立 8 位偏移；SUPER 族 C8 为超指令编码 |
+| `OP6_M2_AB16_C8` | OP6 + M2 + (A8+B8) + C8 | SUPER 的 LDEX 族：16 位目标栈槽 + C8 超指令编码 |
 | `OP6_M2_B8_C8` | OP6 + M2 + B8 + C8 | 模式 + 两个 8 位偏移 |
 | `OP6_MA10_BC16` | OP6 + (M2+A8=10 位) + (B8+C8) | 10 位计数 + 16 位偏移 |
 | `OP6_MA10_B8_C8` | OP6 + (M2+A8=10 位) + B8 + C8 | 10 位计数 + 两个 8 位偏移 |
@@ -106,7 +107,7 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 
 ## 1. 空操作（已移除）
 
-`WOORT_OPCODE_NOP` 已移除，该主指令族释放给后续指令；其余指令的枚举依次前移，`WOORT_OPCODE_reserved` 插在 `WOORT_OPCODE_COUNT` 之前。低级 IR 的 `woort_IR_NOP` 与 IRv2 的 `woort_IRv2_nop` 接口保留（已弃用），但为空函数，不发射任何指令。
+`WOORT_OPCODE_NOP` 已移除，该主指令族释放给后续指令；其余指令的枚举依次前移，释放出的最后一个编码（63）由 `WOORT_OPCODE_SUPER` 占用（见 §24）。低级 IR 的 `woort_IR_NOP` 与 IRv2 的 `woort_IRv2_nop` 接口保留（已弃用），但为空函数，不发射任何指令。
 
 ---
 
@@ -711,11 +712,35 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 
 ---
 
+## 24. 超级指令（SUPER）
+
+`WOORT_OPCODE_SUPER`（编码 63）是一条超级指令族：主指令字中 M2 保留为 0，C8 存放超指令编码（`woort_Opcode_SuperCode_t`，定义见 `src/woort_opcode_super.h`），A8/B8 为操作数；LDEX 族的 16 位目标栈槽占 A8+B8（AB16），其后的 EX 字为 32 位 `G[...]` 索引。
+
+| 超指令 | 编码 | 操作数 | 说明 |
+|--------|------|--------|------|
+| `VECLEN` | 0 | R_ONLY S8, W_ONLY S8 | `[SB+b] = len(vec at [SB+a])`（写入整数） |
+| `MAPLEN` | 1 | R_ONLY S8, W_ONLY S8 | `[SB+b] = len(map at [SB+a])`（写入整数） |
+| `STRLEN` | 2 | R_ONLY S8, W_ONLY S8 | `[SB+b] = len(string at [SB+a])`（UTF-8 字符数，同 `str_char_len`） |
+| `STRUCTLEN` | 3 | R_ONLY S8, W_ONLY S8 | `[SB+b] = len(struct at [SB+a])`（字段数） |
+| `LDEXVECLEN` | 4 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(vec at G[c32])`（两字指令） |
+| `LDEXMAPLEN` | 5 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(map at G[c32])` |
+| `LDEXSTRLEN` | 6 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(string at G[c32])`（UTF-8 字符数） |
+| `LDEXSTRUCTLEN` | 7 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(struct at G[c32])` |
+| `VECEMPTY` | 8 | R_ONLY S8, W_ONLY S8 | `[SB+b] = (len(vec at [SB+a]) == 0)` |
+| `MAPEMPTY` | 9 | R_ONLY S8, W_ONLY S8 | `[SB+b] = (len(map at [SB+a]) == 0)` |
+| `LDEXVECEMPTY` | 10 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = (len(vec at G[c32]) == 0)` |
+| `LDEXMAPEMPTY` | 11 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = (len(map at G[c32]) == 0)` |
+| `VECADD` | 12 | R_M S8, R_ONLY S8 | 将 `[SB+b]` 中的装箱值追加到 `[SB+a]` 的向量末尾 |
+
+> `VECADD` 的第二个操作数是 `woort_DynBox_t`，语义等同于 `array_add_x`；`LDEX*` 的 `G[c32]` 与 `LOADEX` 一样可指向常量区或静态存储区。
+
+---
+
 ## 指令统计
 
 | 分类 | 主指令数 | 变体总数 |
 |------|----------|----------|
-| 保留（`WOORT_OPCODE_reserved`） | 1 | — |
+| 超级指令（SUPER） | 1 | 13 |
 | 数据加载/存储（LOAD/STORE/LDSTEX） | 3 | 6 |
 | 栈间移动（MOV） | 1 | 4 |
 | 栈操作（PUSHCHK/POP） | 2 | 8 |
@@ -739,6 +764,6 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 | 原子操作（ATOMIC） | 1 | 3 |
 | 一次性初始化（JIFINITED） | 1 | 1 |
 | 陷阱与 Panic（TRAP） | 1 | 3 |
-| **总计** | **65 个枚举值**（63 条主指令 + 1 个保留位 + `count`） | — |
+| **总计** | **65 个枚举值**（64 条主指令 + `count`） | — |
 
-> 主指令受 6 位编码约束，上限 64 条（`_Static_assert(WOORT_OPCODE_COUNT <= 64, "")`，见 `src/woort_vm.c`）。64 个编码中，`WOORT_OPCODE_reserved` 占最后一个（63），留给后续新增指令；`LDIDSTBOX` 位于编码 16，其 mode 3 留空，按未知指令处理——解释器 panic「Bad command」，反汇编输出 `UNKNOWN_OPCODE(16)`，JIT 后端无处理器、不发射代码；`WOORT_OPCODE_COUNT` 是哨兵，不占编码。
+> 主指令受 6 位编码约束，上限 64 条（`_Static_assert(WOORT_OPCODE_COUNT <= 64, "")`，见 `src/woort_vm.c`）。64 个编码全部占用，最后一个（63）是 `WOORT_OPCODE_SUPER`，其超指令编码位于 C8（见 §24）；`LDIDSTBOX` 位于编码 16，其 mode 3 留空，按未知指令处理——解释器 panic「Bad command」，反汇编输出 `UNKNOWN_OPCODE(16)`，JIT 后端无处理器、不发射代码；`WOORT_OPCODE_COUNT` 是哨兵，不占编码。

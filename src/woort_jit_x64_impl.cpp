@@ -4,6 +4,9 @@
 #include "woort_jit_bridge.h"
 #include "woort_value_types.h"
 #include "woort_gc_vec_types.h"
+#include "woort_gc_map_types.h"
+#include "woort_gc_string_types.h"
+#include "woort_gc_struct_types.h"
 #include "woort_opcode.h"
 #include "woort_opcode_formal.h"
 
@@ -438,6 +441,24 @@ struct _woort_JITAsmjitX64Emitter_t
         const Gp reg = c->new_gp64();
         WOORT_JIT_CODE(mov(reg, v));
         WOORT_JIT_CODE(mov(sb_slot(dst), reg));
+    }
+    WOORT_NODISCARD Gp load_global_object_gp(woort_OpcodeGlobal_t src)
+    {
+        auto* const em = this;
+
+        const woort_Value* const src_addr = &m_cenv_static_storage[src];
+        const Gp result = c->new_gp_ptr();
+        if (src < m_cenv_constant_count)
+        {
+            WOORT_JIT_CODE(mov(result, Imm(static_cast<int64_t>(
+                reinterpret_cast<uintptr_t>(src_addr->m_gcinstance)))));
+        }
+        else
+        {
+            WOORT_JIT_CODE(mov(result, reinterpret_cast<uintptr_t>(src_addr)));
+            WOORT_JIT_CODE(mov(result, qword_ptr(result)));
+        }
+        return result;
     }
 
     WOORT_NODISCARD Label get_label(const woort_Bytecode* c)
@@ -6015,6 +6036,180 @@ void _woort_JIT_Backend_x64_CHKDIVILR(void* emitter, woort_OpcodeStack_t divisor
     em->emit_failed_fallback(*em->m_ip);
 
     WOORT_JIT_CODE(bind(L_ok));
+}
+
+/* -------------------------------------------------------------------------- */
+/* SUPER：超级指令族                                                          */
+
+void _woort_JIT_Backend_x64_VECLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp vec = em->load_stack_gp(src);
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mov(result, qword_ptr(vec, static_cast<int32_t>(offsetof(woort_GCVec_t, m_length)))));
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_MAPLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp map = em->load_stack_gp(src);
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mov(result, qword_ptr(map, static_cast<int32_t>(offsetof(woort_GCMap_t, m_size)))));
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_STRLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp str = em->load_stack_gp(src);
+    const Gp result = em->c->new_gp64();
+
+    InvokeNode* invoke_node;
+    WOORT_JIT_CODE(invoke(
+        Out(invoke_node),
+        Imm(reinterpret_cast<intptr_t>(_woort_JIT_string_char_len)),
+        FuncSignature::build<woort_Int, const woort_GCString_t*>()));
+
+    invoke_node->set_arg(0, str);
+    invoke_node->set_ret(0, result);
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_STRUCTLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp obj = em->load_stack_gp(src);
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mov(result, qword_ptr(obj, static_cast<int32_t>(offsetof(woort_GCStruct_t, m_size)))));
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_LDEXVECLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp vec = em->load_global_object_gp(src);
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mov(result, qword_ptr(vec, static_cast<int32_t>(offsetof(woort_GCVec_t, m_length)))));
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_LDEXMAPLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp map = em->load_global_object_gp(src);
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mov(result, qword_ptr(map, static_cast<int32_t>(offsetof(woort_GCMap_t, m_size)))));
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_LDEXSTRLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp str = em->load_global_object_gp(src);
+    const Gp result = em->c->new_gp64();
+
+    InvokeNode* invoke_node;
+    WOORT_JIT_CODE(invoke(
+        Out(invoke_node),
+        Imm(reinterpret_cast<intptr_t>(_woort_JIT_string_char_len)),
+        FuncSignature::build<woort_Int, const woort_GCString_t*>()));
+
+    invoke_node->set_arg(0, str);
+    invoke_node->set_ret(0, result);
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_LDEXSTRUCTLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp obj = em->load_global_object_gp(src);
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mov(result, qword_ptr(obj, static_cast<int32_t>(offsetof(woort_GCStruct_t, m_size)))));
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_VECEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp vec = em->load_stack_gp(src);
+    const Gp len = em->c->new_gp64();
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mov(len, qword_ptr(vec, static_cast<int32_t>(offsetof(woort_GCVec_t, m_length)))));
+    WOORT_JIT_CODE(xor_(result, result));
+    WOORT_JIT_CODE(test(len, len));
+    WOORT_JIT_CODE(sete(result.r8_lo()));
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_MAPEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp map = em->load_stack_gp(src);
+    const Gp len = em->c->new_gp64();
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mov(len, qword_ptr(map, static_cast<int32_t>(offsetof(woort_GCMap_t, m_size)))));
+    WOORT_JIT_CODE(xor_(result, result));
+    WOORT_JIT_CODE(test(len, len));
+    WOORT_JIT_CODE(sete(result.r8_lo()));
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_LDEXVECEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp vec = em->load_global_object_gp(src);
+    const Gp len = em->c->new_gp64();
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mov(len, qword_ptr(vec, static_cast<int32_t>(offsetof(woort_GCVec_t, m_length)))));
+    WOORT_JIT_CODE(xor_(result, result));
+    WOORT_JIT_CODE(test(len, len));
+    WOORT_JIT_CODE(sete(result.r8_lo()));
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_LDEXMAPEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp map = em->load_global_object_gp(src);
+    const Gp len = em->c->new_gp64();
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mov(len, qword_ptr(map, static_cast<int32_t>(offsetof(woort_GCMap_t, m_size)))));
+    WOORT_JIT_CODE(xor_(result, result));
+    WOORT_JIT_CODE(test(len, len));
+    WOORT_JIT_CODE(sete(result.r8_lo()));
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_x64_VECADD(void* emitter, woort_OpcodeStack_t vec, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
+
+    const Gp vec_ptr = em->load_stack_gp(vec);
+    const Gp boxed = em->load_stack_gp(src);
+
+    InvokeNode* invoke_node;
+    WOORT_JIT_CODE(invoke(
+        Out(invoke_node),
+        Imm(reinterpret_cast<intptr_t>(_woort_JIT_vec_push)),
+        FuncSignature::build<void, woort_GCVec_t*, woort_BoxedValue_t>()));
+
+    invoke_node->set_arg(0, vec_ptr);
+    invoke_node->set_arg(1, boxed);
 }
 
 #endif

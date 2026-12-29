@@ -23,5 +23,4 @@ typedef enum woort_Opcode_SuperCode_t
     WOORT_OPCODE_SUPER_LDEXMAPEMPTY, /*__________|__________W_ONLY_S16___________|_______X_______|__R_ONLY_C32___|  */
     WOORT_OPCODE_SUPER_VECADD,  /*_______________|_____R_M_S8____|___R_ONLY_S8___|_______X_______|_______X_______|  */
     
-    
 }woort_Opcode_SuperCode_t;

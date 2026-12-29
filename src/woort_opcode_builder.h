@@ -884,3 +884,35 @@
  */
 #define _woort_OpCode_PANICC(abc24) \
     _woort_OpCodeFormal_cons(OP6_M2_ABC24, WOORT_OPCODE_TRAP, 2, abc24)
+
+/*
+ * SUPER - 超级指令族
+ * 主指令为 WOORT_OPCODE_SUPER，C8 为超指令编码（woort_Opcode_SuperCode_t），
+ * A/B 为操作数；LDEX 族把 16 位目标栈槽放在 A+B（AB16），EX 为 32 位全局索引。
+ */
+#define _woort_OpCode_SUPER_VECLEN(a8, b8) \
+    _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_VECLEN)
+#define _woort_OpCode_SUPER_MAPLEN(a8, b8) \
+    _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_MAPLEN)
+#define _woort_OpCode_SUPER_STRLEN(a8, b8) \
+    _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_STRLEN)
+#define _woort_OpCode_SUPER_STRUCTLEN(a8, b8) \
+    _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_STRUCTLEN)
+#define _woort_OpCode_SUPER_LDEXVECLEN(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXVECLEN)
+#define _woort_OpCode_SUPER_LDEXMAPLEN(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXMAPLEN)
+#define _woort_OpCode_SUPER_LDEXSTRLEN(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXSTRLEN)
+#define _woort_OpCode_SUPER_LDEXSTRUCTLEN(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXSTRUCTLEN)
+#define _woort_OpCode_SUPER_VECEMPTY(a8, b8) \
+    _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_VECEMPTY)
+#define _woort_OpCode_SUPER_MAPEMPTY(a8, b8) \
+    _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_MAPEMPTY)
+#define _woort_OpCode_SUPER_LDEXVECEMPTY(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXVECEMPTY)
+#define _woort_OpCode_SUPER_LDEXMAPEMPTY(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXMAPEMPTY)
+#define _woort_OpCode_SUPER_VECADD(a8, b8) \
+    _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_VECADD)

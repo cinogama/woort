@@ -20,6 +20,9 @@ woort_opcode_formal.h
 #define WOORT_BYTECODE_BC16_MASK    \
     (WOORT_BYTECODE_B8_MASK         \
     | WOORT_BYTECODE_C8_MASK)
+#define WOORT_BYTECODE_AB16_MASK    \
+    (WOORT_BYTECODE_A8_MASK         \
+    | WOORT_BYTECODE_B8_MASK)
 #define WOORT_BYTECODE_ABC24_MASK   \
     (WOORT_BYTECODE_A8_MASK         \
     | WOORT_BYTECODE_B8_MASK        \
@@ -44,6 +47,7 @@ woort_opcode_formal.h
 #define WOORT_BYTECODE_C8_SHIFT 0
 #define WOORT_BYTECODE_OPM8_SHIFT 24
 #define WOORT_BYTECODE_BC16_SHIFT 0
+#define WOORT_BYTECODE_AB16_SHIFT 8
 #define WOORT_BYTECODE_ABC24_SHIFT 0
 #define WOORT_BYTECODE_MA10_SHIFT 16
 #define WOORT_BYTECODE_MAB18_SHIFT 8
@@ -97,6 +101,12 @@ woort_opcode_formal.h
     | WOORT_MAKE_BYTECODE(M2, m2)                           \
     | WOORT_MAKE_BYTECODE(A8, a8)                           \
     | WOORT_MAKE_BYTECODE(BC16, bc16))
+
+#define _woort_OpcodeFormal_OP6_M2_AB16_C8_cons(op6, m2, ab16, c8)\
+    (WOORT_MAKE_BYTECODE(OP6, op6)                          \
+    | WOORT_MAKE_BYTECODE(M2, m2)                           \
+    | WOORT_MAKE_BYTECODE(AB16, ab16)                       \
+    | WOORT_MAKE_BYTECODE(C8, c8))
 
 #define _woort_OpcodeFormal_OP6_M2_BC16_cons(op6, m2, bc16) \
     (WOORT_MAKE_BYTECODE(OP6, op6)                          \

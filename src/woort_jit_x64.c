@@ -188,6 +188,19 @@ static const woort_OpcodeDispatchers_t WOORT_JIT_BACKEND_CODE_DISPATCHERS_IMPL_X
     .m_CHKDIVIR = _woort_JIT_Backend_x64_CHKDIVIR,
     .m_CHKDIVIRZ = _woort_JIT_Backend_x64_CHKDIVIRZ,
     .m_CHKDIVILR = _woort_JIT_Backend_x64_CHKDIVILR,
+    .m_VECLEN = _woort_JIT_Backend_x64_VECLEN,
+    .m_MAPLEN = _woort_JIT_Backend_x64_MAPLEN,
+    .m_STRLEN = _woort_JIT_Backend_x64_STRLEN,
+    .m_STRUCTLEN = _woort_JIT_Backend_x64_STRUCTLEN,
+    .m_LDEXVECLEN = _woort_JIT_Backend_x64_LDEXVECLEN,
+    .m_LDEXMAPLEN = _woort_JIT_Backend_x64_LDEXMAPLEN,
+    .m_LDEXSTRLEN = _woort_JIT_Backend_x64_LDEXSTRLEN,
+    .m_LDEXSTRUCTLEN = _woort_JIT_Backend_x64_LDEXSTRUCTLEN,
+    .m_VECEMPTY = _woort_JIT_Backend_x64_VECEMPTY,
+    .m_MAPEMPTY = _woort_JIT_Backend_x64_MAPEMPTY,
+    .m_LDEXVECEMPTY = _woort_JIT_Backend_x64_LDEXVECEMPTY,
+    .m_LDEXMAPEMPTY = _woort_JIT_Backend_x64_LDEXMAPEMPTY,
+    .m_VECADD = _woort_JIT_Backend_x64_VECADD,
 };
 
 const woort_JITBackend_t WOORT_JIT_BACKEND_IMPL_X64 = {

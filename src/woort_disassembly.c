@@ -1166,6 +1166,84 @@ static void _dis_chkdivilr(void* userdata, woort_OpcodeStack_t divisor, woort_Op
     CTX->m_printed = 1;
 }
 
+static void _dis_veclen(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("VECLEN      [SB %+d] = len([SB %+d])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_maplen(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("MAPLEN      [SB %+d] = len([SB %+d])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_strlen(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STRLEN      [SB %+d] = len([SB %+d])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_structlen(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("STRUCTLEN   [SB %+d] = len([SB %+d])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldexveclen(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    CTX->m_callback("LDEXVECLEN  [SB %+d] = len(G[%u])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldexmaplen(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    CTX->m_callback("LDEXMAPLEN  [SB %+d] = len(G[%u])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldexstrlen(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    CTX->m_callback("LDEXSTRLEN  [SB %+d] = len(G[%u])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldexstructlen(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    CTX->m_callback("LDEXSTRUCTLEN [SB %+d] = len(G[%u])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_vecempty(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("VECEMPTY    [SB %+d] = empty([SB %+d])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_mapempty(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("MAPEMPTY    [SB %+d] = empty([SB %+d])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldexvecempty(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    CTX->m_callback("LDEXVECEMPTY [SB %+d] = empty(G[%u])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldexmapempty(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
+{
+    CTX->m_callback("LDEXMAPEMPTY [SB %+d] = empty(G[%u])\n", dst, src);
+    CTX->m_printed = 1;
+}
+
+static void _dis_vecadd(void* userdata, woort_OpcodeStack_t vec, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("VECADD      push [SB %+d] -> [SB %+d]\n", src, vec);
+    CTX->m_printed = 1;
+}
+
 static void _dis_debugtrap(void* userdata)
 {
     CTX->m_callback("DEBUGTRAP\n");
@@ -1357,6 +1435,19 @@ static const woort_OpcodeDispatchers_t WOORT_DISASM_DISPATCHERS = {
     .m_CHKDIVIR = _dis_chkdivir,
     .m_CHKDIVIRZ = _dis_chkdivirz,
     .m_CHKDIVILR = _dis_chkdivilr,
+    .m_VECLEN = _dis_veclen,
+    .m_MAPLEN = _dis_maplen,
+    .m_STRLEN = _dis_strlen,
+    .m_STRUCTLEN = _dis_structlen,
+    .m_LDEXVECLEN = _dis_ldexveclen,
+    .m_LDEXMAPLEN = _dis_ldexmaplen,
+    .m_LDEXSTRLEN = _dis_ldexstrlen,
+    .m_LDEXSTRUCTLEN = _dis_ldexstructlen,
+    .m_VECEMPTY = _dis_vecempty,
+    .m_MAPEMPTY = _dis_mapempty,
+    .m_LDEXVECEMPTY = _dis_ldexvecempty,
+    .m_LDEXMAPEMPTY = _dis_ldexmapempty,
+    .m_VECADD = _dis_vecadd,
 };
 
 WOORT_NODISCARD const woort_Bytecode* _woort_disassembly(

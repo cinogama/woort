@@ -3909,6 +3909,144 @@ _label_continue_execution:
                 WOORT_VM_SYNC_STATE_AND_PANIC(
                     WOORT_PANIC_INTEGER_DIV_FAIL, "Division overflow.");
         }
+        /* SUPER */
+        case WOORT_VM_CASE_OP6(WOORT_OPCODE_SUPER):
+        {
+            switch ((uint8_t)WOORT_BYTECODE(C8, c))
+            {
+            case WOORT_OPCODE_SUPER_VECLEN:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, c);
+                const woort_OpcodeStack_t src =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, c);
+
+                rt_sb[dst].m_integer = (woort_Int)rt_sb[src].m_vec->m_length;
+                break;
+            }
+            case WOORT_OPCODE_SUPER_MAPLEN:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, c);
+                const woort_OpcodeStack_t src =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, c);
+
+                rt_sb[dst].m_integer = (woort_Int)rt_sb[src].m_map->m_size;
+                break;
+            }
+            case WOORT_OPCODE_SUPER_STRLEN:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, c);
+                const woort_GCString_t* const gcstr =
+                    rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_string;
+
+                rt_sb[dst].m_integer = (woort_Int)woort_u8strnlen(
+                    gcstr->m_content, gcstr->m_length);
+                break;
+            }
+            case WOORT_OPCODE_SUPER_STRUCTLEN:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, c);
+                const woort_OpcodeStack_t src =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, c);
+
+                rt_sb[dst].m_integer = (woort_Int)rt_sb[src].m_struct->m_size;
+                break;
+            }
+            case WOORT_OPCODE_SUPER_LDEXVECLEN:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+
+                rt_sb[dst].m_integer =
+                    (woort_Int)rt_env_data[rt_ip[1]].m_vec->m_length;
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_LDEXMAPLEN:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+
+                rt_sb[dst].m_integer =
+                    (woort_Int)rt_env_data[rt_ip[1]].m_map->m_size;
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_LDEXSTRLEN:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+                const woort_GCString_t* const gcstr =
+                    rt_env_data[rt_ip[1]].m_string;
+
+                rt_sb[dst].m_integer = (woort_Int)woort_u8strnlen(
+                    gcstr->m_content, gcstr->m_length);
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_LDEXSTRUCTLEN:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+
+                rt_sb[dst].m_integer =
+                    (woort_Int)rt_env_data[rt_ip[1]].m_struct->m_size;
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_VECEMPTY:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, c);
+                const woort_OpcodeStack_t src =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, c);
+
+                rt_sb[dst].m_integer = rt_sb[src].m_vec->m_length == 0;
+                break;
+            }
+            case WOORT_OPCODE_SUPER_MAPEMPTY:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, c);
+                const woort_OpcodeStack_t src =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, c);
+
+                rt_sb[dst].m_integer = rt_sb[src].m_map->m_size == 0;
+                break;
+            }
+            case WOORT_OPCODE_SUPER_LDEXVECEMPTY:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+
+                rt_sb[dst].m_integer =
+                    rt_env_data[rt_ip[1]].m_vec->m_length == 0;
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_LDEXMAPEMPTY:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+
+                rt_sb[dst].m_integer =
+                    rt_env_data[rt_ip[1]].m_map->m_size == 0;
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_VECADD:
+                _woort_GCVec_push_back(
+                    rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_vec,
+                    rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
+                break;
+            default:
+                WOORT_VM_THROW(bad_command);
+            }
+            break;
+        }
         default:
             /* Unknown bytecode command. */
             WOORT_VM_THROW(bad_command);
