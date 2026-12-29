@@ -204,6 +204,13 @@ static const woort_OpcodeDispatchers_t WOORT_JIT_BACKEND_CODE_DISPATCHERS_IMPL_A
     .m_LDIDSTEXADDR = _woort_JIT_Backend_arm64_LDIDSTEXADDR,
     .m_LDIDSTEXSUBR = _woort_JIT_Backend_arm64_LDIDSTEXSUBR,
     .m_LDIDSTEXMULR = _woort_JIT_Backend_arm64_LDIDSTEXMULR,
+    .m_BITOR = _woort_JIT_Backend_arm64_BITOR,
+    .m_BITAND = _woort_JIT_Backend_arm64_BITAND,
+    .m_BITXOR = _woort_JIT_Backend_arm64_BITXOR,
+    .m_BITNOT = _woort_JIT_Backend_arm64_BITNOT,
+    .m_BITSHL = _woort_JIT_Backend_arm64_BITSHL,
+    .m_BITSHR = _woort_JIT_Backend_arm64_BITSHR,
+    .m_BITASHR = _woort_JIT_Backend_arm64_BITASHR,
 };
 
 const woort_JITBackend_t WOORT_JIT_BACKEND_IMPL_ARM64 = {

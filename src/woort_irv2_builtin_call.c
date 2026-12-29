@@ -6,10 +6,11 @@
  *
  * 有些内置原生函数只是一条指令换了说法：woostd_return_it_self 原样交回第一个实参，调用它的结果只换了
  * 静态类型；woostd_array_len、woostd_map_len、woostd_str_char_len、woostd_array_empty、woostd_map_empty 只看
- * 第一个实参那个容器的长度。对这种原生函数恰有一个非展开实参、静态类型对得上的直接调用，原地改写成那条
- * 指令：操作数是那个实参，不再发出 CALLNFP。身份调用是 WOORT_IRV2_OP_COPY，结果保留调用声明的类型；
- * 长度与判空是内部指令 WOORT_IRV2_OP_LEN 或 WOORT_IRV2_OP_EMPTY，lowering 按实参的类型选出 VECLEN 一族。
- * 哪个内置函数换成哪条指令见 _builtin_call_op。实参多于一个、带展开、类型对不上，或者目标不是这几个
+ * 第一个实参那个容器的长度；woostd_bit_* 是整数的位运算；woostd_map_set_* 按键与值的类型把一对写进映射。
+ * 对这种原生函数恰有规定个数、全都不展开的直接调用，实参的静态类型对得上时原地改写成那条指令：身份调用是
+ * WOORT_IRV2_OP_COPY，结果保留调用声明的类型；长度与判空是 WOORT_IRV2_OP_LEN / EMPTY；位运算是
+ * WOORT_IRV2_OP_BIT_*，lowering 按种类选 SUPER 指令；map_set_* 是 WOORT_IRV2_OP_SET_OR_INSERT，调用没有
+ * 结果。哪个内置函数换成哪条指令见 _builtin_call_op。实参个数不对、带展开、类型对不上，或者目标不是这几个
  * 内置函数时保持原调用。
  */
 
@@ -22,41 +23,95 @@
 
 #include <assert.h>
 
-/* 这个内置调用改写成的指令；它看的容器类型与实参的静态类型对得上时才给出 */
+/* 这个内置调用改写成的指令与实参个数；各实参的静态类型与内置函数看的对得上时才给出 */
 WOORT_NODISCARD static bool _builtin_call_op(
     woort_BuiltinCall_t call,
-    woort_IRv2Type arg_type,
+    /* OPTIONAL: argc == 0 */ const woort_IRv2Value* const* args,
+    uint32_t argc,
     woort_IRv2OpKind_t* out_kind)
 {
     switch (call)
     {
     case WOORT_BUILTIN_CALL_RETURN_IT_SELF:
         /* 原样交回实参，什么类型都行 */
+        if (argc != 1)
+            return false;
         *out_kind = WOORT_IRV2_OP_COPY;
         return true;
 
     case WOORT_BUILTIN_CALL_VEC_LEN:
     case WOORT_BUILTIN_CALL_VEC_EMPTY:
-        if (arg_type != WOORT_IRv2_TYPE_VEC)
+        if (argc != 1 || args[0]->m_type != WOORT_IRv2_TYPE_VEC)
             return false;
-        break;
+        *out_kind = call == WOORT_BUILTIN_CALL_VEC_LEN ? WOORT_IRV2_OP_LEN : WOORT_IRV2_OP_EMPTY;
+        return true;
 
     case WOORT_BUILTIN_CALL_MAP_LEN:
     case WOORT_BUILTIN_CALL_MAP_EMPTY:
-        if (arg_type != WOORT_IRv2_TYPE_MAP)
+        if (argc != 1 || args[0]->m_type != WOORT_IRv2_TYPE_MAP)
             return false;
-        break;
+        *out_kind = call == WOORT_BUILTIN_CALL_MAP_LEN ? WOORT_IRV2_OP_LEN : WOORT_IRV2_OP_EMPTY;
+        return true;
+
+    case WOORT_BUILTIN_CALL_STR_LEN:
+        if (argc != 1 || args[0]->m_type != WOORT_IRv2_TYPE_STRING)
+            return false;
+        *out_kind = WOORT_IRV2_OP_LEN;
+        return true;
+
+    case WOORT_BUILTIN_CALL_BIT_NOT:
+        if (argc != 1 || args[0]->m_type != WOORT_IRv2_TYPE_INT)
+            return false;
+        *out_kind = WOORT_IRV2_OP_BIT_NOT;
+        return true;
+
+    case WOORT_BUILTIN_CALL_BIT_OR:
+    case WOORT_BUILTIN_CALL_BIT_AND:
+    case WOORT_BUILTIN_CALL_BIT_XOR:
+    case WOORT_BUILTIN_CALL_BIT_SHL:
+    case WOORT_BUILTIN_CALL_BIT_SHR:
+    case WOORT_BUILTIN_CALL_BIT_ASHR:
+        if (argc != 2 ||
+            args[0]->m_type != WOORT_IRv2_TYPE_INT ||
+            args[1]->m_type != WOORT_IRv2_TYPE_INT)
+        {
+            return false;
+        }
+
+        switch (call)
+        {
+        case WOORT_BUILTIN_CALL_BIT_OR:  *out_kind = WOORT_IRV2_OP_BIT_OR; break;
+        case WOORT_BUILTIN_CALL_BIT_AND: *out_kind = WOORT_IRV2_OP_BIT_AND; break;
+        case WOORT_BUILTIN_CALL_BIT_XOR: *out_kind = WOORT_IRV2_OP_BIT_XOR; break;
+        case WOORT_BUILTIN_CALL_BIT_SHL: *out_kind = WOORT_IRV2_OP_BIT_SHL; break;
+        case WOORT_BUILTIN_CALL_BIT_SHR: *out_kind = WOORT_IRV2_OP_BIT_SHR; break;
+        default:                         *out_kind = WOORT_IRV2_OP_BIT_ASHR; break;
+        }
+        return true;
 
     default:
-        assert(call == WOORT_BUILTIN_CALL_STR_LEN);
-        if (arg_type != WOORT_IRv2_TYPE_STRING)
-            return false;
         break;
     }
 
-    *out_kind = call == WOORT_BUILTIN_CALL_VEC_EMPTY || call == WOORT_BUILTIN_CALL_MAP_EMPTY
-        ? WOORT_IRV2_OP_EMPTY
-        : WOORT_IRV2_OP_LEN;
+    /* map_set_*：ii、ir、ib、ix、ri……键的类型是下标 / 4，值的类型是下标 % 4 */
+    assert((uint32_t)call >= (uint32_t)WOORT_BUILTIN_CALL_MAP_SET_II &&
+        (uint32_t)call <= (uint32_t)WOORT_BUILTIN_CALL_MAP_SET_XX);
+    const uint32_t variant = (uint32_t)call - (uint32_t)WOORT_BUILTIN_CALL_MAP_SET_II;
+
+    static const woort_IRv2Type WOORT_MAP_SET_TYPES[4] =
+    {
+        WOORT_IRv2_TYPE_INT, WOORT_IRv2_TYPE_REAL, WOORT_IRv2_TYPE_BOOL, WOORT_IRv2_TYPE_DYN,
+    };
+
+    if (argc != 3 ||
+        args[0]->m_type != WOORT_IRv2_TYPE_MAP ||
+        args[1]->m_type != WOORT_MAP_SET_TYPES[variant / 4] ||
+        args[2]->m_type != WOORT_MAP_SET_TYPES[variant % 4])
+    {
+        return false;
+    }
+
+    *out_kind = WOORT_IRV2_OP_SET_OR_INSERT;
     return true;
 }
 
@@ -80,14 +135,16 @@ WOORT_NODISCARD bool _woort_IRv2_builtin_call(
         {
             woort_IRv2Op_t* const op = _woort_IRv2_op_at_mutable(b, k);
             if (op->m_kind != WOORT_IRV2_OP_CALL_NATIVE ||
-                op->m_result == NULL ||
-                op->m_argc != 1)
+                op->m_result == NULL)
             {
                 continue;
             }
 
-            const woort_IRv2Value* const arg = op->m_args[0];
-            if (_woort_IRv2_is_spread(arg))
+            /* 实参列表里有展开时个数到运行时才定 */
+            bool spread = false;
+            for (uint32_t a = 0; a < op->m_argc; ++a)
+                spread = spread || _woort_IRv2_is_spread(op->m_args[a]);
+            if (spread)
                 continue;
 
             const woort_IRv2Native* const native = (const woort_IRv2Native*)op->m_aux;
@@ -100,16 +157,26 @@ WOORT_NODISCARD bool _woort_IRv2_builtin_call(
             woort_BuiltinCall_t call;
             woort_IRv2OpKind_t kind;
             if (!_woort_builtin_call_kind(constant->m_native.m_function, &call) ||
-                !_builtin_call_op(call, arg->m_type, &kind))
+                !_builtin_call_op(call, op->m_args, op->m_argc, &kind))
             {
                 continue;
             }
 
+            /* 换成有结果的指令时调用要声明了返回值，换 set_or_insert 时调用要不返回值 */
+            const bool result = kind != WOORT_IRV2_OP_SET_OR_INSERT;
+            if (result != (op->m_result->m_kind == WOORT_IRv2_VALUE_RESULT))
+                continue;
+
             const void* const args = op->m_args;
 
             op->m_kind = kind;
-            op->m_type = op->m_result->m_type;   /* 复制指令的类型参数；LEN / EMPTY 不读它 */
-            op->m_a = arg;
+            op->m_a = op->m_argc > 0 ? op->m_args[0] : NULL;
+            op->m_b = op->m_argc > 1 ? op->m_args[1] : NULL;
+            op->m_c = op->m_argc > 2 ? op->m_args[2] : NULL;
+            if (result)
+                op->m_type = op->m_result->m_type;   /* 复制指令的类型参数；其余指令不读它 */
+            else
+                op->m_result = NULL;
             op->m_args = NULL;
             op->m_argc = 0;
             op->m_static_count = 0;

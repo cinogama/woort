@@ -161,6 +161,13 @@
     WOODYN_WRAP(woort_IR_LAND)                                              \
     WOODYN_WRAP(woort_IR_LOR)                                               \
     WOODYN_WRAP(woort_IR_LNOT)                                              \
+    WOODYN_WRAP(woort_IR_BITOR)                                             \
+    WOODYN_WRAP(woort_IR_BITAND)                                            \
+    WOODYN_WRAP(woort_IR_BITXOR)                                            \
+    WOODYN_WRAP(woort_IR_BITNOT)                                            \
+    WOODYN_WRAP(woort_IR_BITSHL)                                            \
+    WOODYN_WRAP(woort_IR_BITSHR)                                            \
+    WOODYN_WRAP(woort_IR_BITASHR)                                           \
     WOODYN_WRAP(woort_IR_LDIDVEC)                                           \
     WOODYN_WRAP(woort_IR_LDIDVECX)                                          \
     WOODYN_WRAP(woort_IR_LDIDSTRUCT)                                        \

@@ -27,6 +27,13 @@ WOORT_NODISCARD static bool _is_pure(const woort_IRv2Op_t* op)
     case WOORT_IRV2_OP_AND:
     case WOORT_IRV2_OP_OR:
     case WOORT_IRV2_OP_NOT:
+    case WOORT_IRV2_OP_BIT_OR:
+    case WOORT_IRV2_OP_BIT_AND:
+    case WOORT_IRV2_OP_BIT_XOR:
+    case WOORT_IRV2_OP_BIT_NOT:
+    case WOORT_IRV2_OP_BIT_SHL:
+    case WOORT_IRV2_OP_BIT_SHR:
+    case WOORT_IRV2_OP_BIT_ASHR:
     case WOORT_IRV2_OP_COPY:
     case WOORT_IRV2_OP_CHECK:
         return true;

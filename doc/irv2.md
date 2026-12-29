@@ -352,7 +352,7 @@ map 的两种写法是两个接口，值本身不区分：`set_map` 对应 `STID
 
 `call` 的调用点可以被内联：`finish` 把被调方的函数体拼进调用方，见[调用内联](#调用内联)。`woort_IRv2_function_set_inline()` 标注一个函数要不要内联，运行时选项 `--woort-optimize-inline-call <0|1|2>` 决定默认策略。
 
-`call_native` 调用内置的 `woostd_return_it_self`、`woostd_array_len`、`woostd_map_len`、`woostd_str_char_len`、`woostd_array_empty`、`woostd_map_empty` 且恰有一个非展开实参时，插槽 `builtin-call` 把它改写成对应的指令（实参本身，或内部指令 `LEN` / `EMPTY`），见[内置调用替换](#内置调用替换)。
+`call_native` 调用内置的 `woostd_return_it_self`、`woostd_array_len`、`woostd_map_len`、`woostd_str_char_len`、`woostd_array_empty`、`woostd_map_empty`、`woostd_bit_*`、`woostd_map_set_*`，实参个数与内置函数相符且全都不展开时，插槽 `builtin-call` 把它改写成对应的指令（实参本身，内部指令 `LEN` / `EMPTY` / `BIT_*`，或者写映射的 `SET_OR_INSERT`），见[内置调用替换](#内置调用替换)。
 
 ### 展开
 
@@ -487,6 +487,7 @@ sp ──────────────   函数体内 sp 停在这里（�
 | `cast` 到 `DYN`，来源是同一块里只在这里使用的结构体字段读取，字段号不超过 255，且中间没有屏障、结构体不直接取自调试变量的寄存器 | 融合成 `LDIDSTBOX{I,R,B}`：在 `cast` 的位置读取并装箱，不再下沉到后续消费者；宽字段单独读取和装箱 |
 | `mk_vec`、`mk_map` 的 `INT`、`BOOL` 和 `REAL` 元素 | `BOXDYN` 直接以窗口槽为目标 |
 | 内部的 `LEN`、`EMPTY`（[内置调用替换](#内置调用替换)产生） | 由容器的类型选 `VECLEN`、`MAPLEN`、`STRLEN` 或 `VECEMPTY`、`MAPEMPTY`（`SUPER` 指令组） |
+| 内部的 `BIT_*`（[内置调用替换](#内置调用替换)产生） | 各发 `BITOR`、`BITAND`、`BITXOR`、`BITNOT`、`BITSHL`、`BITSHR`、`BITASHR`（`SUPER` 指令组） |
 | 布局 | `cond_br` 的某个目标正好是下一个块时那一边直接落下，只发一条条件跳转（是真边落下时条件取反）；`br` 到下一个块时不发指令 |
 
 其余的编码选择（compound 形式、操作数宽度、跳转方向与溢出展开、常量加载的位置）仍由 LIR 完成；LIR 还在 `finish` 的末尾把两条指令合成一条超级指令（`LDIDSTEX*`、`LDEX*`），那也是一个插槽，见[超指令合并](#超指令合并)。
@@ -687,17 +688,20 @@ SSA 模式下不放弃任何优化：变量提升成值，值住在随用随弃�
 
 ## 内置调用替换
 
-有些内置原生函数只是一条指令换了说法。插槽 `builtin-call`（`--woort-optimize-builtin-call <0|1>`）在 lowering 之前逐个函数扫描原生函数的直接调用 `call_native`，对这种调用恰有一个非展开实参、原生函数有返回值的，原地改写成那条指令：操作数是那个实参，不再生成原生调用。哪个内置函数换成哪条指令如下；实参多于一个、带展开、实参的静态类型对不上，或者目标指针不是这几个内置函数的调用保持原样。
+有些内置原生函数只是一条指令换了说法。插槽 `builtin-call`（`--woort-optimize-builtin-call <0|1>`）在 lowering 之前逐个函数扫描原生函数的直接调用 `call_native`，对这种调用实参个数与内置函数相符、全都不展开、实参的静态类型对得上、调用声明的结果与改写相符的，原地改写成那条指令：操作数是那些实参，不再生成原生调用。哪个内置函数换成哪条指令如下；实参个数不对、带展开、实参的静态类型对不上，或者目标指针不是这几个内置函数的调用保持原样。
 
-| 内置原生函数 | 改写成 | 实参的静态类型 |
+| 内置原生函数 | 改写成 | 实参与结果 |
 |------|----------|------|
-| `woostd_return_it_self` | 内部复制指令 `COPY`，结果类型仍是调用声明的类型 | 不看 |
-| `woostd_array_len`、`woostd_map_len`、`woostd_str_char_len` | 内部指令 `LEN`（结果 `INT`） | 分别要是 `VEC`、`MAP`、`STRING` |
-| `woostd_array_empty`、`woostd_map_empty` | 内部指令 `EMPTY`（结果 `BOOL`） | 分别要是 `VEC`、`MAP` |
+| `woostd_return_it_self` | 内部复制指令 `COPY`，结果类型仍是调用声明的类型 | 一个实参，不看类型；调用声明了返回值 |
+| `woostd_array_len`、`woostd_map_len`、`woostd_str_char_len` | 内部指令 `LEN`（结果 `INT`） | 一个实参，分别要是 `VEC`、`MAP`、`STRING` |
+| `woostd_array_empty`、`woostd_map_empty` | 内部指令 `EMPTY`（结果 `BOOL`） | 一个实参，分别要是 `VEC`、`MAP` |
+| `woostd_bit_or`、`woostd_bit_and`、`woostd_bit_xor`、`woostd_bit_shl`、`woostd_bit_shr`、`woostd_bit_ashr` | 内部指令 `BIT_OR`、`BIT_AND`、`BIT_XOR`、`BIT_SHL`、`BIT_SHR`、`BIT_ASHR`（结果 `INT`） | 两个 `INT` 实参 |
+| `woostd_bit_not` | 内部指令 `BIT_NOT`（结果 `INT`） | 一个 `INT` 实参 |
+| `woostd_map_set_ii` 到 `woostd_map_set_xx`（键、值各取 i / r / b / x，依次是 `INT`、`REAL`、`BOOL`、`DYN`） | 已有的 `SET_OR_INSERT`（写映射，键不存在就插入） | 三个实参：`MAP`、键、值，类型按后缀对上；调用不返回值 |
 
-身份调用的复制按位进行：这里只换值的静态类型，不做数值或动态类型转换。Woolang 的 `unsafe::cast` 与 `std::dup` 的部分实例正是通过这个原生函数实现的，因此这条插槽在 IRv2 层直接消除它们的调用开销，不需要前端另做特判。Woolang 取长度与判空也正是通过这几个内置函数，同样不需要为此改动。
+身份调用的复制按位进行：这里只换值的静态类型，不做数值或动态类型转换。Woolang 的 `unsafe::cast` 与 `std::dup` 的部分实例正是通过这个原生函数实现的，因此这条插槽在 IRv2 层直接消除它们的调用开销，不需要前端另做特判。Woolang 取长度与判空、位运算与写映射也正是通过这几个内置函数，同样不需要为此改动。
 
-`LEN` 与 `EMPTY` 不是公开的 IRv2 指令，前端照常写 `call_native`。它们与其它读取一样：结果没人用时删除，可以下沉到使用处；lowering 按容器的类型选指令（见[指令选择](#指令选择)）。关掉插槽时调用留在原地，结果相同。
+`LEN`、`EMPTY` 与 `BIT_*` 不是公开的 IRv2 指令，前端照常写 `call_native`。它们与其它读取一样：结果没人用时删除，可以下沉到使用处；lowering 按种类选指令（见[指令选择](#指令选择)，位运算的移位量取低 6 位）。`map_set_*` 改成已有的 `SET_OR_INSERT`，lowering 按实参类型选 `STIDMAP*`。关掉插槽时调用留在原地，结果相同。
 
 ## 超指令合并
 

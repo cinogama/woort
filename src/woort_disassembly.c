@@ -1268,6 +1268,48 @@ static void _dis_ldidstexmulr(
     CTX->m_printed = 1;
 }
 
+static void _dis_bitor(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("BITOR       [SB %+d] | [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_bitand(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("BITAND      [SB %+d] & [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_bitxor(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("BITXOR      [SB %+d] ^ [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_bitnot(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("BITNOT      ~[SB %+d] -> [SB %+d]\n", src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_bitshl(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("BITSHL      [SB %+d] << [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_bitshr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("BITSHR      [SB %+d] >> [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_bitashr(void* userdata, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    CTX->m_callback("BITASHR     [SB %+d] >>> [SB %+d] -> [SB %+d]\n", a, b, dst);
+    CTX->m_printed = 1;
+}
+
 static void _dis_debugtrap(void* userdata)
 {
     CTX->m_callback("DEBUGTRAP\n");
@@ -1475,6 +1517,13 @@ static const woort_OpcodeDispatchers_t WOORT_DISASM_DISPATCHERS = {
     .m_LDIDSTEXADDR = _dis_ldidstexaddr,
     .m_LDIDSTEXSUBR = _dis_ldidstexsubr,
     .m_LDIDSTEXMULR = _dis_ldidstexmulr,
+    .m_BITOR = _dis_bitor,
+    .m_BITAND = _dis_bitand,
+    .m_BITXOR = _dis_bitxor,
+    .m_BITNOT = _dis_bitnot,
+    .m_BITSHL = _dis_bitshl,
+    .m_BITSHR = _dis_bitshr,
+    .m_BITASHR = _dis_bitashr,
 };
 
 WOORT_NODISCARD const woort_Bytecode* _woort_disassembly(

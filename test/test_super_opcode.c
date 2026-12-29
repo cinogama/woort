@@ -2,10 +2,10 @@
  * test_super_opcode.c
  *
  * SUPER 超级指令族：WOORT_OPCODE_SUPER 主指令 + C8 中的超指令编码。
- * 覆盖 16 条超指令（VECLEN/MAPLEN/STRLEN、LDEX*LEN、VECEMPTY/MAPEMPTY、LDEX*EMPTY、LDIDSTEX*）
+ * 覆盖 23 条超指令（VECLEN/MAPLEN/STRLEN、LDEX*LEN、VECEMPTY/MAPEMPTY、LDEX*EMPTY、LDIDSTEX*、BIT*）
  * 在解释器与 JIT 下的执行结果，并核对反汇编输出。
  *
- * 长度与判空的五条由 LIR 的发射器直接发射。LDEX 族与 LDIDSTEX 族是 LIR 的超指令合并
+ * 长度与判空的五条与位运算的七条由 LIR 的发射器直接发射。LDEX 族与 LDIDSTEX 族是 LIR 的超指令合并
  * （--woort-optimize-super-instruction）从两条指令合成的，所以目标函数里写的是合并前的形状：
  * VECLEN 一类指令读一个只被它读的 LOAD（常量或静态槽），算术读一个只被它读的 LDIDSTRUCT。
  * 每个用例在插槽打开与关掉两种设置下各跑一遍：打开时反汇编里是对应的超指令，关掉时是合并前的
@@ -14,6 +14,8 @@
  * 257 / 513 / 769，让 N10 的高两位落在 M2 上。LDIDSTEX 族还看三种形状：读完字段紧跟着算术；
  * 中间先写累加器再把字段运算到累加器上（中间写的是右操作数的槽，照常合并，字段在右边也行）；
  * 结构体所在的寄存器在读字段之后被改写（读取不能挪过它，这一处不合并，其后紧跟着的那次读取照常合并）。
+ * BIT* 每个用例在参数下标小（近，S8）与大（远，S16，落在 AB16 与 EX 字上）两种操作数放置下各跑一遍，
+ * 移位量的 63 / 64 / -1 与负数操作数覆盖低位取模与逻辑/算术右移的差别。
  */
 #define WOORT_IMPL
 #include "woort.h"
@@ -754,6 +756,188 @@ static void _run_ldidstex_case(const LdidstexCase* tc)
     }
 }
 
+/* ========== 位运算 ========== */
+
+/* 参数个数：远放置的三个操作数取下标 125 / 128 / 129 的参数（SB 相对 128 / 131 / 132，超过 S8） */
+#define SUPER_BIT_ARG_COUNT 130
+
+typedef enum SuperBitOp
+{
+    SUPER_BIT_OR,
+    SUPER_BIT_AND,
+    SUPER_BIT_XOR,
+    SUPER_BIT_NOT,
+    SUPER_BIT_SHL,
+    SUPER_BIT_SHR,
+    SUPER_BIT_ASHR,
+
+} SuperBitOp;
+
+typedef struct SuperBitCase
+{
+    const char* m_tag;
+    SuperBitOp m_op;
+    woort_Int m_a;
+    woort_Int m_b;
+    woort_Int m_expected;
+
+} SuperBitCase;
+
+WOORT_NODISCARD static const char* _bit_name(SuperBitOp op)
+{
+    switch (op)
+    {
+    case SUPER_BIT_OR:  return "BITOR";
+    case SUPER_BIT_AND: return "BITAND";
+    case SUPER_BIT_XOR: return "BITXOR";
+    case SUPER_BIT_NOT: return "BITNOT";
+    case SUPER_BIT_SHL: return "BITSHL";
+    case SUPER_BIT_SHR: return "BITSHR";
+    default:            return "BITASHR";
+    }
+}
+
+WOORT_NODISCARD static bool _emit_bit(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* a,
+    const woort_IRValue* b,
+    SuperBitOp op)
+{
+    switch (op)
+    {
+    case SUPER_BIT_OR:  return woort_IR_BITOR(f, dst, a, b);
+    case SUPER_BIT_AND: return woort_IR_BITAND(f, dst, a, b);
+    case SUPER_BIT_XOR: return woort_IR_BITXOR(f, dst, a, b);
+    case SUPER_BIT_NOT: return woort_IR_BITNOT(f, dst, a);
+    case SUPER_BIT_SHL: return woort_IR_BITSHL(f, dst, a, b);
+    case SUPER_BIT_SHR: return woort_IR_BITSHR(f, dst, a, b);
+    default:            return woort_IR_BITASHR(f, dst, a, b);
+    }
+}
+
+static void _run_bit_case(const SuperBitCase* tc, bool far)
+{
+    const int failures_before = s_failures;
+    char tag[96];
+    (void)snprintf(tag, sizeof(tag), "%s [%s]", tc->m_tag, far ? "far" : "near");
+
+    const uint32_t index_a = far ? 125 : 0;
+    const uint32_t index_b = far ? 128 : 1;
+    const uint32_t index_dst = far ? 129 : 2;
+
+    woort_IRCompiler* const irc = woort_IRCompiler_create();
+    if (irc == NULL)
+    {
+        (void)_fail(tag, "IRCompiler_create failed");
+        return;
+    }
+
+    const woort_IRConstantIndex c_entry = woort_IRCompiler_add_constant(irc);
+    const woort_IRConstantIndex c_fn = woort_IRCompiler_add_constant(irc);
+    const woort_IRConstantIndex c_a = woort_IRCompiler_add_constant(irc);
+    const woort_IRConstantIndex c_b = woort_IRCompiler_add_constant(irc);
+    const woort_IRConstantIndex c_zero = woort_IRCompiler_add_constant(irc);
+
+    /* 目标函数：SUPER_BIT_ARG_COUNT 个参数，三个操作数取其中的下标，结果写回第三个参数的槽 */
+    woort_IRFunction* f_target = NULL;
+    if (!woort_IRCompiler_add_function(irc, SUPER_BIT_ARG_COUNT, 0, &f_target))
+    {
+        (void)_fail(tag, "add_function(target) failed");
+        woort_IRCompiler_close(irc);
+        return;
+    }
+    {
+        const woort_IRValue* const a = woort_IRFunction_get_argument(f_target, index_a);
+        const woort_IRValue* const b = woort_IRFunction_get_argument(f_target, index_b);
+        woort_IRValue* const dst = woort_IRFunction_get_argument(f_target, index_dst);
+        if (a == NULL || b == NULL || dst == NULL ||
+            !_emit_bit(f_target, dst, a, b, tc->m_op) ||
+            !woort_IR_ret(f_target, dst))
+        {
+            (void)_fail(tag, "emit target failed");
+            woort_IRCompiler_close(irc);
+            return;
+        }
+    }
+
+    /* 入口函数：压入参数（后压的是第 0 个）后调用目标函数 */
+    woort_IRFunction* f_main = NULL;
+    if (!woort_IRCompiler_add_function(irc, 0, 0, &f_main))
+    {
+        (void)_fail(tag, "add_function(main) failed");
+        woort_IRCompiler_close(irc);
+        return;
+    }
+    {
+        bool ok = true;
+        for (uint32_t i = SUPER_BIT_ARG_COUNT; ok && i-- > 0;)
+        {
+            const woort_IRConstantIndex c_arg = i == index_a ? c_a : (i == index_b ? c_b : c_zero);
+            ok = woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_arg));
+        }
+
+        woort_IRValue* const result = ok ? woort_IRFunction_new_vreg(f_main) : NULL;
+        if (result == NULL || !woort_IR_CALLNWO(f_main, c_fn, SUPER_BIT_ARG_COUNT, result) ||
+            !woort_IR_ret(f_main, result))
+        {
+            (void)_fail(tag, "emit main failed");
+            woort_IRCompiler_close(irc);
+            return;
+        }
+    }
+
+    woort_CodeEnv* cenv = NULL;
+    if (!woort_IRCompiler_finish(irc, &cenv))
+    {
+        (void)_fail(tag, "IRCompiler_finish failed");
+        woort_IRCompiler_close(irc);
+        return;
+    }
+
+    const woort_Bytecode* target_addr = NULL;
+    const woort_Bytecode* main_addr = NULL;
+    (void)woort_CodeEnv_query_function(cenv, f_target, &target_addr);
+    (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
+
+    bool locked = woort_GC_sync_marking_lock();
+    {
+        woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
+        woort_CodeEnv_set_const_script_function(cenv, c_fn, target_addr);
+        woort_CodeEnv_set_const_int(cenv, c_a, tc->m_a);
+        woort_CodeEnv_set_const_int(cenv, c_b, tc->m_b);
+        woort_CodeEnv_set_const_int(cenv, c_zero, 0);
+    }
+    if (locked)
+        woort_GC_sync_marking_unlock();
+
+    /* 一条位运算指令，三个操作数直接落在 AB16 与 EX 字的 S16 上，不经临时槽 */
+    _disassemble_function(target_addr, f_target->m_code_length);
+    _check_count(tag, _bit_name(tc->m_op), _count_lines(_bit_name(tc->m_op)), 1);
+    _check_count(tag, "temporary moves (MOVLD/MOVST)", _count_lines("MOVLD") + _count_lines("MOVST"), 0);
+
+    char expected_a[32];
+    char expected_b[32];
+    char expected_dst[32];
+    (void)snprintf(expected_a, sizeof(expected_a), "[SB +%u]", 3u + index_a);
+    (void)snprintf(expected_b, sizeof(expected_b), "[SB +%u]", 3u + index_b);
+    (void)snprintf(expected_dst, sizeof(expected_dst), "[SB +%u]", 3u + index_dst);
+    if (strstr(s_dis_text, expected_a) == NULL ||
+        (tc->m_op != SUPER_BIT_NOT && strstr(s_dis_text, expected_b) == NULL) ||
+        strstr(s_dis_text, expected_dst) == NULL)
+    {
+        (void)_fail(tag, "disassembly operands are wrong:\n%s", s_dis_text);
+    }
+
+    const ExpectValue expected = { false, tc->m_expected, 0 };
+    const int jit_linked = _run_interpreter_and_jit(cenv, c_entry, &expected, tag);
+
+    _report(tag, failures_before, jit_linked);
+
+    woort_CodeEnv_drop(cenv);
+    woort_IRCompiler_close(irc);
+}
+
 int main(int argc, char** argv)
 {
     (void)argc;
@@ -803,6 +987,41 @@ int main(int argc, char** argv)
 
     for (size_t i = 0; i < sizeof(WOORT_LDIDSTEX_CASES) / sizeof(WOORT_LDIDSTEX_CASES[0]); ++i)
         _run_ldidstex_case(&WOORT_LDIDSTEX_CASES[i]);
+
+    /* 移位量取低 6 位；BITSHR 是逻辑右移（把左操作数当无符号数），BITASHR 是算术右移 */
+    static const SuperBitCase WOORT_BIT_CASES[] = {
+        { "or(0x0F0F, 0x00F0)",      SUPER_BIT_OR,   0x0F0F,              0x00F0,   0x0FFF },
+        { "or(-1, 1)",               SUPER_BIT_OR,   -1,                  1,        -1 },
+        { "and(0xFF00FF, 0x0FF00F)", SUPER_BIT_AND,  0xFF00FF,            0x0FF00F, 0x0F000F },
+        { "and(-1, max)",            SUPER_BIT_AND,  -1,                  INT64_MAX, INT64_MAX },
+        { "xor(0xFF00FF, 0x0FF00F)", SUPER_BIT_XOR,  0xFF00FF,            0x0FF00F, 0xF0F0F0 },
+        { "xor(-1, -1)",             SUPER_BIT_XOR,  -1,                  -1,       0 },
+        { "not(0)",                  SUPER_BIT_NOT,  0,                   0,        -1 },
+        { "not(-1)",                 SUPER_BIT_NOT,  -1,                  0,        0 },
+        { "not(0x0F0F0F0F0F0F0F0F)", SUPER_BIT_NOT,  (woort_Int)0x0F0F0F0F0F0F0F0FULL, 0,
+                                                     (woort_Int)0xF0F0F0F0F0F0F0F0ULL },
+        { "shl(1, 63)",              SUPER_BIT_SHL,  1,                   63,       (woort_Int)0x8000000000000000ULL },
+        { "shl(1, 64)",              SUPER_BIT_SHL,  1,                   64,       1 },
+        { "shl(1, 65)",              SUPER_BIT_SHL,  1,                   65,       2 },
+        { "shl(1, -1)",              SUPER_BIT_SHL,  1,                   -1,       (woort_Int)0x8000000000000000ULL },
+        { "shl(-1, 4)",              SUPER_BIT_SHL,  -1,                  4,        -16 },
+        { "shr(-1, 60)",             SUPER_BIT_SHR,  -1,                  60,       15 },
+        { "shr(min, 63)",            SUPER_BIT_SHR,  INT64_MIN,           63,       1 },
+        { "shr(min, 64)",            SUPER_BIT_SHR,  INT64_MIN,           64,       INT64_MIN },
+        { "shr(-1, -1)",             SUPER_BIT_SHR,  -1,                  -1,       1 },
+        { "shr(0x0F0F, 4)",          SUPER_BIT_SHR,  0x0F0F,              4,        0xF0 },
+        { "ashr(-16, 2)",            SUPER_BIT_ASHR, -16,                 2,        -4 },
+        { "ashr(min, 63)",           SUPER_BIT_ASHR, INT64_MIN,           63,       -1 },
+        { "ashr(-1, 64)",            SUPER_BIT_ASHR, -1,                  64,       -1 },
+        { "ashr(min, 1)",            SUPER_BIT_ASHR, INT64_MIN,           1,        (woort_Int)0xC000000000000000ULL },
+        { "ashr(0x0F0F, 4)",         SUPER_BIT_ASHR, 0x0F0F,              4,        0xF0 },
+    };
+
+    for (size_t i = 0; i < sizeof(WOORT_BIT_CASES) / sizeof(WOORT_BIT_CASES[0]); ++i)
+    {
+        _run_bit_case(&WOORT_BIT_CASES[i], false);
+        _run_bit_case(&WOORT_BIT_CASES[i], true);
+    }
 
     (void)printf("\n  %d failure(s).\n\n", s_failures);
 

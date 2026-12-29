@@ -371,6 +371,7 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     case WOORT_IRV2_OP_PANIC:
     case WOORT_IRV2_OP_LEN:
     case WOORT_IRV2_OP_EMPTY:
+    case WOORT_IRV2_OP_BIT_NOT:
         return _push_operand(out, op->m_a);
 
     case WOORT_IRV2_OP_ADD:
@@ -381,6 +382,12 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     case WOORT_IRV2_OP_CMP:
     case WOORT_IRV2_OP_AND:
     case WOORT_IRV2_OP_OR:
+    case WOORT_IRV2_OP_BIT_OR:
+    case WOORT_IRV2_OP_BIT_AND:
+    case WOORT_IRV2_OP_BIT_XOR:
+    case WOORT_IRV2_OP_BIT_SHL:
+    case WOORT_IRV2_OP_BIT_SHR:
+    case WOORT_IRV2_OP_BIT_ASHR:
     case WOORT_IRV2_OP_STOREPVALUE:
     case WOORT_IRV2_OP_CAS:
         return _push_operand(out, op->m_a) && _push_operand(out, op->m_b);

@@ -221,6 +221,13 @@ extern "C" {
     void _woort_JIT_Backend_arm64_LDIDSTEXADDR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_arm64_LDIDSTEXSUBR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_arm64_LDIDSTEXMULR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
+    void _woort_JIT_Backend_arm64_BITOR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
+    void _woort_JIT_Backend_arm64_BITAND(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
+    void _woort_JIT_Backend_arm64_BITXOR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
+    void _woort_JIT_Backend_arm64_BITNOT(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
+    void _woort_JIT_Backend_arm64_BITSHL(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
+    void _woort_JIT_Backend_arm64_BITSHR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
+    void _woort_JIT_Backend_arm64_BITASHR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
 
 #ifdef __cplusplus
 }

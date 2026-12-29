@@ -223,9 +223,17 @@ typedef enum woort_IRv2OpKind_t
     WOORT_IRV2_OP_MKMAP,
     WOORT_IRV2_OP_MKSTRUCT,
     WOORT_IRV2_OP_MKUNION,
-    /* 内部指令，由内置调用替换插槽产生（woort_irv2_builtin_call.c）：容器的长度（结果 INT）与是否为空（结果 BOOL） */
+    /* 内部指令，由内置调用替换插槽产生（woort_irv2_builtin_call.c）：容器的长度（结果 INT）与是否为空（结果 BOOL），
+       以及整数位运算 BIT_*（结果 INT，移位量取低 6 位） */
     WOORT_IRV2_OP_LEN,
     WOORT_IRV2_OP_EMPTY,
+    WOORT_IRV2_OP_BIT_OR,
+    WOORT_IRV2_OP_BIT_AND,
+    WOORT_IRV2_OP_BIT_XOR,
+    WOORT_IRV2_OP_BIT_NOT,
+    WOORT_IRV2_OP_BIT_SHL,
+    WOORT_IRV2_OP_BIT_SHR,
+    WOORT_IRV2_OP_BIT_ASHR,
 
     /* 调用与闭包 */
     WOORT_IRV2_OP_CALL,
@@ -263,6 +271,7 @@ typedef enum woort_IRv2OpKind_t
  *   GET          m_result，m_a = 容器，m_b = 下标（STRUCT 用 m_immediate = 字段号，m_b 为 NULL）
  *   SET / SET_OR_INSERT  m_a = 容器，m_b = 下标（STRUCT 同 GET），m_c = 值
  *   LEN          m_result，m_a = 容器；EMPTY  同（lowering 按容器的类型选指令）
+ *   BIT_OR 等    m_result，m_a，m_b（整数位运算）；BIT_NOT  m_result，m_a
  *   MKVEC / MKMAP / MKSTRUCT / MKCLOSURE / CALL*   m_result，m_args[0..m_argc)，见下
  *   MKUNION      m_result，m_a = 负载，m_immediate = 标签
  *   PACKARGS     m_result

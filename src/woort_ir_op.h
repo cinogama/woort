@@ -190,7 +190,8 @@ typedef enum woort_IROpKind_t
 
     /* ============ 超级指令（SUPER 族） ============ */
     /* 长度与判空：dst 读 src[0]。LDEX* 不读寄存器，读 G[m_global_index]；
-       LDIDSTEX* 是 dst = src[0].m_index (op) src[1]。后两类由超指令合并阶段产生（woort_ir_super.c）。 */
+       LDIDSTEX* 是 dst = src[0].m_index (op) src[1]。后两类由超指令合并阶段产生（woort_ir_super.c）。
+       BIT* 是整数位运算：dst = src[0] op src[1]（BITNOT 只读 src[0]），移位量取低 6 位。 */
     WOORT_IROP_KIND_VECLEN,
     WOORT_IROP_KIND_MAPLEN,
     WOORT_IROP_KIND_STRLEN,
@@ -207,6 +208,13 @@ typedef enum woort_IROpKind_t
     WOORT_IROP_KIND_LDIDSTEXADDR,
     WOORT_IROP_KIND_LDIDSTEXSUBR,
     WOORT_IROP_KIND_LDIDSTEXMULR,
+    WOORT_IROP_KIND_BITOR,
+    WOORT_IROP_KIND_BITAND,
+    WOORT_IROP_KIND_BITXOR,
+    WOORT_IROP_KIND_BITNOT,
+    WOORT_IROP_KIND_BITSHL,
+    WOORT_IROP_KIND_BITSHR,
+    WOORT_IROP_KIND_BITASHR,
 
     /* ============ 解包 ============ */
     WOORT_IROP_KIND_UNPACKVEC,

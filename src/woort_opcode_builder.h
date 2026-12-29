@@ -924,3 +924,24 @@
     _woort_OpCodeFormal_cons(OP6_MA10_B8_C8, WOORT_OPCODE_SUPER, n10, rhs8, WOORT_OPCODE_SUPER_LDIDSTEXSUBR)
 #define _woort_OpCode_SUPER_LDIDSTEXMULR(n10, rhs8) \
     _woort_OpCodeFormal_cons(OP6_MA10_B8_C8, WOORT_OPCODE_SUPER, n10, rhs8, WOORT_OPCODE_SUPER_LDIDSTEXMULR)
+
+/*
+ * BIT*：整数位运算。BITOR / BITAND / BITXOR / BITSHL / BITSHR / BITASHR 是两字指令：
+ * [SB + dst] = [SB + a] op [SB + b]，布局与 LDIDVECEXT 相同——a 占 A+B（AB16），
+ * EX 字高 16 位为 b、低 16 位为 dst，三个操作数都是 S16。移位量取低 6 位。
+ * BITNOT 是一字指令：[SB + b] = ~[SB + a]，a 与 b 都是 S8。
+ */
+#define _woort_OpCode_SUPER_BITOR(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_BITOR)
+#define _woort_OpCode_SUPER_BITAND(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_BITAND)
+#define _woort_OpCode_SUPER_BITXOR(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_BITXOR)
+#define _woort_OpCode_SUPER_BITNOT(a8, b8) \
+    _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_BITNOT)
+#define _woort_OpCode_SUPER_BITSHL(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_BITSHL)
+#define _woort_OpCode_SUPER_BITSHR(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_BITSHR)
+#define _woort_OpCode_SUPER_BITASHR(ab16) \
+    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_BITASHR)

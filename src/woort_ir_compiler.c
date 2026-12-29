@@ -454,14 +454,30 @@ WOORT_NODISCARD static bool _emit_static_store(
         return _emit_bc(blk, OP_MACRO(r1, r2, r3)); \
     } while(0)
 
-/* 超级指令·长度与判空：[SB+w] = len / empty([SB+r])，r 与 w 都是 S8 */
-#define _EMIT_SUPER_LEN(blk, op, OP_MACRO) \
+/* 超级指令·一读一写：[SB+w] = op([SB+r])，r 与 w 都是 S8 */
+#define _EMIT_SUPER_UNARY(blk, op, OP_MACRO) \
     do { \
         int8_t r; \
         if (!_load_to_s8(blk, op->m_src[0], -128, &r)) \
             return false; \
         const int8_t w = _get_store_s8(op->m_dst, -127); \
         if (!_emit_bc(blk, OP_MACRO(r, w))) \
+            return false; \
+        return _apply_store(blk, op->m_dst, w); \
+    } while(0)
+
+/* 超级指令·BIT：[SB+w] = [SB+a] op [SB+b]；a 占 AB16，b 与 w 各占 EX 字的 16 位，三个操作数都是 S16。
+   两个源都可能在临时槽里，所以左操作数用 -128、右操作数用 -127 */
+#define _EMIT_SUPER_BIT(blk, op, OP_MACRO) \
+    do { \
+        int16_t a; \
+        if (!_load_to_s16(blk, op->m_src[0], -128, &a)) \
+            return false; \
+        int16_t b; \
+        if (!_load_to_s16(blk, op->m_src[1], -127, &b)) \
+            return false; \
+        const int16_t w = _get_store_s16(op->m_dst, -126); \
+        if (!_emit_bc_ex32(blk, OP_MACRO((uint16_t)a), ((uint32_t)(uint16_t)b << 16) | (uint16_t)w)) \
             return false; \
         return _apply_store(blk, op->m_dst, w); \
     } while(0)
@@ -1310,15 +1326,15 @@ _handle_call_result:
 
         /* ============ 超级指令：长度与判空 ============ */
     case WOORT_IROP_KIND_VECLEN:
-        _EMIT_SUPER_LEN(blk, op, _woort_OpCode_SUPER_VECLEN);
+        _EMIT_SUPER_UNARY(blk, op, _woort_OpCode_SUPER_VECLEN);
     case WOORT_IROP_KIND_MAPLEN:
-        _EMIT_SUPER_LEN(blk, op, _woort_OpCode_SUPER_MAPLEN);
+        _EMIT_SUPER_UNARY(blk, op, _woort_OpCode_SUPER_MAPLEN);
     case WOORT_IROP_KIND_STRLEN:
-        _EMIT_SUPER_LEN(blk, op, _woort_OpCode_SUPER_STRLEN);
+        _EMIT_SUPER_UNARY(blk, op, _woort_OpCode_SUPER_STRLEN);
     case WOORT_IROP_KIND_VECEMPTY:
-        _EMIT_SUPER_LEN(blk, op, _woort_OpCode_SUPER_VECEMPTY);
+        _EMIT_SUPER_UNARY(blk, op, _woort_OpCode_SUPER_VECEMPTY);
     case WOORT_IROP_KIND_MAPEMPTY:
-        _EMIT_SUPER_LEN(blk, op, _woort_OpCode_SUPER_MAPEMPTY);
+        _EMIT_SUPER_UNARY(blk, op, _woort_OpCode_SUPER_MAPEMPTY);
 
         /* ============ 超级指令：LDEX 族（读 G） ============ */
     case WOORT_IROP_KIND_LDEXVECLEN:
@@ -1345,6 +1361,22 @@ _handle_call_result:
         _EMIT_SUPER_LDIDSTEX(blk, op, _woort_OpCode_SUPER_LDIDSTEXSUBR);
     case WOORT_IROP_KIND_LDIDSTEXMULR:
         _EMIT_SUPER_LDIDSTEX(blk, op, _woort_OpCode_SUPER_LDIDSTEXMULR);
+
+        /* ============ 超级指令：位运算 ============ */
+    case WOORT_IROP_KIND_BITOR:
+        _EMIT_SUPER_BIT(blk, op, _woort_OpCode_SUPER_BITOR);
+    case WOORT_IROP_KIND_BITAND:
+        _EMIT_SUPER_BIT(blk, op, _woort_OpCode_SUPER_BITAND);
+    case WOORT_IROP_KIND_BITXOR:
+        _EMIT_SUPER_BIT(blk, op, _woort_OpCode_SUPER_BITXOR);
+    case WOORT_IROP_KIND_BITNOT:
+        _EMIT_SUPER_UNARY(blk, op, _woort_OpCode_SUPER_BITNOT);
+    case WOORT_IROP_KIND_BITSHL:
+        _EMIT_SUPER_BIT(blk, op, _woort_OpCode_SUPER_BITSHL);
+    case WOORT_IROP_KIND_BITSHR:
+        _EMIT_SUPER_BIT(blk, op, _woort_OpCode_SUPER_BITSHR);
+    case WOORT_IROP_KIND_BITASHR:
+        _EMIT_SUPER_BIT(blk, op, _woort_OpCode_SUPER_BITASHR);
 
     case WOORT_IROP_KIND_LDIDSTRING:
         _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDSTRING);

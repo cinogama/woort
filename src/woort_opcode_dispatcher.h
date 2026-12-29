@@ -205,6 +205,13 @@ WOORT_OPCODE_DISPATCHER_TYPE_DECL(LDIDSTEXMULI, woort_OpcodeStack_t dst, woort_O
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(LDIDSTEXADDR, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(LDIDSTEXSUBR, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(LDIDSTEXMULR, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
+WOORT_OPCODE_DISPATCHER_TYPE_DECL(BITOR, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
+WOORT_OPCODE_DISPATCHER_TYPE_DECL(BITAND, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
+WOORT_OPCODE_DISPATCHER_TYPE_DECL(BITXOR, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
+WOORT_OPCODE_DISPATCHER_TYPE_DECL(BITNOT, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
+WOORT_OPCODE_DISPATCHER_TYPE_DECL(BITSHL, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
+WOORT_OPCODE_DISPATCHER_TYPE_DECL(BITSHR, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
+WOORT_OPCODE_DISPATCHER_TYPE_DECL(BITASHR, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b);
 
 #undef WOORT_OPCODE_DISPATCHER_TYPE_DECL
 
@@ -411,6 +418,13 @@ typedef struct woort_OpcodeDispatchers_t
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(LDIDSTEXADDR);
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(LDIDSTEXSUBR);
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(LDIDSTEXMULR);
+    WOORT_OPCODE_DISPATCHER_FIELD_DECL(BITOR);
+    WOORT_OPCODE_DISPATCHER_FIELD_DECL(BITAND);
+    WOORT_OPCODE_DISPATCHER_FIELD_DECL(BITXOR);
+    WOORT_OPCODE_DISPATCHER_FIELD_DECL(BITNOT);
+    WOORT_OPCODE_DISPATCHER_FIELD_DECL(BITSHL);
+    WOORT_OPCODE_DISPATCHER_FIELD_DECL(BITSHR);
+    WOORT_OPCODE_DISPATCHER_FIELD_DECL(BITASHR);
 
 } woort_OpcodeDispatchers_t;
 

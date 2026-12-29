@@ -1304,6 +1304,47 @@ _label_retry_entry:
                 (woort_OpcodeStack_t)(int16_t)(c[1] >> 16),
                 (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 2;
+        case WOORT_OPCODE_SUPER_BITOR:
+            DISPATCH(m_BITOR,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16));
+            return c + 2;
+        case WOORT_OPCODE_SUPER_BITAND:
+            DISPATCH(m_BITAND,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16));
+            return c + 2;
+        case WOORT_OPCODE_SUPER_BITXOR:
+            DISPATCH(m_BITXOR,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16));
+            return c + 2;
+        case WOORT_OPCODE_SUPER_BITNOT:
+            DISPATCH(m_BITNOT,
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
+            return c + 1;
+        case WOORT_OPCODE_SUPER_BITSHL:
+            DISPATCH(m_BITSHL,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16));
+            return c + 2;
+        case WOORT_OPCODE_SUPER_BITSHR:
+            DISPATCH(m_BITSHR,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16));
+            return c + 2;
+        case WOORT_OPCODE_SUPER_BITASHR:
+            DISPATCH(m_BITASHR,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16));
+            return c + 2;
         }
         return c + 1;
     }

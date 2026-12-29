@@ -460,6 +460,8 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 | `LNOT` | 2 | R S8 → W S16 | 逻辑非 |
 | `<保留>` | 3 | — | — |
 
+整数的位运算不在这一族：它们在 [24. 超级指令](#24-超级指令super) 里（`BIT*`）。
+
 ---
 
 ## 15. 复合赋值运算
@@ -734,10 +736,19 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 | `LDIDSTEXADDR` | 13 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n + [SB+rhs]`（实数） |
 | `LDIDSTEXSUBR` | 14 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n - [SB+rhs]`（实数） |
 | `LDIDSTEXMULR` | 15 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n * [SB+rhs]`（实数） |
+| `BITOR` | 16 | R_ONLY S16 (AB16), EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+a] \| [SB+b]`（整数，两字指令） |
+| `BITAND` | 17 | R_ONLY S16 (AB16), EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+a] & [SB+b]`（整数，两字指令） |
+| `BITXOR` | 18 | R_ONLY S16 (AB16), EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+a] ^ [SB+b]`（整数，两字指令） |
+| `BITNOT` | 19 | R_ONLY S8, W_ONLY S8 | `[SB+b] = ~[SB+a]`（整数） |
+| `BITSHL` | 20 | R_ONLY S16 (AB16), EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+a] << ([SB+b] & 63)`（整数，两字指令） |
+| `BITSHR` | 21 | R_ONLY S16 (AB16), EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = (无符号的 [SB+a]) >> ([SB+b] & 63)`（逻辑右移，两字指令） |
+| `BITASHR` | 22 | R_ONLY S16 (AB16), EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+a] >> ([SB+b] & 63)`（算术右移，两字指令） |
 
 > `LDEX*` 的 `G[c32]` 与 `LOADEX` 一样可指向常量区或静态存储区。
 
 > `LDIDSTEX*` 是结构体索引并计算，相当于把 `LDIDSTRUCTEXT` 与一条加减乘指令合成一条：主指令字为 `OP6_MA10_B8_C8`（M2+A8 是字段下标 N10，B8 是右操作数 `rhs`），EX 字与 `LDIDSTRUCTEXT` 相同（高 16 位结构体栈槽 `st`，低 16 位目的栈槽 `dst`）。结构体字段是左操作数。字段下标最多 1023、右操作数只有 8 位（与 `ADDI` 等相同），放不下时发射层经过临时槽再读。除法与取余没有对应的变体：被除数在结构体字段里，`CHKDIVI` 够不着。
+
+> `BIT*` 是整数位运算，两字指令的布局与 `LDIDVECEXT` 相同：主指令字为 `OP6_M2_AB16_C8`（A+B 是左操作数 `a`），EX 字高 16 位为右操作数 `b`、低 16 位为目的栈槽 `dst`，三个操作数都是 S16；`BITNOT` 是一字指令（A8 读、B8 写，同 `VECLEN`）。移位量取低 6 位，与硬件移位指令一致；`BITSHR` 把左操作数当无符号数，`BITASHR` 是算术右移。七条都有 LIR 发射函数（`woort_IR_BIT*`，见 [ir.md](./ir.md#位运算)），IRv2 的[内置调用替换](./irv2.md#内置调用替换)（`--woort-optimize-builtin-call`）把对内置 `woostd_bit_*` 函数的调用改成它们。
 
 > 长度与判空的五条有 LIR 发射函数（`woort_IR_VECLEN` 等，见 [ir.md](./ir.md#容器长度与判空)）；IRv2 的[内置调用替换](./irv2.md#内置调用替换)（`--woort-optimize-builtin-call`）把对内置长度函数的调用改成它们。`LDEX*` 与 `LDIDSTEX*` 没有发射函数，是 LIR 在 `finish()` 末尾的[超指令合并](./ir.md#finish-内部处理流程)（`--woort-optimize-super-instruction`）从 `LOAD` + 长度指令、`LDIDSTRUCT` + 算术合出来的。
 
@@ -747,7 +758,7 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 
 | 分类 | 主指令数 | 变体总数 |
 |------|----------|----------|
-| 超级指令（SUPER） | 1 | 16 |
+| 超级指令（SUPER） | 1 | 23 |
 | 数据加载/存储（LOAD/STORE/LDSTEX） | 3 | 6 |
 | 栈间移动（MOV） | 1 | 4 |
 | 栈操作（PUSHCHK/POP） | 2 | 8 |

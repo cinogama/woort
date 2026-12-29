@@ -17,7 +17,7 @@
  *  10. branch-fusion    —— 比较融进条件跳转
  *  11. copy-hoisting    —— 条件跳转两条边上的相同搬运只发一次
  *  12. div-check        —— 除数是安全的常量时不发除法检查
- *  13. builtin-call     —— 内置原生函数的单实参调用换成对应的指令：身份调用留下实参，长度与判空换成指令
+ *  13. builtin-call     —— 内置原生函数的调用换成对应的指令：身份调用留下实参，长度与判空、位运算换成指令，map_set_* 换成写映射
  *  14. super-instruction —— 字段读取并进算术、加载并进长度指令（这一项在 LIR 里运行）
  *
  * 「预留」是入口 PUSHRCHK 的那个数：函数帧为寄存器与操作数窗口预留的格数，少一个只用一次的值就少一格。
@@ -973,15 +973,17 @@ WOORT_NODISCARD static /* OPTIONAL */ woort_NativeFunction _builtin_native(const
 }
 
 /*
- * builtin(x, v, m, s) = cast(self_as_real(x), INT) + self_as_int(x)
- *                       + array_len(v) + 10 * map_len(m) + 100 * str_char_len(s)
- *                       + 1000 * cast(array_empty(empty), INT) + 2000 * cast(map_empty(m), INT) + 7 * array_len(empty)
+ * builtin(x, v, m, s)：身份调用、长度与判空、位运算与 map_set_* 都换成对应的指令。
  * self 是内置的 woostd_return_it_self：两个单实参调用改写成实参本身，不再发 CALLNFP。
  * 第一个调用把 x 的原始位按 REAL 解释再 RTOI，结果为 0，与第二个调用的 42 相加得 42：
  * 说明只换了静态类型，没有做数值转换。六个长度与判空调用各换成一条指令。
- * 多一个实参的调用、单实参带展开的调用、借同名符号注册的其它原生函数保持原调用。
- * empty 是空向量，array_empty(empty) 为真；m 有一对，map_empty(m) 为假。v 三个元素，s 三个字符，
- * 得 42 + 1313。
+ * 七个 woostd_bit_* 换成 BIT* 超级指令（x = 42：42 + 298 + 213 - 43 + 168 + 21 + 21 = 720）。
+ * 六个 woostd_map_set_* 换成 SET_OR_INSERT，lowering 按实参类型选出 STIDMAP*；sets 之后 m 有 6 对
+ * （一个改写了已有的键），读回 11 + 0 + 77 + 50 + 77 = 215，map_len(m) 得 6。
+ * 多一个实参的调用、单实参带展开的调用、借同名符号注册的其它原生函数、实参类型或个数对不上的
+ * 位运算与 map_set（bit_and(x, 1.0)、bit_not(m)、map_set_ii(m, 1.0, 1)）保持原调用。
+ * empty 是空向量，array_empty(empty) 为真；v 三个元素，s 三个字符。
+ * 结果：42 + (3 + 60 + 300 + 1000) + 720 + 215 = 2340。
  */
 static void _build_builtin(woort_IRv2Compiler* c)
 {
@@ -991,8 +993,24 @@ static void _build_builtin(woort_IRv2Compiler* c)
     const woort_NativeFunction str_char_len = _builtin_native("woostd_str_char_len");
     const woort_NativeFunction array_empty = _builtin_native("woostd_array_empty");
     const woort_NativeFunction map_empty = _builtin_native("woostd_map_empty");
+    const woort_NativeFunction bit_or = _builtin_native("woostd_bit_or");
+    const woort_NativeFunction bit_and = _builtin_native("woostd_bit_and");
+    const woort_NativeFunction bit_xor = _builtin_native("woostd_bit_xor");
+    const woort_NativeFunction bit_not = _builtin_native("woostd_bit_not");
+    const woort_NativeFunction bit_shl = _builtin_native("woostd_bit_shl");
+    const woort_NativeFunction bit_shr = _builtin_native("woostd_bit_shr");
+    const woort_NativeFunction bit_ashr = _builtin_native("woostd_bit_ashr");
+    const woort_NativeFunction map_set_ii = _builtin_native("woostd_map_set_ii");
+    const woort_NativeFunction map_set_rr = _builtin_native("woostd_map_set_rr");
+    const woort_NativeFunction map_set_bb = _builtin_native("woostd_map_set_bb");
+    const woort_NativeFunction map_set_ix = _builtin_native("woostd_map_set_ix");
+    const woort_NativeFunction map_set_xi = _builtin_native("woostd_map_set_xi");
+    const woort_NativeFunction map_set_xx = _builtin_native("woostd_map_set_xx");
     if (self == NULL || array_len == NULL || map_len == NULL || str_char_len == NULL ||
-        array_empty == NULL || map_empty == NULL)
+        array_empty == NULL || map_empty == NULL || bit_or == NULL || bit_and == NULL ||
+        bit_xor == NULL || bit_not == NULL || bit_shl == NULL || bit_shr == NULL ||
+        bit_ashr == NULL || map_set_ii == NULL || map_set_rr == NULL || map_set_bb == NULL ||
+        map_set_ix == NULL || map_set_xi == NULL || map_set_xx == NULL)
     {
         return;
     }
@@ -1020,8 +1038,38 @@ static void _build_builtin(woort_IRv2Compiler* c)
         woort_IRv2_native(c, array_empty, &WOORT_TYPE_BOOL, "woolang", "woostd_array_empty");
     woort_IRv2Native* const n_map_empty =
         woort_IRv2_native(c, map_empty, &WOORT_TYPE_BOOL, "woolang", "woostd_map_empty");
+    woort_IRv2Native* const n_bit_or =
+        woort_IRv2_native(c, bit_or, &WOORT_TYPE_INT, "woolang", "woostd_bit_or");
+    woort_IRv2Native* const n_bit_and =
+        woort_IRv2_native(c, bit_and, &WOORT_TYPE_INT, "woolang", "woostd_bit_and");
+    woort_IRv2Native* const n_bit_xor =
+        woort_IRv2_native(c, bit_xor, &WOORT_TYPE_INT, "woolang", "woostd_bit_xor");
+    woort_IRv2Native* const n_bit_not =
+        woort_IRv2_native(c, bit_not, &WOORT_TYPE_INT, "woolang", "woostd_bit_not");
+    woort_IRv2Native* const n_bit_shl =
+        woort_IRv2_native(c, bit_shl, &WOORT_TYPE_INT, "woolang", "woostd_bit_shl");
+    woort_IRv2Native* const n_bit_shr =
+        woort_IRv2_native(c, bit_shr, &WOORT_TYPE_INT, "woolang", "woostd_bit_shr");
+    woort_IRv2Native* const n_bit_ashr =
+        woort_IRv2_native(c, bit_ashr, &WOORT_TYPE_INT, "woolang", "woostd_bit_ashr");
+    woort_IRv2Native* const n_set_ii =
+        woort_IRv2_native(c, map_set_ii, NULL, "woolang", "woostd_map_set_ii");
+    woort_IRv2Native* const n_set_rr =
+        woort_IRv2_native(c, map_set_rr, NULL, "woolang", "woostd_map_set_rr");
+    woort_IRv2Native* const n_set_bb =
+        woort_IRv2_native(c, map_set_bb, NULL, "woolang", "woostd_map_set_bb");
+    woort_IRv2Native* const n_set_ix =
+        woort_IRv2_native(c, map_set_ix, NULL, "woolang", "woostd_map_set_ix");
+    woort_IRv2Native* const n_set_xi =
+        woort_IRv2_native(c, map_set_xi, NULL, "woolang", "woostd_map_set_xi");
+    woort_IRv2Native* const n_set_xx =
+        woort_IRv2_native(c, map_set_xx, NULL, "woolang", "woostd_map_set_xx");
     if (self_as_real == NULL || self_as_int == NULL || other == NULL || n_len == NULL ||
-        n_map_len == NULL || n_str_len == NULL || n_vec_empty == NULL || n_map_empty == NULL)
+        n_map_len == NULL || n_str_len == NULL || n_vec_empty == NULL || n_map_empty == NULL ||
+        n_bit_or == NULL || n_bit_and == NULL || n_bit_xor == NULL || n_bit_not == NULL ||
+        n_bit_shl == NULL || n_bit_shr == NULL || n_bit_ashr == NULL || n_set_ii == NULL ||
+        n_set_rr == NULL || n_set_bb == NULL || n_set_ix == NULL || n_set_xi == NULL ||
+        n_set_xx == NULL)
     {
         return;
     }
@@ -1045,6 +1093,48 @@ static void _build_builtin(woort_IRv2Compiler* c)
     const woort_IRv2Value* const spread = spread_vec != NULL ? woort_IRv2_spread(e, spread_vec, 1, false) : NULL;
     const woort_IRv2Value* const ignored_spread = spread != NULL ? _call_native(e, self_as_int, &spread, 1) : NULL;
 
+    /* map_set_*：插入新键、改写已有的键；实参类型对不上（键是 REAL）的保持调用，写到另一个空映射上，
+       不改动 m（它在运行时仍由原生函数执行，会把键的位当整数插进去） */
+    const woort_IRv2Value* const dyn_key = woort_IRv2_cast(e, _int(c, 100), WOORT_IRv2_TYPE_DYN);
+    const woort_IRv2Value* const dyn_value = woort_IRv2_cast(e, _int(c, 77), WOORT_IRv2_TYPE_DYN);
+    const woort_IRv2Value* const other_map = woort_IRv2_mk_map(e, NULL, 0);
+    const woort_IRv2Value* const set_ii_new[3] = { m, _int(c, 5), _int(c, 50) };
+    const woort_IRv2Value* const set_ii_old[3] = { m, _int(c, 1), _int(c, 11) };
+    const woort_IRv2Value* const set_rr[3] = { m, _real(c, 2.5), _real(c, 0.5) };
+    const woort_IRv2Value* const set_bb[3] = { m, _bool(c, true), _bool(c, false) };
+    const woort_IRv2Value* const set_ix[3] = { m, _int(c, 9), dyn_value };
+    const woort_IRv2Value* const set_xi[3] = { m, dyn_key, _int(c, 7) };
+    const woort_IRv2Value* const set_xx[3] = { m, dyn_key, dyn_value };
+    const woort_IRv2Value* const bad_set[3] = { other_map, _real(c, 1.0), _int(c, 1) };
+    const bool sets_ok =
+        other_map != NULL &&
+        woort_IRv2_call_native(e, n_set_ii, set_ii_new, 3, NULL) &&
+        woort_IRv2_call_native(e, n_set_ii, set_ii_old, 3, NULL) &&
+        woort_IRv2_call_native(e, n_set_rr, set_rr, 3, NULL) &&
+        woort_IRv2_call_native(e, n_set_bb, set_bb, 3, NULL) &&
+        woort_IRv2_call_native(e, n_set_ix, set_ix, 3, NULL) &&
+        woort_IRv2_call_native(e, n_set_xi, set_xi, 3, NULL) &&
+        woort_IRv2_call_native(e, n_set_xx, set_xx, 3, NULL) &&
+        woort_IRv2_call_native(e, n_set_ii, bad_set, 3, NULL);
+
+    /* 位运算：七个都换成指令；实参类型对不上、实参是容器的保持调用 */
+    const woort_IRv2Value* const and_args[2] = { x, _int(c, 0xFF) };
+    const woort_IRv2Value* const or_args[2] = { x, _int(c, 0x100) };
+    const woort_IRv2Value* const xor_args[2] = { x, _int(c, 0xFF) };
+    const woort_IRv2Value* const shl_args[2] = { x, _int(c, 2) };
+    const woort_IRv2Value* const shr_args[2] = { x, _int(c, 1) };
+    const woort_IRv2Value* const ashr_args[2] = { x, _int(c, 1) };
+    const woort_IRv2Value* const bad_type_args[2] = { x, _real(c, 1.0) };
+    const woort_IRv2Value* const bit_and_r = _call_native(e, n_bit_and, and_args, 2);
+    const woort_IRv2Value* const bit_or_r = _call_native(e, n_bit_or, or_args, 2);
+    const woort_IRv2Value* const bit_xor_r = _call_native(e, n_bit_xor, xor_args, 2);
+    const woort_IRv2Value* const bit_not_r = _call_native(e, n_bit_not, &x, 1);
+    const woort_IRv2Value* const bit_shl_r = _call_native(e, n_bit_shl, shl_args, 2);
+    const woort_IRv2Value* const bit_shr_r = _call_native(e, n_bit_shr, shr_args, 2);
+    const woort_IRv2Value* const bit_ashr_r = _call_native(e, n_bit_ashr, ashr_args, 2);
+    const woort_IRv2Value* const ignored_bit_type = _call_native(e, n_bit_and, bad_type_args, 2);
+    const woort_IRv2Value* const ignored_bit_not = _call_native(e, n_bit_not, &m, 1);
+
     const woort_IRv2Value* const empty = woort_IRv2_mk_vec(e, NULL, 0);
     const woort_IRv2Value* const v_len = _call_native(e, n_len, &v, 1);
     const woort_IRv2Value* const m_len = _call_native(e, n_map_len, &m, 1);
@@ -1052,9 +1142,22 @@ static void _build_builtin(woort_IRv2Compiler* c)
     const woort_IRv2Value* const empty_len = _call_native(e, n_len, &empty, 1);
     const woort_IRv2Value* const v_empty = _call_native(e, n_vec_empty, &empty, 1);
     const woort_IRv2Value* const m_empty = _call_native(e, n_map_empty, &m, 1);
-    if (raw_bits == NULL || spread_vec == NULL || spread == NULL ||
-        empty == NULL || v_len == NULL || m_len == NULL || s_len == NULL ||
-        empty_len == NULL || v_empty == NULL || m_empty == NULL)
+
+    /* 从 map 读回 */
+    const woort_IRv2Value* const get_1 = woort_IRv2_index_map(e, m, _int(c, 1), WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const get_true = woort_IRv2_index_map(e, m, _bool(c, true), WOORT_IRv2_TYPE_BOOL);
+    const woort_IRv2Value* const get_dyn = woort_IRv2_index_map(e, m, dyn_key, WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const get_5 = woort_IRv2_index_map(e, m, _int(c, 5), WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const get_9 = woort_IRv2_index_map(e, m, _int(c, 9), WOORT_IRv2_TYPE_INT);
+
+    if (!sets_ok || raw_bits == NULL || spread_vec == NULL || spread == NULL ||
+        dyn_key == NULL || dyn_value == NULL || empty == NULL ||
+        v_len == NULL || m_len == NULL || s_len == NULL ||
+        empty_len == NULL || v_empty == NULL || m_empty == NULL ||
+        bit_and_r == NULL || bit_or_r == NULL || bit_xor_r == NULL || bit_not_r == NULL ||
+        bit_shl_r == NULL || bit_shr_r == NULL || bit_ashr_r == NULL ||
+        get_1 == NULL || get_true == NULL || get_dyn == NULL ||
+        get_5 == NULL || get_9 == NULL)
     {
         return;
     }
@@ -1062,13 +1165,29 @@ static void _build_builtin(woort_IRv2Compiler* c)
     (void)ignored_multi;
     (void)ignored_other;
     (void)ignored_spread;
-    (void)woort_IRv2_ret(e, _add2(e, _add2(e, raw_bits, same),
-        _add2(e, v_len,
-        _add2(e, _mul2(e, m_len, _int(c, 10)),
-        _add2(e, _mul2(e, s_len, _int(c, 100)),
-        _add2(e, _mul2(e, woort_IRv2_cast(e, v_empty, WOORT_IRv2_TYPE_INT), _int(c, 1000)),
-        _add2(e, _mul2(e, woort_IRv2_cast(e, m_empty, WOORT_IRv2_TYPE_INT), _int(c, 2000)),
-              _mul2(e, empty_len, _int(c, 7)))))))));
+    (void)ignored_bit_type;
+    (void)ignored_bit_not;
+    const woort_IRv2Value* const terms[] = {
+        raw_bits, same,
+        v_len, _mul2(e, m_len, _int(c, 10)), _mul2(e, s_len, _int(c, 100)),
+        _mul2(e, woort_IRv2_cast(e, v_empty, WOORT_IRv2_TYPE_INT), _int(c, 1000)),
+        _mul2(e, woort_IRv2_cast(e, m_empty, WOORT_IRv2_TYPE_INT), _int(c, 2000)),
+        _mul2(e, empty_len, _int(c, 7)),
+        bit_and_r, bit_or_r, bit_xor_r, bit_not_r, bit_shl_r, bit_shr_r, bit_ashr_r,
+        get_1, woort_IRv2_cast(e, get_true, WOORT_IRv2_TYPE_INT), get_dyn, get_5, get_9,
+    };
+    const woort_IRv2Value* sum = _int(c, 0);
+    bool terms_ok = sum != NULL;
+    for (size_t i = 0; terms_ok && i < sizeof(terms) / sizeof(terms[0]); ++i)
+    {
+        if (terms[i] == NULL)
+            terms_ok = false;
+        else
+            sum = _add2(e, sum, terms[i]);
+        terms_ok = terms_ok && sum != NULL;
+    }
+    if (terms_ok)
+        (void)woort_IRv2_ret(e, sum);
 
     e = NULL;
     (void)_entry(c, &e);
@@ -1087,17 +1206,30 @@ static void _build_builtin(woort_IRv2Compiler* c)
     (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
 }
 
-static const long long WOORT_EXPECTED_BUILTIN[1] = { 1355 };
+static const long long WOORT_EXPECTED_BUILTIN[1] = { 2340 };
 
 static void _check_builtin(const char* tag, const Fn* on, const Fn* off)
 {
-    _shape(tag, "native calls (CALLNFP)", _count_op(on, WOORT_OPCODE_CALLNFP), 3,
-        _count_op(off, WOORT_OPCODE_CALLNFP), 11);
+    _shape(tag, "native calls (CALLNFP)", _count_op(on, WOORT_OPCODE_CALLNFP), 6,
+        _count_op(off, WOORT_OPCODE_CALLNFP), 28);
     _shape(tag, "vector lengths (VECLEN)", _count(on, "VECLEN"), 2, _count(off, "VECLEN"), 0);
     _shape(tag, "map lengths (MAPLEN)", _count(on, "MAPLEN"), 1, _count(off, "MAPLEN"), 0);
     _shape(tag, "string lengths (STRLEN)", _count(on, "STRLEN"), 1, _count(off, "STRLEN"), 0);
     _shape(tag, "vector emptiness (VECEMPTY)", _count(on, "VECEMPTY"), 1, _count(off, "VECEMPTY"), 0);
     _shape(tag, "map emptiness (MAPEMPTY)", _count(on, "MAPEMPTY"), 1, _count(off, "MAPEMPTY"), 0);
+    _shape(tag, "bit and (BITAND)", _count(on, "BITAND"), 1, _count(off, "BITAND"), 0);
+    _shape(tag, "bit or (BITOR)", _count(on, "BITOR"), 1, _count(off, "BITOR"), 0);
+    _shape(tag, "bit xor (BITXOR)", _count(on, "BITXOR"), 1, _count(off, "BITXOR"), 0);
+    _shape(tag, "bit not (BITNOT)", _count(on, "BITNOT"), 1, _count(off, "BITNOT"), 0);
+    _shape(tag, "bit shl (BITSHL)", _count(on, "BITSHL"), 1, _count(off, "BITSHL"), 0);
+    _shape(tag, "bit shr (BITSHR)", _count(on, "BITSHR"), 1, _count(off, "BITSHR"), 0);
+    _shape(tag, "bit ashr (BITASHR)", _count(on, "BITASHR"), 1, _count(off, "BITASHR"), 0);
+    _shape(tag, "map set ii (STIDMAPII)", _count(on, "STIDMAPII"), 2, _count(off, "STIDMAPII"), 0);
+    _shape(tag, "map set rr (STIDMAPRR)", _count(on, "STIDMAPRR"), 1, _count(off, "STIDMAPRR"), 0);
+    _shape(tag, "map set bb (STIDMAPBB)", _count(on, "STIDMAPBB"), 1, _count(off, "STIDMAPBB"), 0);
+    _shape(tag, "map set ix (STIDMAPIX)", _count(on, "STIDMAPIX"), 1, _count(off, "STIDMAPIX"), 0);
+    _shape(tag, "map set xi (STIDMAPXI)", _count(on, "STIDMAPXI"), 1, _count(off, "STIDMAPXI"), 0);
+    _shape(tag, "map set xx (STIDMAPXX)", _count(on, "STIDMAPXX"), 1, _count(off, "STIDMAPXX"), 0);
 }
 
 /* ========== 14. 超指令合并 ========== */

@@ -1925,6 +1925,120 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MAPEMPTY(
 
 /**@}*/
 
+/** @name Bitwise Operations (SUPER family) */
+/**@{*/
+
+/**
+ * @brief Bitwise OR: dst = a | b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives an integer).
+ * @param a    Register holding the left operand.
+ * @param b    Register holding the right operand.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_BITOR(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* a,
+    const woort_IRValue* b);
+
+/**
+ * @brief Bitwise AND: dst = a & b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives an integer).
+ * @param a    Register holding the left operand.
+ * @param b    Register holding the right operand.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_BITAND(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* a,
+    const woort_IRValue* b);
+
+/**
+ * @brief Bitwise XOR: dst = a ^ b.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives an integer).
+ * @param a    Register holding the left operand.
+ * @param b    Register holding the right operand.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_BITXOR(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* a,
+    const woort_IRValue* b);
+
+/**
+ * @brief Bitwise NOT: dst = ~a.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives an integer).
+ * @param a    Register holding the operand.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_BITNOT(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* a);
+
+/**
+ * @brief Shift left: dst = a << (b mod 64).
+ *
+ * The count is taken modulo 64, like the hardware shift instructions.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives an integer).
+ * @param a    Register holding the value to shift.
+ * @param b    Register holding the shift count.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_BITSHL(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* a,
+    const woort_IRValue* b);
+
+/**
+ * @brief Logical shift right: dst = (a as unsigned 64-bit) >> (b mod 64).
+ *
+ * The count is taken modulo 64, like the hardware shift instructions.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives an integer).
+ * @param a    Register holding the value to shift.
+ * @param b    Register holding the shift count.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_BITSHR(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* a,
+    const woort_IRValue* b);
+
+/**
+ * @brief Arithmetic shift right: dst = a >> (b mod 64), the sign bit is kept.
+ *
+ * The count is taken modulo 64, like the hardware shift instructions.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives an integer).
+ * @param a    Register holding the value to shift.
+ * @param b    Register holding the shift count.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_BITASHR(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* a,
+    const woort_IRValue* b);
+
+/**@}*/
+
 /** @name Index Store — Vector (container[idx] = val) */
 /**@{*/
 

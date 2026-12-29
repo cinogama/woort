@@ -6329,4 +6329,90 @@ void _woort_JIT_Backend_arm64_LDIDSTEXMULR(void* emitter, woort_OpcodeStack_t ds
     WOORT_JIT_CODE(str(vec_a, em->sb_slot(dst)));
 }
 
+/* BIT*：整数位运算，[SB + dst] = [SB + a] op [SB + b]；BITNOT 是 [SB + dst] = ~[SB + src]。
+   按寄存器移位的指令硬件按低 6 位取移位量。 */
+void _woort_JIT_Backend_arm64_BITOR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    const Gp result = em->load_stack_gp(a);
+    const Gp reg_b = em->load_stack_gp(b);
+
+    WOORT_JIT_CODE(orr(result, result, reg_b));
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_arm64_BITAND(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    const Gp result = em->load_stack_gp(a);
+    const Gp reg_b = em->load_stack_gp(b);
+
+    WOORT_JIT_CODE(and_(result, result, reg_b));
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_arm64_BITXOR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    const Gp result = em->load_stack_gp(a);
+    const Gp reg_b = em->load_stack_gp(b);
+
+    WOORT_JIT_CODE(eor(result, result, reg_b));
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_arm64_BITNOT(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    const Gp reg_src = em->load_stack_gp(src);
+
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(mvn(result, reg_src));
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_arm64_BITSHL(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    const Gp result = em->load_stack_gp(a);
+    const Gp reg_b = em->load_stack_gp(b);
+
+    WOORT_JIT_CODE(lslv(result, result, reg_b));
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_arm64_BITSHR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    const Gp result = em->load_stack_gp(a);
+    const Gp reg_b = em->load_stack_gp(b);
+
+    WOORT_JIT_CODE(lsrv(result, result, reg_b));
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_arm64_BITASHR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t a, woort_OpcodeStack_t b)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    const Gp result = em->load_stack_gp(a);
+    const Gp reg_b = em->load_stack_gp(b);
+
+    WOORT_JIT_CODE(asrv(result, result, reg_b));
+
+    em->store_stack(dst, result);
+}
+
 #endif

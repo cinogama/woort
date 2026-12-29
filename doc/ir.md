@@ -244,6 +244,22 @@ woort_IR_MAPEMPTY(f, dst, map);  /* dst = map 是否为空     */
 
 `dst` 是整数寄存器，判空的结果是布尔。从 `G` 直接取容器的 `LDEX*` 与字段读取并进算术的 `LDIDSTEX*` 没有发射函数：它们是 [`finish()` 的超指令合并](#finish-内部处理流程)从 `LOAD` + 长度指令、`LDIDSTRUCT` + 算术合出来的。IRv2 的[内置调用替换](./irv2.md#内置调用替换)把对内置 `woostd_array_len` 等函数的调用换成这五条指令。
 
+### 位运算
+
+整数的位运算由 `SUPER` 指令组的指令直接算，不用调用内置函数：
+
+```c
+woort_IR_BITOR(f, dst, a, b);    /* dst = a | b                   */
+woort_IR_BITAND(f, dst, a, b);   /* dst = a & b                   */
+woort_IR_BITXOR(f, dst, a, b);   /* dst = a ^ b                   */
+woort_IR_BITNOT(f, dst, a);      /* dst = ~a                      */
+woort_IR_BITSHL(f, dst, a, b);   /* dst = a << (b mod 64)         */
+woort_IR_BITSHR(f, dst, a, b);   /* dst = (无符号的 a) >> (b mod 64) */
+woort_IR_BITASHR(f, dst, a, b);  /* dst = a >> (b mod 64)，算术右移 */
+```
+
+移位量取低 6 位，与硬件移位指令一致。IRv2 的[内置调用替换](./irv2.md#内置调用替换)把对内置 `woostd_bit_*` 函数的调用换成这七条指令。
+
 ### 解包与字段压栈
 
 ```c

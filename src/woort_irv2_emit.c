@@ -1756,6 +1756,46 @@ WOORT_NODISCARD static bool _emit_def_inner(
     case WOORT_IRV2_OP_EMPTY:
         return _emit_len(L, into, op);
 
+    case WOORT_IRV2_OP_BIT_OR:
+    case WOORT_IRV2_OP_BIT_AND:
+    case WOORT_IRV2_OP_BIT_XOR:
+    case WOORT_IRV2_OP_BIT_SHL:
+    case WOORT_IRV2_OP_BIT_SHR:
+    case WOORT_IRV2_OP_BIT_ASHR:
+    {
+        const woort_IRValue* const a = _woort_IRv2_lir(L, op->m_a);
+        const woort_IRValue* const b = _woort_IRv2_lir(L, op->m_b);
+        if (a == NULL || b == NULL)
+            return false;
+
+        switch (op->m_kind)
+        {
+        case WOORT_IRV2_OP_BIT_OR:
+            return woort_IR_BITOR(lf, into, a, b);
+
+        case WOORT_IRV2_OP_BIT_AND:
+            return woort_IR_BITAND(lf, into, a, b);
+
+        case WOORT_IRV2_OP_BIT_XOR:
+            return woort_IR_BITXOR(lf, into, a, b);
+
+        case WOORT_IRV2_OP_BIT_SHL:
+            return woort_IR_BITSHL(lf, into, a, b);
+
+        case WOORT_IRV2_OP_BIT_SHR:
+            return woort_IR_BITSHR(lf, into, a, b);
+
+        default:
+            return woort_IR_BITASHR(lf, into, a, b);
+        }
+    }
+
+    case WOORT_IRV2_OP_BIT_NOT:
+    {
+        const woort_IRValue* const src = _woort_IRv2_lir(L, op->m_a);
+        return src != NULL && woort_IR_BITNOT(lf, into, src);
+    }
+
     case WOORT_IRV2_OP_SET:
         return _emit_set(L, op, false);
 

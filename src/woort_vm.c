@@ -4101,6 +4101,105 @@ _label_continue_execution:
                 rt_ip += 2;
                 continue;
             }
+            case WOORT_OPCODE_SUPER_BITOR:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] & 0xFFFFu);
+                const woort_OpcodeStack_t a =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+                const woort_OpcodeStack_t b =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] >> 16);
+
+                rt_sb[dst].m_integer = rt_sb[a].m_integer | rt_sb[b].m_integer;
+
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_BITAND:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] & 0xFFFFu);
+                const woort_OpcodeStack_t a =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+                const woort_OpcodeStack_t b =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] >> 16);
+
+                rt_sb[dst].m_integer = rt_sb[a].m_integer & rt_sb[b].m_integer;
+
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_BITXOR:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] & 0xFFFFu);
+                const woort_OpcodeStack_t a =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+                const woort_OpcodeStack_t b =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] >> 16);
+
+                rt_sb[dst].m_integer = rt_sb[a].m_integer ^ rt_sb[b].m_integer;
+
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_BITNOT:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, c);
+                const woort_OpcodeStack_t src =
+                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, c);
+
+                rt_sb[dst].m_integer = ~rt_sb[src].m_integer;
+                break;
+            }
+            case WOORT_OPCODE_SUPER_BITSHL:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] & 0xFFFFu);
+                const woort_OpcodeStack_t a =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+                const woort_OpcodeStack_t b =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] >> 16);
+                const uint32_t count = (uint32_t)rt_sb[b].m_integer & 63u;
+
+                rt_sb[dst].m_integer =
+                    (woort_Int)((uint64_t)rt_sb[a].m_integer << count);
+
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_BITSHR:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] & 0xFFFFu);
+                const woort_OpcodeStack_t a =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+                const woort_OpcodeStack_t b =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] >> 16);
+                const uint32_t count = (uint32_t)rt_sb[b].m_integer & 63u;
+
+                rt_sb[dst].m_integer =
+                    (woort_Int)((uint64_t)rt_sb[a].m_integer >> count);
+
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_BITASHR:
+            {
+                const woort_OpcodeStack_t dst =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] & 0xFFFFu);
+                const woort_OpcodeStack_t a =
+                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
+                const woort_OpcodeStack_t b =
+                    (woort_OpcodeStack_t)(int16_t)(rt_ip[1] >> 16);
+                const uint32_t count = (uint32_t)rt_sb[b].m_integer & 63u;
+
+                rt_sb[dst].m_integer = rt_sb[a].m_integer >> count;
+
+                rt_ip += 2;
+                continue;
+            }
             default:
                 WOORT_VM_THROW(bad_command);
             }

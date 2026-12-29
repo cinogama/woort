@@ -25,5 +25,12 @@ typedef enum woort_Opcode_SuperCode_t
     WOORT_OPCODE_SUPER_LDIDSTEXADDR,  /*________N10______________|___R_ONLY_S8___|_______X_______|_R_S16_|_W_S16_|  */
     WOORT_OPCODE_SUPER_LDIDSTEXSUBR,  /*________N10______________|___R_ONLY_S8___|_______X_______|_R_S16_|_W_S16_|  */
     WOORT_OPCODE_SUPER_LDIDSTEXMULR,  /*________N10______________|___R_ONLY_S8___|_______X_______|_R_S16_|_W_S16_|  */
+    WOORT_OPCODE_SUPER_BITOR,   /*_______________|__________R_ONLY_S16___________|_______X_______|_R_S16_|_W_S16_|  */
+    WOORT_OPCODE_SUPER_BITAND,  /*_______________|__________R_ONLY_S16___________|_______X_______|_R_S16_|_W_S16_|  */
+    WOORT_OPCODE_SUPER_BITXOR,  /*_______________|__________R_ONLY_S16___________|_______X_______|_R_S16_|_W_S16_|  */
+    WOORT_OPCODE_SUPER_BITNOT,  /*_______________|___R_ONLY_S8___|___W_ONLY_S8___|_______X_______|_______X_______|  */
+    WOORT_OPCODE_SUPER_BITSHL,  /*_______________|__________R_ONLY_S16___________|_______X_______|_R_S16_|_W_S16_|  */
+    WOORT_OPCODE_SUPER_BITSHR,  /*_______________|__________R_ONLY_S16___________|_______X_______|_R_S16_|_W_S16_|  */
+    WOORT_OPCODE_SUPER_BITASHR, /*_______________|__________R_ONLY_S16___________|_______X_______|_R_S16_|_W_S16_|  */
     
 } woort_Opcode_SuperCode_t;
