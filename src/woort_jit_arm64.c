@@ -201,6 +201,12 @@ static const woort_OpcodeDispatchers_t WOORT_JIT_BACKEND_CODE_DISPATCHERS_IMPL_A
     .m_LDEXVECEMPTY = _woort_JIT_Backend_arm64_LDEXVECEMPTY,
     .m_LDEXMAPEMPTY = _woort_JIT_Backend_arm64_LDEXMAPEMPTY,
     .m_VECADD = _woort_JIT_Backend_arm64_VECADD,
+    .m_LDIDSTEXADDI = _woort_JIT_Backend_arm64_LDIDSTEXADDI,
+    .m_LDIDSTEXSUBI = _woort_JIT_Backend_arm64_LDIDSTEXSUBI,
+    .m_LDIDSTEXMULI = _woort_JIT_Backend_arm64_LDIDSTEXMULI,
+    .m_LDIDSTEXADDR = _woort_JIT_Backend_arm64_LDIDSTEXADDR,
+    .m_LDIDSTEXSUBR = _woort_JIT_Backend_arm64_LDIDSTEXSUBR,
+    .m_LDIDSTEXMULR = _woort_JIT_Backend_arm64_LDIDSTEXMULR,
 };
 
 const woort_JITBackend_t WOORT_JIT_BACKEND_IMPL_ARM64 = {

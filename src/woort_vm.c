@@ -4024,6 +4024,108 @@ _label_continue_execution:
                     rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_vec,
                     rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
                 break;
+            case WOORT_OPCODE_SUPER_LDIDSTEXADDI:
+            {
+                const size_t index = (size_t)WOORT_BYTECODE(MA10, c);
+                const int16_t struct_reg = (int16_t)(rt_ip[1] >> 16);
+                const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
+
+                woort_GCStruct_t* const gcstruct = rt_sb[struct_reg].m_struct;
+
+                assert(index < gcstruct->m_size);
+
+                rt_sb[result_reg].m_integer =
+                    gcstruct->m_datas[index].m_integer +
+                    rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
+
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_LDIDSTEXSUBI:
+            {
+                const size_t index = (size_t)WOORT_BYTECODE(MA10, c);
+                const int16_t struct_reg = (int16_t)(rt_ip[1] >> 16);
+                const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
+
+                woort_GCStruct_t* const gcstruct = rt_sb[struct_reg].m_struct;
+
+                assert(index < gcstruct->m_size);
+
+                rt_sb[result_reg].m_integer =
+                    gcstruct->m_datas[index].m_integer -
+                    rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
+
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_LDIDSTEXMULI:
+            {
+                const size_t index = (size_t)WOORT_BYTECODE(MA10, c);
+                const int16_t struct_reg = (int16_t)(rt_ip[1] >> 16);
+                const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
+
+                woort_GCStruct_t* const gcstruct = rt_sb[struct_reg].m_struct;
+
+                assert(index < gcstruct->m_size);
+
+                rt_sb[result_reg].m_integer =
+                    gcstruct->m_datas[index].m_integer *
+                    rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_integer;
+
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_LDIDSTEXADDR:
+            {
+                const size_t index = (size_t)WOORT_BYTECODE(MA10, c);
+                const int16_t struct_reg = (int16_t)(rt_ip[1] >> 16);
+                const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
+
+                woort_GCStruct_t* const gcstruct = rt_sb[struct_reg].m_struct;
+
+                assert(index < gcstruct->m_size);
+
+                rt_sb[result_reg].m_real =
+                    gcstruct->m_datas[index].m_real +
+                    rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
+
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_LDIDSTEXSUBR:
+            {
+                const size_t index = (size_t)WOORT_BYTECODE(MA10, c);
+                const int16_t struct_reg = (int16_t)(rt_ip[1] >> 16);
+                const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
+
+                woort_GCStruct_t* const gcstruct = rt_sb[struct_reg].m_struct;
+
+                assert(index < gcstruct->m_size);
+
+                rt_sb[result_reg].m_real =
+                    gcstruct->m_datas[index].m_real -
+                    rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
+
+                rt_ip += 2;
+                continue;
+            }
+            case WOORT_OPCODE_SUPER_LDIDSTEXMULR:
+            {
+                const size_t index = (size_t)WOORT_BYTECODE(MA10, c);
+                const int16_t struct_reg = (int16_t)(rt_ip[1] >> 16);
+                const int16_t result_reg = (int16_t)(rt_ip[1] & 0xFFFFu);
+
+                woort_GCStruct_t* const gcstruct = rt_sb[struct_reg].m_struct;
+
+                assert(index < gcstruct->m_size);
+
+                rt_sb[result_reg].m_real =
+                    gcstruct->m_datas[index].m_real *
+                    rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_real;
+
+                rt_ip += 2;
+                continue;
+            }
             default:
                 WOORT_VM_THROW(bad_command);
             }

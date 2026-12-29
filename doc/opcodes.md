@@ -89,7 +89,7 @@ sb + 4  |_____ ARGUMENT 1 ______|
 | `OP6_M2_AB16_C8` | OP6 + M2 + (A8+B8) + C8 | SUPER 的 LDEX 族：16 位目标栈槽 + C8 超指令编码 |
 | `OP6_M2_B8_C8` | OP6 + M2 + B8 + C8 | 模式 + 两个 8 位偏移 |
 | `OP6_MA10_BC16` | OP6 + (M2+A8=10 位) + (B8+C8) | 10 位计数 + 16 位偏移 |
-| `OP6_MA10_B8_C8` | OP6 + (M2+A8=10 位) + B8 + C8 | 10 位计数 + 两个 8 位偏移 |
+| `OP6_MA10_B8_C8` | OP6 + (M2+A8=10 位) + B8 + C8 | 10 位计数 + 两个 8 位偏移；SUPER 的 LDIDSTEX 族：字段下标 N10 + 右操作数 S8 + 超指令编码 |
 
 示例：
 
@@ -714,7 +714,7 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 
 ## 24. 超级指令（SUPER）
 
-`WOORT_OPCODE_SUPER`（编码 63）是一条超级指令族：主指令字中 M2 保留为 0，C8 存放超指令编码（`woort_Opcode_SuperCode_t`，定义见 `src/woort_opcode_super.h`），A8/B8 为操作数；LDEX 族的 16 位目标栈槽占 A8+B8（AB16），其后的 EX 字为 32 位 `G[...]` 索引。
+`WOORT_OPCODE_SUPER`（编码 63）是一条超级指令族：主指令字中 C8 存放超指令编码（`woort_Opcode_SuperCode_t`，定义见 `src/woort_opcode_super.h`），其余位为操作数，M2 默认为 0、需要时并入操作数。LDEX 族的 16 位目标栈槽占 A8+B8（AB16），其后的 EX 字为 32 位 `G[...]` 索引；LDIDSTEX 族的字段下标占 M2+A8（N10）。
 
 | 超指令 | 编码 | 操作数 | 说明 |
 |--------|------|--------|------|
@@ -731,8 +731,16 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 | `LDEXVECEMPTY` | 10 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = (len(vec at G[c32]) == 0)` |
 | `LDEXMAPEMPTY` | 11 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = (len(map at G[c32]) == 0)` |
 | `VECADD` | 12 | R_M S8, R_ONLY S8 | 将 `[SB+b]` 中的装箱值追加到 `[SB+a]` 的向量末尾 |
+| `LDIDSTEXADDI` | 13 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n + [SB+rhs]`（整数，两字指令） |
+| `LDIDSTEXSUBI` | 14 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n - [SB+rhs]`（整数） |
+| `LDIDSTEXMULI` | 15 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n * [SB+rhs]`（整数） |
+| `LDIDSTEXADDR` | 16 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n + [SB+rhs]`（实数） |
+| `LDIDSTEXSUBR` | 17 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n - [SB+rhs]`（实数） |
+| `LDIDSTEXMULR` | 18 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n * [SB+rhs]`（实数） |
 
 > `VECADD` 的第二个操作数是 `woort_DynBox_t`，语义等同于 `array_add_x`；`LDEX*` 的 `G[c32]` 与 `LOADEX` 一样可指向常量区或静态存储区。
+
+> `LDIDSTEX*` 是结构体索引并计算，相当于把 `LDIDSTRUCTEXT` 与一条加减乘指令合成一条：主指令字为 `OP6_MA10_B8_C8`（M2+A8 是字段下标 N10，B8 是右操作数 `rhs`），EX 字与 `LDIDSTRUCTEXT` 相同（高 16 位结构体栈槽 `st`，低 16 位目的栈槽 `dst`）。结构体字段是左操作数。字段下标最多 1023、右操作数只有 8 位（与 `ADDI` 等相同），超出时退回 `LDIDSTRUCTEXT` + 运算指令。除法与取余没有对应的变体：被除数在结构体字段里，`CHKDIVI` 够不着。
 
 ---
 
@@ -740,7 +748,7 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 
 | 分类 | 主指令数 | 变体总数 |
 |------|----------|----------|
-| 超级指令（SUPER） | 1 | 13 |
+| 超级指令（SUPER） | 1 | 19 |
 | 数据加载/存储（LOAD/STORE/LDSTEX） | 3 | 6 |
 | 栈间移动（MOV） | 1 | 4 |
 | 栈操作（PUSHCHK/POP） | 2 | 8 |

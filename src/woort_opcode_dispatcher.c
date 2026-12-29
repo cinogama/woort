@@ -1277,6 +1277,48 @@ _label_retry_entry:
                 (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
                 (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
             return c + 1;
+        case WOORT_OPCODE_SUPER_LDIDSTEXADDI:
+            DISPATCH(m_LDIDSTEXADDI,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeCount_t)WOORT_BYTECODE(MA10, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
+            return c + 2;
+        case WOORT_OPCODE_SUPER_LDIDSTEXSUBI:
+            DISPATCH(m_LDIDSTEXSUBI,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeCount_t)WOORT_BYTECODE(MA10, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
+            return c + 2;
+        case WOORT_OPCODE_SUPER_LDIDSTEXMULI:
+            DISPATCH(m_LDIDSTEXMULI,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeCount_t)WOORT_BYTECODE(MA10, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
+            return c + 2;
+        case WOORT_OPCODE_SUPER_LDIDSTEXADDR:
+            DISPATCH(m_LDIDSTEXADDR,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeCount_t)WOORT_BYTECODE(MA10, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
+            return c + 2;
+        case WOORT_OPCODE_SUPER_LDIDSTEXSUBR:
+            DISPATCH(m_LDIDSTEXSUBR,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeCount_t)WOORT_BYTECODE(MA10, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
+            return c + 2;
+        case WOORT_OPCODE_SUPER_LDIDSTEXMULR:
+            DISPATCH(m_LDIDSTEXMULR,
+                (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),
+                (woort_OpcodeCount_t)WOORT_BYTECODE(MA10, bc),
+                (woort_OpcodeStack_t)(int16_t)(c[1] >> 16),
+                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
+            return c + 2;
         }
         return c + 1;
     }

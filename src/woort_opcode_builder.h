@@ -889,6 +889,8 @@
  * SUPER - 超级指令族
  * 主指令为 WOORT_OPCODE_SUPER，C8 为超指令编码（woort_Opcode_SuperCode_t），
  * A/B 为操作数；LDEX 族把 16 位目标栈槽放在 A+B（AB16），EX 为 32 位全局索引。
+ * LDIDSTEX 族（结构体索引并计算）把字段下标放在 M+A（N10），B 为右操作数，
+ * EX 高 16 位为结构体栈槽、低 16 位为目的栈槽：[SB + dst] = [SB + st].n (op) [SB + rhs]。
  */
 #define _woort_OpCode_SUPER_VECLEN(a8, b8) \
     _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_VECLEN)
@@ -916,3 +918,15 @@
     _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXMAPEMPTY)
 #define _woort_OpCode_SUPER_VECADD(a8, b8) \
     _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_VECADD)
+#define _woort_OpCode_SUPER_LDIDSTEXADDI(n10, rhs8) \
+    _woort_OpCodeFormal_cons(OP6_MA10_B8_C8, WOORT_OPCODE_SUPER, n10, rhs8, WOORT_OPCODE_SUPER_LDIDSTEXADDI)
+#define _woort_OpCode_SUPER_LDIDSTEXSUBI(n10, rhs8) \
+    _woort_OpCodeFormal_cons(OP6_MA10_B8_C8, WOORT_OPCODE_SUPER, n10, rhs8, WOORT_OPCODE_SUPER_LDIDSTEXSUBI)
+#define _woort_OpCode_SUPER_LDIDSTEXMULI(n10, rhs8) \
+    _woort_OpCodeFormal_cons(OP6_MA10_B8_C8, WOORT_OPCODE_SUPER, n10, rhs8, WOORT_OPCODE_SUPER_LDIDSTEXMULI)
+#define _woort_OpCode_SUPER_LDIDSTEXADDR(n10, rhs8) \
+    _woort_OpCodeFormal_cons(OP6_MA10_B8_C8, WOORT_OPCODE_SUPER, n10, rhs8, WOORT_OPCODE_SUPER_LDIDSTEXADDR)
+#define _woort_OpCode_SUPER_LDIDSTEXSUBR(n10, rhs8) \
+    _woort_OpCodeFormal_cons(OP6_MA10_B8_C8, WOORT_OPCODE_SUPER, n10, rhs8, WOORT_OPCODE_SUPER_LDIDSTEXSUBR)
+#define _woort_OpCode_SUPER_LDIDSTEXMULR(n10, rhs8) \
+    _woort_OpCodeFormal_cons(OP6_MA10_B8_C8, WOORT_OPCODE_SUPER, n10, rhs8, WOORT_OPCODE_SUPER_LDIDSTEXMULR)

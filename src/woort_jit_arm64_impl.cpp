@@ -6190,4 +6190,178 @@ void _woort_JIT_Backend_arm64_VECADD(void* emitter, woort_OpcodeStack_t vec, woo
     invoke_node->set_arg(1, boxed);
 }
 
+/* LDIDSTEX：结构体索引并计算。读取与 LDIDSTRUCT 相同，再与 [SB + src] 做运算后写入 [SB + dst]，
+   [SB + dst] = [SB + obj].idx (op) [SB + src]，字段是左操作数。 */
+
+void _woort_JIT_Backend_arm64_LDIDSTEXADDI(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    static_assert(sizeof(woort_Value) == 8, "");
+
+    const Gp obj_ptr = em->load_stack_gp(obj);
+
+    const int32_t disp =
+        WOORT_GCSTRUCT_OFFSETOF_DATAS +
+        static_cast<int32_t>(idx) * static_cast<int32_t>(sizeof(woort_Value));
+
+    const Gp addr = em->c->new_gp_ptr();
+    {
+        const Gp off = em->c->new_gp64();
+        WOORT_JIT_CODE(mov(off, Imm(static_cast<int64_t>(disp))));
+        WOORT_JIT_CODE(add(addr, obj_ptr, off));
+    }
+
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(ldr(result, ptr(addr)));
+
+    const Gp reg_src = em->load_stack_gp(src);
+
+    WOORT_JIT_CODE(add(result, result, reg_src));
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_arm64_LDIDSTEXSUBI(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    static_assert(sizeof(woort_Value) == 8, "");
+
+    const Gp obj_ptr = em->load_stack_gp(obj);
+
+    const int32_t disp =
+        WOORT_GCSTRUCT_OFFSETOF_DATAS +
+        static_cast<int32_t>(idx) * static_cast<int32_t>(sizeof(woort_Value));
+
+    const Gp addr = em->c->new_gp_ptr();
+    {
+        const Gp off = em->c->new_gp64();
+        WOORT_JIT_CODE(mov(off, Imm(static_cast<int64_t>(disp))));
+        WOORT_JIT_CODE(add(addr, obj_ptr, off));
+    }
+
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(ldr(result, ptr(addr)));
+
+    const Gp reg_src = em->load_stack_gp(src);
+
+    WOORT_JIT_CODE(sub(result, result, reg_src));
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_arm64_LDIDSTEXMULI(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    static_assert(sizeof(woort_Value) == 8, "");
+
+    const Gp obj_ptr = em->load_stack_gp(obj);
+
+    const int32_t disp =
+        WOORT_GCSTRUCT_OFFSETOF_DATAS +
+        static_cast<int32_t>(idx) * static_cast<int32_t>(sizeof(woort_Value));
+
+    const Gp addr = em->c->new_gp_ptr();
+    {
+        const Gp off = em->c->new_gp64();
+        WOORT_JIT_CODE(mov(off, Imm(static_cast<int64_t>(disp))));
+        WOORT_JIT_CODE(add(addr, obj_ptr, off));
+    }
+
+    const Gp result = em->c->new_gp64();
+    WOORT_JIT_CODE(ldr(result, ptr(addr)));
+
+    const Gp reg_src = em->load_stack_gp(src);
+
+    WOORT_JIT_CODE(mul(result, result, reg_src));
+
+    em->store_stack(dst, result);
+}
+
+void _woort_JIT_Backend_arm64_LDIDSTEXADDR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    static_assert(sizeof(woort_Value) == 8, "");
+
+    const Gp obj_ptr = em->load_stack_gp(obj);
+
+    const int32_t disp =
+        WOORT_GCSTRUCT_OFFSETOF_DATAS +
+        static_cast<int32_t>(idx) * static_cast<int32_t>(sizeof(woort_Value));
+
+    const Gp addr = em->c->new_gp_ptr();
+    {
+        const Gp off = em->c->new_gp64();
+        WOORT_JIT_CODE(mov(off, Imm(static_cast<int64_t>(disp))));
+        WOORT_JIT_CODE(add(addr, obj_ptr, off));
+    }
+
+    const Vec vec_a = em->c->new_vec_d();
+    WOORT_JIT_CODE(ldr(vec_a, ptr(addr)));
+
+    const Vec vec_b = em->c->new_vec_d();
+    WOORT_JIT_CODE(ldr(vec_b, em->sb_slot(src)));
+    WOORT_JIT_CODE(fadd(vec_a, vec_a, vec_b));
+    WOORT_JIT_CODE(str(vec_a, em->sb_slot(dst)));
+}
+
+void _woort_JIT_Backend_arm64_LDIDSTEXSUBR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    static_assert(sizeof(woort_Value) == 8, "");
+
+    const Gp obj_ptr = em->load_stack_gp(obj);
+
+    const int32_t disp =
+        WOORT_GCSTRUCT_OFFSETOF_DATAS +
+        static_cast<int32_t>(idx) * static_cast<int32_t>(sizeof(woort_Value));
+
+    const Gp addr = em->c->new_gp_ptr();
+    {
+        const Gp off = em->c->new_gp64();
+        WOORT_JIT_CODE(mov(off, Imm(static_cast<int64_t>(disp))));
+        WOORT_JIT_CODE(add(addr, obj_ptr, off));
+    }
+
+    const Vec vec_a = em->c->new_vec_d();
+    WOORT_JIT_CODE(ldr(vec_a, ptr(addr)));
+
+    const Vec vec_b = em->c->new_vec_d();
+    WOORT_JIT_CODE(ldr(vec_b, em->sb_slot(src)));
+    WOORT_JIT_CODE(fsub(vec_a, vec_a, vec_b));
+    WOORT_JIT_CODE(str(vec_a, em->sb_slot(dst)));
+}
+
+void _woort_JIT_Backend_arm64_LDIDSTEXMULR(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    _woort_JITAsmjitArm64Emitter_t* const em = static_cast<_woort_JITAsmjitArm64Emitter_t*>(emitter);
+
+    static_assert(sizeof(woort_Value) == 8, "");
+
+    const Gp obj_ptr = em->load_stack_gp(obj);
+
+    const int32_t disp =
+        WOORT_GCSTRUCT_OFFSETOF_DATAS +
+        static_cast<int32_t>(idx) * static_cast<int32_t>(sizeof(woort_Value));
+
+    const Gp addr = em->c->new_gp_ptr();
+    {
+        const Gp off = em->c->new_gp64();
+        WOORT_JIT_CODE(mov(off, Imm(static_cast<int64_t>(disp))));
+        WOORT_JIT_CODE(add(addr, obj_ptr, off));
+    }
+
+    const Vec vec_a = em->c->new_vec_d();
+    WOORT_JIT_CODE(ldr(vec_a, ptr(addr)));
+
+    const Vec vec_b = em->c->new_vec_d();
+    WOORT_JIT_CODE(ldr(vec_b, em->sb_slot(src)));
+    WOORT_JIT_CODE(fmul(vec_a, vec_a, vec_b));
+    WOORT_JIT_CODE(str(vec_a, em->sb_slot(dst)));
+}
+
 #endif

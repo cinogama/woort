@@ -1244,6 +1244,48 @@ static void _dis_vecadd(void* userdata, woort_OpcodeStack_t vec, woort_OpcodeSta
     CTX->m_printed = 1;
 }
 
+static void _dis_ldidstexaddi(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("LDIDSTEXADDI [SB %+d].%u + [SB %+d] -> [SB %+d]\n", obj, idx, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidstexsubi(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("LDIDSTEXSUBI [SB %+d].%u - [SB %+d] -> [SB %+d]\n", obj, idx, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidstexmuli(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("LDIDSTEXMULI [SB %+d].%u * [SB %+d] -> [SB %+d]\n", obj, idx, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidstexaddr(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("LDIDSTEXADDR [SB %+d].%u + [SB %+d] -> [SB %+d]\n", obj, idx, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidstexsubr(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("LDIDSTEXSUBR [SB %+d].%u - [SB %+d] -> [SB %+d]\n", obj, idx, src, dst);
+    CTX->m_printed = 1;
+}
+
+static void _dis_ldidstexmulr(
+    void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
+{
+    CTX->m_callback("LDIDSTEXMULR [SB %+d].%u * [SB %+d] -> [SB %+d]\n", obj, idx, src, dst);
+    CTX->m_printed = 1;
+}
+
 static void _dis_debugtrap(void* userdata)
 {
     CTX->m_callback("DEBUGTRAP\n");
@@ -1448,6 +1490,12 @@ static const woort_OpcodeDispatchers_t WOORT_DISASM_DISPATCHERS = {
     .m_LDEXVECEMPTY = _dis_ldexvecempty,
     .m_LDEXMAPEMPTY = _dis_ldexmapempty,
     .m_VECADD = _dis_vecadd,
+    .m_LDIDSTEXADDI = _dis_ldidstexaddi,
+    .m_LDIDSTEXSUBI = _dis_ldidstexsubi,
+    .m_LDIDSTEXMULI = _dis_ldidstexmuli,
+    .m_LDIDSTEXADDR = _dis_ldidstexaddr,
+    .m_LDIDSTEXSUBR = _dis_ldidstexsubr,
+    .m_LDIDSTEXMULR = _dis_ldidstexmulr,
 };
 
 WOORT_NODISCARD const woort_Bytecode* _woort_disassembly(
