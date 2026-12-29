@@ -352,9 +352,7 @@ map 的两种写法是两个接口，值本身不区分：`set_map` 对应 `STID
 
 `call` 的调用点可以被内联：`finish` 把被调方的函数体拼进调用方，见[调用内联](#调用内联)。`woort_IRv2_function_set_inline()` 标注一个函数要不要内联，运行时选项 `--woort-optimize-inline-call <0|1|2>` 决定默认策略。
 
-`call_native` 调用内置的 `woostd_return_it_self` 且恰有一个非展开实参时，插槽 `identity-call` 把它改写成实参本身，见[身份调用消除](#身份调用消除)。
-
-`call_native` 调用内置的 `woostd_array_len`、`woostd_map_len`、`woostd_str_char_len`、`woostd_array_empty`、`woostd_map_empty` 且恰有一个非展开实参时，插槽 `builtin-length` 把它改写成内部指令 `LEN` / `EMPTY`，见[长度调用替换](#长度调用替换)。
+`call_native` 调用内置的 `woostd_return_it_self`、`woostd_array_len`、`woostd_map_len`、`woostd_str_char_len`、`woostd_array_empty`、`woostd_map_empty` 且恰有一个非展开实参时，插槽 `builtin-call` 把它改写成对应的指令（实参本身，或内部指令 `LEN` / `EMPTY`），见[内置调用替换](#内置调用替换)。
 
 ### 展开
 
@@ -488,7 +486,7 @@ sp ──────────────   函数体内 sp 停在这里（�
 | `set_vec`、`set_map`、`set_or_insert_map`、`set_struct` | 由容器类型、下标类型和值类型选出 `STID*`；结构体字段号超过 1023 时用 `STIDSTRUCTEXT` |
 | `cast` 到 `DYN`，来源是同一块里只在这里使用的结构体字段读取，字段号不超过 255，且中间没有屏障、结构体不直接取自调试变量的寄存器 | 融合成 `LDIDSTBOX{I,R,B}`：在 `cast` 的位置读取并装箱，不再下沉到后续消费者；宽字段单独读取和装箱 |
 | `mk_vec`、`mk_map` 的 `INT`、`BOOL` 和 `REAL` 元素 | `BOXDYN` 直接以窗口槽为目标 |
-| 内部的 `LEN`、`EMPTY`（[长度调用替换](#长度调用替换)产生） | 由容器的类型选 `VECLEN`、`MAPLEN`、`STRLEN` 或 `VECEMPTY`、`MAPEMPTY`（`SUPER` 指令组） |
+| 内部的 `LEN`、`EMPTY`（[内置调用替换](#内置调用替换)产生） | 由容器的类型选 `VECLEN`、`MAPLEN`、`STRLEN` 或 `VECEMPTY`、`MAPEMPTY`（`SUPER` 指令组） |
 | 布局 | `cond_br` 的某个目标正好是下一个块时那一边直接落下，只发一条条件跳转（是真边落下时条件取反）；`br` 到下一个块时不发指令 |
 
 其余的编码选择（compound 形式、操作数宽度、跳转方向与溢出展开、常量加载的位置）仍由 LIR 完成；LIR 还在 `finish` 的末尾把两条指令合成一条超级指令（`LDIDSTEX*`、`LDEX*`），那也是一个插槽，见[超指令合并](#超指令合并)。
@@ -687,17 +685,19 @@ SSA 模式下不放弃任何优化：变量提升成值，值住在随用随弃�
 
 第 1、2 步让内联出来的接续块、被剪枝的分支留下的空块融进调用块，剪枝出的直线代码成为单个基本块，下沉与比较跳转融合才用得上。没内联的时候，与实参无关的常量表达式（被调方自己写的 `2 * 3`）也在这里折叠，依赖实参的那部分（`a + 6 + b`）留在被调方里运行时算。调试变量模式下照常化简，它不改变量独占的槽。`test_irv2_inline.c` 覆盖这些行为。
 
-## 身份调用消除
+## 内置调用替换
 
-`woostd_return_it_self` 这个内置原生函数返回第一个实参的原始位，调用它的结果只是把实参换成调用声明的类型。插槽 `identity-call`（`--woort-optimize-identity-call <0|1>`）在 lowering 之前把这种原生函数的单实参直接调用 `call_native` 原地改写成内部复制指令 `COPY`：结果类型仍是调用声明的类型，操作数是那个实参，不再生成原生调用。只有恰有一个非展开实参、原生函数有返回值的调用才改写；实参多于一个、带展开，或者目标指针不是这个内置函数的调用保持原样。
+有些内置原生函数只是一条指令换了说法。插槽 `builtin-call`（`--woort-optimize-builtin-call <0|1>`）在 lowering 之前逐个函数扫描原生函数的直接调用 `call_native`，对这种调用恰有一个非展开实参、原生函数有返回值的，原地改写成那条指令：操作数是那个实参，不再生成原生调用。哪个内置函数换成哪条指令如下；实参多于一个、带展开、实参的静态类型对不上，或者目标指针不是这几个内置函数的调用保持原样。
 
-复制按位进行：这里只换值的静态类型，不做数值或动态类型转换。Woolang 的 `unsafe::cast` 与 `std::dup` 的部分实例正是通过这个原生函数实现的，因此这条插槽在 IRv2 层直接消除它们的调用开销，不需要前端另做特判。关掉插槽时调用留在原地，结果相同。
+| 内置原生函数 | 改写成 | 实参的静态类型 |
+|------|----------|------|
+| `woostd_return_it_self` | 内部复制指令 `COPY`，结果类型仍是调用声明的类型 | 不看 |
+| `woostd_array_len`、`woostd_map_len`、`woostd_str_char_len` | 内部指令 `LEN`（结果 `INT`） | 分别要是 `VEC`、`MAP`、`STRING` |
+| `woostd_array_empty`、`woostd_map_empty` | 内部指令 `EMPTY`（结果 `BOOL`） | 分别要是 `VEC`、`MAP` |
 
-## 长度调用替换
+身份调用的复制按位进行：这里只换值的静态类型，不做数值或动态类型转换。Woolang 的 `unsafe::cast` 与 `std::dup` 的部分实例正是通过这个原生函数实现的，因此这条插槽在 IRv2 层直接消除它们的调用开销，不需要前端另做特判。Woolang 取长度与判空也正是通过这几个内置函数，同样不需要为此改动。
 
-内置的 `woostd_array_len`、`woostd_map_len`、`woostd_str_char_len`、`woostd_array_empty`、`woostd_map_empty` 只读第一个实参那个容器的长度字段。插槽 `builtin-length`（`--woort-optimize-builtin-length <0|1>`）紧跟在身份调用消除之后、同样在 lowering 之前运行，把这种原生函数的单实参直接调用 `call_native` 原地改写成内部指令：`LEN`（结果 `INT`）或 `EMPTY`（结果 `BOOL`），操作数是那个实参，不再生成原生调用。只有恰有一个非展开实参、原生函数有返回值、实参的静态类型与函数对得上的调用才改写（向量的两个函数要 `VEC`，映射的两个要 `MAP`，`woostd_str_char_len` 要 `STRING`）；其余保持原调用。
-
-`LEN` 与 `EMPTY` 不是公开的 IRv2 指令，前端照常写 `call_native`。它们与其它读取一样：结果没人用时删除，可以下沉到使用处；lowering 按容器的类型选指令（见[指令选择](#指令选择)）。关掉插槽时调用留在原地，结果相同。Woolang 取长度与判空正是通过这几个内置函数，不需要为此改动。
+`LEN` 与 `EMPTY` 不是公开的 IRv2 指令，前端照常写 `call_native`。它们与其它读取一样：结果没人用时删除，可以下沉到使用处；lowering 按容器的类型选指令（见[指令选择](#指令选择)）。关掉插槽时调用留在原地，结果相同。
 
 ## 超指令合并
 
@@ -722,7 +722,7 @@ SSA 模式下不放弃任何优化：变量提升成值，值住在随用随弃�
 ```text
 模块层（lowering 之前）
   调用图层：建调用图，按强连通分量的逆拓扑序逐个函数——[内联] → [化简]
-  函数层：  逐个函数——[身份调用消除] → [长度调用替换] → [尾递归消除] → [循环旋转]
+  函数层：  逐个函数——[内置调用替换] → [尾递归消除] → [循环旋转]
   收尾：    常量的使用次数按实际引用重算
 下降层（逐个函数）
   CFG、逆后序、支配树、校验 → 变量提升 / 调试模式的变量 → 退掉写变量的使用
@@ -740,8 +740,7 @@ SSA 模式下不放弃任何优化：变量提升成值，值住在随用随弃�
 |------|---------------------------|--------|------|----|
 | 内联 | `--woort-optimize-inline-call <0\|1\|2>` | 模块层·调用图层 | `woort_irv2_inline.c` | [调用内联](#调用内联) |
 | 化简 | `--woort-optimize-simplify` | 模块层·调用图层 | `woort_irv2_simplify.c` | [化简](#化简) |
-| 身份调用消除 | `--woort-optimize-identity-call` | 模块层·函数层 | `woort_irv2_identity_call.c` | [身份调用消除](#身份调用消除) |
-| 长度调用替换 | `--woort-optimize-builtin-length` | 模块层·函数层 | `woort_irv2_builtin_length.c` | [长度调用替换](#长度调用替换) |
+| 内置调用替换 | `--woort-optimize-builtin-call` | 模块层·函数层 | `woort_irv2_builtin_call.c` | [内置调用替换](#内置调用替换) |
 | 尾递归消除 | `--woort-optimize-tail-recursion` | 模块层·函数层 | `woort_irv2_tail.c` | [尾递归消除](#尾递归消除) |
 | 循环旋转 | `--woort-optimize-loop-rotation` | 模块层·函数层 | `woort_irv2_loop_rotation.c` | [循环旋转](#循环旋转) |
 | 超指令合并 | `--woort-optimize-super-instruction` | LIR·`finish` 的末尾 | `woort_ir_super.c` | [超指令合并](#超指令合并) |
@@ -1052,7 +1051,7 @@ IRv2 通过 LIR 的公开接口发射绝大部分指令。为 lowering 新增或
 | 接口 | 用途 |
 |------|------|
 | `woort_IR_MKVECNP` / `MKMAPNP` / `MKSTRUCTNP` / `MKCLOSURENP`（`woort_ir.h`） | 不弹栈的构造。`CONSNP` 指令组此前没有 IR 接口，这四个是 LIR 公开接口里仅有的新增 |
-| `woort_IR_VECLEN` / `MAPLEN` / `STRLEN` / `VECEMPTY` / `MAPEMPTY`（`woort_ir.h`） | 容器的长度与判空（`SUPER` 指令组），[长度调用替换](#长度调用替换)产生的 `LEN` / `EMPTY` 由它们发射 |
+| `woort_IR_VECLEN` / `MAPLEN` / `STRLEN` / `VECEMPTY` / `MAPEMPTY`（`woort_ir.h`） | 容器的长度与判空（`SUPER` 指令组），[内置调用替换](#内置调用替换)产生的 `LEN` / `EMPTY` 由它们发射 |
 | `_woort_IRFunction_new_slot(f, index)`（私有） | 操作数窗口的槽：一种新的值来源 `WOORT_IRVALUE_SOURCE_SLOT`，偏移在寄存器分配之后随帧大小确定。`index` 是窗口里的读序（0 最靠近 `sp`） |
 | `woort_IRFunction` 的 `m_operand_window` 与帧大小的计算（私有） | 入口的 `PUSHRCHK` 把窗口一并预留，窗口落在临时槽 −126/−127/−128 之下（见[栈的布局](#栈的布局)） |
 | `_woort_IR_LOADCONST`（私有） | 把常量直接加载到一个槽，不经过常量的寄存器：常量实参、装箱后的常量元素 |

@@ -7,7 +7,7 @@
  * （层级与插槽表见 doc/irv2.md 的「层级框架」）。
  *
  *   - 模块层（本层自己跑）：建调用图，按分量的逆拓扑序逐个函数跑调用图层的插槽（内联、化简），
- *     再逐个函数跑函数层的插槽（身份调用消除、尾递归消除、循环旋转），收尾时重算常量的使用次数；
+ *     再逐个函数跑函数层的插槽（内置调用替换、尾递归消除、循环旋转），收尾时重算常量的使用次数；
  *   - 下降层（下降核心经 _woort_IRv2_run_slots 调用）：按阶段跑打开的插槽。插槽只读 IR 与分析结果、
  *     写注记；改了 IR 就把 woort_IRv2LowerFunc_t::m_changed 置真，运行器据此让块参数的活性作废并校验。
  *
@@ -105,14 +105,8 @@ WOORT_NODISCARD bool _woort_IRv2_tailrec(
     woort_IRv2Cfg_t* cfg,
     bool* out_changed);
 
-/* 身份调用消除（woort_irv2_identity_call.c）：woostd_return_it_self 的单实参调用改写成实参本身 */
-WOORT_NODISCARD bool _woort_IRv2_identity_call(
-    woort_IRv2Function* f,
-    woort_IRv2Cfg_t* cfg,
-    bool* out_changed);
-
-/* 长度调用替换（woort_irv2_builtin_length.c）：内置长度与判空函数的单实参调用改写成内部指令 LEN / EMPTY */
-WOORT_NODISCARD bool _woort_IRv2_builtin_length(
+/* 内置调用替换（woort_irv2_builtin_call.c）：内置原生函数的单实参调用改写成它们对应的指令 */
+WOORT_NODISCARD bool _woort_IRv2_builtin_call(
     woort_IRv2Function* f,
     woort_IRv2Cfg_t* cfg,
     bool* out_changed);

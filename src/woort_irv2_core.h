@@ -223,7 +223,7 @@ typedef enum woort_IRv2OpKind_t
     WOORT_IRV2_OP_MKMAP,
     WOORT_IRV2_OP_MKSTRUCT,
     WOORT_IRV2_OP_MKUNION,
-    /* 内部指令，由长度调用替换插槽产生（woort_irv2_builtin_length.c）：容器的长度（结果 INT）与是否为空（结果 BOOL） */
+    /* 内部指令，由内置调用替换插槽产生（woort_irv2_builtin_call.c）：容器的长度（结果 INT）与是否为空（结果 BOOL） */
     WOORT_IRV2_OP_LEN,
     WOORT_IRV2_OP_EMPTY,
 

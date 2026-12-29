@@ -84,8 +84,7 @@ static const char* const WOORT_OPTIMIZE_PASS_NAMES[WOORT_IRV2_PASS_COUNT] = {
     "branch-fusion",
     "copy-hoisting",
     "div-check",
-    "identity-call",
-    "builtin-length",
+    "builtin-call",
     "super-instruction",
 };
 
@@ -102,8 +101,7 @@ static const char* const WOORT_OPTIMIZE_PASS_HELP[WOORT_IRV2_PASS_COUNT] = {
     "Fuse the integer comparison of a conditional branch into the jump.",
     "Hoist edge copies of a conditional branch above the branch when safe.",
     "Skip the divide-by-zero / overflow check when the divisor is a safe constant.",
-    "Replace a single-argument call to the built-in woostd_return_it_self with the argument itself.",
-    "Replace calls to the built-in woostd_array_len / map_len / str_char_len / array_empty / map_empty with the length / emptiness instructions.",
+    "Replace single-argument calls to the built-ins that stand for an instruction (woostd_return_it_self, woostd_array_len / map_len / str_char_len / array_empty / map_empty) with that instruction.",
     "Fuse a struct field load into the arithmetic that reads it, and a constant / static load into the length instruction that reads it.",
 };
 

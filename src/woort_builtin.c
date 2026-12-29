@@ -43,11 +43,6 @@ static woort_api _builtin_return_it_self(void)
     return woort_ret_value(0);
 }
 
-WOORT_NODISCARD bool _woort_builtin_is_return_it_self(woort_NativeFunction function)
-{
-    return function == (woort_NativeFunction)&_builtin_return_it_self;
-}
-
 static woort_api _builtin_bad_function(void)
 {
     return woort_ret_panic("This function cannot be invoked.");
@@ -3836,16 +3831,17 @@ static woort_api _builtin_repl_print_debug(void)
 }
 
 /* ================================================================
- * The built-in natives that only look at a container's length
+ * The built-in natives that stand for an instruction of their own
  * ================================================================ */
 
-WOORT_NODISCARD bool _woort_builtin_length_kind(
+WOORT_NODISCARD bool _woort_builtin_call_kind(
     woort_NativeFunction function,
-    woort_BuiltinLength_t* out_length)
+    woort_BuiltinCall_t* out_call)
 {
-    /* 顺序同 woort_BuiltinLength_t */
-    static const woort_NativeFunction WOORT_BUILTIN_LENGTH_FUNCS[] =
+    /* 顺序同 woort_BuiltinCall_t */
+    static const woort_NativeFunction WOORT_BUILTIN_CALL_FUNCS[] =
     {
+        (woort_NativeFunction)&_builtin_return_it_self,
         (woort_NativeFunction)&_builtin_array_len,
         (woort_NativeFunction)&_builtin_map_len,
         (woort_NativeFunction)&_builtin_str_char_len,
@@ -3853,11 +3849,11 @@ WOORT_NODISCARD bool _woort_builtin_length_kind(
         (woort_NativeFunction)&_builtin_map_empty,
     };
 
-    for (size_t i = 0; i < sizeof(WOORT_BUILTIN_LENGTH_FUNCS) / sizeof(WOORT_BUILTIN_LENGTH_FUNCS[0]); ++i)
+    for (size_t i = 0; i < sizeof(WOORT_BUILTIN_CALL_FUNCS) / sizeof(WOORT_BUILTIN_CALL_FUNCS[0]); ++i)
     {
-        if (function == WOORT_BUILTIN_LENGTH_FUNCS[i])
+        if (function == WOORT_BUILTIN_CALL_FUNCS[i])
         {
-            *out_length = (woort_BuiltinLength_t)i;
+            *out_call = (woort_BuiltinCall_t)i;
             return true;
         }
     }

@@ -739,7 +739,7 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 
 > `LDIDSTEX*` 是结构体索引并计算，相当于把 `LDIDSTRUCTEXT` 与一条加减乘指令合成一条：主指令字为 `OP6_MA10_B8_C8`（M2+A8 是字段下标 N10，B8 是右操作数 `rhs`），EX 字与 `LDIDSTRUCTEXT` 相同（高 16 位结构体栈槽 `st`，低 16 位目的栈槽 `dst`）。结构体字段是左操作数。字段下标最多 1023、右操作数只有 8 位（与 `ADDI` 等相同），放不下时发射层经过临时槽再读。除法与取余没有对应的变体：被除数在结构体字段里，`CHKDIVI` 够不着。
 
-> 长度与判空的五条有 LIR 发射函数（`woort_IR_VECLEN` 等，见 [ir.md](./ir.md#容器长度与判空)）；IRv2 的[长度调用替换](./irv2.md#长度调用替换)（`--woort-optimize-builtin-length`）把对内置长度函数的调用改成它们。`LDEX*` 与 `LDIDSTEX*` 没有发射函数，是 LIR 在 `finish()` 末尾的[超指令合并](./ir.md#finish-内部处理流程)（`--woort-optimize-super-instruction`）从 `LOAD` + 长度指令、`LDIDSTRUCT` + 算术合出来的。
+> 长度与判空的五条有 LIR 发射函数（`woort_IR_VECLEN` 等，见 [ir.md](./ir.md#容器长度与判空)）；IRv2 的[内置调用替换](./irv2.md#内置调用替换)（`--woort-optimize-builtin-call`）把对内置长度函数的调用改成它们。`LDEX*` 与 `LDIDSTEX*` 没有发射函数，是 LIR 在 `finish()` 末尾的[超指令合并](./ir.md#finish-内部处理流程)（`--woort-optimize-super-instruction`）从 `LOAD` + 长度指令、`LDIDSTRUCT` + 算术合出来的。
 
 ---
 

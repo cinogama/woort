@@ -242,7 +242,7 @@ woort_IR_VECEMPTY(f, dst, vec);  /* dst = vec 是否为空     */
 woort_IR_MAPEMPTY(f, dst, map);  /* dst = map 是否为空     */
 ```
 
-`dst` 是整数寄存器，判空的结果是布尔。从 `G` 直接取容器的 `LDEX*` 与字段读取并进算术的 `LDIDSTEX*` 没有发射函数：它们是 [`finish()` 的超指令合并](#finish-内部处理流程)从 `LOAD` + 长度指令、`LDIDSTRUCT` + 算术合出来的。IRv2 的[长度调用替换](./irv2.md#长度调用替换)把对内置 `woostd_array_len` 等函数的调用换成这五条指令。
+`dst` 是整数寄存器，判空的结果是布尔。从 `G` 直接取容器的 `LDEX*` 与字段读取并进算术的 `LDIDSTEX*` 没有发射函数：它们是 [`finish()` 的超指令合并](#finish-内部处理流程)从 `LOAD` + 长度指令、`LDIDSTRUCT` + 算术合出来的。IRv2 的[内置调用替换](./irv2.md#内置调用替换)把对内置 `woostd_array_len` 等函数的调用换成这五条指令。
 
 ### 解包与字段压栈
 

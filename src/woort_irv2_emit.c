@@ -446,7 +446,7 @@ WOORT_NODISCARD static bool _emit_div_check(
     return woort_IR_CHKDIVIL(L->m_lir, _woort_IRv2_lir(L, op->m_a));
 }
 
-/* 容器的长度与判空（内部指令 LEN / EMPTY）：由长度调用替换插槽产生，按容器的类型选指令 */
+/* 容器的长度与判空（内部指令 LEN / EMPTY）：由内置调用替换插槽产生，按容器的类型选指令 */
 WOORT_NODISCARD static bool _emit_len(
     const woort_IRv2LowerFunc_t* L,
     woort_IRValue* dst,

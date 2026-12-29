@@ -19,29 +19,25 @@ void _woort_builtin_shutdown(void);
  */
 WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_get_builtin_lib(void);
 
-/*
- * Whether function is the built-in woostd_return_it_self native.
- */
-WOORT_NODISCARD bool _woort_builtin_is_return_it_self(woort_NativeFunction function);
-
-/* The built-in natives that only look at a container's length. */
-typedef enum woort_BuiltinLength_t
+/* The built-in natives that stand for an instruction of their own. */
+typedef enum woort_BuiltinCall_t
 {
-    WOORT_BUILTIN_LENGTH_VEC,         /* woostd_array_len */
-    WOORT_BUILTIN_LENGTH_MAP,         /* woostd_map_len */
-    WOORT_BUILTIN_LENGTH_STRING,      /* woostd_str_char_len */
-    WOORT_BUILTIN_LENGTH_VEC_EMPTY,   /* woostd_array_empty */
-    WOORT_BUILTIN_LENGTH_MAP_EMPTY,   /* woostd_map_empty */
+    WOORT_BUILTIN_CALL_RETURN_IT_SELF,   /* woostd_return_it_self */
+    WOORT_BUILTIN_CALL_VEC_LEN,          /* woostd_array_len */
+    WOORT_BUILTIN_CALL_MAP_LEN,          /* woostd_map_len */
+    WOORT_BUILTIN_CALL_STR_LEN,          /* woostd_str_char_len */
+    WOORT_BUILTIN_CALL_VEC_EMPTY,        /* woostd_array_empty */
+    WOORT_BUILTIN_CALL_MAP_EMPTY,        /* woostd_map_empty */
 
-} woort_BuiltinLength_t;
+} woort_BuiltinCall_t;
 
 /*
- * Whether function is one of the built-in length natives (woort_BuiltinLength_t).
- * On success *out_length says which one.
+ * Whether function is one of the built-in natives that IRv2 replaces with an instruction
+ * (woort_BuiltinCall_t). On success *out_call says which one.
  */
-WOORT_NODISCARD bool _woort_builtin_length_kind(
+WOORT_NODISCARD bool _woort_builtin_call_kind(
     woort_NativeFunction function,
-    woort_BuiltinLength_t* out_length);
+    woort_BuiltinCall_t* out_call);
 
 #ifdef __cplusplus
 }
