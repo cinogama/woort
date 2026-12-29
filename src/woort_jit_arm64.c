@@ -200,7 +200,6 @@ static const woort_OpcodeDispatchers_t WOORT_JIT_BACKEND_CODE_DISPATCHERS_IMPL_A
     .m_MAPEMPTY = _woort_JIT_Backend_arm64_MAPEMPTY,
     .m_LDEXVECEMPTY = _woort_JIT_Backend_arm64_LDEXVECEMPTY,
     .m_LDEXMAPEMPTY = _woort_JIT_Backend_arm64_LDEXMAPEMPTY,
-    .m_VECADD = _woort_JIT_Backend_arm64_VECADD,
     .m_LDIDSTEXADDI = _woort_JIT_Backend_arm64_LDIDSTEXADDI,
     .m_LDIDSTEXSUBI = _woort_JIT_Backend_arm64_LDIDSTEXSUBI,
     .m_LDIDSTEXMULI = _woort_JIT_Backend_arm64_LDIDSTEXMULI,

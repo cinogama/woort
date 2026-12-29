@@ -916,8 +916,6 @@
     _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXVECEMPTY)
 #define _woort_OpCode_SUPER_LDEXMAPEMPTY(ab16) \
     _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXMAPEMPTY)
-#define _woort_OpCode_SUPER_VECADD(a8, b8) \
-    _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_VECADD)
 #define _woort_OpCode_SUPER_LDIDSTEXADDI(n10, rhs8) \
     _woort_OpCodeFormal_cons(OP6_MA10_B8_C8, WOORT_OPCODE_SUPER, n10, rhs8, WOORT_OPCODE_SUPER_LDIDSTEXADDI)
 #define _woort_OpCode_SUPER_LDIDSTEXSUBI(n10, rhs8) \

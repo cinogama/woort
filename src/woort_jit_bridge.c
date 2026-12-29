@@ -254,13 +254,6 @@ WOORT_NODISCARD woort_Int _woort_JIT_string_char_len(const woort_GCString_t* str
     return (woort_Int)woort_u8strnlen(str->m_content, str->m_length);
 }
 
-void _woort_JIT_vec_push(woort_GCVec_t* vec, woort_BoxedValue_t boxed_value)
-{
-    woort_DynBox_t boxed;
-    boxed.m_boxed = boxed_value;
-    _woort_GCVec_push_back(vec, boxed);
-}
-
 void _woort_JIT_store_dynbox_int(woort_DynBox_t* dst, woort_Int val)
 {
     _woort_DynBox_box_int_with_barrier(dst, val);

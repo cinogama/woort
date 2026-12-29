@@ -6195,23 +6195,6 @@ void _woort_JIT_Backend_x64_LDEXMAPEMPTY(void* emitter, woort_OpcodeStack_t dst,
     em->store_stack(dst, result);
 }
 
-void _woort_JIT_Backend_x64_VECADD(void* emitter, woort_OpcodeStack_t vec, woort_OpcodeStack_t src)
-{
-    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
-
-    const Gp vec_ptr = em->load_stack_gp(vec);
-    const Gp boxed = em->load_stack_gp(src);
-
-    InvokeNode* invoke_node;
-    WOORT_JIT_CODE(invoke(
-        Out(invoke_node),
-        Imm(reinterpret_cast<intptr_t>(_woort_JIT_vec_push)),
-        FuncSignature::build<void, woort_GCVec_t*, woort_BoxedValue_t>()));
-
-    invoke_node->set_arg(0, vec_ptr);
-    invoke_node->set_arg(1, boxed);
-}
-
 /* LDIDSTEX：结构体索引并计算。读取与 LDIDSTRUCT 相同，再与 [SB + src] 做运算后写入 [SB + dst]，
    [SB + dst] = [SB + obj].idx (op) [SB + src]，字段是左操作数。 */
 void _woort_JIT_Backend_x64_LDIDSTEXADDI(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)

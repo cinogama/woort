@@ -79,8 +79,6 @@ extern "C" {
 
     WOORT_NODISCARD woort_Int _woort_JIT_string_char_len(
         const woort_GCString_t* str);
-    void _woort_JIT_vec_push(
-        woort_GCVec_t* vec, woort_BoxedValue_t boxed_value);
 
     void _woort_JIT_store_dynbox_int(woort_DynBox_t* dst, woort_Int val);
     void _woort_JIT_store_dynbox_real(woort_DynBox_t* dst, woort_BoxedValue_t real_bits);

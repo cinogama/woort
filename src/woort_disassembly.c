@@ -1238,12 +1238,6 @@ static void _dis_ldexmapempty(void* userdata, woort_OpcodeStack_t dst, woort_Opc
     CTX->m_printed = 1;
 }
 
-static void _dis_vecadd(void* userdata, woort_OpcodeStack_t vec, woort_OpcodeStack_t src)
-{
-    CTX->m_callback("VECADD      push [SB %+d] -> [SB %+d]\n", src, vec);
-    CTX->m_printed = 1;
-}
-
 static void _dis_ldidstexaddi(
     void* userdata, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src)
 {
@@ -1489,7 +1483,6 @@ static const woort_OpcodeDispatchers_t WOORT_DISASM_DISPATCHERS = {
     .m_MAPEMPTY = _dis_mapempty,
     .m_LDEXVECEMPTY = _dis_ldexvecempty,
     .m_LDEXMAPEMPTY = _dis_ldexmapempty,
-    .m_VECADD = _dis_vecadd,
     .m_LDIDSTEXADDI = _dis_ldidstexaddi,
     .m_LDIDSTEXSUBI = _dis_ldidstexsubi,
     .m_LDIDSTEXMULI = _dis_ldidstexmuli,

@@ -217,7 +217,6 @@ extern "C" {
     void _woort_JIT_Backend_x64_MAPEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_x64_LDEXVECEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
     void _woort_JIT_Backend_x64_LDEXMAPEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
-    void _woort_JIT_Backend_x64_VECADD(void* emitter, woort_OpcodeStack_t vec, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_x64_LDIDSTEXADDI(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_x64_LDIDSTEXSUBI(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_x64_LDIDSTEXMULI(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);

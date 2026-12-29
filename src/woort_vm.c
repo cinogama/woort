@@ -4019,11 +4019,6 @@ _label_continue_execution:
                 rt_ip += 2;
                 continue;
             }
-            case WOORT_OPCODE_SUPER_VECADD:
-                _woort_GCVec_push_back(
-                    rt_sb[(int8_t)WOORT_BYTECODE(A8, c)].m_vec,
-                    rt_sb[(int8_t)WOORT_BYTECODE(B8, c)].m_dynamic);
-                break;
             case WOORT_OPCODE_SUPER_LDIDSTEXADDI:
             {
                 const size_t index = (size_t)WOORT_BYTECODE(MA10, c);

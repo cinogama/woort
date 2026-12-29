@@ -21,7 +21,6 @@ typedef enum woort_Opcode_SuperCode_t
     WOORT_OPCODE_SUPER_MAPEMPTY,  /*_____________|___R_ONLY_S8___|___W_ONLY_S8___|_______X_______|_______X_______|  */
     WOORT_OPCODE_SUPER_LDEXVECEMPTY, /*__________|__________W_ONLY_S16___________|_______X_______|__R_ONLY_C32___|  */
     WOORT_OPCODE_SUPER_LDEXMAPEMPTY, /*__________|__________W_ONLY_S16___________|_______X_______|__R_ONLY_C32___|  */
-    WOORT_OPCODE_SUPER_VECADD,  /*_______________|_____R_M_S8____|___R_ONLY_S8___|_______X_______|_______X_______|  */
     WOORT_OPCODE_SUPER_LDIDSTEXADDI,  /*________N10______________|___R_ONLY_S8___|_______X_______|_R_S16_|_W_S16_|  */
     WOORT_OPCODE_SUPER_LDIDSTEXSUBI,  /*________N10______________|___R_ONLY_S8___|_______X_______|_R_S16_|_W_S16_|  */
     WOORT_OPCODE_SUPER_LDIDSTEXMULI,  /*________N10______________|___R_ONLY_S8___|_______X_______|_R_S16_|_W_S16_|  */

@@ -1272,11 +1272,6 @@ _label_retry_entry:
                 (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, bc),
                 (woort_OpcodeGlobal_t)(uint32_t)c[1]);
             return c + 2;
-        case WOORT_OPCODE_SUPER_VECADD:
-            DISPATCH(m_VECADD,
-                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc),
-                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc));
-            return c + 1;
         case WOORT_OPCODE_SUPER_LDIDSTEXADDI:
             DISPATCH(m_LDIDSTEXADDI,
                 (woort_OpcodeStack_t)(int16_t)(c[1] & 0xFFFFu),

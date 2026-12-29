@@ -201,7 +201,6 @@ WOORT_OPCODE_DISPATCHER_TYPE_DECL(VECEMPTY, woort_OpcodeStack_t dst, woort_Opcod
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(MAPEMPTY, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(LDEXVECEMPTY, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(LDEXMAPEMPTY, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
-WOORT_OPCODE_DISPATCHER_TYPE_DECL(VECADD, woort_OpcodeStack_t vec, woort_OpcodeStack_t src);
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(LDIDSTEXADDI, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(LDIDSTEXSUBI, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
 WOORT_OPCODE_DISPATCHER_TYPE_DECL(LDIDSTEXMULI, woort_OpcodeStack_t dst, woort_OpcodeCount_t idx, woort_OpcodeStack_t obj, woort_OpcodeStack_t src);
@@ -410,7 +409,6 @@ typedef struct woort_OpcodeDispatchers_t
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(MAPEMPTY);
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(LDEXVECEMPTY);
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(LDEXMAPEMPTY);
-    WOORT_OPCODE_DISPATCHER_FIELD_DECL(VECADD);
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(LDIDSTEXADDI);
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(LDIDSTEXSUBI);
     WOORT_OPCODE_DISPATCHER_FIELD_DECL(LDIDSTEXMULI);

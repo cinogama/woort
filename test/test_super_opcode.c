@@ -2,8 +2,8 @@
  * test_super_opcode.c
  *
  * SUPER 超级指令族：WOORT_OPCODE_SUPER 主指令 + C8 中的超指令编码。
- * 覆盖 19 条超指令（VECLEN/MAPLEN/STRLEN/STRUCTLEN、LDEX*、VECEMPTY/MAPEMPTY、
- * LDEX*EMPTY、VECADD、LDIDSTEX*）在解释器与 JIT 下的执行结果，并核对反汇编输出。
+ * 覆盖 18 条超指令（VECLEN/MAPLEN/STRLEN/STRUCTLEN、LDEX*、VECEMPTY/MAPEMPTY、
+ * LDEX*EMPTY、LDIDSTEX*）在解释器与 JIT 下的执行结果，并核对反汇编输出。
  *
  * 低层 IR 还没有发射超指令的接口，因此这里的做法是：用 IR 编译出带参数的
  * 目标函数和调用它的入口函数，把目标函数里的 LOAD 占位指令原地改写成超指令，
@@ -87,12 +87,11 @@ typedef struct SuperCase
     SuperInputKind m_input;
     size_t m_count;
     int m_ldex;
-    int m_vecadd;
     woort_Int m_expected;
 
 } SuperCase;
 
-/* 13 条超指令的构造宏入口 */
+/* 12 条超指令的构造宏入口 */
 WOORT_NODISCARD static woort_Bytecode _make_super1(
     woort_Opcode_SuperCode_t code, int8_t a, int8_t b)
 {
@@ -104,7 +103,6 @@ WOORT_NODISCARD static woort_Bytecode _make_super1(
     case WOORT_OPCODE_SUPER_STRUCTLEN: return _woort_OpCode_SUPER_STRUCTLEN(a, b);
     case WOORT_OPCODE_SUPER_VECEMPTY:  return _woort_OpCode_SUPER_VECEMPTY(a, b);
     case WOORT_OPCODE_SUPER_MAPEMPTY:  return _woort_OpCode_SUPER_MAPEMPTY(a, b);
-    case WOORT_OPCODE_SUPER_VECADD:    return _woort_OpCode_SUPER_VECADD(a, b);
     default:
         assert(false);
         return 0;
@@ -151,7 +149,6 @@ WOORT_NODISCARD static const char* _super_mnemonic(
     case WOORT_OPCODE_SUPER_MAPEMPTY:      return "MAPEMPTY";
     case WOORT_OPCODE_SUPER_LDEXVECEMPTY:  return "LDEXVECEMPTY";
     case WOORT_OPCODE_SUPER_LDEXMAPEMPTY:  return "LDEXMAPEMPTY";
-    case WOORT_OPCODE_SUPER_VECADD:        return "VECADD";
     case WOORT_OPCODE_SUPER_LDIDSTEXADDI:  return "LDIDSTEXADDI";
     case WOORT_OPCODE_SUPER_LDIDSTEXSUBI:  return "LDIDSTEXSUBI";
     case WOORT_OPCODE_SUPER_LDIDSTEXMULI:  return "LDIDSTEXMULI";
@@ -247,30 +244,13 @@ static void _run_and_check(
     (void)woort_VMRuntime_swap(vm);
 
     woort_StackValue sv;
-    (void)woort_push_reserve(3, &sv); /* [0] 入口闭包 [1] 返回值 [2] 元素 */
+    (void)woort_push_reserve(2, &sv); /* [0] 入口闭包 [1] 返回值 */
     woort_CodeEnv_load_const(sv, cenv, c_entry);
 
     const woort_VmCallStatus status = woort_invoke(sv + 1, sv);
     if (status != WOORT_VM_CALL_STATUS_NORMAL)
     {
         (void)_fail(tag, "%s: invoke status %d", phase, (int)status);
-    }
-    else if (tc->m_vecadd)
-    {
-        if (woort_vec_len(sv + 1) != 1)
-        {
-            (void)_fail(tag, "%s: vec length %llu, expected 1",
-                phase, (unsigned long long)woort_vec_len(sv + 1));
-        }
-        else if (!woort_vec_get(sv + 2, sv + 1, 0))
-        {
-            (void)_fail(tag, "%s: vec_get(0) failed", phase);
-        }
-        else if (woort_unbox_int(sv + 2) != 777)
-        {
-            (void)_fail(tag, "%s: element %lld, expected 777",
-                phase, (long long)woort_unbox_int(sv + 2));
-        }
     }
     else
     {
@@ -282,7 +262,7 @@ static void _run_and_check(
         }
     }
 
-    woort_pop(3);
+    woort_pop(2);
 
     (void)woort_VMRuntime_swap(NULL);
     woort_VMRuntime_destroy(vm);
@@ -314,7 +294,7 @@ static void _run_super_case(const SuperCase* tc)
     const woort_IRConstantIndex c_marker2 = woort_IRCompiler_add_constant(irc);
     const woort_IRStaticIndex s_slot = woort_IRCompiler_add_static(irc);
 
-    /* 目标函数：2 个参数（SB+3 为容器、SB+4 为结果/元素槽），先放占位 LOAD */
+    /* 目标函数：2 个参数（SB+3 为容器、SB+4 为结果槽），先放占位 LOAD */
     woort_IRFunction* f_target = NULL;
     if (!woort_IRCompiler_add_function(irc, 2, 0, &f_target))
     {
@@ -331,10 +311,7 @@ static void _run_super_case(const SuperCase* tc)
             (void)woort_IR_MOV(f_target, m2, woort_IRFunction_fetch_const(f_target, c_marker2));
         }
 
-        (void)woort_IR_ret(f_target,
-            tc->m_vecadd
-                ? woort_IRFunction_get_argument(f_target, 0)
-                : woort_IRFunction_get_argument(f_target, 1));
+        (void)woort_IR_ret(f_target, woort_IRFunction_get_argument(f_target, 1));
     }
 
     /* 入口函数：构造参数（必要时写入静态槽）后调用目标函数 */
@@ -365,8 +342,7 @@ static void _run_super_case(const SuperCase* tc)
                 f_main, tc->m_input, tc->m_count,
                 c_box_item, c_raw_item, c_map_key, c_map_val, c_str);
 
-            const woort_IRConstantIndex c_arg1 = tc->m_vecadd ? c_box_item : c_dummy1;
-            (void)woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_arg1));
+            (void)woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy1));
             (void)woort_IR_PUSHCHK(f_main, container);
         }
 
@@ -400,7 +376,7 @@ static void _run_super_case(const SuperCase* tc)
         woort_CodeEnv_set_const_int(cenv, c_dummy0, 0);
         woort_CodeEnv_set_const_int(cenv, c_dummy1, 1);
         woort_CodeEnv_set_const_int(cenv, c_raw_item, 7);
-        woort_CodeEnv_set_const_box_int(cenv, c_box_item, tc->m_vecadd ? 777 : 7);
+        woort_CodeEnv_set_const_box_int(cenv, c_box_item, 7);
         woort_CodeEnv_set_const_box_int(cenv, c_map_key, 1);
         woort_CodeEnv_set_const_box_int(cenv, c_map_val, 2);
         woort_CodeEnv_set_const_buffer(cenv, c_str, WOORT_UTF8_TEXT, sizeof(WOORT_UTF8_TEXT));
@@ -744,23 +720,22 @@ int main(int argc, char** argv)
     (void)printf("\n=== SUPER opcode family ===\n\n");
 
     static const SuperCase WOORT_CASES[] = {
-        { "veclen(3)",          WOORT_OPCODE_SUPER_VECLEN,        SUPER_INPUT_VEC,    3, 0, 0, 3 },
-        { "maplen(2)",          WOORT_OPCODE_SUPER_MAPLEN,        SUPER_INPUT_MAP,    2, 0, 0, 2 },
-        { "strlen(3 chars)",    WOORT_OPCODE_SUPER_STRLEN,        SUPER_INPUT_STR,    0, 0, 0, 3 },
-        { "structlen(4)",       WOORT_OPCODE_SUPER_STRUCTLEN,     SUPER_INPUT_STRUCT, 4, 0, 0, 4 },
-        { "ldexveclen(3)",      WOORT_OPCODE_SUPER_LDEXVECLEN,    SUPER_INPUT_VEC,    3, 1, 0, 3 },
-        { "ldexmaplen(2)",      WOORT_OPCODE_SUPER_LDEXMAPLEN,    SUPER_INPUT_MAP,    2, 1, 0, 2 },
-        { "ldexstrlen(3 chars)",WOORT_OPCODE_SUPER_LDEXSTRLEN,    SUPER_INPUT_STR,    0, 1, 0, 3 },
-        { "ldexstructlen(3)",   WOORT_OPCODE_SUPER_LDEXSTRUCTLEN, SUPER_INPUT_STRUCT, 3, 1, 0, 3 },
-        { "vecempty(0)=1",      WOORT_OPCODE_SUPER_VECEMPTY,      SUPER_INPUT_VEC,    0, 0, 0, 1 },
-        { "vecempty(2)=0",      WOORT_OPCODE_SUPER_VECEMPTY,      SUPER_INPUT_VEC,    2, 0, 0, 0 },
-        { "mapempty(0)=1",      WOORT_OPCODE_SUPER_MAPEMPTY,      SUPER_INPUT_MAP,    0, 0, 0, 1 },
-        { "mapempty(1)=0",      WOORT_OPCODE_SUPER_MAPEMPTY,      SUPER_INPUT_MAP,    1, 0, 0, 0 },
-        { "ldexvecempty(0)=1",  WOORT_OPCODE_SUPER_LDEXVECEMPTY,  SUPER_INPUT_VEC,    0, 1, 0, 1 },
-        { "ldexvecempty(2)=0",  WOORT_OPCODE_SUPER_LDEXVECEMPTY,  SUPER_INPUT_VEC,    2, 1, 0, 0 },
-        { "ldexmapempty(0)=1",  WOORT_OPCODE_SUPER_LDEXMAPEMPTY,  SUPER_INPUT_MAP,    0, 1, 0, 1 },
-        { "ldexmapempty(2)=0",  WOORT_OPCODE_SUPER_LDEXMAPEMPTY,  SUPER_INPUT_MAP,    2, 1, 0, 0 },
-        { "vecadd(777)",        WOORT_OPCODE_SUPER_VECADD,        SUPER_INPUT_VEC,    0, 0, 1, 0 },
+        { "veclen(3)",          WOORT_OPCODE_SUPER_VECLEN,        SUPER_INPUT_VEC,    3, 0, 3 },
+        { "maplen(2)",          WOORT_OPCODE_SUPER_MAPLEN,        SUPER_INPUT_MAP,    2, 0, 2 },
+        { "strlen(3 chars)",    WOORT_OPCODE_SUPER_STRLEN,        SUPER_INPUT_STR,    0, 0, 3 },
+        { "structlen(4)",       WOORT_OPCODE_SUPER_STRUCTLEN,     SUPER_INPUT_STRUCT, 4, 0, 4 },
+        { "ldexveclen(3)",      WOORT_OPCODE_SUPER_LDEXVECLEN,    SUPER_INPUT_VEC,    3, 1, 3 },
+        { "ldexmaplen(2)",      WOORT_OPCODE_SUPER_LDEXMAPLEN,    SUPER_INPUT_MAP,    2, 1, 2 },
+        { "ldexstrlen(3 chars)",WOORT_OPCODE_SUPER_LDEXSTRLEN,    SUPER_INPUT_STR,    0, 1, 3 },
+        { "ldexstructlen(3)",   WOORT_OPCODE_SUPER_LDEXSTRUCTLEN, SUPER_INPUT_STRUCT, 3, 1, 3 },
+        { "vecempty(0)=1",      WOORT_OPCODE_SUPER_VECEMPTY,      SUPER_INPUT_VEC,    0, 0, 1 },
+        { "vecempty(2)=0",      WOORT_OPCODE_SUPER_VECEMPTY,      SUPER_INPUT_VEC,    2, 0, 0 },
+        { "mapempty(0)=1",      WOORT_OPCODE_SUPER_MAPEMPTY,      SUPER_INPUT_MAP,    0, 0, 1 },
+        { "mapempty(1)=0",      WOORT_OPCODE_SUPER_MAPEMPTY,      SUPER_INPUT_MAP,    1, 0, 0 },
+        { "ldexvecempty(0)=1",  WOORT_OPCODE_SUPER_LDEXVECEMPTY,  SUPER_INPUT_VEC,    0, 1, 1 },
+        { "ldexvecempty(2)=0",  WOORT_OPCODE_SUPER_LDEXVECEMPTY,  SUPER_INPUT_VEC,    2, 1, 0 },
+        { "ldexmapempty(0)=1",  WOORT_OPCODE_SUPER_LDEXMAPEMPTY,  SUPER_INPUT_MAP,    0, 1, 1 },
+        { "ldexmapempty(2)=0",  WOORT_OPCODE_SUPER_LDEXMAPEMPTY,  SUPER_INPUT_MAP,    2, 1, 0 },
     };
 
     for (size_t i = 0; i < sizeof(WOORT_CASES) / sizeof(WOORT_CASES[0]); ++i)
