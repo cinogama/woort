@@ -29,7 +29,9 @@ extern "C" WOORT_NODISCARD woort_GCVec_t* _woort_GCVec_new_sized_for_vm(size_t s
 
 /* MSVC 的 <intrin.h>（asmjit 的 support.h 在 MSVC 下包含它）在 ARM64 上带进 <arm64_neon.h>，
    那里把旧的内建函数名 mvn 定义成了映射到 neon_not 的宏，会和 asmjit::a64 的 mvn 指令撞名 */
-#undef mvn
+#ifdef mvn
+#   undef mvn
+#endif
 
 using namespace std;
 using namespace asmjit;
