@@ -21,7 +21,7 @@ IRv2 是 LIR 之上的一层更高层的 IR：
 | 安全 | 误用在 Debug 构建下由 `assert` 报告；生成的代码不会写到尚未预留的栈槽上 |
 | 高性能 | 构建 IR 的开销与指令数成线性；生成的指令数以不多于 LIR 为目标，调用和构造不逐个压栈 |
 
-IRv2 不替代 LIR。`woort_IRv2_finish()` 把每个函数变换到 LIR，再交给 `woort_IRCompiler_finish()` 完成寄存器分配和字节码发射。VM 和字节码不变；LIR 的公开接口只多了四个不弹栈的构造函数（见[与 LIR 的衔接](#与-lir-的衔接)）。`finish` 里的优化是可以逐项关闭的插槽，流程与代码的分层见[层级框架](#层级框架)。
+IRv2 不替代 LIR。`woort_IRv2_finish()` 把每个函数变换到 LIR，再交给 `woort_IRCompiler_finish()` 完成寄存器分配和字节码发射。VM 和字节码不变；LIR 的公开接口只多了四个不弹栈的构造函数和五个容器长度、判空的发射函数（见[与 LIR 的衔接](#与-lir-的衔接)）。`finish` 里的优化是可以逐项关闭的插槽，流程与代码的分层见[层级框架](#层级框架)。
 
 ## 概念
 
@@ -354,6 +354,8 @@ map 的两种写法是两个接口，值本身不区分：`set_map` 对应 `STID
 
 `call_native` 调用内置的 `woostd_return_it_self` 且恰有一个非展开实参时，插槽 `identity-call` 把它改写成实参本身，见[身份调用消除](#身份调用消除)。
 
+`call_native` 调用内置的 `woostd_array_len`、`woostd_map_len`、`woostd_str_char_len`、`woostd_array_empty`、`woostd_map_empty` 且恰有一个非展开实参时，插槽 `builtin-length` 把它改写成内部指令 `LEN` / `EMPTY`，见[长度调用替换](#长度调用替换)。
+
 ### 展开
 
 展开值代表若干个实参或元素，只能出现在 `call`、`call_value`、`call_native`、`mk_vec`、`mk_map`、`mk_struct`、`mk_closure` 的列表里。
@@ -486,9 +488,10 @@ sp ──────────────   函数体内 sp 停在这里（�
 | `set_vec`、`set_map`、`set_or_insert_map`、`set_struct` | 由容器类型、下标类型和值类型选出 `STID*`；结构体字段号超过 1023 时用 `STIDSTRUCTEXT` |
 | `cast` 到 `DYN`，来源是同一块里只在这里使用的结构体字段读取，字段号不超过 255，且中间没有屏障、结构体不直接取自调试变量的寄存器 | 融合成 `LDIDSTBOX{I,R,B}`：在 `cast` 的位置读取并装箱，不再下沉到后续消费者；宽字段单独读取和装箱 |
 | `mk_vec`、`mk_map` 的 `INT`、`BOOL` 和 `REAL` 元素 | `BOXDYN` 直接以窗口槽为目标 |
+| 内部的 `LEN`、`EMPTY`（[长度调用替换](#长度调用替换)产生） | 由容器的类型选 `VECLEN`、`MAPLEN`、`STRLEN` 或 `VECEMPTY`、`MAPEMPTY`（`SUPER` 指令组） |
 | 布局 | `cond_br` 的某个目标正好是下一个块时那一边直接落下，只发一条条件跳转（是真边落下时条件取反）；`br` 到下一个块时不发指令 |
 
-其余的编码选择（compound 形式、操作数宽度、跳转方向与溢出展开、常量加载的位置）仍由 LIR 完成。
+其余的编码选择（compound 形式、操作数宽度、跳转方向与溢出展开、常量加载的位置）仍由 LIR 完成；LIR 还在 `finish` 的末尾把两条指令合成一条超级指令（`LDIDSTEX*`、`LDEX*`），那也是一个插槽，见[超指令合并](#超指令合并)。
 
 表里的除法检查省略、比较（与 `INT` 转 `BOOL` 的 `cast`）融进条件跳转、字段读取装箱融合各是一个插槽（`div-check`、`branch-fusion`、`load-box-fusion`）。关掉时检查照发，比较单独算出布尔值再由条件跳转去看，字段读取与装箱是两条指令。
 
@@ -690,6 +693,24 @@ SSA 模式下不放弃任何优化：变量提升成值，值住在随用随弃�
 
 复制按位进行：这里只换值的静态类型，不做数值或动态类型转换。Woolang 的 `unsafe::cast` 与 `std::dup` 的部分实例正是通过这个原生函数实现的，因此这条插槽在 IRv2 层直接消除它们的调用开销，不需要前端另做特判。关掉插槽时调用留在原地，结果相同。
 
+## 长度调用替换
+
+内置的 `woostd_array_len`、`woostd_map_len`、`woostd_str_char_len`、`woostd_array_empty`、`woostd_map_empty` 只读第一个实参那个容器的长度字段。插槽 `builtin-length`（`--woort-optimize-builtin-length <0|1>`）紧跟在身份调用消除之后、同样在 lowering 之前运行，把这种原生函数的单实参直接调用 `call_native` 原地改写成内部指令：`LEN`（结果 `INT`）或 `EMPTY`（结果 `BOOL`），操作数是那个实参，不再生成原生调用。只有恰有一个非展开实参、原生函数有返回值、实参的静态类型与函数对得上的调用才改写（向量的两个函数要 `VEC`，映射的两个要 `MAP`，`woostd_str_char_len` 要 `STRING`）；其余保持原调用。
+
+`LEN` 与 `EMPTY` 不是公开的 IRv2 指令，前端照常写 `call_native`。它们与其它读取一样：结果没人用时删除，可以下沉到使用处；lowering 按容器的类型选指令（见[指令选择](#指令选择)）。关掉插槽时调用留在原地，结果相同。Woolang 取长度与判空正是通过这几个内置函数，不需要为此改动。
+
+## 超指令合并
+
+超级指令是一条指令顶两条（`SUPER` 指令组，见 [opcodes.md](./opcodes.md)）。插槽 `super-instruction`（`--woort-optimize-super-instruction <0|1>`）在同一个掩码里占一个位，但运行在 LIR 的 `finish` 末尾（`woort_ir_super.c`）：要合的两条指令在那里才带着栈槽和常量区下标，流程见 [ir.md](./ir.md#finish-内部处理流程)。从 IRv2 这边看，它认三种形状：
+
+| IRv2 里的写法 | LIR 指令 | 合成的超级指令 |
+|------|----------|----------|
+| 算术的一个操作数是只在这里读取的结构体字段，字段号不超过 1023 | `LDIDSTRUCT` + `ADDI`、`SUBI`、`MULI`、`ADDR`、`SUBR`、`MULR` | `LDIDSTEX*`：结构体栈槽与右操作数各占一个操作数，EX 字放字段号与目的栈槽。加与乘允许字段在任意一边，减只有「字段 − 右操作数」；读取挪到算术的位置，中间不能有指令写结构体所在寄存器的栈槽 |
+| `LEN` / `EMPTY` 的容器是常量，常量的寄存器只被它读 | `LOAD` + `VECLEN` 一族 | `LDEX*`：从 `G` 取容器，省掉加载 |
+| `LEN` / `EMPTY` 的容器在静态存储槽，加载只被它读，中间没有调用也没有写这个槽 | `LOAD` + `VECLEN` 一族 | 同上，`G` 的下标是静态槽 |
+
+合并不改任何寄存器的栈槽，只删指令、换指令。它排在 MOV 合并之后，所以 MOV 合并先让算术直接读到字段所在的位置，这里的形状更容易凑齐；关掉时是原来的两条指令，结果相同。
+
 ## 层级框架
 
 `finish` 里只有必要处理是不可关闭的：CFG 与支配树、Debug 校验、变量提升（或者调试模式下的变量）、出 SSA 的基础（块参数登记寄存器与活性、操作数窗口）、按注记发射、常量池。其余的优化每一项是一个**插槽**，由运行时选项逐项开关（见 [runtime.md](./runtime.md#命令行选项)），也可以用总挡位 `--woort-optimize <0|1|2|3>` 一次设定（见[总挡位](#总挡位)）：Release 构建默认全部打开，Debug 构建默认全部关闭。
@@ -701,14 +722,14 @@ SSA 模式下不放弃任何优化：变量提升成值，值住在随用随弃�
 ```text
 模块层（lowering 之前）
   调用图层：建调用图，按强连通分量的逆拓扑序逐个函数——[内联] → [化简]
-  函数层：  逐个函数——[身份调用消除] → [尾递归消除] → [循环旋转]
+  函数层：  逐个函数——[身份调用消除] → [长度调用替换] → [尾递归消除] → [循环旋转]
   收尾：    常量的使用次数按实际引用重算
 下降层（逐个函数）
   CFG、逆后序、支配树、校验 → 变量提升 / 调试模式的变量 → 退掉写变量的使用
   → [削减平凡的块参数] → 块参数登记寄存器 → [共用寄存器] → [直接写入]
   → 操作数窗口
   → 逐块：[承接提前的搬运] → [删除没人用的结果] → [字段读取装箱融合] → [下沉] → [分支融合] → [除法检查省略]
-  → 发射（发条件跳转之前：[搬运提前的规划]）→ LIR 的 finish → 填常量
+  → 发射（发条件跳转之前：[搬运提前的规划]）→ LIR 的 finish（末尾：[超指令合并]）→ 填常量
 ```
 
 化简紧跟在内联之后处理同一个函数，所以顺序仍是先被调方、后调用方。调试变量模式下不内联、不消除尾递归，三个针对块参数的插槽也没有对象（不为变量生成块参数），都不运行；其余插槽照常。
@@ -720,8 +741,10 @@ SSA 模式下不放弃任何优化：变量提升成值，值住在随用随弃�
 | 内联 | `--woort-optimize-inline-call <0\|1\|2>` | 模块层·调用图层 | `woort_irv2_inline.c` | [调用内联](#调用内联) |
 | 化简 | `--woort-optimize-simplify` | 模块层·调用图层 | `woort_irv2_simplify.c` | [化简](#化简) |
 | 身份调用消除 | `--woort-optimize-identity-call` | 模块层·函数层 | `woort_irv2_identity_call.c` | [身份调用消除](#身份调用消除) |
+| 长度调用替换 | `--woort-optimize-builtin-length` | 模块层·函数层 | `woort_irv2_builtin_length.c` | [长度调用替换](#长度调用替换) |
 | 尾递归消除 | `--woort-optimize-tail-recursion` | 模块层·函数层 | `woort_irv2_tail.c` | [尾递归消除](#尾递归消除) |
 | 循环旋转 | `--woort-optimize-loop-rotation` | 模块层·函数层 | `woort_irv2_loop_rotation.c` | [循环旋转](#循环旋转) |
+| 超指令合并 | `--woort-optimize-super-instruction` | LIR·`finish` 的末尾 | `woort_ir_super.c` | [超指令合并](#超指令合并) |
 | 削减平凡的块参数 | `--woort-optimize-param-pruning` | 下降层·登记寄存器之前 | `woort_irv2_param_pruning.c` | [出 SSA](#出-ssa) |
 | 块参数共用寄存器 | `--woort-optimize-param-coalescing` | 下降层·出 SSA | `woort_irv2_param_coalescing.c` | [出 SSA](#出-ssa) |
 | 直接写入 | `--woort-optimize-direct-write` | 下降层·出 SSA | `woort_irv2_direct_write.c` | [出 SSA](#出-ssa) |
@@ -756,17 +779,17 @@ SSA 模式下不放弃任何优化：变量提升成值，值住在随用随弃�
 | 管线 | `woort_irv2_pass.h`、`woort_irv2_pipeline.c/.h` | 插槽的编号与开关位、插槽表、运行器、模块层的骨架 |
 | 插槽 | 上表里的每个文件 | 一项优化一个文件 |
 | 下降核心 | `woort_irv2_lower.c/.h`、`woort_irv2_emit.c` | 变量提升、调试模式的变量、出 SSA 的基础、操作数窗口、常量池；按[调试等级](#调试等级)决定交给 LIR 哪些调试信息；发射时只读插槽写下的注记 |
-| LIR | `woort_IRCompiler_finish` | 不变，每个函数都进函数边界表（没有源码位置就没有源码映射条目） |
+| LIR | `woort_IRCompiler_finish`、`woort_ir_super.c` | 不变，每个函数都进函数边界表（没有源码位置就没有源码映射条目）；末尾的超指令合并也是插槽，位在同一个掩码里，只是它读的是 LIR 的指令与栈槽，不经过运行器 |
 
 三条规则：
 
-1. **核心不调用插槽。** 下降层的插槽只经运行器 `_woort_IRv2_run_slots(L, stage)` 调用；发射器只读插槽写下的注记：值上的 `DIRECT` / `SUNK` 标志，指令的 `DEAD` 状态与 `BOXED_GET` / `NO_DIV_CHECK` 标志，融进跳转的标记，已经提前的搬运，条件跳转各条边上的搬运规划。
+1. **核心不调用插槽。** 下降层的插槽只经运行器 `_woort_IRv2_run_slots(L, stage)` 调用；发射器只读插槽写下的注记：值上的 `DIRECT` / `SUNK` 标志，指令的 `DEAD` 状态与 `BOXED_GET` / `NO_DIV_CHECK` 标志，融进跳转的标记，已经提前的搬运，条件跳转各条边上的搬运规划。（超指令合并是唯一不在下降层的插槽，`woort_IRCompiler_finish` 直接调它。）
 2. **插槽之间互不引用。** 插槽只依赖 IR 基础层与下降上下文，几个插槽共用的东西下沉到基础层。
 3. **分析按需计算，改动即失效。** 可达块、逆后序与支配树是每个函数一份的分析对象（`woort_IRv2Cfg_t`），带 `ensure` / `invalidate`；下降上下文里另有块参数的活性。模块层的插槽改了 IR，运行器随后重编下标、重算分析；下降层的插槽改了块参数，运行器让活性作废。Debug 构建下运行器在插槽之后校验 IR。
 
 ### 加一个插槽
 
-在 `woort_irv2_pass.h` 里登记编号（`src/woort.c` 的名字表与帮助文字随之各加一行，`src/woort_setting.c` 的总挡位预设决定它在哪一挡开启），写一个只依赖 IR 基础层与下降上下文的 `.c` 文件，在 `woort_irv2_pipeline.h` 里声明入口，再在 `woort_irv2_pipeline.c` 的插槽表里给它选一个阶段。需要发射器配合时，把决定写成注记，由发射器读取；插槽关闭时注记为空，发射器走朴素路径。`test_irv2_pass.c` 给每个插槽一组用例（关掉之后多出来的指令、两种设置下相同的结果），`test_irv2_random.c` 默认多跑一组全部插槽关闭的随机程序。
+在 `woort_irv2_pass.h` 里登记编号（`src/woort.c` 的名字表与帮助文字随之各加一行，`src/woort_setting.c` 的总挡位预设决定它在哪一挡开启），写一个只依赖 IR 基础层与下降上下文的 `.c` 文件，在 `woort_irv2_pipeline.h` 里声明入口，再在 `woort_irv2_pipeline.c` 的插槽表里给它选一个阶段。需要发射器配合时，把决定写成注记，由发射器读取；插槽关闭时注记为空，发射器走朴素路径。只动 LIR 指令的插槽（超指令合并）不占阶段：入口声明在 `woort_ir_function.h`，由 `woort_IRCompiler_finish` 在固定的位置调用，开关位仍登记在 `woort_irv2_pass.h`。`test_irv2_pass.c` 给每个插槽一组用例（关掉之后多出来的指令、两种设置下相同的结果），`test_irv2_random.c` 默认多跑一组全部插槽关闭的随机程序。
 
 ## 安全规则
 
@@ -1029,6 +1052,7 @@ IRv2 通过 LIR 的公开接口发射绝大部分指令。为 lowering 新增或
 | 接口 | 用途 |
 |------|------|
 | `woort_IR_MKVECNP` / `MKMAPNP` / `MKSTRUCTNP` / `MKCLOSURENP`（`woort_ir.h`） | 不弹栈的构造。`CONSNP` 指令组此前没有 IR 接口，这四个是 LIR 公开接口里仅有的新增 |
+| `woort_IR_VECLEN` / `MAPLEN` / `STRLEN` / `VECEMPTY` / `MAPEMPTY`（`woort_ir.h`） | 容器的长度与判空（`SUPER` 指令组），[长度调用替换](#长度调用替换)产生的 `LEN` / `EMPTY` 由它们发射 |
 | `_woort_IRFunction_new_slot(f, index)`（私有） | 操作数窗口的槽：一种新的值来源 `WOORT_IRVALUE_SOURCE_SLOT`，偏移在寄存器分配之后随帧大小确定。`index` 是窗口里的读序（0 最靠近 `sp`） |
 | `woort_IRFunction` 的 `m_operand_window` 与帧大小的计算（私有） | 入口的 `PUSHRCHK` 把窗口一并预留，窗口落在临时槽 −126/−127/−128 之下（见[栈的布局](#栈的布局)） |
 | `_woort_IR_LOADCONST`（私有） | 把常量直接加载到一个槽，不经过常量的寄存器：常量实参、装箱后的常量元素 |

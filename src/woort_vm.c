@@ -3927,16 +3927,6 @@ _label_continue_execution:
                     gcstr->m_content, gcstr->m_length);
                 break;
             }
-            case WOORT_OPCODE_SUPER_STRUCTLEN:
-            {
-                const woort_OpcodeStack_t dst =
-                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, c);
-                const woort_OpcodeStack_t src =
-                    (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, c);
-
-                rt_sb[dst].m_integer = (woort_Int)rt_sb[src].m_struct->m_size;
-                break;
-            }
             case WOORT_OPCODE_SUPER_LDEXVECLEN:
             {
                 const woort_OpcodeStack_t dst =
@@ -3966,16 +3956,6 @@ _label_continue_execution:
 
                 rt_sb[dst].m_integer = (woort_Int)woort_u8strnlen(
                     gcstr->m_content, gcstr->m_length);
-                rt_ip += 2;
-                continue;
-            }
-            case WOORT_OPCODE_SUPER_LDEXSTRUCTLEN:
-            {
-                const woort_OpcodeStack_t dst =
-                    (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, c);
-
-                rt_sb[dst].m_integer =
-                    (woort_Int)rt_env_data[rt_ip[1]].m_struct->m_size;
                 rt_ip += 2;
                 continue;
             }

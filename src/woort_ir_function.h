@@ -95,6 +95,12 @@ WOORT_NODISCARD bool _woort_IRFunction_analyze_and_allocate(
     woort_IRFunction* f, size_t* out_stack_space);
 
 /*
+ * 超指令合并（woort_ir_super.c）：finish 的最后一个阶段，栈槽分配与 MOV 合并之后运行。
+ * 插槽 --woort-optimize-super-instruction 关着时什么都不做。
+ */
+void _woort_IR_merge_super(woort_IRFunction* f);
+
+/*
  * 捕获区与 a8 临时槽窗口（fact -126/-127/-128）冲突时的重定位参数。
  *
  * 捕获值在调用时解包到偏移 0..-(captured_count-1)。当 captured_count > 126

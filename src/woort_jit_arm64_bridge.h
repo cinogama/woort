@@ -208,11 +208,9 @@ extern "C" {
     void _woort_JIT_Backend_arm64_VECLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_arm64_MAPLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_arm64_STRLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
-    void _woort_JIT_Backend_arm64_STRUCTLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_arm64_LDEXVECLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
     void _woort_JIT_Backend_arm64_LDEXMAPLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
     void _woort_JIT_Backend_arm64_LDEXSTRLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
-    void _woort_JIT_Backend_arm64_LDEXSTRUCTLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);
     void _woort_JIT_Backend_arm64_VECEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_arm64_MAPEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src);
     void _woort_JIT_Backend_arm64_LDEXVECEMPTY(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src);

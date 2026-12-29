@@ -24,6 +24,25 @@ WOORT_NODISCARD /* OPTIONAL */ woort_Dylib* woort_get_builtin_lib(void);
  */
 WOORT_NODISCARD bool _woort_builtin_is_return_it_self(woort_NativeFunction function);
 
+/* The built-in natives that only look at a container's length. */
+typedef enum woort_BuiltinLength_t
+{
+    WOORT_BUILTIN_LENGTH_VEC,         /* woostd_array_len */
+    WOORT_BUILTIN_LENGTH_MAP,         /* woostd_map_len */
+    WOORT_BUILTIN_LENGTH_STRING,      /* woostd_str_char_len */
+    WOORT_BUILTIN_LENGTH_VEC_EMPTY,   /* woostd_array_empty */
+    WOORT_BUILTIN_LENGTH_MAP_EMPTY,   /* woostd_map_empty */
+
+} woort_BuiltinLength_t;
+
+/*
+ * Whether function is one of the built-in length natives (woort_BuiltinLength_t).
+ * On success *out_length says which one.
+ */
+WOORT_NODISCARD bool _woort_builtin_length_kind(
+    woort_NativeFunction function,
+    woort_BuiltinLength_t* out_length);
+
 #ifdef __cplusplus
 }
 #endif

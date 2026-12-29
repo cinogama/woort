@@ -898,16 +898,12 @@
     _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_MAPLEN)
 #define _woort_OpCode_SUPER_STRLEN(a8, b8) \
     _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_STRLEN)
-#define _woort_OpCode_SUPER_STRUCTLEN(a8, b8) \
-    _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_STRUCTLEN)
 #define _woort_OpCode_SUPER_LDEXVECLEN(ab16) \
     _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXVECLEN)
 #define _woort_OpCode_SUPER_LDEXMAPLEN(ab16) \
     _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXMAPLEN)
 #define _woort_OpCode_SUPER_LDEXSTRLEN(ab16) \
     _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXSTRLEN)
-#define _woort_OpCode_SUPER_LDEXSTRUCTLEN(ab16) \
-    _woort_OpCodeFormal_cons(OP6_M2_AB16_C8, WOORT_OPCODE_SUPER, 0, ab16, WOORT_OPCODE_SUPER_LDEXSTRUCTLEN)
 #define _woort_OpCode_SUPER_VECEMPTY(a8, b8) \
     _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_SUPER, 0, a8, b8, WOORT_OPCODE_SUPER_VECEMPTY)
 #define _woort_OpCode_SUPER_MAPEMPTY(a8, b8) \

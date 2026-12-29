@@ -111,6 +111,12 @@ WOORT_NODISCARD bool _woort_IRv2_identity_call(
     woort_IRv2Cfg_t* cfg,
     bool* out_changed);
 
+/* 长度调用替换（woort_irv2_builtin_length.c）：内置长度与判空函数的单实参调用改写成内部指令 LEN / EMPTY */
+WOORT_NODISCARD bool _woort_IRv2_builtin_length(
+    woort_IRv2Function* f,
+    woort_IRv2Cfg_t* cfg,
+    bool* out_changed);
+
 /* 循环旋转（woort_irv2_loop_rotation.c）：循环头只算条件时，回边直接跳到条件的两边，条件在循环尾重算一遍 */
 WOORT_NODISCARD bool _woort_IRv2_rotate_loops(
     woort_IRv2Function* f,

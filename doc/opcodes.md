@@ -721,25 +721,25 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 | `VECLEN` | 0 | R_ONLY S8, W_ONLY S8 | `[SB+b] = len(vec at [SB+a])`（写入整数） |
 | `MAPLEN` | 1 | R_ONLY S8, W_ONLY S8 | `[SB+b] = len(map at [SB+a])`（写入整数） |
 | `STRLEN` | 2 | R_ONLY S8, W_ONLY S8 | `[SB+b] = len(string at [SB+a])`（UTF-8 字符数，同 `str_char_len`） |
-| `STRUCTLEN` | 3 | R_ONLY S8, W_ONLY S8 | `[SB+b] = len(struct at [SB+a])`（字段数） |
-| `LDEXVECLEN` | 4 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(vec at G[c32])`（两字指令） |
-| `LDEXMAPLEN` | 5 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(map at G[c32])` |
-| `LDEXSTRLEN` | 6 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(string at G[c32])`（UTF-8 字符数） |
-| `LDEXSTRUCTLEN` | 7 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(struct at G[c32])` |
-| `VECEMPTY` | 8 | R_ONLY S8, W_ONLY S8 | `[SB+b] = (len(vec at [SB+a]) == 0)` |
-| `MAPEMPTY` | 9 | R_ONLY S8, W_ONLY S8 | `[SB+b] = (len(map at [SB+a]) == 0)` |
-| `LDEXVECEMPTY` | 10 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = (len(vec at G[c32]) == 0)` |
-| `LDEXMAPEMPTY` | 11 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = (len(map at G[c32]) == 0)` |
-| `LDIDSTEXADDI` | 12 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n + [SB+rhs]`（整数，两字指令） |
-| `LDIDSTEXSUBI` | 13 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n - [SB+rhs]`（整数） |
-| `LDIDSTEXMULI` | 14 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n * [SB+rhs]`（整数） |
-| `LDIDSTEXADDR` | 15 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n + [SB+rhs]`（实数） |
-| `LDIDSTEXSUBR` | 16 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n - [SB+rhs]`（实数） |
-| `LDIDSTEXMULR` | 17 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n * [SB+rhs]`（实数） |
+| `LDEXVECLEN` | 3 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(vec at G[c32])`（两字指令） |
+| `LDEXMAPLEN` | 4 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(map at G[c32])` |
+| `LDEXSTRLEN` | 5 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = len(string at G[c32])`（UTF-8 字符数） |
+| `VECEMPTY` | 6 | R_ONLY S8, W_ONLY S8 | `[SB+b] = (len(vec at [SB+a]) == 0)` |
+| `MAPEMPTY` | 7 | R_ONLY S8, W_ONLY S8 | `[SB+b] = (len(map at [SB+a]) == 0)` |
+| `LDEXVECEMPTY` | 8 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = (len(vec at G[c32]) == 0)` |
+| `LDEXMAPEMPTY` | 9 | W_ONLY S16, R_ONLY C32 (EX) | `[SB+ab16] = (len(map at G[c32]) == 0)` |
+| `LDIDSTEXADDI` | 10 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n + [SB+rhs]`（整数，两字指令） |
+| `LDIDSTEXSUBI` | 11 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n - [SB+rhs]`（整数） |
+| `LDIDSTEXMULI` | 12 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n * [SB+rhs]`（整数） |
+| `LDIDSTEXADDR` | 13 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n + [SB+rhs]`（实数） |
+| `LDIDSTEXSUBR` | 14 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n - [SB+rhs]`（实数） |
+| `LDIDSTEXMULR` | 15 | N10, R_ONLY S8, EX: R_ONLY S16, W_ONLY S16 | `[SB+dst] = [SB+st].n * [SB+rhs]`（实数） |
 
 > `LDEX*` 的 `G[c32]` 与 `LOADEX` 一样可指向常量区或静态存储区。
 
-> `LDIDSTEX*` 是结构体索引并计算，相当于把 `LDIDSTRUCTEXT` 与一条加减乘指令合成一条：主指令字为 `OP6_MA10_B8_C8`（M2+A8 是字段下标 N10，B8 是右操作数 `rhs`），EX 字与 `LDIDSTRUCTEXT` 相同（高 16 位结构体栈槽 `st`，低 16 位目的栈槽 `dst`）。结构体字段是左操作数。字段下标最多 1023、右操作数只有 8 位（与 `ADDI` 等相同），超出时退回 `LDIDSTRUCTEXT` + 运算指令。除法与取余没有对应的变体：被除数在结构体字段里，`CHKDIVI` 够不着。
+> `LDIDSTEX*` 是结构体索引并计算，相当于把 `LDIDSTRUCTEXT` 与一条加减乘指令合成一条：主指令字为 `OP6_MA10_B8_C8`（M2+A8 是字段下标 N10，B8 是右操作数 `rhs`），EX 字与 `LDIDSTRUCTEXT` 相同（高 16 位结构体栈槽 `st`，低 16 位目的栈槽 `dst`）。结构体字段是左操作数。字段下标最多 1023、右操作数只有 8 位（与 `ADDI` 等相同），放不下时发射层经过临时槽再读。除法与取余没有对应的变体：被除数在结构体字段里，`CHKDIVI` 够不着。
+
+> 长度与判空的五条有 LIR 发射函数（`woort_IR_VECLEN` 等，见 [ir.md](./ir.md#容器长度与判空)）；IRv2 的[长度调用替换](./irv2.md#长度调用替换)（`--woort-optimize-builtin-length`）把对内置长度函数的调用改成它们。`LDEX*` 与 `LDIDSTEX*` 没有发射函数，是 LIR 在 `finish()` 末尾的[超指令合并](./ir.md#finish-内部处理流程)（`--woort-optimize-super-instruction`）从 `LOAD` + 长度指令、`LDIDSTRUCT` + 算术合出来的。
 
 ---
 
@@ -747,7 +747,7 @@ _woort_OpCodeFormal_cons(OP6_M2_A8_B8_C8, WOORT_OPCODE_OPIASMD, 0, -4, -3, -4) /
 
 | 分类 | 主指令数 | 变体总数 |
 |------|----------|----------|
-| 超级指令（SUPER） | 1 | 18 |
+| 超级指令（SUPER） | 1 | 16 |
 | 数据加载/存储（LOAD/STORE/LDSTEX） | 3 | 6 |
 | 栈间移动（MOV） | 1 | 4 |
 | 栈操作（PUSHCHK/POP） | 2 | 8 |

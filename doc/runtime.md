@@ -71,6 +71,8 @@ int main(int argc, char** argv) {
 | `--woort-optimize-copy-hoisting <0\|1>` | `0` 关闭，`1` 开启 | Release 构建为 `1`，Debug 构建为 `0` | IRv2 出 SSA：条件跳转边上的搬运提前到分支之前 |
 | `--woort-optimize-div-check <0\|1>` | `0` 关闭，`1` 开启 | Release 构建为 `1`，Debug 构建为 `0` | IRv2 指令选择：除数是 0 和 -1 以外的常量时省掉除法检查 |
 | `--woort-optimize-identity-call <0\|1>` | `0` 关闭，`1` 开启 | Release 构建为 `1`，Debug 构建为 `0` | IRv2 [身份调用消除](./irv2.md#身份调用消除)：内置 `woostd_return_it_self` 的单实参原生调用直接留下实参 |
+| `--woort-optimize-builtin-length <0\|1>` | `0` 关闭，`1` 开启 | Release 构建为 `1`，Debug 构建为 `0` | IRv2 [长度调用替换](./irv2.md#长度调用替换)：内置的 `woostd_array_len`、`woostd_map_len`、`woostd_str_char_len`、`woostd_array_empty`、`woostd_map_empty` 的单实参原生调用换成容器的长度、判空指令 |
+| `--woort-optimize-super-instruction <0\|1>` | `0` 关闭，`1` 开启 | Release 构建为 `1`，Debug 构建为 `0` | LIR [超指令合并](./irv2.md#超指令合并)：结构体字段的读取并进读它的算术（`LDIDSTEX*`），常量或静态槽的加载并进读它的长度指令（`LDEX*`） |
 | `--woort-gc-max-reserved-memory <MB>` | 十进制整数（MB） | `1024` | GC 最多预留的内存 |
 | `--woort-halt-panic-vm <0\|1\|2\|3>` | `0`、`1`、`2` 或 `3`，否则报错并忽略该项 | `0` | VM panic 时的行为：`0` 交互式提示，`1` 只中止出错的 VM，`2` `abort()` 整个进程，`3` `raise(SIGABRT)` |
 

@@ -5,7 +5,7 @@
  *
  *   模块层（_woort_IRv2_run_module，lowering 之前）
  *     调用图层：建调用图，按分量的逆拓扑序逐个函数——内联，再化简；
- *     函数层：逐个函数——身份调用消除，尾递归消除，再循环旋转；
+ *     函数层：逐个函数——身份调用消除，长度调用替换，尾递归消除，再循环旋转；
  *     收尾：常量的使用次数按实际引用重算。
  *   下降层（_woort_IRv2_run_slots，下降核心按阶段调用）
  *     登记寄存器之前：削减平凡的块参数；
@@ -173,6 +173,7 @@ WOORT_NODISCARD bool _woort_IRv2_run_module(
             _woort_vector_at(&c->m_functions, graph.m_order[rank]);
 
         ok = _run_pass(f, &cfg, WOORT_IRV2_PASS_IDENTITY_CALL, _woort_IRv2_identity_call) &&
+            _run_pass(f, &cfg, WOORT_IRV2_PASS_BUILTIN_LENGTH, _woort_IRv2_builtin_length) &&
             (c->m_debug_variables ||
                 _run_pass(f, &cfg, WOORT_IRV2_PASS_TAIL_RECURSION, _woort_IRv2_tailrec)) &&
             _run_pass(f, &cfg, WOORT_IRV2_PASS_LOOP_ROTATION, _woort_IRv2_rotate_loops);

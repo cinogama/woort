@@ -18,6 +18,8 @@
  *  11. copy-hoisting    —— 条件跳转两条边上的相同搬运只发一次
  *  12. div-check        —— 除数是安全的常量时不发除法检查
  *  13. identity-call    —— woostd_return_it_self 的单实参调用直接留下实参
+ *  14. builtin-length   —— 内置的长度与判空调用换成对应的指令
+ *  15. super-instruction —— 字段读取并进算术、加载并进长度指令（这一项在 LIR 里运行）
  *
  * 「预留」是入口 PUSHRCHK 的那个数：函数帧为寄存器与操作数窗口预留的格数，少一个只用一次的值就少一格。
  * 内联挡位设为 0，程序里没有强制内联的函数：内联不改变这里的形状（内联自己的挡位在
@@ -1032,6 +1034,183 @@ static void _check_identity(const char* tag, const Fn* on, const Fn* off)
         _count_op(off, WOORT_OPCODE_CALLNFP), 5);
 }
 
+/* ========== 14. 长度调用替换 ========== */
+
+/* 内置库里的原生函数；没有时记一次失败并返回 NULL */
+WOORT_NODISCARD static /* OPTIONAL */ woort_NativeFunction _builtin_native(const char* name)
+{
+    woort_Dylib* const lib = woort_get_builtin_lib();
+    if (lib == NULL)
+    {
+        _fail("the built-in library is not loaded");
+        return NULL;
+    }
+
+    const woort_NativeFunction function = (woort_NativeFunction)woort_dylib_load_func(lib, name);
+    if (function == NULL)
+        _fail("%s is missing from the built-in library", name);
+    return function;
+}
+
+/*
+ * lens(v, m, s) = array_len(v) + 10 * map_len(m) + 100 * str_char_len(s)
+ *                 + 1000 * cast(array_empty(empty), INT) + 2000 * cast(map_empty(m), INT) + 7 * array_len(empty)
+ * 六个调用都是内置的长度与判空函数，各换成一条指令，不再发 CALLNFP。empty 是空向量，
+ * array_empty(empty) 为真；m 有一对，map_empty(m) 为假。v 三个元素，s 三个字符，得 1313。
+ */
+static void _build_length(woort_IRv2Compiler* c)
+{
+    const woort_NativeFunction array_len = _builtin_native("woostd_array_len");
+    const woort_NativeFunction map_len = _builtin_native("woostd_map_len");
+    const woort_NativeFunction str_char_len = _builtin_native("woostd_str_char_len");
+    const woort_NativeFunction array_empty = _builtin_native("woostd_array_empty");
+    const woort_NativeFunction map_empty = _builtin_native("woostd_map_empty");
+    if (array_len == NULL || map_len == NULL || str_char_len == NULL ||
+        array_empty == NULL || map_empty == NULL)
+    {
+        return;
+    }
+
+    static const woort_IRv2Type params[3] = { WOORT_IRv2_TYPE_VEC, WOORT_IRv2_TYPE_MAP, WOORT_IRv2_TYPE_STRING };
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "lens", params, 3, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return;
+
+    woort_IRv2Native* const n_len =
+        woort_IRv2_native(c, array_len, &WOORT_TYPE_INT, "woolang", "woostd_array_len");
+    woort_IRv2Native* const n_map_len =
+        woort_IRv2_native(c, map_len, &WOORT_TYPE_INT, "woolang", "woostd_map_len");
+    woort_IRv2Native* const n_str_len =
+        woort_IRv2_native(c, str_char_len, &WOORT_TYPE_INT, "woolang", "woostd_str_char_len");
+    woort_IRv2Native* const n_vec_empty =
+        woort_IRv2_native(c, array_empty, &WOORT_TYPE_BOOL, "woolang", "woostd_array_empty");
+    woort_IRv2Native* const n_map_empty =
+        woort_IRv2_native(c, map_empty, &WOORT_TYPE_BOOL, "woolang", "woostd_map_empty");
+    if (n_len == NULL || n_map_len == NULL || n_str_len == NULL ||
+        n_vec_empty == NULL || n_map_empty == NULL)
+    {
+        return;
+    }
+
+    const woort_IRv2Value* const v = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const m = woort_IRv2_param(f, 1);
+    const woort_IRv2Value* const s = woort_IRv2_param(f, 2);
+    const woort_IRv2Value* const empty = woort_IRv2_mk_vec(e, NULL, 0);
+
+    const woort_IRv2Value* const v_len = _call_native(e, n_len, &v, 1);
+    const woort_IRv2Value* const m_len = _call_native(e, n_map_len, &m, 1);
+    const woort_IRv2Value* const s_len = _call_native(e, n_str_len, &s, 1);
+    const woort_IRv2Value* const empty_len = _call_native(e, n_len, &empty, 1);
+    const woort_IRv2Value* const v_empty = _call_native(e, n_vec_empty, &empty, 1);
+    const woort_IRv2Value* const m_empty = _call_native(e, n_map_empty, &m, 1);
+    if (empty == NULL || v_len == NULL || m_len == NULL || s_len == NULL ||
+        empty_len == NULL || v_empty == NULL || m_empty == NULL)
+    {
+        return;
+    }
+
+    const woort_IRv2Value* const sum =
+        _add2(e, v_len,
+        _add2(e, _mul2(e, m_len, _int(c, 10)),
+        _add2(e, _mul2(e, s_len, _int(c, 100)),
+        _add2(e, _mul2(e, woort_IRv2_cast(e, v_empty, WOORT_IRv2_TYPE_INT), _int(c, 1000)),
+        _add2(e, _mul2(e, woort_IRv2_cast(e, m_empty, WOORT_IRv2_TYPE_INT), _int(c, 2000)),
+              _mul2(e, empty_len, _int(c, 7)))))));
+    (void)woort_IRv2_ret(e, sum);
+
+    e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const items[3] = { _int(c, 1), _int(c, 2), _int(c, 3) };
+    const woort_IRv2Value* const pair[2] = { _int(c, 1), _int(c, 2) };
+    const woort_IRv2Value* const args[3] = {
+        woort_IRv2_mk_vec(e, items, 3),
+        woort_IRv2_mk_map(e, pair, 2),
+        _string(c, "a\xC3\xA9\xE4\xB8\xAD")
+    };
+    const woort_IRv2Value* const results[1] = { _call(e, f, args, 3) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
+}
+
+static const long long WOORT_EXPECTED_LENGTH[1] = { 1313 };
+
+static void _check_length(const char* tag, const Fn* on, const Fn* off)
+{
+    _shape(tag, "native calls (CALLNFP)", _count_op(on, WOORT_OPCODE_CALLNFP), 0,
+        _count_op(off, WOORT_OPCODE_CALLNFP), 6);
+    _shape(tag, "vector lengths (VECLEN)", _count(on, "VECLEN"), 2, _count(off, "VECLEN"), 0);
+    _shape(tag, "map lengths (MAPLEN)", _count(on, "MAPLEN"), 1, _count(off, "MAPLEN"), 0);
+    _shape(tag, "string lengths (STRLEN)", _count(on, "STRLEN"), 1, _count(off, "STRLEN"), 0);
+    _shape(tag, "vector emptiness (VECEMPTY)", _count(on, "VECEMPTY"), 1, _count(off, "VECEMPTY"), 0);
+    _shape(tag, "map emptiness (MAPEMPTY)", _count(on, "MAPEMPTY"), 1, _count(off, "MAPEMPTY"), 0);
+}
+
+/* ========== 15. 超指令合并 ========== */
+
+/*
+ * fuse(s, r) = s.1 + r + str_char_len("aé中") + s.1
+ * 字段 s.1 读两次，每次只给一条加法用：两次读取都并进各自的加法（LDIDSTEXADDI），第二次字段在右边也行
+ * （中间那条加法写的是累加器，不是结构体，不妨碍）。剩下的一条加法把三段接起来，照常是 CADDI。
+ * 字符串常量的长度直接读常量槽（LDEXSTRLEN），不再先把常量加载进寄存器。
+ * s = struct(6, 5)，r = 7，字符串三个字符，得 20。这一项在 LIR 里运行，不在 IRv2。
+ */
+static void _build_super(woort_IRv2Compiler* c)
+{
+    const woort_NativeFunction str_char_len = _builtin_native("woostd_str_char_len");
+    if (str_char_len == NULL)
+        return;
+
+    static const woort_IRv2Type params[2] = { WOORT_IRv2_TYPE_STRUCT, WOORT_IRv2_TYPE_INT };
+    woort_IRv2Block* e = NULL;
+    woort_IRv2Function* const f = _function(c, "fuse", params, 2, WOORT_IRv2_TYPE_INT, &e);
+    if (f == NULL)
+        return;
+
+    woort_IRv2Native* const n_str_len =
+        woort_IRv2_native(c, str_char_len, &WOORT_TYPE_INT, "woolang", "woostd_str_char_len");
+    if (n_str_len == NULL)
+        return;
+
+    const woort_IRv2Value* const s = woort_IRv2_param(f, 0);
+    const woort_IRv2Value* const text = _string(c, "a\xC3\xA9\xE4\xB8\xAD");
+    const woort_IRv2Value* const first = woort_IRv2_index_struct(e, s, 1, WOORT_IRv2_TYPE_INT);
+    const woort_IRv2Value* const sum = _add2(e, first, woort_IRv2_param(f, 1));
+    const woort_IRv2Value* const length = _call_native(e, n_str_len, &text, 1);
+    const woort_IRv2Value* const second = woort_IRv2_index_struct(e, s, 1, WOORT_IRv2_TYPE_INT);
+    if (first == NULL || sum == NULL || length == NULL || second == NULL)
+        return;
+
+    (void)woort_IRv2_ret(e, _add2(e, _add2(e, sum, length), second));
+
+    e = NULL;
+    (void)_entry(c, &e);
+    if (e == NULL)
+        return;
+
+    const woort_IRv2Value* const fields[2] = { _int(c, 6), _int(c, 5) };
+    const woort_IRv2Value* const args[2] = { woort_IRv2_mk_struct(e, fields, 2), _int(c, 7) };
+    const woort_IRv2Value* const results[1] = { _call(e, f, args, 2) };
+    (void)woort_IRv2_ret(e, woort_IRv2_mk_vec(e, results, 1));
+}
+
+static const long long WOORT_EXPECTED_SUPER[1] = { 20 };
+
+static void _check_super(const char* tag, const Fn* on, const Fn* off)
+{
+    _shape(tag, "field reads fused into adds (LDIDSTEXADDI)", _count(on, "LDIDSTEXADDI"), 2,
+        _count(off, "LDIDSTEXADDI"), 0);
+    _shape(tag, "separate field reads (LDIDSTRUCT)", _count(on, "LDIDSTRUCT"), 0,
+        _count(off, "LDIDSTRUCT"), 2);
+    _shape(tag, "separate adds (ADDI / CADDI)", _count(on, "ADDI") + _count(on, "CADDI"), 1,
+        _count(off, "ADDI") + _count(off, "CADDI"), 3);
+    _shape(tag, "length straight from the constant slot (LDEXSTRLEN)", _count(on, "LDEXSTRLEN"), 1,
+        _count(off, "LDEXSTRLEN"), 0);
+    _shape(tag, "length instructions (STRLEN)", _count(on, "STRLEN"), 0, _count(off, "STRLEN"), 1);
+}
+
 /* ========== 直接写入与多级下沉 ========== */
 
 typedef struct DirectSink
@@ -1220,6 +1399,10 @@ int main(int argc, char** argv)
         { "div-check", WOORT_IRV2_PASS_DIV_CHECK, &_build_div, "third", &_check_div, WOORT_EXPECTED_DIV, 2 },
         { "identity-call", WOORT_IRV2_PASS_IDENTITY_CALL, &_build_identity, "self", &_check_identity,
             WOORT_EXPECTED_IDENTITY, 1 },
+        { "builtin-length", WOORT_IRV2_PASS_BUILTIN_LENGTH, &_build_length, "lens", &_check_length,
+            WOORT_EXPECTED_LENGTH, 1 },
+        { "super-instruction", WOORT_IRV2_PASS_SUPER_INSTRUCTION, &_build_super, "fuse", &_check_super,
+            WOORT_EXPECTED_SUPER, 1 },
     };
 
     for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); ++k)

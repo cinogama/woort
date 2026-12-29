@@ -1227,11 +1227,6 @@ _label_retry_entry:
                 (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc),
                 (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
             return c + 1;
-        case WOORT_OPCODE_SUPER_STRUCTLEN:
-            DISPATCH(m_STRUCTLEN,
-                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(B8, bc),
-                (woort_OpcodeStack_t)(int8_t)WOORT_BYTECODE(A8, bc));
-            return c + 1;
         case WOORT_OPCODE_SUPER_LDEXVECLEN:
             DISPATCH(m_LDEXVECLEN,
                 (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, bc),
@@ -1244,11 +1239,6 @@ _label_retry_entry:
             return c + 2;
         case WOORT_OPCODE_SUPER_LDEXSTRLEN:
             DISPATCH(m_LDEXSTRLEN,
-                (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, bc),
-                (woort_OpcodeGlobal_t)(uint32_t)c[1]);
-            return c + 2;
-        case WOORT_OPCODE_SUPER_LDEXSTRUCTLEN:
-            DISPATCH(m_LDEXSTRUCTLEN,
                 (woort_OpcodeStack_t)(int16_t)WOORT_BYTECODE(AB16, bc),
                 (woort_OpcodeGlobal_t)(uint32_t)c[1]);
             return c + 2;

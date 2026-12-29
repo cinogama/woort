@@ -36,6 +36,8 @@ WOORT_NODISCARD static bool _is_removable(const woort_IRv2Op_t* op)
     case WOORT_IRV2_OP_MKSTRUCT:
     case WOORT_IRV2_OP_MKUNION:
     case WOORT_IRV2_OP_MKCLOSURE:
+    case WOORT_IRV2_OP_LEN:
+    case WOORT_IRV2_OP_EMPTY:
         return true;
 
     case WOORT_IRV2_OP_CAST:

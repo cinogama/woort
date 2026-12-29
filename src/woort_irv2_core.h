@@ -223,6 +223,9 @@ typedef enum woort_IRv2OpKind_t
     WOORT_IRV2_OP_MKMAP,
     WOORT_IRV2_OP_MKSTRUCT,
     WOORT_IRV2_OP_MKUNION,
+    /* 内部指令，由长度调用替换插槽产生（woort_irv2_builtin_length.c）：容器的长度（结果 INT）与是否为空（结果 BOOL） */
+    WOORT_IRV2_OP_LEN,
+    WOORT_IRV2_OP_EMPTY,
 
     /* 调用与闭包 */
     WOORT_IRV2_OP_CALL,
@@ -259,6 +262,7 @@ typedef enum woort_IRv2OpKind_t
  *   UNBOX        m_result，m_a，m_type；CHECK  同；ASSERT_TYPE  m_a，m_type
  *   GET          m_result，m_a = 容器，m_b = 下标（STRUCT 用 m_immediate = 字段号，m_b 为 NULL）
  *   SET / SET_OR_INSERT  m_a = 容器，m_b = 下标（STRUCT 同 GET），m_c = 值
+ *   LEN          m_result，m_a = 容器；EMPTY  同（lowering 按容器的类型选指令）
  *   MKVEC / MKMAP / MKSTRUCT / MKCLOSURE / CALL*   m_result，m_args[0..m_argc)，见下
  *   MKUNION      m_result，m_a = 负载，m_immediate = 标签
  *   PACKARGS     m_result

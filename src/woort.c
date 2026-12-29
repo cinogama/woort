@@ -67,7 +67,7 @@ WOORT_NODISCARD uint64_t woort_version_int(void)
 }
 
 /*
-    IRv2 的可选优化（插槽）：--woort-optimize-<名字> <0|1> 逐项开关。
+    可选优化（插槽）：--woort-optimize-<名字> <0|1> 逐项开关。
     --woort-optimize <0|1|2|3> 是它们的总挡位预设，映射见 woort_setting.c。
     下标即 woort_irv2_pass.h 里的位号；帮助里的说明与名字一一对应。
 */
@@ -85,6 +85,8 @@ static const char* const WOORT_OPTIMIZE_PASS_NAMES[WOORT_IRV2_PASS_COUNT] = {
     "copy-hoisting",
     "div-check",
     "identity-call",
+    "builtin-length",
+    "super-instruction",
 };
 
 static const char* const WOORT_OPTIMIZE_PASS_HELP[WOORT_IRV2_PASS_COUNT] = {
@@ -101,6 +103,8 @@ static const char* const WOORT_OPTIMIZE_PASS_HELP[WOORT_IRV2_PASS_COUNT] = {
     "Hoist edge copies of a conditional branch above the branch when safe.",
     "Skip the divide-by-zero / overflow check when the divisor is a safe constant.",
     "Replace a single-argument call to the built-in woostd_return_it_self with the argument itself.",
+    "Replace calls to the built-in woostd_array_len / map_len / str_char_len / array_empty / map_empty with the length / emptiness instructions.",
+    "Fuse a struct field load into the arithmetic that reads it, and a constant / static load into the length instruction that reads it.",
 };
 
 /*

@@ -2,14 +2,18 @@
  * test_super_opcode.c
  *
  * SUPER 超级指令族：WOORT_OPCODE_SUPER 主指令 + C8 中的超指令编码。
- * 覆盖 18 条超指令（VECLEN/MAPLEN/STRLEN/STRUCTLEN、LDEX*、VECEMPTY/MAPEMPTY、
- * LDEX*EMPTY、LDIDSTEX*）在解释器与 JIT 下的执行结果，并核对反汇编输出。
+ * 覆盖 16 条超指令（VECLEN/MAPLEN/STRLEN、LDEX*LEN、VECEMPTY/MAPEMPTY、LDEX*EMPTY、LDIDSTEX*）
+ * 在解释器与 JIT 下的执行结果，并核对反汇编输出。
  *
- * 低层 IR 还没有发射超指令的接口，因此这里的做法是：用 IR 编译出带参数的
- * 目标函数和调用它的入口函数，把目标函数里的 LOAD 占位指令原地改写成超指令，
- * 然后分别走解释器和 JIT 运行。LDEX 族用静态存储槽（vec/map）与常量槽
- * （string/struct）覆盖 C32 的两条来源。LDIDSTEX 族的目标函数有结构体、右操作数、
- * 结果槽三个参数，字段下标取 257 / 513 / 769，让 N10 的高两位落在 M2 上。
+ * 长度与判空的五条由 LIR 的发射器直接发射。LDEX 族与 LDIDSTEX 族是 LIR 的超指令合并
+ * （--woort-optimize-super-instruction）从两条指令合成的，所以目标函数里写的是合并前的形状：
+ * VECLEN 一类指令读一个只被它读的 LOAD（常量或静态槽），算术读一个只被它读的 LDIDSTRUCT。
+ * 每个用例在插槽打开与关掉两种设置下各跑一遍：打开时反汇编里是对应的超指令，关掉时是合并前的
+ * 两条指令，两种设置下结果相同。
+ * LDEX 族用静态存储槽（vec / map）与常量槽（string）覆盖 C32 的两条来源；LDIDSTEX 族的字段下标取
+ * 257 / 513 / 769，让 N10 的高两位落在 M2 上。LDIDSTEX 族还看三种形状：读完字段紧跟着算术；
+ * 中间先写累加器再把字段运算到累加器上（中间写的是右操作数的槽，照常合并，字段在右边也行）；
+ * 结构体所在的寄存器在读字段之后被改写（读取不能挪过它，这一处不合并，其后紧跟着的那次读取照常合并）。
  */
 #define WOORT_IMPL
 #include "woort.h"
@@ -19,17 +23,16 @@
 #include "woort_disassembly.h"
 #include "woort_ir_compiler.h"
 #include "woort_ir_function.h"
-#include "woort_opcode.h"
-#include "woort_opcode_builder.h"
-#include "woort_opcode_dispatcher.h"
-#include "woort_opcode_formal.h"
+#include "woort_irv2_pass.h"
+#include "woort_setting.h"
 #include "woort_vm.h"
 
 #include <assert.h>
 #include <stdarg.h>
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 static int s_failures = 0;
@@ -49,7 +52,7 @@ WOORT_NODISCARD static int _fail(const char* tag, const char* fmt, ...)
 
 /* ========== 反汇编输出捕获 ========== */
 
-static char s_dis_text[256];
+static char s_dis_text[1024];
 static size_t s_dis_len;
 
 WOORT_NODISCARD static int _dis_callback(const char* fmt, ...)
@@ -69,132 +72,240 @@ WOORT_NODISCARD static int _dis_callback(const char* fmt, ...)
     return n;
 }
 
-/* ========== 超级指令测试用例 ========== */
+/* 把一个函数的字节码反汇编进 s_dis_text */
+static void _disassemble_function(const woort_Bytecode* begin, size_t words)
+{
+    s_dis_len = 0;
+    s_dis_text[0] = '\0';
+
+    const woort_Bytecode* p = begin;
+    const woort_Bytecode* const end = begin + words;
+    while (p < end)
+        p = _woort_disassembly(p, &_dis_callback);
+}
+
+/* 反汇编文本里有几行的指令名以 prefix 开头（LDIDSTEXADDI 不算在 ADDI 里） */
+WOORT_NODISCARD static size_t _count_lines(const char* prefix)
+{
+    const size_t n = strlen(prefix);
+    size_t count = 0;
+
+    for (const char* line = s_dis_text; *line != '\0';)
+    {
+        const char* const end = strchr(line, '\n');
+        if ((end != NULL ? end - line : (ptrdiff_t)strlen(line)) >= (ptrdiff_t)n &&
+            strncmp(line, prefix, n) == 0)
+        {
+            ++count;
+        }
+
+        line = end != NULL ? end + 1 : line + strlen(line);
+    }
+
+    return count;
+}
+
+/* 反汇编里该有的指令在、不该有的不在 */
+static void _check_disassembly(const char* tag, const char* wanted, const char* unwanted)
+{
+    if (_count_lines(wanted) == 0)
+        (void)_fail(tag, "disassembly has no %s line:\n%s", wanted, s_dis_text);
+    if (_count_lines(unwanted) != 0)
+        (void)_fail(tag, "disassembly has an unexpected %s line:\n%s", unwanted, s_dis_text);
+}
+
+/* 算术指令的条数：指令名是 root 的，加上复合形式 C<root> 的（CADDI 算一条 ADDI） */
+WOORT_NODISCARD static size_t _count_arith_lines(const char* root)
+{
+    char compound[16];
+    (void)snprintf(compound, sizeof(compound), "C%s", root);
+    return _count_lines(root) + _count_lines(compound);
+}
+
+/* 反汇编里的条数与期望不符时记一次失败 */
+static void _check_count(const char* tag, const char* what, size_t got, size_t expected)
+{
+    if (got != expected)
+        (void)_fail(tag, "disassembly has %u %s line(s), expected %u:\n%s",
+            (unsigned)got, what, (unsigned)expected, s_dis_text);
+}
+
+/* ========== 运行 ========== */
+
+typedef struct ExpectValue
+{
+    bool m_is_real;
+    woort_Int m_int;
+    woort_Real m_real;
+
+} ExpectValue;
+
+static void _run_and_check(
+    woort_CodeEnv* cenv,
+    woort_IRConstantIndex c_entry,
+    const ExpectValue* expected,
+    const char* tag,
+    const char* phase)
+{
+    woort_VMRuntime* vm = NULL;
+    if (!woort_VMRuntime_create(&vm))
+    {
+        (void)_fail(tag, "%s: cannot create vm", phase);
+        return;
+    }
+    (void)woort_VMRuntime_swap(vm);
+
+    woort_StackValue sv;
+    (void)woort_push_reserve(2, &sv); /* [0] 入口闭包 [1] 返回值 */
+    woort_CodeEnv_load_const(sv, cenv, c_entry);
+
+    const woort_VmCallStatus status = woort_invoke(sv + 1, sv);
+    if (status != WOORT_VM_CALL_STATUS_NORMAL)
+    {
+        (void)_fail(tag, "%s: invoke status %d", phase, (int)status);
+    }
+    else if (expected->m_is_real)
+    {
+        const woort_Real got = woort_real(sv + 1);
+        if (got != expected->m_real)
+        {
+            (void)_fail(tag, "%s: got %g, expected %g",
+                phase, (double)got, (double)expected->m_real);
+        }
+    }
+    else
+    {
+        const woort_Int got = woort_int(sv + 1);
+        if (got != expected->m_int)
+        {
+            (void)_fail(tag, "%s: got %lld, expected %lld",
+                phase, (long long)got, (long long)expected->m_int);
+        }
+    }
+
+    woort_pop(2);
+
+    (void)woort_VMRuntime_swap(NULL);
+    woort_VMRuntime_destroy(vm);
+}
+
+/* 解释器与 JIT 各跑一遍，返回 JIT 是否真的链接了 */
+WOORT_NODISCARD static int _run_interpreter_and_jit(
+    woort_CodeEnv* cenv,
+    woort_IRConstantIndex c_entry,
+    const ExpectValue* expected,
+    const char* tag)
+{
+    _run_and_check(cenv, c_entry, expected, tag, "interpreter");
+
+    woort_CodeEnv_jit(cenv);
+    const int jit_linked = cenv->m_jit_linked;
+    _run_and_check(cenv, c_entry, expected, tag, "jit");
+
+    return jit_linked;
+}
+
+/* 设置超指令合并插槽 */
+static void _set_super_slot(bool enabled)
+{
+    _woort_setting_set_optimize_passes(enabled
+        ? WOORT_IRV2_PASS_ALL
+        : WOORT_IRV2_PASS_ALL & ~WOORT_IRV2_PASS_BIT(WOORT_IRV2_PASS_SUPER_INSTRUCTION));
+}
+
+static void _report(const char* tag, int failures_before, int jit_linked)
+{
+    if (s_failures == failures_before)
+        (void)printf("ok %s%s\n", tag, jit_linked ? " [jit linked]" : " [jit not linked]");
+}
+
+/* ========== 长度与判空 ========== */
 
 typedef enum SuperInputKind
 {
     SUPER_INPUT_VEC,
     SUPER_INPUT_MAP,
     SUPER_INPUT_STR,
-    SUPER_INPUT_STRUCT,
 
 } SuperInputKind;
+
+/* 容器从哪儿来：寄存器（不合并）、静态槽或常量槽（合并成 LDEX*） */
+typedef enum SuperSourceKind
+{
+    SUPER_SOURCE_REGISTER,
+    SUPER_SOURCE_STATIC,
+    SUPER_SOURCE_CONST,
+
+} SuperSourceKind;
 
 typedef struct SuperCase
 {
     const char* m_tag;
-    woort_Opcode_SuperCode_t m_code;
     SuperInputKind m_input;
+    SuperSourceKind m_source;
     size_t m_count;
-    int m_ldex;
+    bool m_empty;
     woort_Int m_expected;
 
 } SuperCase;
 
-/* 12 条超指令的构造宏入口 */
-WOORT_NODISCARD static woort_Bytecode _make_super1(
-    woort_Opcode_SuperCode_t code, int8_t a, int8_t b)
+/* 超指令的名字：fused 为真时是读 G 的 LDEX* 变体 */
+WOORT_NODISCARD static const char* _len_name(SuperInputKind input, bool empty, bool fused)
 {
-    switch (code)
+    switch (input)
     {
-    case WOORT_OPCODE_SUPER_VECLEN:    return _woort_OpCode_SUPER_VECLEN(a, b);
-    case WOORT_OPCODE_SUPER_MAPLEN:    return _woort_OpCode_SUPER_MAPLEN(a, b);
-    case WOORT_OPCODE_SUPER_STRLEN:    return _woort_OpCode_SUPER_STRLEN(a, b);
-    case WOORT_OPCODE_SUPER_STRUCTLEN: return _woort_OpCode_SUPER_STRUCTLEN(a, b);
-    case WOORT_OPCODE_SUPER_VECEMPTY:  return _woort_OpCode_SUPER_VECEMPTY(a, b);
-    case WOORT_OPCODE_SUPER_MAPEMPTY:  return _woort_OpCode_SUPER_MAPEMPTY(a, b);
+    case SUPER_INPUT_VEC:
+        return empty ? (fused ? "LDEXVECEMPTY" : "VECEMPTY")
+                     : (fused ? "LDEXVECLEN" : "VECLEN");
+
+    case SUPER_INPUT_MAP:
+        return empty ? (fused ? "LDEXMAPEMPTY" : "MAPEMPTY")
+                     : (fused ? "LDEXMAPLEN" : "MAPLEN");
+
     default:
-        assert(false);
-        return 0;
+        assert(!empty);
+        return fused ? "LDEXSTRLEN" : "STRLEN";
     }
 }
 
-WOORT_NODISCARD static woort_Bytecode _make_super_ldex(
-    woort_Opcode_SuperCode_t code, int16_t ab16)
+/* 发射长度或判空指令，由容器种类选 */
+WOORT_NODISCARD static bool _emit_len(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* src,
+    SuperInputKind input,
+    bool empty)
 {
-    switch (code)
+    switch (input)
     {
-    case WOORT_OPCODE_SUPER_LDEXVECLEN:
-        return _woort_OpCode_SUPER_LDEXVECLEN(ab16);
-    case WOORT_OPCODE_SUPER_LDEXMAPLEN:
-        return _woort_OpCode_SUPER_LDEXMAPLEN(ab16);
-    case WOORT_OPCODE_SUPER_LDEXSTRLEN:
-        return _woort_OpCode_SUPER_LDEXSTRLEN(ab16);
-    case WOORT_OPCODE_SUPER_LDEXSTRUCTLEN:
-        return _woort_OpCode_SUPER_LDEXSTRUCTLEN(ab16);
-    case WOORT_OPCODE_SUPER_LDEXVECEMPTY:
-        return _woort_OpCode_SUPER_LDEXVECEMPTY(ab16);
-    case WOORT_OPCODE_SUPER_LDEXMAPEMPTY:
-        return _woort_OpCode_SUPER_LDEXMAPEMPTY(ab16);
+    case SUPER_INPUT_VEC:
+        return empty ? woort_IR_VECEMPTY(f, dst, src) : woort_IR_VECLEN(f, dst, src);
+
+    case SUPER_INPUT_MAP:
+        return empty ? woort_IR_MAPEMPTY(f, dst, src) : woort_IR_MAPLEN(f, dst, src);
+
     default:
-        assert(false);
-        return 0;
+        assert(!empty);
+        return woort_IR_STRLEN(f, dst, src);
     }
 }
 
-WOORT_NODISCARD static const char* _super_mnemonic(
-    woort_Opcode_SuperCode_t code)
-{
-    switch (code)
-    {
-    case WOORT_OPCODE_SUPER_VECLEN:        return "VECLEN";
-    case WOORT_OPCODE_SUPER_MAPLEN:        return "MAPLEN";
-    case WOORT_OPCODE_SUPER_STRLEN:        return "STRLEN";
-    case WOORT_OPCODE_SUPER_STRUCTLEN:     return "STRUCTLEN";
-    case WOORT_OPCODE_SUPER_LDEXVECLEN:    return "LDEXVECLEN";
-    case WOORT_OPCODE_SUPER_LDEXMAPLEN:    return "LDEXMAPLEN";
-    case WOORT_OPCODE_SUPER_LDEXSTRLEN:    return "LDEXSTRLEN";
-    case WOORT_OPCODE_SUPER_LDEXSTRUCTLEN: return "LDEXSTRUCTLEN";
-    case WOORT_OPCODE_SUPER_VECEMPTY:      return "VECEMPTY";
-    case WOORT_OPCODE_SUPER_MAPEMPTY:      return "MAPEMPTY";
-    case WOORT_OPCODE_SUPER_LDEXVECEMPTY:  return "LDEXVECEMPTY";
-    case WOORT_OPCODE_SUPER_LDEXMAPEMPTY:  return "LDEXMAPEMPTY";
-    case WOORT_OPCODE_SUPER_LDIDSTEXADDI:  return "LDIDSTEXADDI";
-    case WOORT_OPCODE_SUPER_LDIDSTEXSUBI:  return "LDIDSTEXSUBI";
-    case WOORT_OPCODE_SUPER_LDIDSTEXMULI:  return "LDIDSTEXMULI";
-    case WOORT_OPCODE_SUPER_LDIDSTEXADDR:  return "LDIDSTEXADDR";
-    case WOORT_OPCODE_SUPER_LDIDSTEXSUBR:  return "LDIDSTEXSUBR";
-    case WOORT_OPCODE_SUPER_LDIDSTEXMULR:  return "LDIDSTEXMULR";
-    default:
-        return "?";
-    }
-}
-
-/* 在函数字节码里找一条以 cidx 为常量索引的 LOAD（IR 生成的占位指令） */
-WOORT_NODISCARD static const woort_Bytecode* _find_marker(
-    const woort_Bytecode* begin,
-    const woort_Bytecode* end,
-    woort_IRConstantIndex cidx)
-{
-    for (const woort_Bytecode* p = begin; p < end;)
-    {
-        const woort_Bytecode bc = p[0];
-        if ((uint8_t)WOORT_BYTECODE(OP6, bc) == WOORT_OPCODE_LOAD
-            && (uint32_t)WOORT_BYTECODE(MAB18, bc) == (uint32_t)cidx)
-        {
-            return p;
-        }
-        p = _woort_OpcodeDispatcher_decode(p, NULL, NULL);
-    }
-    return NULL;
-}
-
-/* 按容器种类把容器值压栈后构造出来 */
-WOORT_NODISCARD static woort_IRValue* _emit_container(
+/* 按容器种类把容器构造出来：向量与映射用 IR 构造，字符串直接取常量 */
+WOORT_NODISCARD static /* OPTIONAL */ const woort_IRValue* _emit_container(
     woort_IRFunction* f,
     SuperInputKind input,
     size_t count,
     woort_IRConstantIndex c_box_item,
-    woort_IRConstantIndex c_raw_item,
     woort_IRConstantIndex c_map_key,
     woort_IRConstantIndex c_map_val,
     woort_IRConstantIndex c_str)
 {
     if (input == SUPER_INPUT_STR)
-        return (woort_IRValue*)woort_IRFunction_fetch_const(f, c_str);
+        return woort_IRFunction_fetch_const(f, c_str);
 
     woort_IRValue* const result = woort_IRFunction_new_vreg(f);
-    assert(result != NULL);
+    if (result == NULL)
+        return NULL;
 
     switch (input)
     {
@@ -215,255 +326,177 @@ WOORT_NODISCARD static woort_IRValue* _emit_container(
         (void)woort_IR_MKMAP(f, result, (uint32_t)count);
         break;
 
-    case SUPER_INPUT_STRUCT:
-        for (size_t i = 0; i < count; ++i)
-            (void)woort_IR_PUSHCHK(f, woort_IRFunction_fetch_const(f, c_raw_item));
-        (void)woort_IR_MKSTRUCT(f, result, (uint32_t)count);
-        break;
-
-    case SUPER_INPUT_STR:
+    default:
         assert(false);
         break;
     }
     return result;
 }
 
-static void _run_and_check(
-    woort_CodeEnv* cenv,
-    woort_IRConstantIndex c_entry,
-    const SuperCase* tc,
-    const char* tag,
-    const char* phase)
+static void _run_len_case(const SuperCase* tc)
 {
-    woort_VMRuntime* vm = NULL;
-    if (!woort_VMRuntime_create(&vm))
+    for (int enabled = 1; enabled >= 0; --enabled)
     {
-        (void)_fail(tag, "%s: cannot create vm", phase);
-        return;
-    }
-    (void)woort_VMRuntime_swap(vm);
+        const int failures_before = s_failures;
+        char tag[64];
+        (void)snprintf(tag, sizeof(tag), "%s [slot %s]", tc->m_tag, enabled ? "on" : "off");
+        _set_super_slot(enabled != 0);
 
-    woort_StackValue sv;
-    (void)woort_push_reserve(2, &sv); /* [0] 入口闭包 [1] 返回值 */
-    woort_CodeEnv_load_const(sv, cenv, c_entry);
-
-    const woort_VmCallStatus status = woort_invoke(sv + 1, sv);
-    if (status != WOORT_VM_CALL_STATUS_NORMAL)
-    {
-        (void)_fail(tag, "%s: invoke status %d", phase, (int)status);
-    }
-    else
-    {
-        const woort_Int got = woort_int(sv + 1);
-        if (got != tc->m_expected)
+        woort_IRCompiler* const irc = woort_IRCompiler_create();
+        if (irc == NULL)
         {
-            (void)_fail(tag, "%s: got %lld, expected %lld",
-                phase, (long long)got, (long long)tc->m_expected);
-        }
-    }
-
-    woort_pop(2);
-
-    (void)woort_VMRuntime_swap(NULL);
-    woort_VMRuntime_destroy(vm);
-}
-
-static void _run_super_case(const SuperCase* tc)
-{
-    const char* const tag = tc->m_tag;
-    const int failures_before = s_failures;
-
-    woort_IRCompiler* const irc = woort_IRCompiler_create();
-    if (irc == NULL)
-    {
-        (void)_fail(tag, "IRCompiler_create failed");
-        return;
-    }
-
-    const woort_IRConstantIndex c_entry = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_fn = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_dummy0 = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_dummy1 = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_box_item = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_raw_item = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_map_key = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_map_val = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_str = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_struct = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_marker1 = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_marker2 = woort_IRCompiler_add_constant(irc);
-    const woort_IRStaticIndex s_slot = woort_IRCompiler_add_static(irc);
-
-    /* 目标函数：2 个参数（SB+3 为容器、SB+4 为结果槽），先放占位 LOAD */
-    woort_IRFunction* f_target = NULL;
-    if (!woort_IRCompiler_add_function(irc, 2, 0, &f_target))
-    {
-        (void)_fail(tag, "add_function(target) failed");
-        woort_IRCompiler_close(irc);
-        return;
-    }
-    {
-        woort_IRValue* const m1 = woort_IRFunction_new_vreg(f_target);
-        (void)woort_IR_MOV(f_target, m1, woort_IRFunction_fetch_const(f_target, c_marker1));
-        if (tc->m_ldex)
-        {
-            woort_IRValue* const m2 = woort_IRFunction_new_vreg(f_target);
-            (void)woort_IR_MOV(f_target, m2, woort_IRFunction_fetch_const(f_target, c_marker2));
+            (void)_fail(tag, "IRCompiler_create failed");
+            return;
         }
 
-        (void)woort_IR_ret(f_target, woort_IRFunction_get_argument(f_target, 1));
-    }
+        const woort_IRConstantIndex c_entry = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_fn = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_dummy0 = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_dummy1 = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_box_item = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_map_key = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_map_val = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_str = woort_IRCompiler_add_constant(irc);
+        const woort_IRStaticIndex s_slot = woort_IRCompiler_add_static(irc);
 
-    /* 入口函数：构造参数（必要时写入静态槽）后调用目标函数 */
-    woort_IRFunction* f_main = NULL;
-    if (!woort_IRCompiler_add_function(irc, 0, 0, &f_main))
-    {
-        (void)_fail(tag, "add_function(main) failed");
-        woort_IRCompiler_close(irc);
-        return;
-    }
-    {
-        if (tc->m_ldex)
+        /* 目标函数：2 个参数（SB+3 为容器、SB+4 为结果槽） */
+        woort_IRFunction* f_target = NULL;
+        if (!woort_IRCompiler_add_function(irc, 2, 0, &f_target))
         {
-            if (tc->m_input == SUPER_INPUT_VEC || tc->m_input == SUPER_INPUT_MAP)
+            (void)_fail(tag, "add_function(target) failed");
+            woort_IRCompiler_close(irc);
+            return;
+        }
+        {
+            woort_IRValue* const dst = woort_IRFunction_get_argument(f_target, 1);
+            const woort_IRValue* src = NULL;
+
+            if (tc->m_source == SUPER_SOURCE_STATIC)
             {
-                woort_IRValue* const container = _emit_container(
-                    f_main, tc->m_input, tc->m_count,
-                    c_box_item, c_raw_item, c_map_key, c_map_val, c_str);
-                (void)woort_IR_STORE(f_main, s_slot, container);
+                /* 静态槽里的容器先进一个只被长度指令读的寄存器 */
+                woort_IRValue* const loaded = woort_IRFunction_new_vreg(f_target);
+                if (loaded == NULL || !woort_IR_LOAD(f_target, loaded, s_slot))
+                {
+                    (void)_fail(tag, "emit LOAD failed");
+                    woort_IRCompiler_close(irc);
+                    return;
+                }
+
+                src = loaded;
+            }
+            else if (tc->m_source == SUPER_SOURCE_CONST)
+            {
+                src = woort_IRFunction_fetch_const(f_target, c_str);
+            }
+            else
+            {
+                src = woort_IRFunction_get_argument(f_target, 0);
             }
 
-            (void)woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy1));
-            (void)woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy0));
+            if (!_emit_len(f_target, dst, src, tc->m_input, tc->m_empty) ||
+                !woort_IR_ret(f_target, dst))
+            {
+                (void)_fail(tag, "emit target failed");
+                woort_IRCompiler_close(irc);
+                return;
+            }
         }
-        else
+
+        /* 入口函数：构造参数（读 G 的用例把容器写进静态槽）后调用目标函数 */
+        woort_IRFunction* f_main = NULL;
+        if (!woort_IRCompiler_add_function(irc, 0, 0, &f_main))
         {
-            woort_IRValue* const container = _emit_container(
-                f_main, tc->m_input, tc->m_count,
-                c_box_item, c_raw_item, c_map_key, c_map_val, c_str);
+            (void)_fail(tag, "add_function(main) failed");
+            woort_IRCompiler_close(irc);
+            return;
+        }
+        {
+            const woort_IRValue* const container = _emit_container(
+                f_main, tc->m_input, tc->m_count, c_box_item, c_map_key, c_map_val, c_str);
+            if (container == NULL)
+            {
+                (void)_fail(tag, "emit container failed");
+                woort_IRCompiler_close(irc);
+                return;
+            }
 
-            (void)woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy1));
-            (void)woort_IR_PUSHCHK(f_main, container);
+            /* 后压栈的是第 0 个实参 */
+            bool ok = true;
+            if (tc->m_source == SUPER_SOURCE_STATIC)
+            {
+                ok = woort_IR_STORE(f_main, s_slot, container) &&
+                    woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy0)) &&
+                    woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy1));
+            }
+            else if (tc->m_source == SUPER_SOURCE_REGISTER)
+            {
+                ok = woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy1)) &&
+                    woort_IR_PUSHCHK(f_main, container);
+            }
+            else
+            {
+                /* 常量槽由目标函数直接读，入口只放两个占位的实参 */
+                ok = woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy0)) &&
+                    woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy1));
+            }
+
+            woort_IRValue* const result = ok ? woort_IRFunction_new_vreg(f_main) : NULL;
+            if (result == NULL || !woort_IR_CALLNWO(f_main, c_fn, 2, result) ||
+                !woort_IR_ret(f_main, result))
+            {
+                (void)_fail(tag, "emit main failed");
+                woort_IRCompiler_close(irc);
+                return;
+            }
         }
 
-        woort_IRValue* const result = woort_IRFunction_new_vreg(f_main);
-        (void)woort_IR_CALLNWO(f_main, c_fn, 2, result);
-        (void)woort_IR_ret(f_main, result);
-    }
+        woort_CodeEnv* cenv = NULL;
+        if (!woort_IRCompiler_finish(irc, &cenv))
+        {
+            (void)_fail(tag, "IRCompiler_finish failed");
+            woort_IRCompiler_close(irc);
+            return;
+        }
 
-    woort_CodeEnv* cenv = NULL;
-    if (!woort_IRCompiler_finish(irc, &cenv))
-    {
-        (void)_fail(tag, "IRCompiler_finish failed");
+        const woort_Bytecode* target_addr = NULL;
+        const woort_Bytecode* main_addr = NULL;
+        (void)woort_CodeEnv_query_function(cenv, f_target, &target_addr);
+        (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
+
+        static const char WOORT_UTF8_TEXT[] = {
+            'a', (char)0xC3, (char)0xA9, (char)0xE4, (char)0xB8, (char)0xAD
+        };
+
+        bool locked = woort_GC_sync_marking_lock();
+        {
+            woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
+            woort_CodeEnv_set_const_script_function(cenv, c_fn, target_addr);
+            woort_CodeEnv_set_const_int(cenv, c_dummy0, 0);
+            woort_CodeEnv_set_const_int(cenv, c_dummy1, 1);
+            woort_CodeEnv_set_const_box_int(cenv, c_box_item, 7);
+            woort_CodeEnv_set_const_box_int(cenv, c_map_key, 1);
+            woort_CodeEnv_set_const_box_int(cenv, c_map_val, 2);
+            woort_CodeEnv_set_const_buffer(cenv, c_str, WOORT_UTF8_TEXT, sizeof(WOORT_UTF8_TEXT));
+        }
+        if (locked)
+            woort_GC_sync_marking_unlock();
+
+        /* 读 G 的用例在插槽打开时合并成 LDEX*，其余情形都是不读 G 的那条 */
+        const bool fused = enabled != 0 && tc->m_source != SUPER_SOURCE_REGISTER;
+        const char* const plain = _len_name(tc->m_input, tc->m_empty, false);
+        const char* const lex = _len_name(tc->m_input, tc->m_empty, true);
+
+        _disassemble_function(target_addr, f_target->m_code_length);
+        _check_disassembly(tag, fused ? lex : plain, fused ? plain : lex);
+
+        const ExpectValue expected = { false, tc->m_expected, 0 };
+        const int jit_linked = _run_interpreter_and_jit(cenv, c_entry, &expected, tag);
+
+        _report(tag, failures_before, jit_linked);
+
+        woort_CodeEnv_drop(cenv);
         woort_IRCompiler_close(irc);
-        return;
     }
-
-    const woort_Bytecode* target_addr = NULL;
-    const woort_Bytecode* main_addr = NULL;
-    (void)woort_CodeEnv_query_function(cenv, f_target, &target_addr);
-    (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
-    const size_t const_count = _woort_vector_size(&cenv->m_const_records);
-
-    static const char WOORT_UTF8_TEXT[] = {
-        'a', (char)0xC3, (char)0xA9, (char)0xE4, (char)0xB8, (char)0xAD
-    };
-
-    bool locked = woort_GC_sync_marking_lock();
-    {
-        woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
-        woort_CodeEnv_set_const_script_function(cenv, c_fn, target_addr);
-        woort_CodeEnv_set_const_int(cenv, c_dummy0, 0);
-        woort_CodeEnv_set_const_int(cenv, c_dummy1, 1);
-        woort_CodeEnv_set_const_int(cenv, c_raw_item, 7);
-        woort_CodeEnv_set_const_box_int(cenv, c_box_item, 7);
-        woort_CodeEnv_set_const_box_int(cenv, c_map_key, 1);
-        woort_CodeEnv_set_const_box_int(cenv, c_map_val, 2);
-        woort_CodeEnv_set_const_buffer(cenv, c_str, WOORT_UTF8_TEXT, sizeof(WOORT_UTF8_TEXT));
-
-        if (tc->m_ldex && tc->m_input == SUPER_INPUT_STRUCT)
-        {
-            assert(tc->m_count == 3);
-            const woort_IRConstantIndex members[3] = {
-                c_raw_item, c_raw_item, c_raw_item
-            };
-            woort_CodeEnv_set_const_struct(cenv, c_struct, members, 3);
-        }
-    }
-    if (locked)
-        woort_GC_sync_marking_unlock();
-
-    /* 原地把占位 LOAD 改写成超指令 */
-    const woort_Bytecode* const fn_begin = target_addr;
-    const woort_Bytecode* const fn_end = target_addr + f_target->m_code_length;
-    const woort_Bytecode* const marker = _find_marker(fn_begin, fn_end, c_marker1);
-    int patched = 0;
-
-    if (marker == NULL)
-    {
-        (void)_fail(tag, "marker LOAD not found");
-    }
-    else if (tc->m_ldex)
-    {
-        const woort_Bytecode second = marker[1];
-        if ((uint8_t)WOORT_BYTECODE(OP6, second) != WOORT_OPCODE_LOAD
-            || (uint32_t)WOORT_BYTECODE(MAB18, second) != (uint32_t)c_marker2)
-        {
-            (void)_fail(tag, "second marker is not immediately after the first");
-        }
-        else
-        {
-            const woort_OpcodeGlobal_t ex =
-                tc->m_input == SUPER_INPUT_STR ? (woort_OpcodeGlobal_t)c_str
-                : tc->m_input == SUPER_INPUT_STRUCT ? (woort_OpcodeGlobal_t)c_struct
-                : (woort_OpcodeGlobal_t)(const_count + s_slot);
-
-            *(woort_Bytecode*)marker = _make_super_ldex(tc->m_code, 4);
-            *(woort_Bytecode*)(marker + 1) = ex;
-            patched = 1;
-        }
-    }
-    else
-    {
-        *(woort_Bytecode*)marker = _make_super1(tc->m_code, 3, 4);
-        patched = 1;
-    }
-
-    if (patched)
-    {
-        s_dis_len = 0;
-        s_dis_text[0] = '\0';
-        const woort_Bytecode* next = _woort_disassembly(marker, &_dis_callback);
-        const char* const expected_mnemonic = _super_mnemonic(tc->m_code);
-        const size_t expected_next = tc->m_ldex ? 2 : 1;
-
-        if (next != marker + expected_next)
-        {
-            (void)_fail(tag, "disassembly advanced %d words, expected %llu",
-                (int)(next - marker), (unsigned long long)expected_next);
-        }
-        else if (strncmp(s_dis_text, expected_mnemonic, strlen(expected_mnemonic)) != 0)
-        {
-            (void)_fail(tag, "disassembly \"%s\" does not start with %s",
-                s_dis_text, expected_mnemonic);
-        }
-    }
-
-    /* 解释器 */
-    _run_and_check(cenv, c_entry, tc, tag, "interpreter");
-
-    /* JIT */
-    woort_CodeEnv_jit(cenv);
-    const int jit_linked = cenv->m_jit_linked;
-    _run_and_check(cenv, c_entry, tc, tag, "jit");
-
-    if (s_failures == failures_before)
-    {
-        (void)printf("ok %s%s\n", tag, jit_linked ? " [jit linked]" : " [jit not linked]");
-    }
-
-    woort_CodeEnv_drop(cenv);
-    woort_IRCompiler_close(irc);
 }
 
 /* ========== LDIDSTEX 族：结构体索引并计算 ========== */
@@ -471,12 +504,32 @@ static void _run_super_case(const SuperCase* tc)
 /* 结构体的字段数；只有用例指定的字段是测试值，其余都是填充值 7 */
 #define LDIDSTEX_FIELD_COUNT 771
 
+/* 加、减、乘 */
+typedef enum LdidstexOp
+{
+    LDIDSTEX_OP_ADD,
+    LDIDSTEX_OP_SUB,
+    LDIDSTEX_OP_MUL,
+
+} LdidstexOp;
+
+/* 合并前的形状 */
+typedef enum LdidstexShape
+{
+    LDIDSTEX_SHAPE_PLAIN,      /* 读字段，紧跟着算术 */
+    LDIDSTEX_SHAPE_ACC,        /* 读完字段先写累加器（r op r），再把字段运算到累加器上：中间写的是右操作数的槽，照常合并 */
+    LDIDSTEX_SHAPE_REWRITTEN,  /* 结构体放在寄存器里，读完字段后换成另一个结构体：读取不能挪过它，这一处不合并 */
+
+} LdidstexShape;
+
+/* 一个用例：结构体里只有 m_field_index 这个字段是测试值，其余都是填充值 7；改写形状里的第二个结构体全是填充值 */
 typedef struct LdidstexCase
 {
     const char* m_tag;
-    woort_Opcode_SuperCode_t m_code;
+    LdidstexShape m_shape;
+    LdidstexOp m_op;
+    bool m_is_real;
     size_t m_field_index;
-    int m_is_real;
     woort_Int m_field_int;
     woort_Int m_rhs_int;
     woort_Int m_expected_int;
@@ -486,228 +539,219 @@ typedef struct LdidstexCase
 
 } LdidstexCase;
 
-WOORT_NODISCARD static woort_Bytecode _make_super_ldidstex(
-    woort_Opcode_SuperCode_t code, uint16_t n10, int8_t rhs8)
+/* 指令的名字：fused 为真时是合成后的 LDIDSTEX*，否则是合并前那条算术指令 */
+WOORT_NODISCARD static const char* _ldidstex_name(LdidstexOp op, bool is_real, bool fused)
 {
-    switch (code)
+    switch (op)
     {
-    case WOORT_OPCODE_SUPER_LDIDSTEXADDI: return _woort_OpCode_SUPER_LDIDSTEXADDI(n10, rhs8);
-    case WOORT_OPCODE_SUPER_LDIDSTEXSUBI: return _woort_OpCode_SUPER_LDIDSTEXSUBI(n10, rhs8);
-    case WOORT_OPCODE_SUPER_LDIDSTEXMULI: return _woort_OpCode_SUPER_LDIDSTEXMULI(n10, rhs8);
-    case WOORT_OPCODE_SUPER_LDIDSTEXADDR: return _woort_OpCode_SUPER_LDIDSTEXADDR(n10, rhs8);
-    case WOORT_OPCODE_SUPER_LDIDSTEXSUBR: return _woort_OpCode_SUPER_LDIDSTEXSUBR(n10, rhs8);
-    case WOORT_OPCODE_SUPER_LDIDSTEXMULR: return _woort_OpCode_SUPER_LDIDSTEXMULR(n10, rhs8);
+    case LDIDSTEX_OP_ADD:
+        return is_real ? (fused ? "LDIDSTEXADDR" : "ADDR") : (fused ? "LDIDSTEXADDI" : "ADDI");
+
+    case LDIDSTEX_OP_SUB:
+        return is_real ? (fused ? "LDIDSTEXSUBR" : "SUBR") : (fused ? "LDIDSTEXSUBI" : "SUBI");
+
     default:
-        assert(false);
-        return 0;
+        return is_real ? (fused ? "LDIDSTEXMULR" : "MULR") : (fused ? "LDIDSTEXMULI" : "MULI");
     }
 }
 
-static void _run_ldidstex(
-    woort_CodeEnv* cenv,
-    woort_IRConstantIndex c_entry,
-    const LdidstexCase* tc,
-    const char* tag,
-    const char* phase)
+WOORT_NODISCARD static bool _emit_arith(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* a,
+    const woort_IRValue* b,
+    LdidstexOp op,
+    bool is_real)
 {
-    woort_VMRuntime* vm = NULL;
-    if (!woort_VMRuntime_create(&vm))
+    switch (op)
     {
-        (void)_fail(tag, "%s: cannot create vm", phase);
-        return;
-    }
-    (void)woort_VMRuntime_swap(vm);
+    case LDIDSTEX_OP_ADD:
+        return is_real ? woort_IR_ADDR(f, dst, a, b) : woort_IR_ADDI(f, dst, a, b);
 
-    woort_StackValue sv;
-    (void)woort_push_reserve(2, &sv); /* [0] 入口闭包 [1] 返回值 */
-    woort_CodeEnv_load_const(sv, cenv, c_entry);
+    case LDIDSTEX_OP_SUB:
+        return is_real ? woort_IR_SUBR(f, dst, a, b) : woort_IR_SUBI(f, dst, a, b);
 
-    const woort_VmCallStatus status = woort_invoke(sv + 1, sv);
-    if (status != WOORT_VM_CALL_STATUS_NORMAL)
-    {
-        (void)_fail(tag, "%s: invoke status %d", phase, (int)status);
+    default:
+        return is_real ? woort_IR_MULR(f, dst, a, b) : woort_IR_MULI(f, dst, a, b);
     }
-    else if (tc->m_is_real)
-    {
-        const woort_Real got = woort_real(sv + 1);
-        if (got != tc->m_expected_real)
-        {
-            (void)_fail(tag, "%s: got %g, expected %g",
-                phase, (double)got, (double)tc->m_expected_real);
-        }
-    }
-    else
-    {
-        const woort_Int got = woort_int(sv + 1);
-        if (got != tc->m_expected_int)
-        {
-            (void)_fail(tag, "%s: got %lld, expected %lld",
-                phase, (long long)got, (long long)tc->m_expected_int);
-        }
-    }
-
-    woort_pop(2);
-
-    (void)woort_VMRuntime_swap(NULL);
-    woort_VMRuntime_destroy(vm);
 }
 
 static void _run_ldidstex_case(const LdidstexCase* tc)
 {
-    const char* const tag = tc->m_tag;
-    const int failures_before = s_failures;
-
-    woort_IRCompiler* const irc = woort_IRCompiler_create();
-    if (irc == NULL)
+    for (int enabled = 1; enabled >= 0; --enabled)
     {
-        (void)_fail(tag, "IRCompiler_create failed");
-        return;
-    }
+        const int failures_before = s_failures;
+        char tag[64];
+        (void)snprintf(tag, sizeof(tag), "%s [slot %s]", tc->m_tag, enabled ? "on" : "off");
+        _set_super_slot(enabled != 0);
 
-    const woort_IRConstantIndex c_entry = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_fn = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_marker1 = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_marker2 = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_struct = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_field = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_fill = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_rhs = woort_IRCompiler_add_constant(irc);
-    const woort_IRConstantIndex c_dummy = woort_IRCompiler_add_constant(irc);
+        woort_IRCompiler* const irc = woort_IRCompiler_create();
+        if (irc == NULL)
+        {
+            (void)_fail(tag, "IRCompiler_create failed");
+            return;
+        }
 
-    /* 目标函数：3 个参数（SB+3 为结构体、SB+4 为右操作数、SB+5 为结果槽），先放两条占位 LOAD */
-    woort_IRFunction* f_target = NULL;
-    if (!woort_IRCompiler_add_function(irc, 3, 0, &f_target))
-    {
-        (void)_fail(tag, "add_function(target) failed");
+        const woort_IRConstantIndex c_entry = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_fn = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_struct = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_struct2 = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_field = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_fill = woort_IRCompiler_add_constant(irc);
+        const woort_IRConstantIndex c_rhs = woort_IRCompiler_add_constant(irc);
+
+        /* 目标函数：3 个参数（SB+3 结构体、SB+4 右操作数、SB+5 改写形状用的第二个结构体） */
+        woort_IRFunction* f_target = NULL;
+        if (!woort_IRCompiler_add_function(irc, 3, 0, &f_target))
+        {
+            (void)_fail(tag, "add_function(target) failed");
+            woort_IRCompiler_close(irc);
+            return;
+        }
+        {
+            /* 合并前的形状 */
+            const uint32_t index = (uint32_t)tc->m_field_index;
+            const woort_IRValue* const st = woort_IRFunction_get_argument(f_target, 0);
+            const woort_IRValue* const rhs = woort_IRFunction_get_argument(f_target, 1);
+            const woort_IRValue* const st2 = woort_IRFunction_get_argument(f_target, 2);
+            woort_IRValue* const box = woort_IRFunction_new_vreg(f_target);
+            woort_IRValue* const old_field = woort_IRFunction_new_vreg(f_target);
+            woort_IRValue* const new_field = woort_IRFunction_new_vreg(f_target);
+            woort_IRValue* const result = woort_IRFunction_new_vreg(f_target);
+
+            bool ok = box != NULL && old_field != NULL && new_field != NULL && result != NULL;
+            switch (tc->m_shape)
+            {
+            case LDIDSTEX_SHAPE_PLAIN:
+                /* old_field = st.n；result = old_field (op) rhs */
+                ok = ok &&
+                    woort_IR_LDIDSTRUCT(f_target, old_field, st, index) &&
+                    _emit_arith(f_target, result, old_field, rhs, tc->m_op, tc->m_is_real);
+                break;
+
+            case LDIDSTEX_SHAPE_ACC:
+                /* old_field = st.n；result = rhs (op) rhs；result = result (op) old_field（字段在右边） */
+                ok = ok &&
+                    woort_IR_LDIDSTRUCT(f_target, old_field, st, index) &&
+                    _emit_arith(f_target, result, rhs, rhs, tc->m_op, tc->m_is_real) &&
+                    _emit_arith(f_target, result, result, old_field, tc->m_op, tc->m_is_real);
+                break;
+
+            default:
+                /* box = st；old_field = box.n；box = st2；new_field = box.n；
+                   result = old_field (op) rhs；result = result (op) new_field。
+                   box 之后还有人读，改写 box 的那条 MOV 留得下来 */
+                ok = ok &&
+                    woort_IR_MOV(f_target, box, st) &&
+                    woort_IR_LDIDSTRUCT(f_target, old_field, box, index) &&
+                    woort_IR_MOV(f_target, box, st2) &&
+                    woort_IR_LDIDSTRUCT(f_target, new_field, box, index) &&
+                    _emit_arith(f_target, result, old_field, rhs, tc->m_op, tc->m_is_real) &&
+                    _emit_arith(f_target, result, result, new_field, tc->m_op, tc->m_is_real);
+                break;
+            }
+
+            if (!ok || !woort_IR_ret(f_target, result))
+            {
+                (void)_fail(tag, "emit target failed");
+                woort_IRCompiler_close(irc);
+                return;
+            }
+        }
+
+        /* 入口函数：依次压入第二个结构体、右操作数、结构体后调用目标函数 */
+        woort_IRFunction* f_main = NULL;
+        if (!woort_IRCompiler_add_function(irc, 0, 0, &f_main))
+        {
+            (void)_fail(tag, "add_function(main) failed");
+            woort_IRCompiler_close(irc);
+            return;
+        }
+        {
+            woort_IRValue* const result = woort_IRFunction_new_vreg(f_main);
+            if (result == NULL ||
+                !woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_struct2)) ||
+                !woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_rhs)) ||
+                !woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_struct)) ||
+                !woort_IR_CALLNWO(f_main, c_fn, 3, result) ||
+                !woort_IR_ret(f_main, result))
+            {
+                (void)_fail(tag, "emit main failed");
+                woort_IRCompiler_close(irc);
+                return;
+            }
+        }
+
+        woort_CodeEnv* cenv = NULL;
+        if (!woort_IRCompiler_finish(irc, &cenv))
+        {
+            (void)_fail(tag, "IRCompiler_finish failed");
+            woort_IRCompiler_close(irc);
+            return;
+        }
+
+        const woort_Bytecode* target_addr = NULL;
+        const woort_Bytecode* main_addr = NULL;
+        (void)woort_CodeEnv_query_function(cenv, f_target, &target_addr);
+        (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
+
+        /* 第一个结构体里只有用例指定的字段是测试值，其余都是填充值；第二个结构体全是填充值 */
+        woort_IRConstantIndex members[LDIDSTEX_FIELD_COUNT];
+        woort_IRConstantIndex fillers[LDIDSTEX_FIELD_COUNT];
+        for (size_t i = 0; i < LDIDSTEX_FIELD_COUNT; ++i)
+        {
+            members[i] = i == tc->m_field_index ? c_field : c_fill;
+            fillers[i] = c_fill;
+        }
+
+        bool locked = woort_GC_sync_marking_lock();
+        {
+            woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
+            woort_CodeEnv_set_const_script_function(cenv, c_fn, target_addr);
+            woort_CodeEnv_set_const_int(cenv, c_fill, 7);
+            if (tc->m_is_real)
+            {
+                woort_CodeEnv_set_const_real(cenv, c_field, tc->m_field_real);
+                woort_CodeEnv_set_const_real(cenv, c_rhs, tc->m_rhs_real);
+            }
+            else
+            {
+                woort_CodeEnv_set_const_int(cenv, c_field, tc->m_field_int);
+                woort_CodeEnv_set_const_int(cenv, c_rhs, tc->m_rhs_int);
+            }
+            woort_CodeEnv_set_const_struct(cenv, c_struct, members, LDIDSTEX_FIELD_COUNT);
+            woort_CodeEnv_set_const_struct(cenv, c_struct2, fillers, LDIDSTEX_FIELD_COUNT);
+        }
+        if (locked)
+            woort_GC_sync_marking_unlock();
+
+        /* 插槽打开时，紧跟着读它的算术把字段读取并进去；关掉时是 LDIDSTRUCT 加一条算术 */
+        const char* const merged = _ldidstex_name(tc->m_op, tc->m_is_real, true);
+        const char* const arith = _ldidstex_name(tc->m_op, tc->m_is_real, false);
+
+        /* 没有并进去的字段读取：改写形状里被挡住的那一次 */
+        const size_t read_count = tc->m_shape == LDIDSTEX_SHAPE_REWRITTEN
+            ? (enabled != 0 ? 1 : 2)
+            : (enabled != 0 ? 0 : 1);
+
+        /* 留下的算术：每个没并进去的读取一条，累加器形状再加上不读字段的那一条 */
+        const size_t arith_count = read_count + (tc->m_shape == LDIDSTEX_SHAPE_ACC ? 1 : 0);
+
+        _disassemble_function(target_addr, f_target->m_code_length);
+        _check_count(tag, merged, _count_lines(merged), enabled != 0 ? 1 : 0);
+        _check_count(tag, "LDIDSTRUCT", _count_lines("LDIDSTRUCT"), read_count);
+        _check_count(tag, arith, _count_arith_lines(arith), arith_count);
+
+        const ExpectValue expected = {
+            tc->m_is_real, tc->m_expected_int, tc->m_expected_real
+        };
+        const int jit_linked = _run_interpreter_and_jit(cenv, c_entry, &expected, tag);
+
+        _report(tag, failures_before, jit_linked);
+
+        woort_CodeEnv_drop(cenv);
         woort_IRCompiler_close(irc);
-        return;
     }
-    {
-        woort_IRValue* const m1 = woort_IRFunction_new_vreg(f_target);
-        (void)woort_IR_MOV(f_target, m1, woort_IRFunction_fetch_const(f_target, c_marker1));
-        woort_IRValue* const m2 = woort_IRFunction_new_vreg(f_target);
-        (void)woort_IR_MOV(f_target, m2, woort_IRFunction_fetch_const(f_target, c_marker2));
-
-        (void)woort_IR_ret(f_target, woort_IRFunction_get_argument(f_target, 2));
-    }
-
-    /* 入口函数：依次压入结果槽、右操作数、结构体后调用目标函数 */
-    woort_IRFunction* f_main = NULL;
-    if (!woort_IRCompiler_add_function(irc, 0, 0, &f_main))
-    {
-        (void)_fail(tag, "add_function(main) failed");
-        woort_IRCompiler_close(irc);
-        return;
-    }
-    {
-        (void)woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_dummy));
-        (void)woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_rhs));
-        (void)woort_IR_PUSHCHK(f_main, woort_IRFunction_fetch_const(f_main, c_struct));
-
-        woort_IRValue* const result = woort_IRFunction_new_vreg(f_main);
-        (void)woort_IR_CALLNWO(f_main, c_fn, 3, result);
-        (void)woort_IR_ret(f_main, result);
-    }
-
-    woort_CodeEnv* cenv = NULL;
-    if (!woort_IRCompiler_finish(irc, &cenv))
-    {
-        (void)_fail(tag, "IRCompiler_finish failed");
-        woort_IRCompiler_close(irc);
-        return;
-    }
-
-    const woort_Bytecode* target_addr = NULL;
-    const woort_Bytecode* main_addr = NULL;
-    (void)woort_CodeEnv_query_function(cenv, f_target, &target_addr);
-    (void)woort_CodeEnv_query_function(cenv, f_main, &main_addr);
-
-    woort_IRConstantIndex members[LDIDSTEX_FIELD_COUNT];
-    for (size_t i = 0; i < LDIDSTEX_FIELD_COUNT; ++i)
-        members[i] = i == tc->m_field_index ? c_field : c_fill;
-
-    bool locked = woort_GC_sync_marking_lock();
-    {
-        woort_CodeEnv_set_const_script_closure(cenv, c_entry, main_addr);
-        woort_CodeEnv_set_const_script_function(cenv, c_fn, target_addr);
-        woort_CodeEnv_set_const_int(cenv, c_fill, 7);
-        woort_CodeEnv_set_const_int(cenv, c_dummy, 0);
-        if (tc->m_is_real)
-        {
-            woort_CodeEnv_set_const_real(cenv, c_field, tc->m_field_real);
-            woort_CodeEnv_set_const_real(cenv, c_rhs, tc->m_rhs_real);
-        }
-        else
-        {
-            woort_CodeEnv_set_const_int(cenv, c_field, tc->m_field_int);
-            woort_CodeEnv_set_const_int(cenv, c_rhs, tc->m_rhs_int);
-        }
-        woort_CodeEnv_set_const_struct(cenv, c_struct, members, LDIDSTEX_FIELD_COUNT);
-    }
-    if (locked)
-        woort_GC_sync_marking_unlock();
-
-    /* 原地把两条占位 LOAD 改写成两字的超指令：[SB+5] = [SB+3].n (op) [SB+4] */
-    const woort_Bytecode* const fn_begin = target_addr;
-    const woort_Bytecode* const fn_end = target_addr + f_target->m_code_length;
-    const woort_Bytecode* const marker = _find_marker(fn_begin, fn_end, c_marker1);
-    int patched = 0;
-
-    if (marker == NULL)
-    {
-        (void)_fail(tag, "marker LOAD not found");
-    }
-    else
-    {
-        const woort_Bytecode second = marker[1];
-        if ((uint8_t)WOORT_BYTECODE(OP6, second) != WOORT_OPCODE_LOAD
-            || (uint32_t)WOORT_BYTECODE(MAB18, second) != (uint32_t)c_marker2)
-        {
-            (void)_fail(tag, "second marker is not immediately after the first");
-        }
-        else
-        {
-            *(woort_Bytecode*)marker =
-                _make_super_ldidstex(tc->m_code, (uint16_t)tc->m_field_index, 4);
-            *(woort_Bytecode*)(marker + 1) = ((uint32_t)(uint16_t)3 << 16) | (uint16_t)5;
-            patched = 1;
-        }
-    }
-
-    if (patched)
-    {
-        s_dis_len = 0;
-        s_dis_text[0] = '\0';
-        const woort_Bytecode* next = _woort_disassembly(marker, &_dis_callback);
-        const char* const expected_mnemonic = _super_mnemonic(tc->m_code);
-
-        if (next != marker + 2)
-        {
-            (void)_fail(tag, "disassembly advanced %d words, expected 2",
-                (int)(next - marker));
-        }
-        else if (strncmp(s_dis_text, expected_mnemonic, strlen(expected_mnemonic)) != 0)
-        {
-            (void)_fail(tag, "disassembly \"%s\" does not start with %s",
-                s_dis_text, expected_mnemonic);
-        }
-
-        /* 解释器 */
-        _run_ldidstex(cenv, c_entry, tc, tag, "interpreter");
-
-        /* JIT */
-        woort_CodeEnv_jit(cenv);
-        const int jit_linked = cenv->m_jit_linked;
-        _run_ldidstex(cenv, c_entry, tc, tag, "jit");
-
-        if (s_failures == failures_before)
-        {
-            (void)printf("ok %s%s\n", tag, jit_linked ? " [jit linked]" : " [jit not linked]");
-        }
-    }
-
-    woort_CodeEnv_drop(cenv);
-    woort_IRCompiler_close(irc);
 }
 
 int main(int argc, char** argv)
@@ -719,36 +763,42 @@ int main(int argc, char** argv)
 
     (void)printf("\n=== SUPER opcode family ===\n\n");
 
+    /* 读 G 的用例：插槽打开时是 LDEX*，关掉时是 LOAD 加一条普通指令 */
     static const SuperCase WOORT_CASES[] = {
-        { "veclen(3)",          WOORT_OPCODE_SUPER_VECLEN,        SUPER_INPUT_VEC,    3, 0, 3 },
-        { "maplen(2)",          WOORT_OPCODE_SUPER_MAPLEN,        SUPER_INPUT_MAP,    2, 0, 2 },
-        { "strlen(3 chars)",    WOORT_OPCODE_SUPER_STRLEN,        SUPER_INPUT_STR,    0, 0, 3 },
-        { "structlen(4)",       WOORT_OPCODE_SUPER_STRUCTLEN,     SUPER_INPUT_STRUCT, 4, 0, 4 },
-        { "ldexveclen(3)",      WOORT_OPCODE_SUPER_LDEXVECLEN,    SUPER_INPUT_VEC,    3, 1, 3 },
-        { "ldexmaplen(2)",      WOORT_OPCODE_SUPER_LDEXMAPLEN,    SUPER_INPUT_MAP,    2, 1, 2 },
-        { "ldexstrlen(3 chars)",WOORT_OPCODE_SUPER_LDEXSTRLEN,    SUPER_INPUT_STR,    0, 1, 3 },
-        { "ldexstructlen(3)",   WOORT_OPCODE_SUPER_LDEXSTRUCTLEN, SUPER_INPUT_STRUCT, 3, 1, 3 },
-        { "vecempty(0)=1",      WOORT_OPCODE_SUPER_VECEMPTY,      SUPER_INPUT_VEC,    0, 0, 1 },
-        { "vecempty(2)=0",      WOORT_OPCODE_SUPER_VECEMPTY,      SUPER_INPUT_VEC,    2, 0, 0 },
-        { "mapempty(0)=1",      WOORT_OPCODE_SUPER_MAPEMPTY,      SUPER_INPUT_MAP,    0, 0, 1 },
-        { "mapempty(1)=0",      WOORT_OPCODE_SUPER_MAPEMPTY,      SUPER_INPUT_MAP,    1, 0, 0 },
-        { "ldexvecempty(0)=1",  WOORT_OPCODE_SUPER_LDEXVECEMPTY,  SUPER_INPUT_VEC,    0, 1, 1 },
-        { "ldexvecempty(2)=0",  WOORT_OPCODE_SUPER_LDEXVECEMPTY,  SUPER_INPUT_VEC,    2, 1, 0 },
-        { "ldexmapempty(0)=1",  WOORT_OPCODE_SUPER_LDEXMAPEMPTY,  SUPER_INPUT_MAP,    0, 1, 1 },
-        { "ldexmapempty(2)=0",  WOORT_OPCODE_SUPER_LDEXMAPEMPTY,  SUPER_INPUT_MAP,    2, 1, 0 },
+        { "veclen(3)",           SUPER_INPUT_VEC, SUPER_SOURCE_REGISTER, 3, false, 3 },
+        { "maplen(2)",           SUPER_INPUT_MAP, SUPER_SOURCE_REGISTER, 2, false, 2 },
+        { "strlen(3 chars)",     SUPER_INPUT_STR, SUPER_SOURCE_REGISTER, 0, false, 3 },
+        { "ldexveclen(3)",       SUPER_INPUT_VEC, SUPER_SOURCE_STATIC,   3, false, 3 },
+        { "ldexmaplen(2)",       SUPER_INPUT_MAP, SUPER_SOURCE_STATIC,   2, false, 2 },
+        { "ldexstrlen(3 chars)", SUPER_INPUT_STR, SUPER_SOURCE_CONST,    0, false, 3 },
+        { "vecempty(0)=1",       SUPER_INPUT_VEC, SUPER_SOURCE_REGISTER, 0, true,  1 },
+        { "vecempty(2)=0",       SUPER_INPUT_VEC, SUPER_SOURCE_REGISTER, 2, true,  0 },
+        { "mapempty(0)=1",       SUPER_INPUT_MAP, SUPER_SOURCE_REGISTER, 0, true,  1 },
+        { "mapempty(1)=0",       SUPER_INPUT_MAP, SUPER_SOURCE_REGISTER, 1, true,  0 },
+        { "ldexvecempty(0)=1",   SUPER_INPUT_VEC, SUPER_SOURCE_STATIC,   0, true,  1 },
+        { "ldexvecempty(2)=0",   SUPER_INPUT_VEC, SUPER_SOURCE_STATIC,   2, true,  0 },
+        { "ldexmapempty(0)=1",   SUPER_INPUT_MAP, SUPER_SOURCE_STATIC,   0, true,  1 },
+        { "ldexmapempty(2)=0",   SUPER_INPUT_MAP, SUPER_SOURCE_STATIC,   2, true,  0 },
     };
 
     for (size_t i = 0; i < sizeof(WOORT_CASES) / sizeof(WOORT_CASES[0]); ++i)
-        _run_super_case(&WOORT_CASES[i]);
+        _run_len_case(&WOORT_CASES[i]);
 
     /* 整数用例的值超过 32 位，运算须按 64 位进行；减法的期望值区分字段与右操作数的顺序 */
     static const LdidstexCase WOORT_LDIDSTEX_CASES[] = {
-        { "addi[257]", WOORT_OPCODE_SUPER_LDIDSTEXADDI, 257, 0, 5000000000LL, 7000000000LL, 12000000000LL, 0.0, 0.0, 0.0 },
-        { "subi[513]", WOORT_OPCODE_SUPER_LDIDSTEXSUBI, 513, 0, 5000000000LL, 7000000000LL, -2000000000LL, 0.0, 0.0, 0.0 },
-        { "muli[769]", WOORT_OPCODE_SUPER_LDIDSTEXMULI, 769, 0, 3000000000LL, 5, 15000000000LL, 0.0, 0.0, 0.0 },
-        { "addr[258]", WOORT_OPCODE_SUPER_LDIDSTEXADDR, 258, 1, 0, 0, 0, 2.5, 0.5, 3.0 },
-        { "subr[514]", WOORT_OPCODE_SUPER_LDIDSTEXSUBR, 514, 1, 0, 0, 0, 2.5, 0.5, 2.0 },
-        { "mulr[770]", WOORT_OPCODE_SUPER_LDIDSTEXMULR, 770, 1, 0, 0, 0, 2.5, 0.5, 1.25 },
+        { "addi[257]",           LDIDSTEX_SHAPE_PLAIN,     LDIDSTEX_OP_ADD, false, 257, 5000000000LL, 7000000000LL,  12000000000LL, 0.0,  0.0, 0.0  },
+        { "subi[513]",           LDIDSTEX_SHAPE_PLAIN,     LDIDSTEX_OP_SUB, false, 513, 5000000000LL, 7000000000LL,  -2000000000LL, 0.0,  0.0, 0.0  },
+        { "muli[769]",           LDIDSTEX_SHAPE_PLAIN,     LDIDSTEX_OP_MUL, false, 769, 3000000000LL, 5,            15000000000LL, 0.0,  0.0, 0.0  },
+        { "addr[258]",           LDIDSTEX_SHAPE_PLAIN,     LDIDSTEX_OP_ADD, true,  258, 0,            0,            0,             2.5,  0.5, 3.0  },
+        { "subr[514]",           LDIDSTEX_SHAPE_PLAIN,     LDIDSTEX_OP_SUB, true,  514, 0,            0,            0,             2.5,  0.5, 2.0  },
+        { "mulr[770]",           LDIDSTEX_SHAPE_PLAIN,     LDIDSTEX_OP_MUL, true,  770, 0,            0,            0,             2.5,  0.5, 1.25 },
+
+        /* 累加器形状：result = (r op r) op 字段 */
+        { "acc addi[257]",       LDIDSTEX_SHAPE_ACC,       LDIDSTEX_OP_ADD, false, 257, 5000000000LL, 7000000000LL,  19000000000LL, 0.0,  0.0, 0.0  },
+        { "acc addr[258]",       LDIDSTEX_SHAPE_ACC,       LDIDSTEX_OP_ADD, true,  258, 0,            0,            0,             2.5,  0.5, 3.5  },
+
+        /* 改写形状：result = (字段 op r) op 7，第二个结构体的字段是填充值 */
+        { "rewritten addi[257]", LDIDSTEX_SHAPE_REWRITTEN, LDIDSTEX_OP_ADD, false, 257, 5000000000LL, 7000000000LL,  12000000007LL, 0.0,  0.0, 0.0  },
     };
 
     for (size_t i = 0; i < sizeof(WOORT_LDIDSTEX_CASES) / sizeof(WOORT_LDIDSTEX_CASES[0]); ++i)

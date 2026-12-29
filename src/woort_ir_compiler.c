@@ -454,6 +454,45 @@ WOORT_NODISCARD static bool _emit_static_store(
         return _emit_bc(blk, OP_MACRO(r1, r2, r3)); \
     } while(0)
 
+/* 超级指令·长度与判空：[SB+w] = len / empty([SB+r])，r 与 w 都是 S8 */
+#define _EMIT_SUPER_LEN(blk, op, OP_MACRO) \
+    do { \
+        int8_t r; \
+        if (!_load_to_s8(blk, op->m_src[0], -128, &r)) \
+            return false; \
+        const int8_t w = _get_store_s8(op->m_dst, -127); \
+        if (!_emit_bc(blk, OP_MACRO(r, w))) \
+            return false; \
+        return _apply_store(blk, op->m_dst, w); \
+    } while(0)
+
+/* 超级指令·LDEX：[SB+w] = len / empty(G[ex])，w 是 S16，EX 字是 G 的下标 */
+#define _EMIT_SUPER_LDEX(blk, op, OP_MACRO) \
+    do { \
+        const int16_t w = _get_store_s16(op->m_dst, -127); \
+        if (!_emit_bc_ex32(blk, OP_MACRO(w), op->m_global_index)) \
+            return false; \
+        return _apply_store(blk, op->m_dst, w); \
+    } while(0)
+
+/* 超级指令·LDIDSTEX：[SB+w] = [SB+st].n (op) [SB+r]；n 占 10 位，st 与 w 各占 EX 字的 16 位，r 是 S8。
+   两个源都可能在临时槽里，所以结构体用 -128、右操作数用 -126 */
+#define _EMIT_SUPER_LDIDSTEX(blk, op, OP_MACRO) \
+    do { \
+        assert(op->m_index <= WOORT_UINT10_MAX_VAL); \
+        int16_t st; \
+        if (!_load_to_s16(blk, op->m_src[0], -128, &st)) \
+            return false; \
+        int8_t r; \
+        if (!_load_to_s8(blk, op->m_src[1], -126, &r)) \
+            return false; \
+        const int16_t w = _get_store_s16(op->m_dst, -127); \
+        const uint32_t slots = ((uint32_t)(uint16_t)st << 16) | (uint16_t)w; \
+        if (!_emit_bc_ex32(blk, OP_MACRO((uint16_t)op->m_index, r), slots)) \
+            return false; \
+        return _apply_store(blk, op->m_dst, w); \
+    } while(0)
+
 /* ========================================================================
  * 单条 IR 指令的字节码发射
  * ======================================================================== */
@@ -1268,6 +1307,44 @@ _handle_call_result:
             return false;
         return _apply_store(blk, op->m_dst, w);
     }
+
+        /* ============ 超级指令：长度与判空 ============ */
+    case WOORT_IROP_KIND_VECLEN:
+        _EMIT_SUPER_LEN(blk, op, _woort_OpCode_SUPER_VECLEN);
+    case WOORT_IROP_KIND_MAPLEN:
+        _EMIT_SUPER_LEN(blk, op, _woort_OpCode_SUPER_MAPLEN);
+    case WOORT_IROP_KIND_STRLEN:
+        _EMIT_SUPER_LEN(blk, op, _woort_OpCode_SUPER_STRLEN);
+    case WOORT_IROP_KIND_VECEMPTY:
+        _EMIT_SUPER_LEN(blk, op, _woort_OpCode_SUPER_VECEMPTY);
+    case WOORT_IROP_KIND_MAPEMPTY:
+        _EMIT_SUPER_LEN(blk, op, _woort_OpCode_SUPER_MAPEMPTY);
+
+        /* ============ 超级指令：LDEX 族（读 G） ============ */
+    case WOORT_IROP_KIND_LDEXVECLEN:
+        _EMIT_SUPER_LDEX(blk, op, _woort_OpCode_SUPER_LDEXVECLEN);
+    case WOORT_IROP_KIND_LDEXMAPLEN:
+        _EMIT_SUPER_LDEX(blk, op, _woort_OpCode_SUPER_LDEXMAPLEN);
+    case WOORT_IROP_KIND_LDEXSTRLEN:
+        _EMIT_SUPER_LDEX(blk, op, _woort_OpCode_SUPER_LDEXSTRLEN);
+    case WOORT_IROP_KIND_LDEXVECEMPTY:
+        _EMIT_SUPER_LDEX(blk, op, _woort_OpCode_SUPER_LDEXVECEMPTY);
+    case WOORT_IROP_KIND_LDEXMAPEMPTY:
+        _EMIT_SUPER_LDEX(blk, op, _woort_OpCode_SUPER_LDEXMAPEMPTY);
+
+        /* ============ 超级指令：LDIDSTEX 族（结构体字段参与运算） ============ */
+    case WOORT_IROP_KIND_LDIDSTEXADDI:
+        _EMIT_SUPER_LDIDSTEX(blk, op, _woort_OpCode_SUPER_LDIDSTEXADDI);
+    case WOORT_IROP_KIND_LDIDSTEXSUBI:
+        _EMIT_SUPER_LDIDSTEX(blk, op, _woort_OpCode_SUPER_LDIDSTEXSUBI);
+    case WOORT_IROP_KIND_LDIDSTEXMULI:
+        _EMIT_SUPER_LDIDSTEX(blk, op, _woort_OpCode_SUPER_LDIDSTEXMULI);
+    case WOORT_IROP_KIND_LDIDSTEXADDR:
+        _EMIT_SUPER_LDIDSTEX(blk, op, _woort_OpCode_SUPER_LDIDSTEXADDR);
+    case WOORT_IROP_KIND_LDIDSTEXSUBR:
+        _EMIT_SUPER_LDIDSTEX(blk, op, _woort_OpCode_SUPER_LDIDSTEXSUBR);
+    case WOORT_IROP_KIND_LDIDSTEXMULR:
+        _EMIT_SUPER_LDIDSTEX(blk, op, _woort_OpCode_SUPER_LDIDSTEXMULR);
 
     case WOORT_IROP_KIND_LDIDSTRING:
         _EMIT_BINOP_NO_COMPOUND(blk, op, c, _woort_OpCode_LDIDSTRING);

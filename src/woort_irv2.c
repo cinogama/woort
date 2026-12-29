@@ -369,6 +369,8 @@ WOORT_NODISCARD bool _woort_IRv2_operands(
     case WOORT_IRV2_OP_MKUNION:
     case WOORT_IRV2_OP_ASTORE:
     case WOORT_IRV2_OP_PANIC:
+    case WOORT_IRV2_OP_LEN:
+    case WOORT_IRV2_OP_EMPTY:
         return _push_operand(out, op->m_a);
 
     case WOORT_IRV2_OP_ADD:

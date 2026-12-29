@@ -20,6 +20,7 @@ IR 接口的声明集中在 [`include/woort_ir.h`](../include/woort_ir.h) 的 `I
 * **Label + Block 混合模型**：用户接口是线性指令流 + Label + 显式跳转；框架在 `finish()` 时根据 Label 和跳转指令自动切分基本块，用于内部分析。
 * **无类型信息**：WooRT 是 Woolang 的运行时，Woolang 的编译器前端负责执行类型检查，保证类型正确。因此 IR 操作不带类型标注，整数/实数/字符串/动态类型有各自独立的指令族。
 * **自动指令选择**：compound 指令（如 `CADDI`）、操作数编码宽度（8/16/24/32 位）、跳转方向（`JFWD`/`JBCK`）与编码均由发射层自动处理。
+* **超指令合并**：`finish()` 的最后一步把两条指令合成一条超级指令（compound 形式再往上一级）：结构体字段的读取并进读它的算术（`LDIDSTEX*`），常量或静态槽的加载并进读它的长度指令（`LDEX*`）。只删指令、换指令，不改栈槽分配；运行时选项 `--woort-optimize-super-instruction <0|1>` 关闭时是原来的两条指令。
 * **常量加载放置**：框架在 `finish()` 阶段通过 dominator 分析将常量加载提升到合适位置，避免重复加载。
 
 ## 编译流程总览
@@ -228,6 +229,20 @@ woort_IR_LDIDSTBOXI(f, dst, st, idx);  /* dst = box_int(st.idx)   */
 woort_IR_LDIDSTBOXR(f, dst, st, idx);  /* dst = box_real(st.idx)  */
 woort_IR_LDIDSTBOXB(f, dst, st, idx);  /* dst = box_bool(st.idx)  */
 ```
+
+### 容器长度与判空
+
+容器的长度字段由 `SUPER` 指令组的指令直接读，不用调用内置函数：
+
+```c
+woort_IR_VECLEN(f, dst, vec);    /* dst = vec 的元素个数   */
+woort_IR_MAPLEN(f, dst, map);    /* dst = map 的条目个数   */
+woort_IR_STRLEN(f, dst, str);    /* dst = str 的字符个数   */
+woort_IR_VECEMPTY(f, dst, vec);  /* dst = vec 是否为空     */
+woort_IR_MAPEMPTY(f, dst, map);  /* dst = map 是否为空     */
+```
+
+`dst` 是整数寄存器，判空的结果是布尔。从 `G` 直接取容器的 `LDEX*` 与字段读取并进算术的 `LDIDSTEX*` 没有发射函数：它们是 [`finish()` 的超指令合并](#finish-内部处理流程)从 `LOAD` + 长度指令、`LDIDSTRUCT` + 算术合出来的。IRv2 的[长度调用替换](./irv2.md#长度调用替换)把对内置 `woostd_array_len` 等函数的调用换成这五条指令。
 
 ### 解包与字段压栈
 
@@ -444,8 +459,13 @@ woort_IRCompiler_add_function(&irc, /*param_count=*/1, /*captured_count=*/0, &f)
     * 从每个生产者之后沿 CFG 正向检查：`t` 在被重定义之前不会到达该 `MOV` 之外的任何读取（允许同一可变 vreg 在不重叠区段复用），且离开生产者的**所有**路径（含不经过该 `MOV` 的分叉路径与循环回边）在到达该 `MOV`、被完全覆写或函数返回之前都不读 `c` 所在的栈槽、也不经过屏障指令。
 
    生产者先读完源再写目的地，所以 `c` 所在的栈格恰好也是生产者的源没有关系（发射层会选复合形式，`a /= b`；若有循环回边让生产者再次执行并读该槽，正向检查会拦住）。`c` 超出生产者的编码范围时，发射层照常经过临时槽再搬回去。这一步在栈槽分配之后做，只改写入目标，不改栈槽分配。各种边界情形见 `test/test_ir_mov_fold.c`。
-9. **字节码发射**：逐指令翻译 IR → 字节码，自动选择 compound 指令和最优编码宽度。`CONST` vreg 自动产生 `PUSHCCHK`/`RETVC`/`LOAD`。
-10. **跳转修补**：解析 Label 地址，选择 `JFWD`/`JBCK` 编码，处理 offset overflow 扩展。
+9. **超指令合并**（运行时选项 `--woort-optimize-super-instruction <0|1>`，默认只在 Release 构建打开）：在同一个块里找两种形状，把两条指令换成一条超级指令（`SUPER` 指令组，见 [opcodes.md](./opcodes.md)）。
+    * `LDIDSTRUCT a = st.n` 之后的 `ADDI`、`SUBI`、`MULI`、`ADDR`、`SUBR`、`MULR` 以 `a` 为一个操作数，`a` 在整个函数里只被这条算术读，字段号不超过 1023：换成 `LDIDSTEX*`，读取挪到算术的位置。加与乘允许字段在任意一边，减只有「字段 − 右操作数」。`st` 改在算术处才读，所以从读取到算术之间不能有指令写 `st` 所在的栈槽（按栈槽判断，不按虚拟寄存器：`st` 若到读取就不再有人读，它的槽可能已经分给别的寄存器）。
+    * `VECLEN`、`MAPLEN`、`STRLEN`、`VECEMPTY`、`MAPEMPTY` 读的寄存器只被它读，来自常量，或者来自一条 `LOAD` / `LOADCONST`：换成 `LDEX*`，直接读 `G`，加载去掉（常量在块头的加载记录一并删除）。`LOAD` 读的是静态槽时，中间不能有调用，也不能有写这个槽的指令。
+
+   调试变量的寄存器与操作数窗口的槽不参与：前者的值要留给调试器读，后者会被消费指令隐式地读。这一步同样在栈槽分配之后做，只删指令、把一条指令换成另一条，不改任何寄存器的栈槽。
+10. **字节码发射**：逐指令翻译 IR → 字节码，自动选择 compound 指令和最优编码宽度。`CONST` vreg 自动产生 `PUSHCCHK`/`RETVC`/`LOAD`。
+11. **跳转修补**：解析 Label 地址，选择 `JFWD`/`JBCK` 编码，处理 offset overflow 扩展。
 
 ## 注意事项
 

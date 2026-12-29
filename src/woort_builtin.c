@@ -3836,6 +3836,36 @@ static woort_api _builtin_repl_print_debug(void)
 }
 
 /* ================================================================
+ * The built-in natives that only look at a container's length
+ * ================================================================ */
+
+WOORT_NODISCARD bool _woort_builtin_length_kind(
+    woort_NativeFunction function,
+    woort_BuiltinLength_t* out_length)
+{
+    /* 顺序同 woort_BuiltinLength_t */
+    static const woort_NativeFunction WOORT_BUILTIN_LENGTH_FUNCS[] =
+    {
+        (woort_NativeFunction)&_builtin_array_len,
+        (woort_NativeFunction)&_builtin_map_len,
+        (woort_NativeFunction)&_builtin_str_char_len,
+        (woort_NativeFunction)&_builtin_array_empty,
+        (woort_NativeFunction)&_builtin_map_empty,
+    };
+
+    for (size_t i = 0; i < sizeof(WOORT_BUILTIN_LENGTH_FUNCS) / sizeof(WOORT_BUILTIN_LENGTH_FUNCS[0]); ++i)
+    {
+        if (function == WOORT_BUILTIN_LENGTH_FUNCS[i])
+        {
+            *out_length = (woort_BuiltinLength_t)i;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/* ================================================================
  * Function table for the "woolang" fake library
  * ================================================================ */
 

@@ -2806,6 +2806,9 @@ WOORT_NODISCARD bool _woort_IRFunction_analyze_and_allocate(
     /* Phase 5: 只被一条 MOV 消费的结果直接写进 MOV 的目的地（不改栈槽分配，只改写入目标） */
     _phase5_fold_result_moves(f);
 
+    /* Phase 6: 超指令合并（插槽 --woort-optimize-super-instruction）；只删指令、换指令，不改栈槽 */
+    _woort_IR_merge_super(f);
+
     /* 栈槽与写入目标都定了：按 lowering 记下的注记算变量的位置表（只读，不改指令） */
     if (f->m_debug_track != NULL)
         f->m_debug_track->m_analyze(f->m_debug_track->m_context, f);

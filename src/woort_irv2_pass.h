@@ -3,9 +3,10 @@
 /*
  * woort_irv2_pass.h
  *
- * IRv2 的可选优化（插槽）的编号：_woort_setting_get_optimize_passes() 的掩码里的一位，命令行开关
+ * 可选优化（插槽）的编号：_woort_setting_get_optimize_passes() 的掩码里的一位，命令行开关
  * --woort-optimize-<名字> <0|1> 逐项开关（名字表在 src/woort.c）；总挡位 --woort-optimize <0|1|2|3>
  * 的预设见 src/woort_setting.c，新增插槽时在那里决定第 1 挡是否开启它。
+ * 插槽大多在 IRv2 里，超指令合并在 LIR 的 finish 里（woort_ir_super.c）。
  * 内联不走位：它有挡位（_woort_setting_get_optimize_inline_call()）。
  * 这个文件只有编号，哪一层都可以包含。
  */
@@ -27,6 +28,8 @@ typedef enum woort_IRv2Pass_t
     WOORT_IRV2_PASS_COPY_HOISTING,       /* 搬运提前 */
     WOORT_IRV2_PASS_DIV_CHECK,           /* 除法检查省略 */
     WOORT_IRV2_PASS_IDENTITY_CALL,       /* 身份调用消除：woostd_return_it_self 的单实参调用留下实参本身 */
+    WOORT_IRV2_PASS_BUILTIN_LENGTH,      /* 长度调用替换：内置长度与判空函数的单实参调用换成对应的指令 */
+    WOORT_IRV2_PASS_SUPER_INSTRUCTION,   /* 超指令合并：LIR 把字段读取并进算术、把加载并进长度指令 */
 
     WOORT_IRV2_PASS_COUNT
 

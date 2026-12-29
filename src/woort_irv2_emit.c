@@ -446,6 +446,33 @@ WOORT_NODISCARD static bool _emit_div_check(
     return woort_IR_CHKDIVIL(L->m_lir, _woort_IRv2_lir(L, op->m_a));
 }
 
+/* 容器的长度与判空（内部指令 LEN / EMPTY）：由长度调用替换插槽产生，按容器的类型选指令 */
+WOORT_NODISCARD static bool _emit_len(
+    const woort_IRv2LowerFunc_t* L,
+    woort_IRValue* dst,
+    const woort_IRv2Op_t* op)
+{
+    woort_IRFunction* const lf = L->m_lir;
+    const bool empty = op->m_kind == WOORT_IRV2_OP_EMPTY;
+
+    woort_IRValue* const src = _woort_IRv2_lir(L, op->m_a);
+    if (src == NULL)
+        return false;
+
+    switch (op->m_a->m_type)
+    {
+    case WOORT_IRv2_TYPE_VEC:
+        return empty ? woort_IR_VECEMPTY(lf, dst, src) : woort_IR_VECLEN(lf, dst, src);
+
+    case WOORT_IRv2_TYPE_MAP:
+        return empty ? woort_IR_MAPEMPTY(lf, dst, src) : woort_IR_MAPLEN(lf, dst, src);
+
+    default:
+        assert(!empty && op->m_a->m_type == WOORT_IRv2_TYPE_STRING);
+        return woort_IR_STRLEN(lf, dst, src);
+    }
+}
+
 WOORT_NODISCARD static bool _emit_get(
     const woort_IRv2LowerFunc_t* L,
     woort_IRValue* dst,
@@ -1724,6 +1751,10 @@ WOORT_NODISCARD static bool _emit_def_inner(
 
     case WOORT_IRV2_OP_GET:
         return _emit_get(L, into, op);
+
+    case WOORT_IRV2_OP_LEN:
+    case WOORT_IRV2_OP_EMPTY:
+        return _emit_len(L, into, op);
 
     case WOORT_IRV2_OP_SET:
         return _emit_set(L, op, false);

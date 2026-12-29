@@ -188,6 +188,26 @@ typedef enum woort_IROpKind_t
     /* ============ 索引 (存储) - struct ============ */
     WOORT_IROP_KIND_SDIDSTRUCT,
 
+    /* ============ 超级指令（SUPER 族） ============ */
+    /* 长度与判空：dst 读 src[0]。LDEX* 不读寄存器，读 G[m_global_index]；
+       LDIDSTEX* 是 dst = src[0].m_index (op) src[1]。后两类由超指令合并阶段产生（woort_ir_super.c）。 */
+    WOORT_IROP_KIND_VECLEN,
+    WOORT_IROP_KIND_MAPLEN,
+    WOORT_IROP_KIND_STRLEN,
+    WOORT_IROP_KIND_VECEMPTY,
+    WOORT_IROP_KIND_MAPEMPTY,
+    WOORT_IROP_KIND_LDEXVECLEN,
+    WOORT_IROP_KIND_LDEXMAPLEN,
+    WOORT_IROP_KIND_LDEXSTRLEN,
+    WOORT_IROP_KIND_LDEXVECEMPTY,
+    WOORT_IROP_KIND_LDEXMAPEMPTY,
+    WOORT_IROP_KIND_LDIDSTEXADDI,
+    WOORT_IROP_KIND_LDIDSTEXSUBI,
+    WOORT_IROP_KIND_LDIDSTEXMULI,
+    WOORT_IROP_KIND_LDIDSTEXADDR,
+    WOORT_IROP_KIND_LDIDSTEXSUBR,
+    WOORT_IROP_KIND_LDIDSTEXMULR,
+
     /* ============ 解包 ============ */
     WOORT_IROP_KIND_UNPACKVEC,
     WOORT_IROP_KIND_UNPACKVECX,
@@ -286,6 +306,9 @@ typedef struct woort_IROp_t
 
         /* JMP, JCC, JCCZ, JCC_LT, JCC_LE, JCC_EQ, JCC_GT, JCC_GE, JCC_NE */
         woort_IRLabel* m_jump_target;
+
+        /* LDEX*：G 的下标，常量区或静态存储区（与 LOADEX 的编码相同） */
+        uint32_t m_global_index;
 
         /* LABEL */
         woort_IRLabel* m_label;

@@ -52,7 +52,7 @@ WOORT_NODISCARD static bool _is_passthrough(const woort_IRv2Op_t* op)
  * 能下沉的定义必须与消费者在同一个块里，结果只在这里使用。此外：
  *
  *   - 纯粹且不会陷入的指令随时可以推迟；
- *   - 读内存（全局读）与内层的调用 / 构造不能跨过写内存或陷入的指令，
+ *   - 读内存（全局读、容器的长度与判空）与内层的调用 / 构造不能跨过写内存或陷入的指令，
  *     所以它们必须是自己之后、消费者之前最后一条这样的指令；
  *   - 内层的调用 / 构造自己也要占用读序靠前的窗口槽 [0, m)，
  *     而外层是从读序靠后的槽写起的，所以要求已经写好的槽都不在这个范围里。
@@ -120,7 +120,10 @@ WOORT_NODISCARD static bool _mark_sinks(woort_IRv2LowerFunc_t* L, woort_Vector_t
                 {
                     sink = true;
                 }
-                else if (kind == WOORT_IRV2_OP_LOAD || _woort_IRv2_is_consumer(kind))
+                else if (kind == WOORT_IRV2_OP_LOAD ||
+                    kind == WOORT_IRV2_OP_LEN ||
+                    kind == WOORT_IRV2_OP_EMPTY ||
+                    _woort_IRv2_is_consumer(kind))
                 {
                     /* 没有屏障时 m_prev_effect 是 UINT32_MAX；内层调用自己是屏障，下标不大于它即可。 */
                     sink = op->m_prev_effect == UINT32_MAX || op->m_prev_effect <= def;

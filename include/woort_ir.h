@@ -1855,6 +1855,76 @@ WOORT_NODISCARD WOORT_LIB_API bool woort_IR_LDIDDICTXX(
 
 /**@}*/
 
+/** @name Container Length / Emptiness */
+/**@{*/
+
+/**
+ * @brief Vector length: dst = len(vec).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives an integer).
+ * @param vec  Register holding the vector value.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_VECLEN(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* vec);
+
+/**
+ * @brief Map length: dst = len(map).
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives an integer).
+ * @param map  Register holding the map value.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MAPLEN(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* map);
+
+/**
+ * @brief String length in UTF-8 characters: dst = len(str), the same count as str_char_len.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives an integer).
+ * @param str  Register holding the string value.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_STRLEN(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* str);
+
+/**
+ * @brief Vector emptiness: dst = (len(vec) == 0), written as an integer 0 or 1.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives a bool).
+ * @param vec  Register holding the vector value.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_VECEMPTY(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* vec);
+
+/**
+ * @brief Map emptiness: dst = (len(map) == 0), written as an integer 0 or 1.
+ *
+ * @param f    The function receiving the instruction.
+ * @param dst  Destination virtual register (receives a bool).
+ * @param map  Register holding the map value.
+ * @return true on success, false on OOM.
+ */
+WOORT_NODISCARD WOORT_LIB_API bool woort_IR_MAPEMPTY(
+    woort_IRFunction* f,
+    woort_IRValue* dst,
+    const woort_IRValue* map);
+
+/**@}*/
+
 /** @name Index Store — Vector (container[idx] = val) */
 /**@{*/
 

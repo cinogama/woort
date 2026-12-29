@@ -6080,16 +6080,6 @@ void _woort_JIT_Backend_x64_STRLEN(void* emitter, woort_OpcodeStack_t dst, woort
     em->store_stack(dst, result);
 }
 
-void _woort_JIT_Backend_x64_STRUCTLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeStack_t src)
-{
-    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
-
-    const Gp obj = em->load_stack_gp(src);
-    const Gp result = em->c->new_gp64();
-    WOORT_JIT_CODE(mov(result, qword_ptr(obj, static_cast<int32_t>(offsetof(woort_GCStruct_t, m_size)))));
-    em->store_stack(dst, result);
-}
-
 void _woort_JIT_Backend_x64_LDEXVECLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
 {
     _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
@@ -6126,16 +6116,6 @@ void _woort_JIT_Backend_x64_LDEXSTRLEN(void* emitter, woort_OpcodeStack_t dst, w
     invoke_node->set_arg(0, str);
     invoke_node->set_ret(0, result);
 
-    em->store_stack(dst, result);
-}
-
-void _woort_JIT_Backend_x64_LDEXSTRUCTLEN(void* emitter, woort_OpcodeStack_t dst, woort_OpcodeGlobal_t src)
-{
-    _woort_JITAsmjitX64Emitter_t* const em = static_cast<_woort_JITAsmjitX64Emitter_t*>(emitter);
-
-    const Gp obj = em->load_global_object_gp(src);
-    const Gp result = em->c->new_gp64();
-    WOORT_JIT_CODE(mov(result, qword_ptr(obj, static_cast<int32_t>(offsetof(woort_GCStruct_t, m_size)))));
     em->store_stack(dst, result);
 }
 
