@@ -776,9 +776,7 @@ _label_continue_execution:
             }
             break;
         }
-        /* CASTDYN
-           CASTDYN: boxed -> unboxed
-           内容是 nil 时只能转成 STRING 或 NIL，转成其它类型是 bad cast */
+        /* CASTDYN */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CASTX, 2):
         {
             const woort_BoxValueType target_type = (woort_BoxValueType)WOORT_BYTECODE(A8, c);
@@ -942,7 +940,6 @@ _label_continue_execution:
             }
             break;
         }
-
         /* CALLNWO */
         case WOORT_VM_CASE_OP6(WOORT_OPCODE_CALLNWO):
         {
@@ -1139,7 +1136,7 @@ _label_continue_execution:
             /* Stack overflow. */
             WOORT_VM_THROW(stack_overflow);
         }
-        /* RESULT：取调用结果并弹出 n8 个已消费的栈槽 */
+        /* RESULT */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CALL, 2):
         {
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)] = rt_sp[0];
@@ -1149,7 +1146,7 @@ _label_continue_execution:
 
             break;
         }
-        /* RESULTNP：只取调用结果，不弹栈 */
+        /* RESULTNP */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CALL, 3):
         {
             rt_sb[(int16_t)WOORT_BYTECODE(BC16, c)] = rt_sp[0];
@@ -1261,13 +1258,13 @@ _label_continue_execution:
             assert(rt_sp <= rt_sb);
             break;
         }
-        /* JMPF */
+        /* JFWD */
         case WOORT_VM_CASE_OP6(WOORT_OPCODE_JFWD):
         {
             rt_ip = rt_env_code + WOORT_BYTECODE(MABC26, c);
             continue;
         }
-        /* JMPB */
+        /* JBCK */
         case WOORT_VM_CASE_OP6(WOORT_OPCODE_JBCK):
         {
             rt_ip = rt_env_code + WOORT_BYTECODE(MABC26, c);
@@ -1454,12 +1451,6 @@ _label_continue_execution:
             }
             break;
         }
-        /*
-            MKVEC / MKMAP / MKSTRUCT / MKCLOSURE 一族：先读完栈上的元素，最后才写目的槽
-            （目的槽可以与元素槽重叠）。容器需要的分配都在构造函数里完成，之后直到
-            指令结束都不再分配，所以正在构造的实例不必先写进栈里保活，见
-            _woort_GCVec_new_sized_for_vm 与 _woort_GCMap_new_reserved_for_vm。
-        */
         /* MKVEC */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CONS, 0):
         {
@@ -1495,7 +1486,6 @@ _label_continue_execution:
             rt_sp += size * 2;
             break;
         }
-
         /* MKSTRUCT */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CONS, 2):
         {
@@ -1614,11 +1604,6 @@ _label_continue_execution:
             rt_ip += 2;
             continue;
         }
-
-        /*
-            CONSNP：不弹栈的构造。与 MKVEC/MKMAP/MKSTRUCT/MKCLOSURE 读取相同的栈顶元素，
-            区别仅在于执行后不弹出它们（sp 不变）；操作数布局与对应的原指令相同。
-        */
         /* MKVECNP */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_CONSNP, 0):
         {
@@ -1683,7 +1668,6 @@ _label_continue_execution:
             rt_ip += 2;
             continue;
         }
-
         /* BOXDYN */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_DYN, 0):
         {
@@ -1987,7 +1971,6 @@ _label_continue_execution:
 
             break;
         }
-
         /* LAND */
         case WOORT_VM_CASE_OP6_M2(WOORT_OPCODE_OPLAONI, 0):
         {
@@ -3665,7 +3648,6 @@ _label_continue_execution:
             }
             WOORT_VM_THROW(stack_overflow);
         }
-
         /*
             LDIDSTBOX：结构体索引装箱到栈槽。与 PUSHIDSTBOXI/R/B 读取相同的字段、做相同的装箱，
             区别仅在于结果写入 [SB + c8]，不压栈（sp 不变）；操作数布局与 LDIDSTRUCT 相同。
